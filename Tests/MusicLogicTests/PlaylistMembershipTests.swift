@@ -60,4 +60,17 @@ struct PlaylistMembershipTests {
     @Test func nothingAskedIsNeverFull() {
         #expect(!PlaylistMembership(of: [], in: [song("a", "Song U")]).hasAll)
     }
+
+    /// The row of the copy not playing lights up too; a live version does not.
+    @Test func theOtherLibrarysCopyIsTheSameRecording() {
+        var playing = Song(id: "music", title: "All They Wanted", artist: "Test Band Twelve")
+        playing.album = "Iron Album"
+        var copy = Song(id: "mine", title: "All They Wanted", artist: "Test Band Twelve")
+        copy.album = "Iron Album"
+        var live = Song(id: "live", title: "All They Wanted", artist: "Test Band Twelve")
+        live.album = "Live in Springfield"
+        #expect(copy.isSameRecording(as: playing))
+        #expect(!live.isSameRecording(as: playing))
+        #expect(!copy.isSameRecording(as: nil))
+    }
 }
