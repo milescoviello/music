@@ -19,10 +19,10 @@ struct RecordingMatchTests {
 
     @Test func theSameAlbumWins() {
         let found = match(
-            "All the Little Things", "test band fifteen", "State of the Room",
+            "All the Quiet Hours", "pine‐204", "Map of the Harbor",
             in: [
-                song("live", "All the Little Things", "test band fifteen", "The Mark, Tom and Travis Show"),
-                song("studio", "All the Little Things", "test band fifteen", "State of the Room"),
+                song("live", "All the Quiet Hours", "pine-204", "Live from the Pier"),
+                song("studio", "All the Quiet Hours", "pine-204", "Map of the Harbor"),
             ]
         )
         #expect(found?.id == "studio")
@@ -30,18 +30,18 @@ struct RecordingMatchTests {
 
     @Test func aSongRetaggedOntoItsAlbumIsFound() {
         let found = match(
-            "Quiet Harbour", "test singer four", "Singles",
-            in: [song("new", "Quiet Harbour", "test singer four", "Leaves to Stones")]
+            "Velvet Static", "k9lo", "Singles",
+            in: [song("new", "Velvet Static", "k9lo", "Thorns and Rivers")]
         )
         #expect(found?.id == "new")
     }
 
     @Test func twoOtherAlbumsAreNotGuessedBetween() {
         let found = match(
-            "Song K", "Test Band Eleven", "Singles",
+            "Tin Kettle", "Mira Vale", "Singles",
             in: [
-                song("a", "Song K", "Test Band Eleven", "First Honey"),
-                song("b", "Song K", "Test Band Eleven", "Live at the Astoria"),
+                song("a", "Tin Kettle", "Mira Vale", "Brass Orchard"),
+                song("b", "Tin Kettle", "Mira Vale", "Live at the Granary"),
             ]
         )
         #expect(found == nil)
@@ -49,16 +49,16 @@ struct RecordingMatchTests {
 
     @Test func anotherArtistsSongIsNotTaken() {
         let found = match(
-            "Song K", "Test Band Eleven", "First Honey",
-            in: [song("a", "Song K", "TLC", "CrazySexyCool")]
+            "Tin Kettle", "Mira Vale", "Brass Orchard",
+            in: [song("a", "Tin Kettle", "Calder Bay", "Bright Rooms")]
         )
         #expect(found == nil)
     }
 
     @Test func punctuationAndCaseDoNotCount() {
         let found = match(
-            "What Is the Time Again?", "test band fifteen", "State of the Room",
-            in: [song("a", "What Is the Time Again?", "test band fifteen", "State of the Room")]
+            "Where’s the Lighthouse?", "Pine-204", "Map of the Harbor",
+            in: [song("a", "Where's the Lighthouse", "pine‐204", "Map Of The Harbor")]
         )
         #expect(found?.id == "a")
     }

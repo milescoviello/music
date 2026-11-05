@@ -62,7 +62,7 @@ struct HermesResultsTests {
     @Test func lyricMatchKeepsItsTimestamp() throws {
         let result = try decode(LyricSearchResult.self, """
         {"status":"ok","matches":[
-          {"song_id":"s1","title":"Song L","artist":"Test Band Twelve","line":"runnin' through","at_ms":84200}
+          {"song_id":"s1","title":"Paper Moons","artist":"The Lanterns","line":"walkin' home slow","at_ms":84200}
         ]}
         """)
         #expect(result.found.first?.atMs == 84_200)
@@ -71,7 +71,7 @@ struct HermesResultsTests {
 
     @Test func noteSplitsIntoParagraphs() throws {
         let note = try decode(HermesNote.self, """
-        {"status":"ok","kind":"album","name":"A>L>B>U>M",
+        {"status":"ok","kind":"album","name":"L>O>W>L>A>N>D",
          "text":"One.\\n\\nTwo.\\n\\n\\nThree.","sources":["https://example.com"]}
         """)
         #expect(note.paragraphs == ["One.", "Two.", "Three."])
@@ -80,16 +80,16 @@ struct HermesResultsTests {
 
     @Test func healthReportDecodesDuplicateGroups() throws {
         let report = try decode(HealthReport.self, """
-        {"status":"ok","total_tracks":25784,"missing_year":112,"missing_artwork":2232,
+        {"status":"ok","total_tracks":18250,"missing_year":90,"missing_artwork":1500,
          "duplicate_groups":[
-           {"title":"Let It Be So","artist":"Test Band Eight","copies":[
+           {"title":"Paper Moons","artist":"Glass Harbor","copies":[
              {"song_id":"a","path":"Music/x.flac","library":"Music"},
              {"song_id":"b","path":"My Music/x.flac","library":"My Music"}]}]}
         """)
-        #expect(report.totalTracks == 25_784)
+        #expect(report.totalTracks == 18_250)
         #expect(report.duplicateGroups?.first?.copies.count == 2)
         // Stable id so a refreshed list does not reshuffle.
-        #expect(report.duplicateGroups?.first?.id == "Test Band Eight|Let It Be So")
+        #expect(report.duplicateGroups?.first?.id == "Glass Harbor|Paper Moons")
     }
 }
 
@@ -101,8 +101,8 @@ struct VibeTitleTests {
     }
 
     @Test func leavesAcronymsAlone() {
-        // "Test Rapper" must not become "test rapper".
-        #expect(VibeTitle.sanitised("Test Rapper beats") == "Test Rapper Beats")
+        // "DJ MOTH" must not become "Dj Moth".
+        #expect(VibeTitle.sanitised("DJ MOTH beats") == "DJ MOTH Beats")
     }
 
     @Test func collapsesWhitespaceAndNewlines() {
