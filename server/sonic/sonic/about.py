@@ -61,8 +61,9 @@ def plain(text: str | None) -> str:
 
 
 def _names(artist: str) -> list[str]:
-    """"Звёздный сад (sad)" -> ["садкino", "сад", "sad"]; "Test Singer Two & Test Singer Three" -> both, and each."""
-    parts = re.split(r"\s*(?:[()&,/]|\bfeat\.?|\bft\.?|\bwith\b|\band\b|\bx\b)\s*", artist or "", flags=re.I)
+    """"Звёздный сад (sad)" -> ["садкino", "сад", "sad"]; "Test Singer Two & Test Singer Three" or "The Other Band • Julian
+    Testsinger" -> both, and each."""
+    parts = re.split(r"\s*(?:[()&,/;•·+]|\bfeat\.?|\bft\.?|\bwith\b|\band\b|\bx\b)\s*", artist or "", flags=re.I)
     return [name for name in dict.fromkeys([plain(artist)] + [plain(part) for part in parts]) if len(name) >= 2]
 
 

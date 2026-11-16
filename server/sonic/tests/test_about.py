@@ -77,6 +77,7 @@ class Matching(unittest.TestCase):
         self.assertTrue(same_artist("САД (sad)", "Звёздный сад"))
         self.assertTrue(same_artist("Test Singer Two", "Test Singer Two & Test Singer Three"))
         self.assertFalse(same_artist("Test Band One", "Test Band Six"))
+        self.assertTrue(same_artist("The Other Band", "The Other Band • Julian Testsinger"))
 
 
 class Answers(unittest.TestCase):
