@@ -101,6 +101,13 @@ class Answers(unittest.TestCase):
         sections = self.about(Web(pages)).answer("album", "al", "Album Q", "Test Band Eight")["sections"]
         self.assertEqual([s["source"] for s in sections], ["Genius"])
 
+    def test_the_title_tracks_page_is_not_the_album(self):
+        pages = album_pages()
+        pages["https://en.wikipedia.org/w/api.php?action=query&prop=extracts"] = {"query": {"pages": {"1": {
+            "title": "Album Q", "extract": '"Album Q" is a song by Test Band Eight from their album of the same name.'}}}}
+        sections = self.about(Web(pages)).answer("album", "al", "Album Q", "Test Band Eight")["sections"]
+        self.assertEqual([s["source"] for s in sections], ["Genius"])
+
     def test_a_namesake_who_is_no_musician_is_not_the_artist(self):
         pages = artist_pages()
         pages["https://en.wikipedia.org/w/api.php?action=query&prop=extracts"] = {"query": {"pages": {"1": {
