@@ -36,6 +36,29 @@ Glass Harbor,Low Tide,The Lanterns,2023-06-01T10:00:00.000Z,2023-06-01T10:03:21.
 Glass Harbor,Low Tide,The Lanterns,2023-06-01T10:05:00.000Z,2023-06-01T10:05:10.000Z,10000,201600,PLAY_END
 """
 
+def html_cell(header, body, details=""):
+    caption = f"<b>Details:</b><br>&emsp;{details}<br>" if details else ""
+    return ('<div class="outer-cell mdl-cell mdl-cell--12-col mdl-shadow--2dp"><div class="mdl-grid">'
+            f'<div class="header-cell mdl-cell mdl-cell--12-col"><p class="mdl-typography--title">{header}<br></p></div>'
+            f'<div class="content-cell mdl-cell mdl-cell--6-col mdl-typography--body-1">{body}</div>'
+            '<div class="content-cell mdl-cell mdl-cell--6-col mdl-typography--body-1 mdl-typography--text-right"></div>'
+            f'<div class="content-cell mdl-cell mdl-cell--12-col mdl-typography--caption"><b>Products:</b><br>&emsp;YouTube<br>{caption}</div>'
+            '</div></div>')
+
+
+YOUTUBE_HTML = "<html><body>" + "".join([
+    html_cell("YouTube Music", 'Watched&nbsp;<a href="https://music.youtube.com/watch?v=a">Low Tide</a><br>'
+              '<a href="https://www.youtube.com/channel/x">The Lanterns - Topic</a><br>Mar 1, 2024, 3:15:00 PM EST<br>'),
+    html_cell("YouTube", 'Watched&nbsp;<a href="https://www.youtube.com/watch?v=b">Juniper Vale - Paper Moons (Official Video)</a><br>'
+              '<a href="https://www.youtube.com/channel/y">Night Bus Records</a><br>Mar 2, 2024, 8:00:00\u202fAM EST<br>'),
+    html_cell("YouTube", 'Watched&nbsp;<a href="https://www.youtube.com/watch?v=c">Paper Moons, but every note is a cat</a><br>'
+              '<a href="https://www.youtube.com/channel/z">Cat Covers</a><br>Mar 2, 2024, 9:00:00 AM EST<br>'),
+    html_cell("YouTube", 'Watched&nbsp;<a href="https://www.youtube.com/watch?v=d">\u03a9\u03bc\u03ad\u03b3\u03b1</a><br>'
+              '<a href="https://www.youtube.com/channel/w">\u0394\u03ad\u03bb\u03c4\u03b1</a><br>Mar 3, 2024, 9:00:00 AM EST<br>'),
+    html_cell("YouTube", 'Watched&nbsp;<a href="https://www.youtube.com/watch?v=e">Buy a thing</a><br>Watched at 1:23 AM<br>'
+              'Mar 4, 2024, 9:00:00 AM EST<br>', details="From Google Ads"),
+]) + "</body></html>"
+
 DAILY = """Country,Track Identifier,Date Played,Hours,Play Duration Milliseconds,Play Count,Track Description
 US,1,20230702,"21, 22",400000,2,The Lanterns - Low Tide
 """
@@ -45,13 +68,38 @@ class Imports(unittest.TestCase):
     def test_youtube_keeps_music_only_and_matches_the_library(self):
         source, plays, counts = imports.read(json.dumps(YOUTUBE).encode(), "watch-history.json")
         self.assertEqual(source, "youtube")
-        self.assertEqual(counts, {"read": 5, "notMusic": 2})
+        self.assertEqual(counts, {"read": 5, "notMusic": 1})
         events, matched = imports.events(source, plays, library())
-        self.assertEqual(matched, 2)
+        self.assertEqual(matched, 2)                    # the bike video is not a song: gone
         self.assertEqual([(e["songID"], e["duration"]) for e in events], [("s1", 201), ("s2", 180), ("", imports.TYPICAL_SECONDS)])
         self.assertEqual(events[0]["coverArt"], "al-a1")
         self.assertEqual(events[0]["genre"], "Dream Pop")
         self.assertEqual(events[2]["artist"], "Somebody")
+
+    def test_youtube_html_keeps_music_and_the_music_videos_the_library_has(self):
+        source, plays, counts = imports.read(YOUTUBE_HTML.encode(), "Takeout/YouTube and YouTube Music/history/watch-history.html")
+        self.assertEqual(source, "youtube")
+        self.assertEqual(counts, {"read": 5, "notMusic": 1})          # the advert
+        self.assertEqual(plays[0]["title"], "Low Tide")              # "Watched&nbsp;" comes off like "Watched "
+        self.assertEqual(plays[0]["at"], 1709324100.0)               # 3:15 PM EST = 20:15 UTC
+        self.assertEqual(plays[1]["at"], 1709384400.0)               # the narrow no-break space before AM
+        events, matched = imports.events(source, plays, library())
+        # the music video of a library song counts; the cover video and the unknown video do not
+        self.assertEqual([(e["songID"], e["title"]) for e in events], [("s1", "Low Tide"), ("s2", "Paper Moons (Remastered)")])
+        self.assertEqual(matched, 2)
+
+    def test_a_name_with_no_latin_letters_is_not_every_such_name(self):
+        self.assertTrue(imports.key("\u03a9\u03bc\u03ad\u03b3\u03b1"))
+        self.assertNotEqual(imports.key("\u03a9\u03bc\u03ad\u03b3\u03b1"), imports.key("\u0394\u03ad\u03bb\u03c4\u03b1"))
+        self.assertEqual(imports.key("Beyonc\u00e9 Caf\u00e9"), imports.key("beyonce cafe"))
+        db = library()
+        self.assertIsNone(db.find("\u0394\u03ad\u03bb\u03c4\u03b1", "\u03a9\u03bc\u03ad\u03b3\u03b1"))
+
+    def test_takeout_times(self):
+        self.assertEqual(imports.takeout_time("Aug 1, 2026, 8:23:17 PM EDT"), 1785630197.0)
+        self.assertEqual(imports.takeout_time("1 Aug 2026, 20:23:17 CEST"), 1785608597.0)
+        self.assertEqual(imports.takeout_time("Aug 1, 2026, 8:23:17 PM GMT+05:30"), 1785595997.0)
+        self.assertIsNone(imports.takeout_time("Watched at 1:23 AM"))
 
     def test_apple_activity_counts_listens_and_drops_short_ones(self):
         source, plays, counts = imports.read(APPLE.encode(), "Apple Music Play Activity.csv")

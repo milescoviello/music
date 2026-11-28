@@ -2,8 +2,11 @@
 
 Two exports are understood, as the zip they arrive in or as the file inside it:
 
-- Google Takeout, YouTube and YouTube Music: `watch-history.json`. Only what is music is kept:
-  what YouTube Music played, and on YouTube the auto-made "<artist> - Topic" tracks.
+- Google Takeout, YouTube and YouTube Music: `watch-history.json`, or `watch-history.html`, which
+  is what Takeout gives unless JSON is asked for. Only what is music is kept: what YouTube Music
+  played, on YouTube the auto-made "<artist> - Topic" tracks, and a music video when it is a song
+  in the library ("Artist - Title (Official Video)", or the title on the artist's channel).
+  Any other video never counts.
 - Spotify's data export (Account > Privacy): the extended streaming history
   (`Streaming_History_Audio_*.json`) or the basic one (`StreamingHistory_music_*.json`).
 - Apple's data export (privacy.apple.com, Apple Media Services): Apple Music's
@@ -22,6 +25,7 @@ id comes from its source, time and name, so importing the same file twice adds n
 from __future__ import annotations
 
 import csv
+import html
 import io
 import json
 import re
@@ -29,7 +33,7 @@ import sqlite3
 import unicodedata
 import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 NAMESPACE = uuid.UUID("2b1f5d3c-8a47-4e2e-b6a1-5c0d9e7f3a21")
 #: A song's length when nothing says it: about the middle of a library's.
@@ -37,7 +41,7 @@ TYPICAL_SECONDS = 215
 #: Apple counts a listen of any length; a play is one that ran this long, or half the song.
 MIN_LISTEN_SECONDS = 30
 
-YOUTUBE_NAME = re.compile(r"watch-history\.json$", re.I)
+YOUTUBE_NAME = re.compile(r"watch-history\.(json|html?)$", re.I)
 APPLE_ACTIVITY = re.compile(r"Apple Music Play Activity\.csv$", re.I)
 APPLE_DAILY = re.compile(r"Play History Daily Tracks\.csv$", re.I)
 SPOTIFY_NAME = re.compile(r"Streaming_?History_?(Audio|music)[^/]*\.json$", re.I)
@@ -75,6 +79,8 @@ def read(blob: bytes, name: str = "") -> tuple[str, list[dict], dict]:
             spotify.append(data)
         elif YOUTUBE_NAME.search(inner) or (inner.lower().endswith(".json") and data.lstrip()[:1] == b"["):
             youtube.append(data)
+        elif inner.lower().endswith((".html", ".htm")) and b"outer-cell" in data[:200000]:
+            youtube.append(data)
         elif APPLE_ACTIVITY.search(inner):
             activity.append(data)
         elif APPLE_DAILY.search(inner):
@@ -96,7 +102,8 @@ def read(blob: bytes, name: str = "") -> tuple[str, list[dict], dict]:
     if youtube:
         plays, counts = [], {"read": 0, "notMusic": 0}
         for data in youtube:
-            got, seen = youtube_plays(json.loads(data.decode("utf-8-sig")))
+            text = data.decode("utf-8-sig", errors="replace")
+            got, seen = youtube_plays(youtube_html(text) if text.lstrip()[:1] == "<" else json.loads(text))
             plays += got
             for key in counts:
                 counts[key] += seen[key]
@@ -137,7 +144,7 @@ def youtube_plays(entries) -> tuple[list[dict], dict]:
             channel = str(subtitles[0].get("name") or "")
         details = " ".join(str(d.get("name", "")) for d in entry.get("details") or [] if isinstance(d, dict))
         is_music = entry.get("header") == "YouTube Music" or "music.youtube.com" in url or channel.endswith(" - Topic")
-        if not is_music or "Google Ads" in details:
+        if "Google Ads" in details or not (is_music or channel):
             seen["notMusic"] += 1
             continue
         for prefix in ("Watched ", "Listened to "):
@@ -149,9 +156,109 @@ def youtube_plays(entries) -> tuple[list[dict], dict]:
             continue
         artist = re.sub(r"\s*-\s*Topic$", "", channel)
         artist = re.sub(r"VEVO$", "", artist).strip()
-        plays.append({"title": title.strip(), "artist": artist or "Unknown Artist", "album": None, "at": at,
-                      "seconds": None})
+        play = {"title": title.strip(), "artist": artist or "Unknown Artist", "album": None, "at": at, "seconds": None}
+        if not is_music:
+            play["video"] = True        # kept only if it is a song the library has (`events`)
+        plays.append(play)
     return plays, seen
+
+
+#: What a music video's title carries besides the song: "(Official Video)", "[Lyrics]", "【MV】".
+VIDEO_NOISE = re.compile(r"\s*[(\[【][^)\]】]*\b(official|lyrics?|audio|video|visuali[sz]er|mv|m/v|hd|4k|hq|"
+                         r"live|performance|remaster(ed)?)\b[^)\]】]*[)\]】]", re.I)
+
+
+def video_readings(artist: str, title: str) -> list[tuple[str, str]]:
+    """The (artist, title) a music video could be: the channel and its title, or the title's own
+    "Artist - Title" or "Title / Artist"."""
+    clean = VIDEO_NOISE.sub("", title).strip()
+    channel = re.sub(r"\s*(official|music|ch\.|channel)\s*$", "", artist, flags=re.I).strip()
+    out = [(channel, clean)]
+    for dash in (" - ", " – ", " — "):
+        if dash in clean:
+            left, _, right = clean.partition(dash)
+            out += [(left.strip(), right.strip()), (channel, right.strip())]
+    if " / " in clean:                                       # "Title / Singer", the other common way round
+        left, _, right = clean.partition(" / ")
+        out += [(right.strip(), left.strip()), (channel, left.strip())]
+    return out
+
+
+# Takeout's HTML: one "outer-cell" per entry; the first body cell is
+#   Watched <a href=VIDEO>TITLE</a><br><a href=CHANNEL>CHANNEL NAME</a><br>Aug 1, 2026, 8:23:17 PM EST<br>
+# and the caption cell carries "Details: From Google Ads" for an advert.
+TITLE_HEAD = re.compile(r'mdl-typography--title">(.*?)<br', re.S)
+BODY = re.compile(r'mdl-typography--body-1">(.*?)</div>', re.S)
+LINK = re.compile(r'<a href="([^"]*)">(.*?)</a>', re.S)
+DETAILS = re.compile(r"Details:</b>(.*?)(?:<b>|</div>)", re.S)
+TAG = re.compile(r"<[^>]+>")
+
+
+def youtube_html(text: str) -> list[dict]:
+    """watch-history.html as the entries watch-history.json would have held."""
+    entries = []
+    for cell in text.split('<div class="outer-cell')[1:]:
+        body = BODY.search(cell)
+        if not body:
+            continue
+        head = TITLE_HEAD.search(cell)
+        entry: dict = {"header": html.unescape(TAG.sub("", head.group(1))).strip() if head else ""}
+        # the HTML writes "Watched&nbsp;<a ...>": a plain space, so the verb comes off as in the JSON
+        parts = re.split(r"<br\s*/?>", body.group(1))
+        first = LINK.search(parts[0])
+        if first:
+            entry["title"] = html.unescape(TAG.sub("", parts[0][:first.start()]) + TAG.sub("", first.group(2)))
+            entry["title"] = entry["title"].replace("\xa0", " ").strip()
+            entry["titleUrl"] = html.unescape(first.group(1))
+        else:
+            entry["title"] = html.unescape(TAG.sub("", parts[0])).replace("\xa0", " ").strip()
+        for part in parts[1:]:
+            channel = LINK.match(part.strip())
+            if channel:
+                entry["subtitles"] = [{"name": html.unescape(TAG.sub("", channel.group(2))).strip()}]
+                break
+        for part in reversed(parts[1:]):
+            at = takeout_time(TAG.sub("", part))
+            if at is not None:
+                entry["time"] = at
+                break
+        details = DETAILS.search(cell)
+        if details:
+            entry["details"] = [{"name": html.unescape(TAG.sub(" ", details.group(1))).strip()}]
+        entries.append(entry)
+    return entries
+
+
+#: The zone names Takeout writes after a time, as hours from UTC.
+ZONES = {"UTC": 0, "GMT": 0, "Z": 0, "EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8,
+         "PDT": -7, "AKST": -9, "AKDT": -8, "HST": -10, "AST": -4, "ADT": -3, "NST": -3.5, "NDT": -2.5, "BST": 1,
+         "WET": 0, "WEST": 1, "CET": 1, "CEST": 2, "EET": 2, "EEST": 3, "MSK": 3, "IST": 5.5, "JST": 9, "KST": 9,
+         "AWST": 8, "ACST": 9.5, "ACDT": 10.5, "AEST": 10, "AEDT": 11, "NZST": 12, "NZDT": 13}
+STAMP_FORMATS = ("%b %d, %Y, %I:%M:%S %p", "%d %b %Y, %H:%M:%S", "%b %d, %Y, %H:%M:%S", "%Y-%m-%d, %H:%M:%S")
+
+
+def takeout_time(text: str) -> float | None:
+    """'Aug 1, 2026, 8:23:17 PM EST' (or the day-first, 24-hour spelling), as a timestamp."""
+    text = html.unescape(text).replace("\u202f", " ").replace("\xa0", " ").strip()
+    found = re.match(r"(.*\d)\s*(?:(AM|PM)\s+)?([A-Z]{1,5}|(?:GMT|UTC)[+-]\d{1,2}(?::?\d\d)?)$", text)
+    if not found:
+        return None
+    stamp, half, zone = found.groups()
+    if half:
+        stamp += " " + half
+    hours = ZONES.get(zone)
+    if hours is None:
+        offset = re.match(r"(?:GMT|UTC)([+-])(\d{1,2}):?(\d\d)?$", zone)
+        if not offset:
+            return None
+        hours = (int(offset.group(2)) + int(offset.group(3) or 0) / 60) * (1 if offset.group(1) == "+" else -1)
+    for spelling in STAMP_FORMATS:
+        try:
+            moment = datetime.strptime(stamp, spelling)
+        except ValueError:
+            continue
+        return moment.replace(tzinfo=timezone(timedelta(hours=hours))).timestamp()
+    return None
 
 
 # ── Spotify ─────────────────────────────────────────────────────────────────────────────
@@ -249,6 +356,8 @@ def apple_daily(text: str) -> tuple[list[dict], dict]:
 def when(value) -> float | None:
     if not value:
         return None
+    if isinstance(value, (int, float)):
+        return float(value)
     text = str(value).strip().replace("Z", "+00:00")
     try:
         stamp = datetime.fromisoformat(text)
@@ -261,13 +370,25 @@ def when(value) -> float | None:
 
 # ── the library ─────────────────────────────────────────────────────────────────────────
 
+def fold(text: str) -> str:
+    """Case and accents off a Latin letter ("Beyoncé" is "beyonce"); every other script's letters
+    stay as they are (full-width forms made plain)."""
+    out: list[str] = []
+    for ch in unicodedata.normalize("NFKD", text or ""):
+        if unicodedata.combining(ch) and out and out[-1].isascii():
+            continue
+        out.append(ch)
+    return unicodedata.normalize("NFKC", "".join(out)).casefold()
+
+
 def key(text: str) -> str:
-    """A name reduced to what two spellings of it share."""
-    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    """A name reduced to what two spellings of it share. Letters of any script count: a name
+    with no Latin letters must not come out empty, or every such name would be the same one."""
+    text = fold(text)
     text = re.sub(r"\((feat|ft|with)\.?[^)]*\)|\[[^\]]*\]|\s-\s.*(remaster|version|edit|mix).*$", "", text)
     text = re.sub(r"\([^)]*(remaster|version|edit|mix|mono|stereo|deluxe|live)[^)]*\)", "", text)
     text = re.sub(r"\b(feat|ft)\.?\s.*$", "", text)
-    return re.sub(r"[^a-z0-9]+", "", text)
+    return re.sub(r"[\W_]+", "", text)
 
 
 class Library:
@@ -286,10 +407,14 @@ class Library:
                     "albumID": album_id or None, "artistID": album_artist_id or artist_id or None,
                     "coverArt": f"al-{album_id}" if album_id else None, "duration": int(duration or 0),
                     "genre": genres[0] if genres else None}
+            if not key(title):
+                continue                                    # nothing to match it by
             self.songs.setdefault(key(artist) + "|" + key(title), song)
             self.titles.setdefault(key(title), []).append(song)
 
     def find(self, artist: str, title: str) -> dict | None:
+        if not key(title):
+            return None
         found = self.songs.get(key(artist) + "|" + key(title))
         if found:
             return found
@@ -304,7 +429,16 @@ def events(source: str, plays: list[dict], library: Library | None) -> tuple[lis
     """The plays as taste events, with how many were found in the library."""
     out, matched = [], 0
     for play in plays:
-        song = library.find(play["artist"], play["title"]) if library else None
+        if play.get("video"):
+            song = None
+            for artist, title in (video_readings(play["artist"], play["title"]) if library else []):
+                song = library.find(artist, title)
+                if song:
+                    break
+            if not song:
+                continue                                    # a video, not a song the library has
+        else:
+            song = library.find(play["artist"], play["title"]) if library else None
         if song:
             matched += 1
         seconds = play["seconds"] or (song["duration"] if song and song["duration"] else TYPICAL_SECONDS)
