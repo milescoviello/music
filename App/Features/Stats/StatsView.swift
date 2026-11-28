@@ -85,9 +85,11 @@ struct StatsView: View {
             let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"]
             if show == "stats" {
                 try? await Task.sleep(for: .seconds(15))
-                for section in ["numbers", "standing", "shape", "genres", "library", "data"] {
+                // In Numbers as the bottom of the screen above Top Listener: scrolled to directly, it stayed put
+                for (section, anchor) in [("standing", UnitPoint.bottom), ("standing", .top), ("shape", .top), ("genres", .top),
+                                          ("library", .top), ("data", .top)] {
                     try? await Task.sleep(for: .seconds(5))
-                    withAnimation { proxy.scrollTo(section, anchor: .top) }
+                    withAnimation { proxy.scrollTo(section, anchor: anchor) }
                 }
             }
             guard show == "wrapped" else { return }
@@ -173,7 +175,8 @@ struct StatsView: View {
     private var numbersSection: some View {
         if let numbers = numbers?.value, numbers.plays > 0 {
             Section {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                // As many columns as fit: two on the phone folded, more on the Duo unfolded.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .topLeading)],
                           alignment: .leading, spacing: 14) {
                     tile(percent(numbers.listenedShare), "of days had music",
                          "\(numbers.daysListened.formatted()) of \(numbers.days.formatted())")
