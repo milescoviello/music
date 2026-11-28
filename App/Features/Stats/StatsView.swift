@@ -60,7 +60,7 @@ struct StatsView: View {
                     )
                 }
                 listeningSection
-                numbersSection.id("numbers")
+                numbersSection
                 standingSection.id("standing")
                 shapeSection.id("shape")
                 ChartsSections()
@@ -199,6 +199,7 @@ struct StatsView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                .id("numbers")
             } header: {
                 Text("In Numbers")
             }
@@ -475,6 +476,7 @@ struct StatsView: View {
 
     @ViewBuilder
     private var librarySection: some View {
+        if scan?.count != nil || starred != nil || scan?.lastScanAt != nil {
         Section {
             if let count = scan?.count {
                 LabeledContent("Tracks", value: "\(count)")
@@ -491,6 +493,7 @@ struct StatsView: View {
             }
         } header: {
             Text("Library")
+        }
         }
     }
 
