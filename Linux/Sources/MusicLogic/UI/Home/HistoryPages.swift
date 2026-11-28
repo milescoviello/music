@@ -217,28 +217,38 @@ enum StatsPage {
                 }
                 local.append(group)
             }
+            let numbers = ListeningNumbers.of(history.plays)
+            if numbers.plays > 0 {
+                let group = PreferencesGroup("In Numbers")
+                func row(_ title: String, _ value: String, _ detail: String? = nil) {
+                    let line = ActionRow(title, subtitle: detail)
+                    line.suffix(Label(value, "accent"))
+                    group.add(line)
+                }
+                func percent(_ share: Double) -> String {
+                    share > 0 && share < 0.01 ? "<1%" : "\(Int((share * 100).rounded()))%"
+                }
+                row("Days with music", percent(numbers.listenedShare), "\(numbers.daysListened) of \(numbers.days)")
+                row("A day on average", "\(numbers.minutesPerDay) min")
+                row("Longest streak", "\(numbers.longestStreak) days")
+                if let day = numbers.biggestDay {
+                    row("Your biggest day", "\(day.seconds / 3_600) h \(day.seconds % 3_600 / 60) min",
+                        day.date.formatted(.dateTime.month(.abbreviated).day().year()))
+                }
+                if let weekday = numbers.favouriteWeekday {
+                    row("Your day of the week", Calendar.current.weekdaySymbols[weekday - 1], "\(percent(numbers.weekdayShare)) of plays")
+                }
+                row("After 10 PM", percent(numbers.nightShare))
+                row("Different songs", "\(numbers.songs)", "\(numbers.artists) artists, \(numbers.albums) albums")
+                if let top = numbers.topArtist { row("Your top artist", percent(numbers.topArtistShare), top) }
+                row("From your top 10 artists", percent(numbers.topTenShare))
+                row("On repeat", percent(numbers.repeatShare), "songs played 10 or more times")
+                local.append(group)
+            }
             if !history.plays.isEmpty {
-                let count = history.plays.count
-                local.append(PreferencesGroup(description: "\(count) plays in your history. Clearing empties this computer's copy; the server's play counts and its play log stay as they are.") {
+                local.append(PreferencesGroup(description: "Every play, one row each.") {
                     ButtonRow("Export History…", icon: "document-save-symbolic") {
                         FilePicker.save(Data(csv(history.plays).utf8), suggestedName: "listening-history.csv", title: "Export Listening History")
-                    }
-                    ButtonRow("Clear Listening History", icon: "user-trash-symbolic", destructive: true) {
-                        Dialogs.alert(
-                            "Delete this computer's copy of \(count) plays?",
-                            body: "Every play the server logged comes back from its play log. Only plays the server never got are lost.",
-                            responses: [("cancel", "Cancel", ADW_RESPONSE_DEFAULT), ("delete", "Delete", ADW_RESPONSE_DESTRUCTIVE)]
-                        ) {
-                            guard $0 == "delete" else { return }
-                            history.clear()
-                            app.taste.readServerLogAgain()
-                            fill()
-                            let shown = local.liveness
-                            Task { @MainActor in
-                                await app.taste.sync()
-                                if shown.isAlive { fill() }
-                            }
-                        }
                     }
                 })
             }
