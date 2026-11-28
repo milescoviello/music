@@ -23,7 +23,16 @@ final class TasteSync {
         static let known = "taste.knownIDs"
         /// How far into the music server's own play log this install has read.
         static let serverRow = "taste.serverLogRow"
+        /// The last `readAgainVersion` this install read both logs again from the start for.
+        static let readAgain = "taste.readAgainVersion"
     }
+
+    /// Raised when every install should read the other devices' plays and the server's log
+    /// again from the start, once. 1: the copy here held at most 20,000 plays until 11-27, and
+    /// a build from before then that took in an imported history dropped its oldest plays to
+    /// fit. Both cursors were past them by then, so nothing brought them back, not even the
+    /// build with room for them. `merge` keeps every play once, so reading again only fills gaps.
+    private static let readAgainVersion = 1
 
     /// This install's own name on the server.
     let device: String
@@ -90,7 +99,9 @@ final class TasteSync {
         }
 
         // In: the other devices', a page at a time.
-        var seq = defaults.integer(forKey: Key.seq)
+        let readsAgain = defaults.integer(forKey: Key.readAgain) < Self.readAgainVersion
+        if readsAgain { readServerLogAgain() }
+        var seq = readsAgain ? 0 : defaults.integer(forKey: Key.seq)
         var newPlays: [ListeningHistory.Play] = []
         var newSkips: [SkipMemory.Skip] = []
         do {
@@ -116,6 +127,11 @@ final class TasteSync {
         let fromServer = await takeInServerLog(client, user: appState.credentials?.username ?? "", into: appState.history)
         await checkAgainstServer(client, user: appState.credentials?.username ?? "", history: appState.history)
         defaults.set(seq, forKey: Key.seq)
+        // Set with the cursor, not before: a launch that ends first reads again next time.
+        if readsAgain {
+            defaults.set(Self.readAgainVersion, forKey: Key.readAgain)
+            await Diagnostics.shared.record("taste", "read every device's plays and the server's log again from the start")
+        }
         // Only as far back as the next send can look: a day before this one, and a day of
         // slack for a clock that moved.
         let horizon = started.addingTimeInterval(-2 * 86_400).timeIntervalSince1970
