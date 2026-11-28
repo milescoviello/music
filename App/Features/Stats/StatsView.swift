@@ -31,6 +31,7 @@ struct StatsView: View {
     @State private var importReport: String?
 
     var body: some View {
+        ScrollViewReader { proxy in
         List {
             Group {
                 Section {
@@ -59,15 +60,15 @@ struct StatsView: View {
                     )
                 }
                 listeningSection
-                numbersSection
-                standingSection
-                shapeSection
+                numbersSection.id("numbers")
+                standingSection.id("standing")
+                shapeSection.id("shape")
                 ChartsSections()
-                genreSection
+                genreSection.id("genres")
                 nowPlayingSection
-                librarySection
+                librarySection.id("library")
                 StorageSection()
-                dataSection
+                dataSection.id("data")
             }
             .glassRow()
         }
@@ -78,14 +79,24 @@ struct StatsView: View {
         .task { await load() }
         .task(id: numbersKey) { await work(numbersKey) }
         #if targetEnvironment(simulator)
-        // The Duo look check (MainTabView.openFromLaunchEnvironment): Wrapped on its own.
+        // The Duo look check (MainTabView.openFromLaunchEnvironment): Wrapped on its own, or with
+        // MUSIC_SHOW=stats a tour down the screen, a section every 5 s, for the pictures.
         .task {
-            guard ProcessInfo.processInfo.environment["MUSIC_SHOW"] == "wrapped" else { return }
+            let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"]
+            if show == "stats" {
+                try? await Task.sleep(for: .seconds(15))
+                for section in ["numbers", "standing", "shape", "genres", "library", "data"] {
+                    try? await Task.sleep(for: .seconds(5))
+                    withAnimation { proxy.scrollTo(section, anchor: .top) }
+                }
+            }
+            guard show == "wrapped" else { return }
             // Long enough for the first sync to bring the stand-in's plays in, and for a picture of Stats.
             try? await Task.sleep(for: .seconds(20))
             isShowingRecap = true
         }
         #endif
+        }
     }
 
     // MARK: - Listening

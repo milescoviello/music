@@ -108,7 +108,18 @@ jobs:
                           return self.reply({"error": "no such endpoint"}, 404)
                       def do_POST(self):
                           note("sonic POST", self.path)
-                          self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                          raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                          if self.path.split("?")[0] == "/v1/standing":
+                              # made-up ListenBrainz standings: one exact, the rest estimated
+                              asked = (json.loads(raw or b"{}").get("artists") or [])
+                              items = []
+                              for i, a in enumerate(asked):
+                                  average = 120.0 - 12 * i
+                                  items.append({"name": a["name"], "plays": a["plays"], "listeners": 41000 // (i + 1) + 977,
+                                                "averagePlays": average, "times": round(a["plays"] / average, 1),
+                                                "topPercent": [0.04, 0.6, 1.7, 4.2, 12.0, 38.0][i % 6], "exact": i == 0,
+                                                "rank": 9 if i == 0 else None})
+                              return self.reply({"items": items, "source": "ListenBrainz"})
                           return self.reply({"added": 0, "seq": len(EVENTS)})
                       def log_message(self, *args):
                           pass
@@ -148,6 +159,13 @@ jobs:
                   # Stats after 3 s, its Wrapped story 20 s later, then a picture every 4 s as the pages move on.
                   xcrun simctl terminate "$UDID" com.milescoviello.music || true
                   "$HINGE" open
+                  sleep 3
+                  # Stats on its own first: it scrolls itself a section every 5 s (StatsView, simulator only).
+                  SIMCTL_CHILD_MUSIC_SHOW=stats SIMCTL_CHILD_MUSIC_SONIC=http://127.0.0.1:8650 SIMCTL_CHILD_MUSIC_SERVER=http://127.0.0.1:4533 SIMCTL_CHILD_MUSIC_USER=look \
+                    SIMCTL_CHILD_MUSIC_PASSWORD=look xcrun simctl launch "$UDID" com.milescoviello.music
+                  sleep 17
+                  for n in 0 1 2 3 4 5 6; do "$HINGE" screenshot "$RUNNER_TEMP/shots/6-stats-$n.png"; sleep 5; done
+                  xcrun simctl terminate "$UDID" com.milescoviello.music || true
                   sleep 3
                   date +"%H:%M:%S launching for Stats and Wrapped" >> "$RUNNER_TEMP/standin.log"
                   SIMCTL_CHILD_MUSIC_SHOW=wrapped SIMCTL_CHILD_MUSIC_SONIC=http://127.0.0.1:8650 SIMCTL_CHILD_MUSIC_SERVER=http://127.0.0.1:4533 SIMCTL_CHILD_MUSIC_USER=look \
