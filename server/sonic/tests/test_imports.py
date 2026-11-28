@@ -68,7 +68,7 @@ class Imports(unittest.TestCase):
     def test_youtube_keeps_music_only_and_matches_the_library(self):
         source, plays, counts = imports.read(json.dumps(YOUTUBE).encode(), "watch-history.json")
         self.assertEqual(source, "youtube")
-        self.assertEqual(counts, {"read": 5, "notMusic": 1})
+        self.assertEqual(counts, {"read": 5, "notMusic": 1, "tooShort": 0})
         events, matched = imports.events(source, plays, library())
         self.assertEqual(matched, 2)                    # the bike video is not a song: gone
         self.assertEqual([(e["songID"], e["duration"]) for e in events], [("s1", 201), ("s2", 180), ("", imports.TYPICAL_SECONDS)])
@@ -79,7 +79,7 @@ class Imports(unittest.TestCase):
     def test_youtube_html_keeps_music_and_the_music_videos_the_library_has(self):
         source, plays, counts = imports.read(YOUTUBE_HTML.encode(), "Takeout/YouTube and YouTube Music/history/watch-history.html")
         self.assertEqual(source, "youtube")
-        self.assertEqual(counts, {"read": 5, "notMusic": 1})          # the advert
+        self.assertEqual(counts, {"read": 5, "notMusic": 1, "tooShort": 0})  # the advert
         self.assertEqual(plays[0]["title"], "Low Tide")              # "Watched&nbsp;" comes off like "Watched "
         self.assertEqual(plays[0]["at"], 1709324100.0)               # 3:15 PM EST = 20:15 UTC
         self.assertEqual(plays[1]["at"], 1709384400.0)               # the narrow no-break space before AM
@@ -94,6 +94,34 @@ class Imports(unittest.TestCase):
         self.assertEqual(imports.key("Beyonc\u00e9 Caf\u00e9"), imports.key("beyonce cafe"))
         db = library()
         self.assertIsNone(db.find("\u0394\u03ad\u03bb\u03c4\u03b1", "\u03a9\u03bc\u03ad\u03b3\u03b1"))
+
+    def test_youtube_plays_run_until_the_next_entry_and_skips_are_passed_over(self):
+        def entry(title, channel, at):
+            return {"header": "YouTube Music", "title": f"Watched {title}", "subtitles": [{"name": channel}], "time": at}
+        history = [                                     # newest first, as Takeout writes it
+            entry("Unknown Song", "Somebody - Topic", "2024-03-01T20:20:00Z"),
+            entry("Paper Moons", "Juniper Vale - Topic", "2024-03-01T20:18:30Z"),
+            entry("Low Tide", "The Lanterns - Topic", "2024-03-01T20:18:20Z"),
+            entry("Low Tide", "The Lanterns - Topic", "2024-03-01T20:10:00Z"),
+            entry("Paper Moons", "Juniper Vale - Topic", "2024-03-01T20:10:00Z"),  # same second, began first
+        ]
+        source, plays, counts = imports.read(json.dumps(history).encode(), "watch-history.json")
+        self.assertEqual(counts["tooShort"], 2)          # Low Tide after 10 s, Paper Moons at once
+        events, _ = imports.events(source, plays, library())
+        self.assertEqual([(e["title"], e["duration"]) for e in events],
+                         [("Unknown Song", imports.TYPICAL_SECONDS), ("Paper Moons (Remastered)", 90), ("Low Tide", 201)])
+
+    def test_a_video_played_in_youtube_music_is_read_like_a_music_video(self):
+        history = [{"header": "YouTube Music", "title": "Watched Juniper Vale - Paper Moons (Official Video)",
+                    "subtitles": [{"name": "JuniperValeVEVO"}], "time": "2024-03-01T20:00:00Z"}]
+        source, plays, _ = imports.read(json.dumps(history).encode(), "watch-history.json")
+        events, matched = imports.events(source, plays, library())
+        self.assertEqual((matched, events[0]["songID"]), (1, "s2"))
+
+    def test_a_remaster_in_brackets_is_the_same_song(self):
+        self.assertEqual(imports.key("Paper Moons (2012 - Remaster)"), imports.key("Paper Moons"))
+        self.assertEqual(imports.key("Paper Moons - 2012 Remaster"), imports.key("Paper Moons"))
+        self.assertEqual(imports.key("Low Tide (2021 remaster)"), imports.key("Low Tide"))
 
     def test_takeout_times(self):
         self.assertEqual(imports.takeout_time("Aug 1, 2026, 8:23:17 PM EDT"), 1785630197.0)
