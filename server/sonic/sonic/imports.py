@@ -15,8 +15,10 @@ Two exports are understood, as the zip they arrive in or as the file inside it:
 
 Each play is matched to the library by artist and title where it can be, which gives it the
 song's id, album, artwork, genre and length. One that is not in the library is kept too,
-under its own name: it was still listening. A YouTube play has no length of its own, so it
-takes the library song's, or failing that a typical song's. Apple's says how long it ran.
+under its own name: it was still listening. A YouTube play has no length of its own: it ran
+until the next thing in the history began, so one followed within 30 s was skipped and is
+passed over, and the rest take the library song's length (or a typical song's), cut short
+where the next began sooner. Apple's and Spotify's say how long they ran.
 
 The plays go into the taste log under a device of their own ("import-youtube",
 "import-apple"), so every app takes them in as it takes the other devices' plays. Each play's
@@ -100,7 +102,7 @@ def read(blob: bytes, name: str = "") -> tuple[str, list[dict], dict]:
                 counts[key] += seen[key]
         return "spotify", plays, counts
     if youtube:
-        plays, counts = [], {"read": 0, "notMusic": 0}
+        plays, counts = [], {"read": 0, "notMusic": 0, "tooShort": 0}
         for data in youtube:
             text = data.decode("utf-8-sig", errors="replace")
             got, seen = youtube_plays(youtube_html(text) if text.lstrip()[:1] == "<" else json.loads(text))
@@ -129,10 +131,11 @@ def read(blob: bytes, name: str = "") -> tuple[str, list[dict], dict]:
 # ── YouTube ─────────────────────────────────────────────────────────────────────────────
 
 def youtube_plays(entries) -> tuple[list[dict], dict]:
-    plays, seen = [], {"read": 0, "notMusic": 0}
+    plays, seen = [], {"read": 0, "notMusic": 0, "tooShort": 0}
     if not isinstance(entries, list):
         raise Unreadable("watch-history.json is not a list")
-    for entry in entries:
+    lengths = listen_lengths(entries)
+    for index, entry in enumerate(entries):
         if not isinstance(entry, dict):
             continue
         seen["read"] += 1
@@ -154,13 +157,29 @@ def youtube_plays(entries) -> tuple[list[dict], dict]:
         if not title or title.startswith("http") or at is None:
             seen["notMusic"] += 1
             continue
+        ran = lengths.get(index)
+        if ran is not None and ran < MIN_LISTEN_SECONDS:
+            seen["tooShort"] += 1       # the next began within seconds: skipped
+            continue
         artist = re.sub(r"\s*-\s*Topic$", "", channel)
         artist = re.sub(r"VEVO$", "", artist).strip()
-        play = {"title": title.strip(), "artist": artist or "Unknown Artist", "album": None, "at": at, "seconds": None}
+        play = {"title": title.strip(), "artist": artist or "Unknown Artist", "album": None, "at": at, "seconds": None,
+                "upTo": ran}
         if not is_music:
             play["video"] = True        # kept only if it is a song the library has (`events`)
+        elif not channel.endswith(" - Topic"):
+            play["musicVideo"] = True   # a video played in YouTube Music: its title may be "Artist - Title (...)"
         plays.append(play)
     return plays, seen
+
+
+def listen_lengths(entries: list) -> dict[int, float]:
+    """How long each entry (by its place in the list) can have played: until the next one began.
+    Takeout lists the newest first, so of two in the same second the one further down began
+    first. The last has no next and is not in the answer."""
+    started = sorted((at, -index) for index, entry in enumerate(entries)
+                     if isinstance(entry, dict) and (at := when(entry.get("time"))) is not None)
+    return {-index: following[0] - at for (at, index), following in zip(started, started[1:])}
 
 
 #: What a music video's title carries besides the song: "(Official Video)", "[Lyrics]", "【MV】".
@@ -385,8 +404,10 @@ def key(text: str) -> str:
     """A name reduced to what two spellings of it share. Letters of any script count: a name
     with no Latin letters must not come out empty, or every such name would be the same one."""
     text = fold(text)
-    text = re.sub(r"\((feat|ft|with)\.?[^)]*\)|\[[^\]]*\]|\s-\s.*(remaster|version|edit|mix).*$", "", text)
+    text = re.sub(r"\((feat|ft|with)\.?[^)]*\)|\[[^\]]*\]", "", text)
     text = re.sub(r"\([^)]*(remaster|version|edit|mix|mono|stereo|deluxe|live)[^)]*\)", "", text)
+    # only then a " - 2012 Remaster" tail: first, it would take "(2012 - Remaster)" apart
+    text = re.sub(r"\s-\s.*(remaster|version|edit|mix).*$", "", text)
     text = re.sub(r"\b(feat|ft)\.?\s.*$", "", text)
     return re.sub(r"[\W_]+", "", text)
 
@@ -425,23 +446,32 @@ class Library:
         return near[0] if len(near) == 1 else None
 
 
+def from_video(library: Library | None, play: dict) -> dict | None:
+    """The library song a music video is, read every way its title could be."""
+    for artist, title in (video_readings(play["artist"], play["title"]) if library else []):
+        song = library.find(artist, title)
+        if song:
+            return song
+    return None
+
+
 def events(source: str, plays: list[dict], library: Library | None) -> tuple[list[dict], int]:
     """The plays as taste events, with how many were found in the library."""
     out, matched = [], 0
     for play in plays:
         if play.get("video"):
-            song = None
-            for artist, title in (video_readings(play["artist"], play["title"]) if library else []):
-                song = library.find(artist, title)
-                if song:
-                    break
+            song = from_video(library, play)
             if not song:
                 continue                                    # a video, not a song the library has
         else:
             song = library.find(play["artist"], play["title"]) if library else None
+            if not song and play.get("musicVideo"):
+                song = from_video(library, play)
         if song:
             matched += 1
         seconds = play["seconds"] or (song["duration"] if song and song["duration"] else TYPICAL_SECONDS)
+        if play.get("upTo"):
+            seconds = min(seconds, play["upTo"])            # the next began before the song's end
         ident = uuid.uuid5(NAMESPACE, f"{source}|{round(play['at'])}|{play['artist']}|{play['title']}")
         out.append({
             "id": str(ident).upper(), "kind": "play", "at": float(play["at"]),
