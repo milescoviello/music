@@ -315,6 +315,8 @@ def make_handler(service):
                 return self._taste()
             if path == "/v1/history/import":
                 return self._import_history()
+            if path == "/v1/standing":
+                return self._standing()
             if path in ("/v1/lyrics/readings", "/v1/lyrics/translate"):
                 return self._words(path)
             if path == "/v1/lyrics/save":
@@ -390,6 +392,15 @@ def make_handler(service):
             except (ValueError, AttributeError) as error:
                 return self._send(400, {"error": str(error)})
             return self._send(200, result)
+
+        def _standing(self):
+            """`{"artists": [{"name", "plays"}]}`, your top artists: where you stand among each
+            one's ListenBrainz listeners (`standing`)."""
+            try:
+                body = self._body()
+            except ValueError as error:
+                return self._send(400, {"error": str(error)})
+            return self._send(200, {"items": service.standing.answer(body.get("artists")), "source": "ListenBrainz"})
 
         def _import_history(self):
             """A history export as the body, its file name in X-File-Name: see `imports`."""

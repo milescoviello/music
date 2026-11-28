@@ -6,19 +6,23 @@ import UniformTypeIdentifiers
 /// Every figure is all time: there is no window to pick. The play log they come from is
 /// the server's own, every play any player logged back to the first (Plex's era
 /// included), which `TasteSync` brings in through sonic, with what this app and the other
-/// devices recorded. Navidrome's own API adds the per-song counts and last-played dates.
+/// devices recorded.
+///
+/// One list of each thing (his ask, 11-28: some of it read like duplicates). The ranked songs,
+/// albums and artists are Charts' alone; Home has the recently played. No way to clear the
+/// history from here.
 struct StatsView: View {
     @Environment(AppState.self) private var appState
     @Environment(ListeningHistory.self) private var history
 
     @State private var figures = HistoryFigures()
-    @State private var confirmsClearHistory = false
     @State private var scan: ScanStatus?
     @State private var starred: Starred2?
-    @State private var mostPlayed: [Album] = []
     @State private var nowPlaying: [NowPlayingEntry] = []
-    @State private var recentTracks: [NavidromeClient.Song] = []
-    @State private var topTracks: [NavidromeClient.Song] = []
+    /// The log in figures, worked out off the main thread for the log it was made from.
+    @State private var numbers: (key: NumbersKey, value: ListeningNumbers)?
+    /// Where you stand among your top artists' listeners, from ListenBrainz through sonic.
+    @State private var standing: [SonicClient.Standing] = []
     @State private var isShowingRecap = false
     /// The server's own count of its play log: the all-time figures, when it can be had.
     @State private var server: SonicClient.ServerPlaysSummary?
@@ -55,13 +59,15 @@ struct StatsView: View {
                     )
                 }
                 listeningSection
+                numbersSection
+                standingSection
                 shapeSection
                 ChartsSections()
                 genreSection
-                allTimeSection
                 nowPlayingSection
                 librarySection
                 StorageSection()
+                dataSection
             }
             .glassRow()
         }
@@ -70,6 +76,7 @@ struct StatsView: View {
         .playerClearance()
         .refreshable { await load() }
         .task { await load() }
+        .task(id: numbersKey) { await work(numbersKey) }
         #if targetEnvironment(simulator)
         // The Duo look check (MainTabView.openFromLaunchEnvironment): Wrapped on its own.
         .task {
@@ -83,7 +90,6 @@ struct StatsView: View {
 
     // MARK: - Listening
 
-    // Two sections now, so the builder attribute is required.
     @ViewBuilder
     private var listeningSection: some View {
         Section {
@@ -119,8 +125,166 @@ struct StatsView: View {
                 Text("Nothing yet. The server's play log comes in when the app next reaches it.")
             }
         }
+    }
 
+    // MARK: - In numbers
+
+    /// What the numbers were made from: the log, by its length and its two ends, and the day.
+    struct NumbersKey: Equatable, Sendable {
+        var count: Int
+        var first: UUID?
+        var last: UUID?
+        var day: Date
+    }
+
+    private var numbersKey: NumbersKey {
+        let plays = history.plays
+        return NumbersKey(count: plays.count, first: plays.first?.id, last: plays.last?.id,
+                          day: Calendar.current.startOfDay(for: .now))
+    }
+
+    /// The figures off the main thread, then the standing for the top artists they name.
+    private func work(_ key: NumbersKey) async {
+        let plays = history.plays
+        let made = await Task.detached(priority: .userInitiated) { ListeningNumbers.of(plays) }.value
+        guard !Task.isCancelled else { return }
+        numbers = (key, made)
+        let top = current.artists.prefix(6).map { (name: $0.name, plays: $0.count) }
+        guard !top.isEmpty else { return }
+        let client = SonicClient(configuration: appState.sonic.configuration)
+        if let answer = try? await client.standing(Array(top)), !Task.isCancelled {
+            standing = answer.filter { $0.topPercent != nil || $0.times != nil }
+            await Diagnostics.shared.record("stats", "standing for \(top.count) artists: \(standing.count) answered")
+        }
+    }
+
+    @ViewBuilder
+    private var numbersSection: some View {
+        if let numbers = numbers?.value, numbers.plays > 0 {
+            Section {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                          alignment: .leading, spacing: 14) {
+                    tile(percent(numbers.listenedShare), "of days had music",
+                         "\(numbers.daysListened.formatted()) of \(numbers.days.formatted())")
+                    tile("\(numbers.minutesPerDay.formatted()) min", "a day on average", nil)
+                    tile("\(numbers.longestStreak.formatted()) days", "longest streak", nil)
+                    if let day = numbers.biggestDay {
+                        tile(duration(day.seconds), "your biggest day", day.date.formatted(.dateTime.month(.abbreviated).day().year()))
+                    }
+                    if let weekday = numbers.favouriteWeekday {
+                        tile(Calendar.current.weekdaySymbols[weekday - 1], "your day of the week",
+                             "\(percent(numbers.weekdayShare)) of plays")
+                    }
+                    tile(percent(numbers.nightShare), "after 10 PM", "night listening")
+                    tile(numbers.songs.formatted(), "different songs", nil)
+                    tile(numbers.artists.formatted(), "different artists", "\(numbers.albums.formatted()) albums")
+                    if let top = numbers.topArtist {
+                        tile(percent(numbers.topArtistShare), "of plays were", top)
+                    }
+                    tile(percent(numbers.topTenShare), "from your top 10 artists", nil)
+                    tile(percent(numbers.repeatShare), "on repeat", "songs played 10+ times")
+                    if let first = numbers.first, Calendar.current.component(.year, from: first) < Calendar.current.component(.year, from: .now) {
+                        tile(numbers.newArtistsThisYear.formatted(), "new artists this year", nil)
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text("In Numbers")
+            }
+        }
+    }
+
+    private func tile(_ value: String, _ label: String, _ detail: String?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value)
+                .font(.title3.weight(.bold).monospacedDigit())
+                .foregroundStyle(Color.appTint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(label)
+                .font(.caption)
+                .lineLimit(1)
+            if let detail {
+                Text(detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func percent(_ share: Double) -> String {
+        let value = share * 100
+        return value > 0 && value < 1 ? "<1%" : "\(Int(value.rounded()))%"
+    }
+
+    private func duration(_ seconds: Int) -> String {
+        let hours = seconds / 3_600, minutes = seconds % 3_600 / 60
+        return hours > 0 ? "\(hours) h \(minutes) min" : "\(minutes) min"
+    }
+
+    // MARK: - Top listener
+
+    @ViewBuilder
+    private var standingSection: some View {
+        if !standing.isEmpty {
+            Section {
+                ForEach(standing) { row in
+                    HStack(spacing: Metrics.itemSpacing) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.name).lineLimit(1)
+                            Text(standingDetail(row))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        if let top = row.topPercent {
+                            Text("Top \(topPercent(top))")
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(Color.appTint)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                Text("Top Listener")
+            } footer: {
+                Text("Against everyone on ListenBrainz who plays each artist: how many listeners they have and how much they play. "
+                     + "Your place is exact when you outplay one of their top listeners and estimated otherwise.")
+            }
+        }
+    }
+
+    private func standingDetail(_ row: SonicClient.Standing) -> String {
+        var parts = ["\(row.plays.formatted()) plays"]
+        if let times = row.times {
+            parts.append(times >= 1.05 ? "\(times.formatted(.number.precision(.fractionLength(0...1))))x the average listener"
+                                       : "about the average listener")
+        }
+        if let listeners = row.listeners { parts.append("\(listeners.formatted()) listeners") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func topPercent(_ value: Double) -> String {
+        if value < 0.1 { return "0.1%" }
+        if value < 1 { return "\(value.formatted(.number.precision(.fractionLength(1))))%" }
+        if value < 10 { return "\(Int(value.rounded(.up)))%" }
+        return "\(Int(value.rounded()))%"
+    }
+
+    // MARK: - Your data
+
+    @ViewBuilder
+    private var dataSection: some View {
         Section {
+            if !history.plays.isEmpty {
+                ShareLink(item: log.csv) {
+                    Label("Export History", systemImage: "square.and.arrow.up")
+                }
+            }
             Button {
                 isPickingImport = true
             } label: {
@@ -128,44 +292,14 @@ struct StatsView: View {
             }
             .disabled(isImporting)
         } header: {
-            Text("History From Elsewhere")
+            Text("Your Data")
         } footer: {
-            Text(importReport ?? "Spotify: Account, Privacy, download your extended streaming history. Google Takeout: choose YouTube and YouTube Music, with the history as JSON. Apple: privacy.apple.com, request a copy of your data, Apple Media Services. The zip as it downloads is fine, and importing one again adds nothing twice.")
+            Text(importReport ?? "Export is every play, one row each. Import takes Spotify's extended streaming history, a Google Takeout of YouTube and YouTube Music history (from the channel you listened on), or Apple's data export (Apple Media Services). The zip as it downloads is fine, and importing one again adds nothing twice.")
         }
-        .fileImporter(isPresented: $isPickingImport, allowedContentTypes: [.zip, .json, .commaSeparatedText, .data],
+        .fileImporter(isPresented: $isPickingImport, allowedContentTypes: [.zip, .json, .html, .commaSeparatedText, .data],
                       allowsMultipleSelection: true) { result in
             guard case let .success(files) = result, !files.isEmpty else { return }
             Task { await importHistory(files) }
-        }
-
-        if !history.plays.isEmpty {
-            Section {
-                // Export sits beside Clear on purpose: the log lives in Application
-                // Support and is excluded from backups, so without a way out, clearing it
-                // is unrecoverable. Offering both makes the destructive one safe to offer.
-                ShareLink(item: log.csv) {
-                    Label("Export History", systemImage: "square.and.arrow.up")
-                }
-
-                Button("Clear Listening History", systemImage: "trash", role: .destructive) {
-                    confirmsClearHistory = true
-                }
-            } footer: {
-                Text("\(history.plays.count) plays in your history. Clearing empties this phone's copy; the server's play counts and its play log stay as they are.")
-            }
-            .confirmationDialog(
-                "Delete this phone's copy of \(history.plays.count) plays?",
-                isPresented: $confirmsClearHistory,
-                titleVisibility: .visible
-            ) {
-                Button("Delete", role: .destructive) {
-                    history.clear()
-                    appState.taste.readServerLogAgain()
-                    Task { await appState.taste.sync() }
-                }
-            } message: {
-                Text("Every play the server logged comes back from its play log. Only plays the server never got are lost.")
-            }
         }
     }
 
@@ -292,76 +426,6 @@ struct StatsView: View {
         }
     }
 
-    // MARK: - All time, from the server
-
-    @ViewBuilder
-    private var allTimeSection: some View {
-        if !topTracks.isEmpty {
-            Section {
-                ForEach(Array(topTracks.prefix(10).enumerated()), id: \.element.id) { index, song in
-                    trackRow(song, rank: index + 1, trailing: "\(song.playCount ?? 0)")
-                }
-            } header: {
-                Text("Most Played Tracks")
-            } footer: {
-                // No figure: the exact count cannot be had from any single call, and a
-                // hardcoded one goes stale the moment anything is played.
-                Text("Every device, all time — including the plays imported from Plex.")
-            }
-        }
-
-        if !recentTracks.isEmpty {
-            Section {
-                ForEach(recentTracks.prefix(15)) { song in
-                    trackRow(song, rank: nil, trailing: relative(song.playDate))
-                }
-            } header: {
-                Text("Recently Played")
-            } footer: {
-                Text("Last played, from Navidrome — so a track you played on the desktop shows here too.")
-            }
-        }
-    }
-
-    private func trackRow(
-        _ song: NavidromeClient.Song,
-        rank: Int?,
-        trailing: String
-    ) -> some View {
-        HStack(spacing: Metrics.itemSpacing) {
-            if let rank {
-                Text("\(rank)")
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 20, alignment: .trailing)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(song.title).lineLimit(1)
-                if let artist = song.artist {
-                    Text(artist)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            Text(trailing)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func relative(_ date: Date?) -> String {
-        guard let date else { return "" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: date, relativeTo: .now)
-    }
-
     // MARK: - Elsewhere
 
     @ViewBuilder
@@ -416,59 +480,19 @@ struct StatsView: View {
             }
         } header: {
             Text("Library")
-        } footer: {
-            Text("From the server, so this counts every play however you made it.")
-        }
-
-        if !mostPlayed.isEmpty {
-            Section {
-                ForEach(mostPlayed.prefix(10)) { album in
-                    NavigationLink(value: Destination.album(AlbumRef(album))) {
-                        HStack(spacing: Metrics.itemSpacing) {
-                            ArtworkImage(
-                                id: album.coverArt,
-                                size: .thumb,
-                                cornerRadius: Metrics.radiusThumb
-                            )
-                            .frame(width: Metrics.thumbSmall, height: Metrics.thumbSmall)
-
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(album.name).lineLimit(1)
-                                if let artist = album.artist {
-                                    Text(artist)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                    }
-                }
-            } header: {
-                Text("Most Played, All Time")
-            } footer: {
-                Text("Includes the plays imported from Plex.")
-            }
         }
     }
 
     private func load() async {
         async let status = try? appState.client.scanStatus()
         async let stars = try? appState.client.starred()
-        // Each once, with all its copies' plays: the two library folders hold most twice.
-        async let frequent = try? appState.client.mostPlayedAlbums(size: 10)
         async let playing = try? appState.client.nowPlaying()
-        async let recent = try? appState.native.recentlyPlayed(limit: 25)
-        async let top = try? appState.native.mostPlayedRecordings(limit: 25)
         async let counted = try? SonicClient(configuration: appState.sonic.configuration)
             .serverPlaysSummary(user: appState.credentials?.username ?? "")
 
         scan = await status
         starred = await stars
-        mostPlayed = await frequent ?? []
         nowPlaying = await playing ?? []
-        recentTracks = await recent ?? []
-        topTracks = await top ?? []
         if let counted = await counted { server = counted }
         let here = history.plays
         await Diagnostics.shared.record(

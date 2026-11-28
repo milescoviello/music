@@ -236,6 +236,36 @@ struct SonicClient: Sendable {
         var last: Double?
     }
 
+    /// Where you stand among one artist's ListenBrainz listeners (the service's `standing`).
+    struct Standing: Decodable, Sendable, Identifiable, Equatable {
+        var name: String
+        var plays: Int
+        /// Everyone on ListenBrainz who has played them.
+        var listeners: Int?
+        var averagePlays: Double?
+        /// Your plays over the average listener's.
+        var times: Double?
+        /// The share of their listeners with more plays than you, in percent.
+        var topPercent: Double?
+        /// True when you outplay one of their listed top listeners, so the rank is known; false
+        /// when it is estimated from the spread of everyone's plays.
+        var exact: Bool?
+        var rank: Int?
+        var id: String { name }
+    }
+
+    /// Your top artists, most played first, as `(name, plays)`: each one's standing. Empty from a
+    /// service too old to know, or when ListenBrainz could not be reached.
+    func standing(_ artists: [(name: String, plays: Int)]) async throws -> [Standing] {
+        struct Artist: Encodable { var name: String; var plays: Int }
+        struct Body: Encodable { var artists: [Artist] }
+        struct Answer: Decodable { var items: [Standing] }
+        let (data, status) = try await post("v1/standing", Body(artists: artists.map { Artist(name: $0.name, plays: $0.plays) }),
+                                            timeout: 60)
+        guard (200...299).contains(status) else { return [] }
+        return try JSONDecoder().decode(Answer.self, from: data).items
+    }
+
     #if os(iOS)
     /// Hands a Spotify, YouTube (Google Takeout) or Apple Music (Apple data export) history to the
     /// service, which reads it into the shared play log; every app then takes it in as it takes
