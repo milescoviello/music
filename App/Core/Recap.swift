@@ -80,7 +80,8 @@ struct Recap: Sendable {
             Entry(id: key, name: group[0].artist, detail: nil, coverArt: group.last?.coverArt,
                   albumID: nil, plays: group.count, minutes: minutes(group))
         }
-        let albums = rank({ "\($0.artist.lowercased())|\($0.album.lowercased())" }) { key, group in
+        // A play with no known album names none, so it is no album here either.
+        let albums = rank({ $0.album == Charts.unknownAlbum ? nil : "\($0.artist.lowercased())|\($0.album.lowercased())" }) { key, group in
             Entry(id: key, name: group[0].album, detail: group[0].artist, coverArt: group.last?.coverArt,
                   albumID: group.last?.albumID, plays: group.count, minutes: minutes(group))
         }
