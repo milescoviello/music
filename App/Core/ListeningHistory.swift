@@ -37,7 +37,7 @@ final class ListeningHistory {
         var chartPlay: ChartPlay {
             ChartPlay(
                 songID: songID, title: title, artist: artist, album: album,
-                albumID: albumID, artistID: artistID, coverArt: coverArt, at: at
+                albumID: albumID, artistID: artistID, coverArt: coverArt, at: at, duration: duration
             )
         }
     }
@@ -420,5 +420,24 @@ extension ListeningHistory {
             Recap.Play(songID: $0.songID, title: $0.title, artist: $0.artist, album: $0.album, albumID: $0.albumID,
                        coverArt: $0.coverArt, genre: $0.genre, duration: $0.duration, at: $0.at)
         }, year: year, limit: limit)
+    }
+}
+
+// MARK: - The shape of listening
+
+extension ListeningHistory.Play: ListenedPlay {}
+
+extension ListeningHistory {
+    /// Every year of the log, empty ones included. See `ListeningShape`.
+    func years() -> [ListeningYear] {
+        ListeningShape.years(plays)
+    }
+
+    func playsByWeekday(in window: Window) -> [Int] {
+        ListeningShape.byWeekday(plays(in: window))
+    }
+
+    func secondsByDay() -> [Date: Int] {
+        ListeningShape.secondsByDay(plays)
     }
 }

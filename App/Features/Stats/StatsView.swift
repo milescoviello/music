@@ -23,6 +23,8 @@ struct StatsView: View {
     @State private var numbers: (key: NumbersKey, value: ListeningNumbers)?
     /// Where you stand among your top artists' listeners, from ListenBrainz through sonic.
     @State private var standing: [SonicClient.Standing] = []
+    /// The songs skipped most, worked out off the main thread for the skips and plays it was made from.
+    @State private var skipped: [SkipStats.Song] = []
     @State private var isShowingRecap = false
     /// The server's own count of its play log: the all-time figures, when it can be had.
     @State private var server: SonicClient.ServerPlaysSummary?
@@ -63,8 +65,11 @@ struct StatsView: View {
                 numbersSection
                 standingSection.id("standing")
                 shapeSection.id("shape")
+                calendarSection
+                yearsSection
                 ChartsSections()
                 genreSection.id("genres")
+                skippedSection
                 nowPlayingSection
                 librarySection.id("library")
                 StorageSection()
@@ -78,6 +83,7 @@ struct StatsView: View {
         .refreshable { await load() }
         .task { await load() }
         .task(id: numbersKey) { await work(numbersKey) }
+        .task(id: skipKey) { await rankSkips(skipKey) }
         #if targetEnvironment(simulator)
         // The Duo look check (MainTabView.openFromLaunchEnvironment): Wrapped on its own, or with
         // MUSIC_SHOW=stats a tour down the screen, a section every 5 s, for the pictures.
@@ -169,6 +175,24 @@ struct StatsView: View {
             standing = answer.filter { $0.topPercent != nil || $0.times != nil }
             await Diagnostics.shared.record("stats", "standing for \(top.count) artists: \(standing.count) answered")
         }
+    }
+
+    /// What the skip ranking depends on: how many skips and how many plays there are now.
+    struct SkipKey: Equatable, Sendable {
+        var skips: Int
+        var plays: Int
+    }
+
+    private var skipKey: SkipKey {
+        SkipKey(skips: appState.skips.skips.count, plays: history.plays.count)
+    }
+
+    private func rankSkips(_ key: SkipKey) async {
+        let skips = appState.skips.skips
+        let plays = history.plays
+        let made = await Task.detached(priority: .userInitiated) { SkipStats.mostSkipped(skips, plays: plays) }.value
+        guard !Task.isCancelled else { return }
+        skipped = made
     }
 
     @ViewBuilder
@@ -394,9 +418,113 @@ struct StatsView: View {
                 .frame(height: 90)
                 .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
 
+            WeekdayChart(values: current.byWeekday)
+                .frame(height: 70)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+
             MonthChart(months: log.byMonth)
                 .frame(height: 70)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
+        }
+    }
+
+    // MARK: - Every day
+
+    /// The whole log as a calendar: a row a year, a square a day, shaded by how long it was
+    /// listened to. A year with nothing in it is a row of empty squares, so a gap shows.
+    @ViewBuilder
+    private var calendarSection: some View {
+        if !log.calendars.isEmpty {
+            Section {
+                ForEach(log.calendars, id: \.year) { year in
+                    YearGrid(year: year)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                }
+            } header: {
+                Text("Every Day")
+            } footer: {
+                Text("Each square is a day, darker the longer you listened: half an hour, an hour, two hours. The newest weeks are at the right.")
+            }
+        }
+    }
+
+    // MARK: - By year
+
+    /// Each year of the log: how many plays and how long, and the artist that led it.
+    @ViewBuilder
+    private var yearsSection: some View {
+        if log.years.contains(where: { $0.plays > 0 }) {
+            Section {
+                ForEach(log.years) { year in
+                    HStack(spacing: Metrics.itemSpacing) {
+                        Text(String(year.year))
+                            .font(.headline.monospacedDigit())
+                            .frame(width: 52, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 1) {
+                            if year.plays == 0 {
+                                Text("Nothing played").foregroundStyle(.secondary)
+                            } else {
+                                Text("\(playCount(year.plays)) · \(Charts.listened(year.seconds))")
+                                if let artist = year.topArtist {
+                                    Text("Most played: \(artist)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                Text("By Year")
+            }
+        }
+    }
+
+    private func playCount(_ count: Int) -> String {
+        count == 1 ? "1 play" : "\(count.formatted()) plays"
+    }
+
+    // MARK: - Most skipped
+
+    @ViewBuilder
+    private var skippedSection: some View {
+        if !skipped.isEmpty {
+            Section {
+                ForEach(Array(skipped.enumerated()), id: \.element.id) { index, song in
+                    HStack(spacing: Metrics.itemSpacing) {
+                        Text("\(index + 1)")
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                            .frame(width: 20, alignment: .trailing)
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(song.title).lineLimit(1)
+                            Text(song.artist)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text("\(song.skips) skipped")
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(Color.appTint)
+                            Text("\(song.plays) plays")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                Text("Most Skipped")
+            } footer: {
+                Text("Skipped by hand early in a song, from every device that shares the log. A song's plays are counted beside its skips.")
+            }
         }
     }
 
@@ -532,12 +660,16 @@ private final class HistoryFigures {
         let streak: Int
         let byMonth: [(date: Date, count: Int)]
         let csv: String
+        /// Every year of the log, empty ones included, and each year's grid of days.
+        let years: [ListeningYear]
+        let calendars: [ListeningCalendar.Year]
     }
 
     struct Windowed {
         let count: Int
         let seconds: Int
         let byHour: [Int]
+        let byWeekday: [Int]
         let artists: [ListeningHistory.Ranked]
         let albums: [ListeningHistory.Ranked]
         let songs: [ListeningHistory.Ranked]
@@ -560,7 +692,12 @@ private final class HistoryFigures {
     func log(of history: ListeningHistory) -> Log {
         refresh(history)
         if let madeLog { return madeLog }
-        let made = Log(streak: history.streak, byMonth: history.playsByMonth(), csv: Self.csv(history.plays))
+        let years = history.years()
+        let seconds = history.secondsByDay()
+        let made = Log(
+            streak: history.streak, byMonth: history.playsByMonth(), csv: Self.csv(history.plays),
+            years: years, calendars: years.compactMap { ListeningCalendar.year($0.year, seconds: seconds) }
+        )
         madeLog = made
         return made
     }
@@ -572,6 +709,7 @@ private final class HistoryFigures {
             count: history.plays(in: window).count,
             seconds: history.totalSeconds(in: window),
             byHour: history.playsByHour(in: window),
+            byWeekday: history.playsByWeekday(in: window),
             artists: history.topArtists(in: window),
             albums: history.topAlbums(in: window),
             songs: history.topSongs(in: window),
@@ -627,6 +765,70 @@ private struct StorageSection: View {
             LabeledContent("Audio", value: downloads.catalog.totalBytes.asFileSize)
             LabeledContent("Artwork", value: ArtworkStore.diskUsage().asFileSize)
         }
+    }
+}
+
+/// Plays by day of the week, Sunday first, with the day's first letter under each bar.
+private struct WeekdayChart: View {
+    let values: [Int]
+
+    var body: some View {
+        let peak = max(values.max() ?? 1, 1)
+        let calendar = Calendar.current
+
+        HStack(alignment: .bottom, spacing: 8) {
+            ForEach(Array(values.enumerated()), id: \.offset) { day, value in
+                VStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(value == 0 ? Color.secondary.opacity(0.15) : Color.appTint)
+                        .frame(height: max(2, CGFloat(value) / CGFloat(peak) * 50))
+                    Text(calendar.veryShortWeekdaySymbols[day])
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(calendar.weekdaySymbols[day]): \(value) plays")
+            }
+        }
+    }
+}
+
+/// One year of the calendar: a square a day, a column a week, shaded by the time listened.
+/// It opens on its newest weeks, at the right.
+private struct YearGrid: View {
+    let year: ListeningCalendar.Year
+
+    private let side: CGFloat = 11
+    private let gap: CGFloat = 2
+
+    var body: some View {
+        let step = side + gap
+        HStack(alignment: .center, spacing: 8) {
+            Text(String(year.year))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 36, alignment: .leading)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                Canvas { context, _ in
+                    for cell in year.cells {
+                        let rect = CGRect(x: CGFloat(cell.column) * step, y: CGFloat(cell.row) * step, width: side, height: side)
+                        context.fill(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(Self.fill(cell.shade)))
+                    }
+                }
+                .frame(width: CGFloat(year.columns) * step, height: 7 * step)
+            }
+            .defaultScrollAnchor(.trailing)
+            .frame(height: 7 * step)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(year.year): \(year.cells.filter { $0.seconds > 0 }.count) days with music")
+    }
+
+    private static func fill(_ shade: Int) -> Color {
+        guard shade > 0 else { return Color.secondary.opacity(0.15) }
+        return Color.appTint.opacity([0.35, 0.6, 0.8, 1][shade - 1])
     }
 }
 

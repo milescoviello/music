@@ -17,6 +17,7 @@ struct ChartsSections: View {
     @AppStorage("charts.span") private var spanRaw = ChartSpan.all.rawValue
     @AppStorage("charts.limit") private var limit = 25
     @AppStorage("charts.hemisphere") private var hemisphereRaw = Hemisphere.north.rawValue
+    @AppStorage("charts.measure") private var measureRaw = ChartMeasure.plays.rawValue
 
     @State private var period: ChartPeriod?
     @State private var kind: Kind = .tracks
@@ -31,6 +32,7 @@ struct ChartsSections: View {
 
     private var span: ChartSpan { ChartSpan(rawValue: spanRaw) ?? .all }
     private var hemisphere: Hemisphere { Hemisphere(rawValue: hemisphereRaw) ?? .north }
+    private var measure: ChartMeasure { ChartMeasure(rawValue: measureRaw) ?? .plays }
     private var shown: ChartPeriod { period ?? ChartPeriod.current(span) }
 
     var body: some View {
@@ -68,6 +70,13 @@ struct ChartsSections: View {
 
             Picker("Chart", selection: $kind) {
                 ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+
+            // Ranked by how often, or by how long: a song played for hours and one played in
+            // thirty-second snatches are not the same kind of favourite.
+            Picker("Ranked by", selection: $measureRaw) {
+                ForEach(ChartMeasure.allCases) { Text($0.title).tag($0.rawValue) }
             }
             .pickerStyle(.segmented)
 
@@ -116,6 +125,7 @@ struct ChartsSections: View {
         let kind: Kind
         let period: ChartPeriod
         let limit: Int
+        let measure: ChartMeasure
         let count: Int
         let first: UUID?
         let last: UUID?
@@ -124,7 +134,7 @@ struct ChartsSections: View {
     private var rankKey: RankKey {
         let plays = history.plays
         return RankKey(
-            kind: kind, period: shown, limit: limit,
+            kind: kind, period: shown, limit: limit, measure: measure,
             count: plays.count, first: plays.first?.id, last: plays.last?.id
         )
     }
@@ -144,9 +154,9 @@ struct ChartsSections: View {
         let rows = await Task.detached(priority: .userInitiated) { () -> [ChartRow] in
             let chart = plays.map { $0.chartPlay }
             switch key.kind {
-            case .tracks: return Charts.topTracks(chart, in: key.period, limit: key.limit)
-            case .albums: return Charts.topAlbums(chart, in: key.period, limit: key.limit)
-            case .artists: return Charts.topArtists(chart, in: key.period, limit: key.limit)
+            case .tracks: return Charts.topTracks(chart, in: key.period, limit: key.limit, by: key.measure)
+            case .albums: return Charts.topAlbums(chart, in: key.period, limit: key.limit, by: key.measure)
+            case .artists: return Charts.topArtists(chart, in: key.period, limit: key.limit, by: key.measure)
             }
         }.value
         guard !Task.isCancelled else { return }
@@ -180,7 +190,8 @@ struct ChartsSections: View {
 
     @ViewBuilder
     private var albumRows: some View {
-        if span == .all && !serverAlbums.isEmpty {
+        // The server's counts are plays only, so minutes are ranked from the play log.
+        if span == .all && measure == .plays && !serverAlbums.isEmpty {
             albumList(serverAlbums.map { album in
                 ChartRow(id: album.id, title: album.name, subtitle: album.artist, plays: album.playCount ?? 0,
                          albumID: album.id, artistID: album.artistId, coverArt: album.coverArt)
@@ -246,7 +257,7 @@ struct ChartsSections: View {
                 }
             }
             Spacer()
-            Text(row.plays == 1 ? "1 play" : "\(row.plays) plays")
+            Text(measure == .minutes ? Charts.listened(row.seconds) : (row.plays == 1 ? "1 play" : "\(row.plays) plays"))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
