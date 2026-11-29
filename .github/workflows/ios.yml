@@ -138,6 +138,18 @@ jobs:
               run: |
                   APP="$RUNNER_TEMP/dst/Applications/Music.app"
                   test -d "$APP" || { echo "no .app produced"; exit 1; }
+                  # The bundles say they were built by Xcode 27.2, as GitHub's builds did: xb27
+                  # stamps the Xcode and SDK builds, but Xcode 26.5 copies DTPlatformVersion from
+                  # its own iOS platform (26.5), so it is set here and the bundles signed again
+                  # (ad hoc, as the build signed them; there are no entitlements to keep). The
+                  # first VM build, stamped 26.5/17F42 throughout, had widget buttons that did
+                  # nothing on iOS 27.1.
+                  for p in "$APP/PlugIns/MusicWidgets.appex/Info.plist" "$APP/Info.plist"; do
+                    plutil -replace DTPlatformVersion -string 27.2 "$p"
+                  done
+                  codesign -f -s - "$APP/PlugIns/MusicWidgets.appex"
+                  codesign -f -s - "$APP"
+                  plutil -p "$APP/Info.plist" | grep -E "DTXcode|DTPlatform|DTSDK"
                   cd "$RUNNER_TEMP"
                   rm -rf Payload Music.ipa
                   mkdir Payload
