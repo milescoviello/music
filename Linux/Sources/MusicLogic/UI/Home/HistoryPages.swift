@@ -198,12 +198,34 @@ enum StatsPage {
                 figures))
 
             let byHour = history.playsByHour(in: window)
+            let byWeekday = history.playsByWeekday(in: window)
             let byMonth = history.playsByMonth()
             local.append(RediscoverPage.section("When You Listen", footer: nil, Box.vertical(spacing: 12) {
                 bars(byHour.map(Double.init), height: 70, labels: ["12a", "12p", "11p"])
+                bars(byWeekday.map(Double.init), height: 50, labels: Calendar.current.veryShortWeekdaySymbols, centered: true)
                 bars(byMonth.map { Double($0.count) }, height: 50,
                      labels: byMonth.first.map { ["By month, since \($0.date.formatted(.dateTime.month(.abbreviated).year()))"] } ?? [])
             }))
+
+            // Every day, and the years: the whole log, a square a day and a row a year.
+            let daySeconds = history.secondsByDay()
+            let years = history.years()
+            let calendars = years.compactMap { ListeningCalendar.year($0.year, seconds: daySeconds) }
+            if !calendars.isEmpty {
+                let grids = calendars.map { yearGrid($0) }
+                local.append(RediscoverPage.section("Every Day", footer: "Each square is a day, darker the longer you listened: half an hour, an hour, two hours. The newest weeks are at the right.",
+                    Box.vertical(spacing: 8) { grids }))
+            }
+            if years.contains(where: { $0.plays > 0 }) {
+                let group = PreferencesGroup("By Year")
+                for year in years {
+                    let row = ActionRow(String(year.year), subtitle: year.topArtist.map { "Most played: \($0)" })
+                    let count = year.plays == 1 ? "1 play" : "\(year.plays) plays"
+                    row.suffix(Label(year.plays == 0 ? "Nothing played" : "\(count) · \(Charts.listened(year.seconds))", "dim"))
+                    group.add(row)
+                }
+                local.append(group)
+            }
             // Charts, below, has the songs, albums and artists; genres only here.
             for (title, entries) in [
                 ("Top Genres", history.topGenres(in: window)),
@@ -213,6 +235,17 @@ enum StatsPage {
                     let row = ActionRow(entry.name, subtitle: entry.subtitle)
                     row.prefix(Label("\(index + 1)", "song-number"))
                     row.suffix(Label("\(entry.count)", "accent"))
+                    group.add(row)
+                }
+                local.append(group)
+            }
+            let skipped = SkipStats.mostSkipped(app.skips.skips, plays: history.plays)
+            if !skipped.isEmpty {
+                let group = PreferencesGroup("Most Skipped", description: "Skipped by hand early in a song, from every device that shares the log. A song's plays are counted beside its skips.")
+                for (index, song) in skipped.enumerated() {
+                    let row = ActionRow(song.title, subtitle: song.artist)
+                    row.prefix(Label("\(index + 1)", "song-number"))
+                    row.suffix(Label("\(song.skips) skipped · \(song.plays) plays", "accent"))
                     group.add(row)
                 }
                 local.append(group)
@@ -333,6 +366,28 @@ enum StatsPage {
         return Page.make("Stats", content: body)
     }
 
+    /// One year of the calendar as a grid, laid out by `ListeningCalendar` as the phone lays
+    /// it out. The grid scrolls sideways when the year is wider than the page.
+    static func yearGrid(_ year: ListeningCalendar.Year) -> Widget {
+        let side = 11.0, step = 13.0
+        let grid = DrawingArea(width: Int32(Double(year.columns) * step), height: Int32(7 * step)) { cairo, _, _ in
+            for cell in year.cells {
+                if cell.shade == 0 {
+                    cairo.color(red: 0.5, green: 0.5, blue: 0.5, alpha: 0.15)
+                } else {
+                    cairo.color(Style.tint, alpha: [0.35, 0.6, 0.8, 1][cell.shade - 1])
+                }
+                cairo.roundedRectangle(Double(cell.column) * step, Double(cell.row) * step, side, side, radius: 2.5)
+                cairo.fill()
+            }
+        }
+        let scroller = ScrolledWindow(grid, horizontal: GTK_POLICY_AUTOMATIC, vertical: GTK_POLICY_NEVER)
+        return Box.horizontal(spacing: 8) {
+            Label(String(year.year), "caption", "dim").widthChars(4).xalign(0).valign(GTK_ALIGN_CENTER)
+            scroller.hexpand()
+        }
+    }
+
     private static func figure(_ value: String, _ label: String) -> Widget {
         Box.vertical(spacing: 2) {
             Label(value, "title-2", "accent", "numeric").xalign(0.5)
@@ -340,8 +395,10 @@ enum StatsPage {
         }
     }
 
-    /// A row of bars, tallest at `height`, with a few labels underneath.
-    static func bars(_ values: [Double], height: Int32, labels: [String]) -> Widget {
+    /// A row of bars, tallest at `height`, with a few labels underneath. `centered` puts each
+    /// label under the middle of its bar's slot, for a bar per day of the week; otherwise the
+    /// labels sit at the ends and spread between.
+    static func bars(_ values: [Double], height: Int32, labels: [String], centered: Bool = false) -> Widget {
         let peak = max(values.max() ?? 1, 1)
         let chart = DrawingArea(height: height) { cairo, width, chartHeight in
             guard !values.isEmpty else { return }
@@ -357,8 +414,12 @@ enum StatsPage {
         let legend = Box.horizontal()
         for (index, label) in labels.enumerated() {
             let text = Label(label, "caption", "dimmer")
-            if index > 0 { legend.append(Spacer()) }
-            legend.append(text)
+            if centered {
+                legend.append(text.hexpand().xalign(0.5))
+            } else {
+                if index > 0 { legend.append(Spacer()) }
+                legend.append(text)
+            }
         }
         return Box.vertical(spacing: 4) {
             chart
@@ -391,6 +452,7 @@ enum ChartsPage {
         var span = ChartSpan(rawValue: defaults.string(forKey: "charts.span") ?? "") ?? .all
         var limit = defaults.object(forKey: "charts.limit") as? Int ?? 25
         var hemisphere = Hemisphere(rawValue: defaults.string(forKey: "charts.hemisphere") ?? "") ?? .north
+        var measure = ChartMeasure(rawValue: defaults.string(forKey: "charts.measure") ?? "") ?? .plays
         var period: ChartPeriod?
         var kind: Kind = .tracks
         var generation = 0
@@ -409,11 +471,13 @@ enum ChartsPage {
             period = nil
         }
         let kinds = Box.horizontal().css("linked").halign(GTK_ALIGN_CENTER)
+        let measures = Box.horizontal().css("linked").halign(GTK_ALIGN_CENTER)
         let list = ListBox()
         let body = Box.vertical(spacing: 18) {
             PreferencesGroup { spanCombo }
             periodRow
             kinds
+            measures
             list
         }
         let alive = body.liveness
@@ -430,18 +494,20 @@ enum ChartsPage {
             let plays = app.history.plays
             Task { @MainActor in
                 var rows: [ChartRow]
-                if span == .all, kind == .albums {
+                // The server's counts are plays only, so minutes are ranked from the play log.
+                if span == .all, kind == .albums, measure == .plays {
                     let albums = (try? await app.client.mostPlayedAlbums(size: limit, scope: app.scope.scope)) ?? []
                     rows = albums.map { ChartRow(id: $0.id, title: $0.name, subtitle: $0.artist, plays: $0.playCount ?? 0, albumID: $0.id, artistID: $0.artistId, coverArt: $0.coverArt) }
                 } else {
                     let currentKind = kind
                     let currentLimit = limit
+                    let currentMeasure = measure
                     rows = await Task.detached(priority: .userInitiated) { () -> [ChartRow] in
                         let chart = plays.map { $0.chartPlay }
                         switch currentKind {
-                        case .tracks: return Charts.topTracks(chart, in: current, limit: currentLimit)
-                        case .albums: return Charts.topAlbums(chart, in: current, limit: currentLimit)
-                        case .artists: return Charts.topArtists(chart, in: current, limit: currentLimit)
+                        case .tracks: return Charts.topTracks(chart, in: current, limit: currentLimit, by: currentMeasure)
+                        case .albums: return Charts.topAlbums(chart, in: current, limit: currentLimit, by: currentMeasure)
+                        case .artists: return Charts.topArtists(chart, in: current, limit: currentLimit, by: currentMeasure)
                         }
                     }.value
                 }
@@ -466,7 +532,7 @@ enum ChartsPage {
                         Label(row.title).ellipsize()
                         if let subtitle = row.subtitle { Label(subtitle, "caption", "dim").ellipsize() }
                     }.hexpand().valign(GTK_ALIGN_CENTER)
-                    Label(row.plays == 1 ? "1 play" : "\(row.plays) plays", "song-meta")
+                    Label(measure == .minutes ? Charts.listened(row.seconds) : (row.plays == 1 ? "1 play" : "\(row.plays) plays"), "song-meta")
                 }.margin(horizontal: 12, vertical: 6)
                 list.append(line) {
                     switch kind {
@@ -504,6 +570,19 @@ enum ChartsPage {
             Signal.connect(toggle.widget, "toggled") {
                 guard toggle.isActive else { return }
                 kind = option
+                refresh()
+            }
+        }
+        var firstMeasure: ToggleButton?
+        for option in ChartMeasure.allCases {
+            let toggle = ToggleButton(option.title)
+            if let firstMeasure { toggle.group(with: firstMeasure) } else { firstMeasure = toggle }
+            toggle.isActive = option == measure
+            measures.append(toggle)
+            Signal.connect(toggle.widget, "toggled") {
+                guard toggle.isActive else { return }
+                measure = option
+                defaults.set(measure.rawValue, forKey: "charts.measure")
                 refresh()
             }
         }

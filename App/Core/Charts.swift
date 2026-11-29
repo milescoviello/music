@@ -174,6 +174,8 @@ struct ChartPlay: Sendable {
     var artistID: String?
     var coverArt: String?
     let at: Date
+    /// Seconds, for ranking by minutes. Last and defaulted, so the callers that leave it out still compile.
+    var duration = 0
 }
 
 /// A charted track, album or artist: what it is, how many plays, and enough to open it.
@@ -186,20 +188,46 @@ struct ChartRow: Identifiable, Hashable, Sendable {
     var albumID: String?
     var artistID: String?
     var coverArt: String?
+    /// The seconds the plays lasted, filled when the chart ranks by minutes.
+    var seconds = 0
+}
+
+/// What a chart is ranked by: how many times, or how long.
+enum ChartMeasure: String, CaseIterable, Identifiable, Sendable {
+    case plays, minutes
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .plays: return "Plays"
+        case .minutes: return "Minutes"
+        }
+    }
 }
 
 enum Charts {
     /// Plexamp's choices for how long a chart is.
     static let limits = [10, 25, 50, 100]
 
+    /// What a play is given as its album when the album is not known. It names no album, so the
+    /// album charts leave it out; the artist and song charts still count it.
+    static let unknownAlbum = "Unknown Album"
+
+    /// A listened time as a row shows it: minutes, or hours and minutes past an hour.
+    static func listened(_ seconds: Int) -> String {
+        let hours = seconds / 3_600, minutes = seconds % 3_600 / 60
+        return hours > 0 ? "\(hours) h \(minutes) min" : "\(minutes) min"
+    }
+
     /// By title and artist, not by song id. The library's two folders hold most songs
     /// twice, under two ids, and a song played from both was two rows, each with part of
     /// its plays: in October 2026, 26 of the songs played had been played from both.
-    static func topTracks(_ plays: [ChartPlay], in period: ChartPeriod, limit: Int) -> [ChartRow] {
+    static func topTracks(_ plays: [ChartPlay], in period: ChartPeriod, limit: Int, by measure: ChartMeasure = .plays) -> [ChartRow] {
         let key = { (play: ChartPlay) in
             "\(SearchRanking.normalised(play.title))\u{1F}\(SearchRanking.normalised(play.artist))"
         }
-        return rank(plays, in: period, limit: limit, key: key) { play in
+        return rank(plays, in: period, limit: limit, by: measure, key: key) { play in
             ChartRow(id: key(play), title: play.title, subtitle: play.artist, plays: 0,
                      songID: play.songID, albumID: play.albumID, artistID: play.artistID, coverArt: play.coverArt)
         }
@@ -213,18 +241,19 @@ enum Charts {
     ///
     /// The row's id is what it is counted under. By the album's name alone, two artists'
     /// "Greatest Hits" were two rows with one id, and the list showed one of them twice.
-    static func topAlbums(_ plays: [ChartPlay], in period: ChartPeriod, limit: Int) -> [ChartRow] {
+    static func topAlbums(_ plays: [ChartPlay], in period: ChartPeriod, limit: Int, by measure: ChartMeasure = .plays) -> [ChartRow] {
+        // A play whose album was not known is no album: an empty key is left out by `rank`.
         let key = { (play: ChartPlay) in
-            "\(SearchRanking.normalised(play.album))\u{1F}\(play.artistID ?? SearchRanking.normalised(play.artist))"
+            play.album == unknownAlbum ? "" : "\(SearchRanking.normalised(play.album))\u{1F}\(play.artistID ?? SearchRanking.normalised(play.artist))"
         }
-        return rank(plays, in: period, limit: limit, key: key) { play in
+        return rank(plays, in: period, limit: limit, by: measure, key: key) { play in
             ChartRow(id: key(play), title: play.album, subtitle: play.artist, plays: 0,
                      albumID: play.albumID, artistID: play.artistID, coverArt: play.coverArt)
         }
     }
 
-    static func topArtists(_ plays: [ChartPlay], in period: ChartPeriod, limit: Int) -> [ChartRow] {
-        rank(plays, in: period, limit: limit, key: { $0.artistID ?? $0.artist }) { play in
+    static func topArtists(_ plays: [ChartPlay], in period: ChartPeriod, limit: Int, by measure: ChartMeasure = .plays) -> [ChartRow] {
+        rank(plays, in: period, limit: limit, by: measure, key: { $0.artistID ?? $0.artist }) { play in
             ChartRow(id: play.artistID ?? play.artist, title: play.artist, subtitle: nil, plays: 0,
                      artistID: play.artistID, coverArt: play.coverArt)
         }
@@ -286,25 +315,30 @@ enum Charts {
         _ plays: [ChartPlay],
         in period: ChartPeriod,
         limit: Int,
+        by measure: ChartMeasure,
         key: (ChartPlay) -> String,
         row: (ChartPlay) -> ChartRow
     ) -> [ChartRow] {
-        var counts: [String: (count: Int, latest: ChartPlay, days: Set<Int>)] = [:]
+        var counts: [String: (count: Int, seconds: Int, latest: ChartPlay, days: Set<Int>)] = [:]
         for play in plays where period.contains(play.at) {
             let name = key(play)
             guard !name.isEmpty else { continue }
             let day = Int((play.at.timeIntervalSinceReferenceDate + Double(TimeZone.current.secondsFromGMT(for: play.at))) / 86_400)
             if let existing = counts[name] {
-                counts[name] = (existing.count + 1, play.at > existing.latest.at ? play : existing.latest,
-                                existing.days.union([day]))
+                counts[name] = (existing.count + 1, existing.seconds + play.duration,
+                                play.at > existing.latest.at ? play : existing.latest, existing.days.union([day]))
             } else {
-                counts[name] = (1, play, [day])
+                counts[name] = (1, play.duration, play, [day])
             }
         }
 
         return counts.values
             .sorted {
-                if $0.count != $1.count { return $0.count > $1.count }
+                switch measure {
+                case .plays where $0.count != $1.count: return $0.count > $1.count
+                case .minutes where $0.seconds != $1.seconds: return $0.seconds > $1.seconds
+                default: break
+                }
                 if $0.days.count != $1.days.count { return $0.days.count > $1.days.count }
                 return $0.latest.at > $1.latest.at
             }
@@ -312,7 +346,8 @@ enum Charts {
             .map { entry in
                 let base = row(entry.latest)
                 return ChartRow(id: base.id, title: base.title, subtitle: base.subtitle, plays: entry.count,
-                                songID: base.songID, albumID: base.albumID, artistID: base.artistID, coverArt: base.coverArt)
+                                songID: base.songID, albumID: base.albumID, artistID: base.artistID, coverArt: base.coverArt,
+                                seconds: entry.seconds)
             }
     }
 }
