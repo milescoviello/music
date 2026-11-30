@@ -59,9 +59,13 @@ struct NowPlayingView: View {
         shape == .phone || shape == .shortPhone
     }
 
-    /// Opened out flat, upright or wide.
-    private var isUnfolded: Bool {
-        shape == .upright || shape == .wide
+    /// The art's largest side opened out flat; nil folded, where the screen limits it.
+    private var largestArt: CGFloat? {
+        switch shape {
+        case .wide: 500
+        case .upright: 480
+        default: nil
+        }
     }
 
     /// Where the fold is, in the player's own space: the middle of the screen, which is not
@@ -586,9 +590,9 @@ struct NowPlayingView: View {
                     cornerRadius: Metrics.radiusPlayer
                 )
                 .aspectRatio(1, contentMode: .fit)
-                // Unfolded, upright or wide, no bigger than 500: as large as it would go was
-                // too big, either way up (his call, 11-30).
-                .frame(maxWidth: isUnfolded ? 500 : nil, maxHeight: isUnfolded ? 500 : nil)
+                // Unfolded, no bigger than 500 wide and a touch smaller upright: as large as it
+                // would go was too big, either way up (his calls, 11-30).
+                .frame(maxWidth: largestArt, maxHeight: largestArt)
                 // Wide, the column it is in has the margin.
                 .padding(.horizontal, shape == .wide ? 0 : 24)
                 .shadow(radius: 24, y: 12)
