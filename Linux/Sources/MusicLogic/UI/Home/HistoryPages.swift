@@ -179,9 +179,28 @@ enum StatsPage {
         // All time, always: no window to pick.
         let window = ListeningHistory.Window.all
         let local = Box.vertical(spacing: 24)
+        let libraryInsights = Box.vertical(spacing: 24)
+        var libraryGeneration = 0
+
+        func fillLibraryInsights() {
+            libraryGeneration += 1
+            let mine = libraryGeneration
+            let plays = history.plays
+            let alive = libraryInsights.liveness
+            Task { @MainActor in
+                await app.libraryIndex.ensureLoaded(scope: app.scope.scope)
+                let albums = app.libraryIndex.albums
+                guard alive.isAlive, mine == libraryGeneration, !albums.isEmpty else { return }
+                let made = await Task.detached(priority: .utility) { LibraryInsights.of(plays, albums: albums) }.value
+                guard alive.isAlive, mine == libraryGeneration else { return }
+                libraryInsights.removeAll()
+                for section in StatsInsightSections.library(env, made) { libraryInsights.append(section) }
+            }
+        }
 
         func fill() {
             local.removeAll()
+            fillLibraryInsights()
             let plays = history.plays(in: window)
             let seconds = history.totalSeconds(in: window)
             let hours = seconds < 3_600 ? "\(seconds / 60)m"
@@ -196,6 +215,10 @@ enum StatsPage {
             local.append(RediscoverPage.section("Your Listening, All Time",
                 footer: history.plays.isEmpty ? "Nothing yet. The server's play log comes in when the app next reaches it." : "Every play your server has logged\(since), from any player, with what this app recorded here and on your other devices.",
                 figures))
+
+            // Lately, and the years side by side, worked out together.
+            let insights = StatsInsights.of(history.plays)
+            for section in StatsInsightSections.recent(env, insights) { local.append(section) }
 
             let byHour = history.playsByHour(in: window)
             let byWeekday = history.playsByWeekday(in: window)
@@ -212,20 +235,12 @@ enum StatsPage {
             let years = history.years()
             let calendars = years.compactMap { ListeningCalendar.year($0.year, seconds: daySeconds) }
             if !calendars.isEmpty {
-                let grids = calendars.map { yearGrid($0) }
-                local.append(RediscoverPage.section("Every Day", footer: "Each square is a day, darker the longer you listened: half an hour, an hour, two hours. The newest weeks are at the right.",
+                let grids = calendars.map { yearGrid($0) { day in env.open(.listeningDay(day)) } }
+                local.append(RediscoverPage.section("Every Day", footer: "Each square is a day, darker the longer you listened: half an hour, an hour, two hours. The newest weeks are at the right. Click a day to see what you played.",
                     Box.vertical(spacing: 8) { grids }))
             }
-            if years.contains(where: { $0.plays > 0 }) {
-                let group = PreferencesGroup("By Year")
-                for year in years {
-                    let row = ActionRow(String(year.year), subtitle: year.topArtist.map { "Most played: \($0)" })
-                    let count = year.plays == 1 ? "1 play" : "\(year.plays) plays"
-                    row.suffix(Label(year.plays == 0 ? "Nothing played" : "\(count) · \(Charts.listened(year.seconds))", "dim"))
-                    group.add(row)
-                }
-                local.append(group)
-            }
+            // Each year's top artists and songs, in place of a list of years.
+            if let thenAndNow = StatsInsightSections.thenAndNow(env, insights.eras) { local.append(thenAndNow) }
             // Charts, below, has the songs, albums and artists; genres only here.
             for (title, entries) in [
                 ("Top Genres", history.topGenres(in: window)),
@@ -295,6 +310,9 @@ enum StatsPage {
         let body = Box.vertical(spacing: 24) {
             recap
             local
+            // The decades and the library explored, once the library's album list is in. Beside
+            // `local`, not in it: `fill` empties that, and a box taken out of the tree is gone.
+            libraryInsights
             ChartsPage.section(env)
             server
         }.margin(horizontal: 12, vertical: 24)
@@ -368,7 +386,7 @@ enum StatsPage {
 
     /// One year of the calendar as a grid, laid out by `ListeningCalendar` as the phone lays
     /// it out. The grid scrolls sideways when the year is wider than the page.
-    static func yearGrid(_ year: ListeningCalendar.Year) -> Widget {
+    static func yearGrid(_ year: ListeningCalendar.Year, onTap: (@MainActor (Date) -> Void)? = nil) -> Widget {
         let side = 11.0, step = 13.0
         let grid = DrawingArea(width: Int32(Double(year.columns) * step), height: Int32(7 * step)) { cairo, _, _ in
             for cell in year.cells {
@@ -380,6 +398,16 @@ enum StatsPage {
                 cairo.roundedRectangle(Double(cell.column) * step, Double(cell.row) * step, side, side, radius: 2.5)
                 cairo.fill()
             }
+        }
+        if let onTap {
+            let click = gtk_gesture_click_new()!
+            gtk_gesture_single_set_button(click.cast(), 1)
+            Signal.connect(click, "released", press: { _, x, y in
+                let column = Int(x / step), row = Int(y / step)
+                if let cell = year.cells.first(where: { $0.column == column && $0.row == row }) { onTap(cell.date) }
+            })
+            gtk_widget_add_controller(grid.widget, click.cast())
+            grid.tooltip("Click a day to see what you played")
         }
         let scroller = ScrolledWindow(grid, horizontal: GTK_POLICY_AUTOMATIC, vertical: GTK_POLICY_NEVER)
         return Box.horizontal(spacing: 8) {
@@ -534,13 +562,17 @@ enum ChartsPage {
                     }.hexpand().valign(GTK_ALIGN_CENTER)
                     Label(measure == .minutes ? Charts.listened(row.seconds) : (row.plays == 1 ? "1 play" : "\(row.plays) plays"), "song-meta")
                 }.margin(horizontal: 12, vertical: 6)
+                // A click opens its own story; a song's play button plays the chart from it.
+                if kind == .tracks {
+                    let playButton = Button(icon: "media-playback-start-symbolic", "flat", "circular") { play(fromTrack: index, rows: rows) }
+                    playButton.tooltip("Play from Here").valign(GTK_ALIGN_CENTER)
+                    line.append(playButton)
+                }
                 list.append(line) {
                     switch kind {
-                    case .tracks: play(fromTrack: index, rows: rows)
-                    case .albums:
-                        if let id = row.albumID { env.open(.album(AlbumRef(id: id, name: row.title, artist: row.subtitle, coverArt: row.coverArt))) }
-                    case .artists:
-                        if let id = row.artistID { env.open(.artist(ArtistRef(id: id, name: row.title))) }
+                    case .tracks: env.open(.listening(ListeningUI.songSubject(row)))
+                    case .albums: env.open(.listening(ListeningUI.albumSubject(row)))
+                    case .artists: env.open(.listening(ListeningUI.artistSubject(row)))
                     }
                 }
             }

@@ -3,6 +3,7 @@ import SwiftUI
 struct AlbumDetailView: View {
     @Environment(AppState.self) private var appState
     @Environment(LibraryScopeStore.self) private var scope
+    @Environment(ListeningHistory.self) private var history
 
     let album: AlbumRef
 
@@ -17,6 +18,12 @@ struct AlbumDetailView: View {
     /// The similar albums that are singles, by album id, with their one song.
     @State private var similarSingles: [String: Song] = [:]
     @State private var isReviewExpanded = false
+    /// The album in the play log, for the Your Listening row.
+    @State private var listening: ListeningInsights.Focus?
+
+    private var listeningSubject: ListeningSubject {
+        .album(album.name, artist: detail?.artist ?? album.artist, id: album.id, artistID: detail?.artistId, coverArt: album.coverArt)
+    }
 
     var body: some View {
         List {
@@ -26,6 +33,12 @@ struct AlbumDetailView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
+                }
+
+                if let listening, listening.plays > 0 {
+                    Section {
+                        YourListeningRow(subject: listeningSubject, focus: listening)
+                    }
                 }
 
                 if let error {
@@ -152,6 +165,10 @@ struct AlbumDetailView: View {
             }
         }
         .task { await load() }
+        // Again once the album's artist id is known: it finds the copy in the other library folder.
+        .task(id: "\(PlayLogKey(history).hashValue)-\(detail?.artistId ?? "")") {
+            listening = await YourListeningRow.focus(of: listeningSubject, in: history)
+        }
         // The server back after a silence: the saved copy shown meanwhile, fresh.
         .onChange(of: appState.serverReturns) { Task { await load() } }
     }

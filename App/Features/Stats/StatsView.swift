@@ -14,6 +14,7 @@ import UniformTypeIdentifiers
 struct StatsView: View {
     @Environment(AppState.self) private var appState
     @Environment(ListeningHistory.self) private var history
+    @Environment(LibraryScopeStore.self) private var scope
 
     @State private var figures = HistoryFigures()
     @State private var scan: ScanStatus?
@@ -31,6 +32,11 @@ struct StatsView: View {
     @State private var isPickingImport = false
     @State private var isImporting = false
     @State private var importReport: String?
+    /// A day tapped in Every Day, or your biggest day, opened on its own page.
+    @State private var openedDay: Date?
+    /// Lately and the years side by side, and the same against the library, each for what it was made from.
+    @State private var insights: (key: PlayLogKey, value: StatsInsights)?
+    @State private var libraryInsights: (key: LibraryInsightsKey, value: LibraryInsights)?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -63,12 +69,14 @@ struct StatsView: View {
                 }
                 listeningSection
                 numbersSection
+                if let insights = insights?.value { RecentInsightSections(insights: insights) }
                 standingSection.id("standing")
                 shapeSection.id("shape")
                 calendarSection
-                yearsSection
+                ThenAndNowSection(eras: insights?.value.eras ?? [])
                 ChartsSections()
                 genreSection.id("genres")
+                if let libraryInsights = libraryInsights?.value { LibraryInsightSections(insights: libraryInsights) }
                 skippedSection
                 nowPlayingSection
                 librarySection.id("library")
@@ -79,11 +87,17 @@ struct StatsView: View {
         }
         .navigationTitle("Stats")
         .fullScreenCover(isPresented: $isShowingRecap) { RecapView() }
+        .navigationDestination(item: $openedDay) { day in
+            ListeningDayView(date: day).pageBackdrop()
+        }
         .playerClearance()
         .refreshable { await load() }
         .task { await load() }
         .task(id: numbersKey) { await work(numbersKey) }
         .task(id: skipKey) { await rankSkips(skipKey) }
+        .task(id: PlayLogKey(history)) { await workInsights() }
+        .task(id: scope.generation) { await appState.libraryIndex.ensureLoaded(scope: scope.scope) }
+        .task(id: libraryInsightsKey) { await workLibraryInsights(libraryInsightsKey) }
         #if targetEnvironment(simulator)
         // The Duo look check (MainTabView.openFromLaunchEnvironment): Wrapped on its own, or with
         // MUSIC_SHOW=stats a tour down the screen, a section every 5 s, for the pictures.
@@ -177,6 +191,36 @@ struct StatsView: View {
         }
     }
 
+    private func workInsights() async {
+        let key = PlayLogKey(history)
+        guard insights?.key != key else { return }
+        let plays = history.plays
+        let made = await Task.detached(priority: .userInitiated) { StatsInsights.of(plays) }.value
+        guard !Task.isCancelled else { return }
+        insights = (key, made)
+    }
+
+    /// What the library figures depend on: the log, and which album list, by its size and scope.
+    struct LibraryInsightsKey: Hashable, Sendable {
+        let log: PlayLogKey
+        let albums: Int
+        let scope: String?
+    }
+
+    private var libraryInsightsKey: LibraryInsightsKey {
+        LibraryInsightsKey(log: PlayLogKey(history), albums: appState.libraryIndex.albums.count, scope: appState.libraryIndex.loadedScope)
+    }
+
+    private func workLibraryInsights(_ key: LibraryInsightsKey) async {
+        guard libraryInsights?.key != key else { return }
+        let albums = appState.libraryIndex.albums
+        guard !albums.isEmpty else { return }
+        let plays = history.plays
+        let made = await Task.detached(priority: .utility) { LibraryInsights.of(plays, albums: albums) }.value
+        guard !Task.isCancelled else { return }
+        libraryInsights = (key, made)
+    }
+
     /// What the skip ranking depends on: how many skips and how many plays there are now.
     struct SkipKey: Equatable, Sendable {
         var skips: Int
@@ -207,7 +251,13 @@ struct StatsView: View {
                     tile("\(numbers.minutesPerDay.formatted()) min", "a day on average", nil)
                     tile("\(numbers.longestStreak.formatted()) days", "longest streak", nil)
                     if let day = numbers.biggestDay {
-                        tile(duration(day.seconds), "your biggest day", day.date.formatted(.dateTime.month(.abbreviated).day().year()))
+                        Button {
+                            openedDay = day.date
+                        } label: {
+                            tile(duration(day.seconds), "your biggest day", day.date.formatted(.dateTime.month(.abbreviated).day().year()))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                     if let weekday = numbers.favouriteWeekday {
                         tile(Calendar.current.weekdaySymbols[weekday - 1], "your day of the week",
@@ -437,53 +487,15 @@ struct StatsView: View {
         if !log.calendars.isEmpty {
             Section {
                 ForEach(log.calendars, id: \.year) { year in
-                    YearGrid(year: year)
+                    YearGrid(year: year) { day in openedDay = day }
                         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                 }
             } header: {
                 Text("Every Day")
             } footer: {
-                Text("Each square is a day, darker the longer you listened: half an hour, an hour, two hours. The newest weeks are at the right.")
+                Text("Each square is a day, darker the longer you listened: half an hour, an hour, two hours. The newest weeks are at the right. Tap a day to see what you played.")
             }
         }
-    }
-
-    // MARK: - By year
-
-    /// Each year of the log: how many plays and how long, and the artist that led it.
-    @ViewBuilder
-    private var yearsSection: some View {
-        if log.years.contains(where: { $0.plays > 0 }) {
-            Section {
-                ForEach(log.years) { year in
-                    HStack(spacing: Metrics.itemSpacing) {
-                        Text(String(year.year))
-                            .font(.headline.monospacedDigit())
-                            .frame(width: 52, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 1) {
-                            if year.plays == 0 {
-                                Text("Nothing played").foregroundStyle(.secondary)
-                            } else {
-                                Text("\(playCount(year.plays)) · \(Charts.listened(year.seconds))")
-                                if let artist = year.topArtist {
-                                    Text("Most played: \(artist)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            } header: {
-                Text("By Year")
-            }
-        }
-    }
-
-    private func playCount(_ count: Int) -> String {
-        count == 1 ? "1 play" : "\(count.formatted()) plays"
     }
 
     // MARK: - Most skipped
@@ -798,6 +810,8 @@ private struct WeekdayChart: View {
 /// It opens on its newest weeks, at the right.
 private struct YearGrid: View {
     let year: ListeningCalendar.Year
+    /// A day tapped, by where it starts.
+    var onTap: (Date) -> Void = { _ in }
 
     private let side: CGFloat = 11
     private let gap: CGFloat = 2
@@ -818,6 +832,13 @@ private struct YearGrid: View {
                     }
                 }
                 .frame(width: CGFloat(year.columns) * step, height: 7 * step)
+                .contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .local) { point in
+                    let column = Int(point.x / step), row = Int(point.y / step)
+                    if let cell = year.cells.first(where: { $0.column == column && $0.row == row }) {
+                        onTap(cell.date)
+                    }
+                }
             }
             .defaultScrollAnchor(.trailing)
             .frame(height: 7 * step)

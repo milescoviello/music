@@ -203,6 +203,8 @@ enum ArtistPage {
             }
         })
         body.append(HermesNoteView.make(env, subject: .artist(id: artist.id, name: artist.name), compact: true))
+        // How much the artist was played, a way into its listening page; shown once known to be played.
+        body.append(ListeningPanel.make(env) { .artist(artist.name, id: artist.id, coverArt: artist.coverArt) }.halign(GTK_ALIGN_START))
 
         let popularBox = Box.vertical(spacing: 8)
         let shelves = Box.vertical(spacing: 28)
