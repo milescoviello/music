@@ -540,6 +540,11 @@ struct NowPlayingView: View {
     @ViewBuilder
     private var backdrop: some View {
         switch playerSettings.background {
+        case .ultrablur where player.currentSong?.coverArt == nil:
+            // Nothing to blur: the placeholder, blurred, drew as a dark square in the middle
+            // of the screen rather than filling it (seen on the Duo look, 11-30).
+            Color(white: 0.14)
+                .ignoresSafeArea()
         case .ultrablur:
             ArtworkImage(id: player.currentSong?.coverArt, size: .full, cornerRadius: 0)
                 // Fills whatever it is given and crops the rest, which is all a backdrop has
