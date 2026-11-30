@@ -41,7 +41,7 @@ struct AlbumDetailView: View {
             }
             trackList
         }
-        .onGeometryChange(for: Bool.self) { FoldShape.isWide($0.size) } action: { isWide = $0 }
+        .tracksFoldWidth($isWide)
         // The album's own colours behind it, as on Linux, not the playing song's.
         .backdropCover(album.coverArt)
         .toolbar {

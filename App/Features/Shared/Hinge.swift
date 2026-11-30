@@ -30,6 +30,31 @@ enum FoldShape {
     }
 }
 
+extension View {
+    /// Keeps `isWide` to whether this view is unfolded and wide, gliding from one layout to
+    /// the other as the phone is unfolded or folded -- quickly (his call, 11-30) -- but not
+    /// as the page first appears, which would slide it in from the phone's layout.
+    func tracksFoldWidth(_ isWide: Binding<Bool>) -> some View {
+        modifier(FoldWidthTracker(isWide: isWide))
+    }
+}
+
+private struct FoldWidthTracker: ViewModifier {
+    @Binding var isWide: Bool
+    @State private var isMeasured = false
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: Bool.self) { FoldShape.isWide($0.size) } action: { wide in
+            if isMeasured {
+                withAnimation(.smooth(duration: 0.3)) { isWide = wide }
+            } else {
+                isWide = wide
+                isMeasured = true
+            }
+        }
+    }
+}
+
 /// The view that carries the interaction: put behind the root once.
 struct HingeWatcher: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
