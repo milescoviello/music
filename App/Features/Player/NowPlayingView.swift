@@ -58,6 +58,11 @@ struct NowPlayingView: View {
         shape == .phone || shape == .shortPhone
     }
 
+    /// Opened out flat, upright or wide.
+    private var isUnfolded: Bool {
+        shape == .upright || shape == .wide
+    }
+
     /// Where the fold is, in the player's own space: the middle of the screen, which is not
     /// the middle of the player when the status bar and the home bar differ.
     private var hinge: CGPoint {
@@ -576,11 +581,14 @@ struct NowPlayingView: View {
                     cornerRadius: Metrics.radiusPlayer
                 )
                 .aspectRatio(1, contentMode: .fit)
+                // Unfolded, upright or wide, no bigger than 500: as large as it would go was
+                // too big, either way up (his call, 11-30).
+                .frame(maxWidth: isUnfolded ? 500 : nil, maxHeight: isUnfolded ? 500 : nil)
                 // Wide, the column it is in has the margin.
                 .padding(.horizontal, shape == .wide ? 0 : 24)
                 .shadow(radius: 24, y: 12)
                 // One small motion cue that makes the screen feel alive. On the phone only:
-                // unfolded, the art is as big as it can be, and he wants it so (11-29).
+                // unfolded, the art stays its size paused, as he wants it (11-29).
                 .scaleEffect(player.isPlaying || !isPhone ? 1 : 0.86)
                 .animation(.spring(duration: 0.35), value: player.isPlaying)
                 .matchedGeometryEffect(id: "artwork", in: modeNamespace)
