@@ -178,6 +178,24 @@ jobs:
                   xcrun simctl spawn "$UDID" launchctl list | grep -i com.milescoviello.music || echo "Music is NOT running"
                   sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP"/shots/*.png
 
+            - name: Now Playing, folded, unfolded wide and unfolded upright
+              run: |
+                  # Opened from the launch environment (MainTabView.openFromLaunchEnvironment, simulator only):
+                  # a made-up song in the player after 3 s. "open" is the wide posture and turning it
+                  # landscape-left stands it upright (2007 x 2853 pixels).
+                  xcrun simctl terminate "$UDID" com.milescoviello.music || true
+                  "$HINGE" close
+                  sleep 3
+                  SIMCTL_CHILD_MUSIC_SHOW=player SIMCTL_CHILD_MUSIC_SONIC=http://127.0.0.1:8650 SIMCTL_CHILD_MUSIC_SERVER=http://127.0.0.1:4533 SIMCTL_CHILD_MUSIC_USER=look \
+                    SIMCTL_CHILD_MUSIC_PASSWORD=look xcrun simctl launch "$UDID" com.milescoviello.music
+                  sleep 12
+                  shot() { sleep 3; "$HINGE" screenshot "$RUNNER_TEMP/shots/$1.png"; }
+                  shot 8-player-folded
+                  "$HINGE" open; shot 8-player-unfolded-wide
+                  "$HINGE" orient landscape-left; shot 8-player-unfolded-upright
+                  "$HINGE" orient portrait
+                  xcrun simctl spawn "$UDID" launchctl list | grep -i com.milescoviello.music || echo "Music is NOT running"
+
             - name: Stats and the Wrapped story, unfolded
               run: |
                   # Opened from the launch environment (MainTabView.openFromLaunchEnvironment, simulator only):
