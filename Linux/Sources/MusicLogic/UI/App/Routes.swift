@@ -21,8 +21,6 @@ enum Destination: Hashable {
     case streamingSettings
     case experienceSettings
     case sonicSettings
-    case requestMusic(String)
-    case requestSettings
     /// Music asked for from the app (`GrabService`), and one request by id.
     case requests
     case grabRequest(String)
@@ -38,17 +36,10 @@ enum Destination: Hashable {
     case recap
     /// By id: the mix itself lives in `DailyMixes`, which is rebuilt daily.
     case dailyMix(String)
-    case rediscover
     /// The first year of the decade: 1990 means 1990-1999.
     case decade(Int)
-    case tripMode
-    case lyricSearch(String)
-    case vibePlaylist
-    case libraryHealth
-    case duplicateAlbums
     case dailyMixes
     case stations
-    case mixBuilder(MixBuilderKind)
     case sonicAdventure(Song)
     case libraryFacet(LibraryFacet)
     case albumCollection(title: String, albums: [Album])
@@ -88,9 +79,4 @@ enum LibraryFacet: String, Hashable, Sendable, CaseIterable {
 struct FolderRef: Hashable, Sendable {
     let id: String
     let name: String
-}
-
-enum MixBuilderKind: String, Hashable, Sendable {
-    case artists
-    case albums
 }

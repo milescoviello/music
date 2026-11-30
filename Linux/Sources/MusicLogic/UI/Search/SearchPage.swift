@@ -176,11 +176,7 @@ enum SearchPage {
             return StatusPage(
                 icon: "system-search-symbolic",
                 title: "No Results",
-                description: "Nothing in your library matches “\(query)”.",
-                child: Box.vertical(spacing: 8) {
-                    Button("Ask Hermes to Find It", "suggested-action", "pill") { env.open(.requestMusic(query)) }
-                    Button("Search Lyrics Instead", "pill") { env.open(.lyricSearch(query)) }
-                }.halign(GTK_ALIGN_CENTER)
+                description: "Nothing in your library matches “\(query)”. Soulseek, above, finds music to get."
             )
         }
 
@@ -193,13 +189,6 @@ enum SearchPage {
                 ? "Showing results for “\(correction)”"
                 : "Including results for “\(correction)”", "caption", "dim").xalign(0))
         }
-        if outcome.isCorrectionOnly {
-            // Nothing matched what was typed, so these are the library's nearest words --
-            // for an artist not in the library ("nerio"), something else entirely. Asking
-            // for it stays a click away, as it is under No Results.
-            body.append(Button("Ask Hermes to Find “\(query)”", "pill") { env.open(.requestMusic(query)) }.halign(GTK_ALIGN_START))
-        }
-
         // The top result as a card, the first songs beside it; nothing below lists it again.
         let top = SearchRanking.topResult(for: outcome.rankedFor, in: outcome.results)
         let results = SearchRanking.rest(outcome.results, after: top)
@@ -284,10 +273,6 @@ enum SearchPage {
                 }
                 body.append(group)
             }
-            guard await next() else { return }
-            body.append(Button("Search lyrics for “\(query)”", icon: "edit-find-symbolic", "flat") {
-                env.open(.lyricSearch(query))
-            }.halign(GTK_ALIGN_START))
         }
         return body
     }

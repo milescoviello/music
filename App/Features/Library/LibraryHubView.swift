@@ -162,22 +162,12 @@ struct LibraryRow: LayoutItem {
     static let artists = LibraryRow("artists")
     static let albums = LibraryRow("albums")
     static let tracks = LibraryRow("tracks")
-    static let recentlyPlayed = LibraryRow("recentlyPlayed")
-    static let mostPlayed = LibraryRow("mostPlayed")
     static let genres = LibraryRow("genres")
     static let stations = LibraryRow("stations")
-    static let charts = LibraryRow("charts")
     static let folders = LibraryRow("folders")
     static let favourites = LibraryRow("favourites")
     static let downloads = LibraryRow("downloads")
-    static let rediscover = LibraryRow("rediscover")
-    static let makePlaylist = LibraryRow("makePlaylist")
-    static let lyricSearch = LibraryRow("lyricSearch")
-    static let tripMode = LibraryRow("tripMode")
     static let stats = LibraryRow("stats")
-    static let libraryHealth = LibraryRow("libraryHealth")
-    static let duplicateAlbums = LibraryRow("duplicateAlbums")
-    static let requestMusic = LibraryRow("requestMusic")
     static let settings = LibraryRow("settings")
 
     private static func facet(_ facet: LibraryFacet) -> LibraryRow { LibraryRow("facet.\(facet.rawValue)") }
@@ -185,20 +175,20 @@ struct LibraryRow: LayoutItem {
         rawValue.hasPrefix("facet.") ? LibraryFacet(rawValue: String(rawValue.dropFirst(6))) : nil
     }
 
-    /// The page's old order, which is the default one.
+    /// The page's old order, which is the default one. Gone 11-29, his calls, as doing what
+    /// something else does: Recently Played and Most Played (Home and Stats' charts have them),
+    /// Rediscover (Home's shelves and Stats), Make a Playlist, Lyric Search (Search finds lyrics),
+    /// Trip Mode, Library Health, Duplicate Albums and Request Music (Search's Soulseek side).
+    /// A stored layout naming one of them reads without it (`init?(rawValue:)`).
     static var allCases: [LibraryRow] {
-        // No Charts: it is part of Stats now.
-        [.playlists, .artists, .albums, .tracks, .recentlyPlayed, .mostPlayed, .genres, .favourites, .downloads,
-         .stations]
+        [.playlists, .artists, .albums, .tracks, .genres, .favourites, .downloads, .stations]
             + LibraryFacet.allCases.map(facet)
-            + [.folders, .rediscover, .makePlaylist, .lyricSearch, .tripMode, .stats, .libraryHealth,
-               .duplicateAlbums, .requestMusic, .settings]
+            + [.folders, .stats, .settings]
     }
 
     /// Under More until pinned: all but the ways in used every day.
     static var hiddenByDefault: Set<LibraryRow> {
-        Set(allCases).subtracting([.playlists, .artists, .albums, .tracks, .recentlyPlayed, .mostPlayed,
-                                   .genres, .favourites, .downloads])
+        Set(allCases).subtracting([.playlists, .artists, .albums, .tracks, .genres, .favourites, .downloads])
     }
 
     var title: String {
@@ -208,22 +198,12 @@ struct LibraryRow: LayoutItem {
         case .artists: return "Artists"
         case .albums: return "Albums"
         case .tracks: return "Tracks"
-        case .recentlyPlayed: return "Recently Played"
-        case .mostPlayed: return "Most Played"
         case .genres: return "Genres"
         case .stations: return "Stations"
-        case .charts: return "Charts"
         case .folders: return "Folders"
         case .favourites: return "Favourites"
         case .downloads: return "Downloads"
-        case .rediscover: return "Rediscover"
-        case .makePlaylist: return "Make a Playlist"
-        case .lyricSearch: return "Lyric Search"
-        case .tripMode: return "Trip Mode"
         case .stats: return "Stats"
-        case .libraryHealth: return "Library Health"
-        case .duplicateAlbums: return "Duplicate Albums"
-        case .requestMusic: return "Request Music"
         default: return "Settings"
         }
     }
@@ -235,22 +215,12 @@ struct LibraryRow: LayoutItem {
         case .artists: return "music.microphone"
         case .albums: return "square.stack"
         case .tracks: return "music.note"
-        case .recentlyPlayed: return "clock.arrow.circlepath"
-        case .mostPlayed: return "chart.bar"
         case .genres: return "guitars"
         case .stations: return "dot.radiowaves.left.and.right"
-        case .charts: return "chart.line.uptrend.xyaxis"
         case .folders: return "folder"
         case .favourites: return "heart"
         case .downloads: return "arrow.down.circle"
-        case .rediscover: return "clock.arrow.circlepath"
-        case .makePlaylist: return "sparkles"
-        case .lyricSearch: return "text.magnifyingglass"
-        case .tripMode: return "airplane"
         case .stats: return "chart.bar.xaxis"
-        case .libraryHealth: return "stethoscope"
-        case .duplicateAlbums: return "square.on.square"
-        case .requestMusic: return "arrow.down.heart"
         default: return "gearshape"
         }
     }
@@ -262,22 +232,12 @@ struct LibraryRow: LayoutItem {
         case .artists: return .artists
         case .albums: return .albums(.alphabeticalByName)
         case .tracks: return .tracks
-        case .recentlyPlayed: return .albums(.recent)
-        case .mostPlayed: return .albums(.frequent)
         case .genres: return .genres
         case .stations: return .stations
-        case .charts: return .stats
         case .folders: return .folder(nil)
         case .favourites: return .favorites
         case .downloads: return .downloads
-        case .rediscover: return .rediscover
-        case .makePlaylist: return .vibePlaylist
-        case .lyricSearch: return .lyricSearch("")
-        case .tripMode: return .tripMode
         case .stats: return .stats
-        case .libraryHealth: return .libraryHealth
-        case .duplicateAlbums: return .duplicateAlbums
-        case .requestMusic: return .requestMusic("")
         default: return .settings
         }
     }

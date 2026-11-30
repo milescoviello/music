@@ -68,9 +68,10 @@ enum LibraryHub {
             return row
         }
 
+        // As on the phone (11-29, his calls): Recently Played and Most Played are Home's and
+        // Stats', and Rediscover, Make a Playlist, Lyric Search, Trip Mode, Library Health,
+        // Duplicate Albums and Request Music each did what something else does.
         let main = PreferencesGroup {
-            row("Recently Played", "document-open-recent-symbolic", .albums(.recent))
-            row("Most Played", "view-continuous-symbolic", .albums(.frequent))
             row("Stations", "network-wireless-symbolic", .stations)
         }
         let facets = PreferencesGroup()
@@ -87,14 +88,7 @@ enum LibraryHub {
         let more = PreferencesGroup {
             row("Favourites", "music-heart-symbolic", .favorites)
             downloads
-            row("Rediscover", "document-open-recent-symbolic", .rediscover)
-            row("Make a Playlist", "starred-symbolic", .vibePlaylist)
-            row("Lyric Search", "edit-find-symbolic", .lyricSearch(""))
-            row("Trip Mode", "airplane-mode-symbolic", .tripMode)
             row("Stats", "x-office-spreadsheet-symbolic", .stats)
-            row("Library Health", "dialog-information-symbolic", .libraryHealth)
-            row("Duplicate Albums", "edit-copy-symbolic", .duplicateAlbums)
-            row("Request Music", "list-add-symbolic", .requestMusic(""))
         }
 
         let recent = FlowBox(spacing: 12).columns(min: 2, max: 6).homogeneous()

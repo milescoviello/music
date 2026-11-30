@@ -22,8 +22,6 @@ enum Destination: Hashable {
     case streamingSettings
     case experienceSettings
     case sonicSettings
-    case requestMusic(String)
-    case requestSettings
     /// Music asked for from the app (`GrabService`), and one request by id.
     case requests
     case grabRequest(String)
@@ -39,17 +37,10 @@ enum Destination: Hashable {
     /// By id rather than by value: the mix itself lives in `DailyMixes`, which is
     /// rebuilt daily, and a route carrying 25 songs would pin a stale copy.
     case dailyMix(String)
-    case rediscover
     /// The first year of the decade: 1990 means 1990-1999.
     case decade(Int)
-    case tripMode
-    case lyricSearch(String)
-    case vibePlaylist
-    case libraryHealth
-    case duplicateAlbums
     case dailyMixes
     case stations
-    case mixBuilder(MixBuilderKind)
     case sonicAdventure(Song)
     case libraryFacet(LibraryFacet)
     case albumCollection(title: String, albums: [Album])
@@ -114,10 +105,6 @@ private struct DestinationPage: View {
             ExperienceSettingsView()
         case .sonicSettings:
             SonicSettingsView()
-        case let .requestMusic(prefill):
-            MusicRequestView(initialText: prefill)
-        case .requestSettings:
-            MusicRequestSettingsView()
         case .requests:
             RequestsView()
         case let .grabRequest(id):
@@ -138,26 +125,12 @@ private struct DestinationPage: View {
             ListeningDayView(date: date)
         case let .dailyMix(id):
             DailyMixView(mixID: id)
-        case .rediscover:
-            RediscoverView()
         case let .decade(start):
             AlbumListView(decade: start)
-        case .tripMode:
-            TripModeView()
-        case let .lyricSearch(prefill):
-            LyricSearchView(initialQuery: prefill)
-        case .vibePlaylist:
-            VibePlaylistView()
-        case .libraryHealth:
-            LibraryHealthView()
-        case .duplicateAlbums:
-            DuplicateAlbumsView()
         case .dailyMixes:
             DailyMixesView()
         case .stations:
             StationsView()
-        case let .mixBuilder(kind):
-            MixBuilderView(kind: kind)
         case let .sonicAdventure(song):
             SonicAdventureView(start: song)
         case let .libraryFacet(facet):

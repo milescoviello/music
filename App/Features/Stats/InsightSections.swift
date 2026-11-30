@@ -246,37 +246,7 @@ struct LibraryInsightSections: View {
             share("Albums", explored.albumsHeard, of: explored.albums, explored.albumShare)
             share("Artists", explored.artistsHeard, of: explored.artists, explored.artistShare)
 
-            if !explored.unplayed.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Never played, by artists you love")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: Metrics.itemSpacing) {
-                            ForEach(explored.unplayed) { album in
-                                NavigationLink(value: Destination.album(AlbumRef(id: album.id, name: album.name, artist: album.artist, coverArt: album.coverArt))) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        ArtworkImage(id: album.coverArt, size: .card, cornerRadius: Metrics.radiusCard, fallbackText: album.name)
-                                            .frame(width: 120, height: 120)
-                                        Text(album.name).font(.caption).lineLimit(1)
-                                        Text([album.artist, (album.originalReleaseDate?.year ?? album.year).map { String($0) }]
-                                            .compactMap { $0 }.joined(separator: " · "))
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(width: 120)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .contentMargins(.horizontal, 16, for: .scrollContent)
-                    .scrollIndicators(.hidden)
-                }
-                .padding(.vertical, 10)
-                .listRowInsets(EdgeInsets())
-            }
+            // "Never played, by artists you love" went 11-29, his call (Home and Library find those).
         } header: {
             Text("Library Explored")
         } footer: {

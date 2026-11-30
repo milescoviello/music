@@ -239,16 +239,7 @@ struct AlbumDetailView: View {
                 }
             )
             .padding(.horizontal, Metrics.gutter)
-
-            HermesNoteSection(
-                subject: .album(
-                    id: album.id,
-                    name: album.name,
-                    artist: album.artist ?? detail?.artist
-                )
-            )
-            .padding(.horizontal, Metrics.gutter)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // No Hermes note here since 11-29 (his call): About This Album has its story.
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Metrics.gutter)

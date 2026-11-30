@@ -19,15 +19,6 @@ struct StationsView: View {
                     }
                 }
 
-                Section("Mix Builders") {
-                    NavigationLink(value: Destination.mixBuilder(.artists)) {
-                        Label("Artist Mix Builder", systemImage: Station.artistMix(ids: [], names: []).symbol)
-                    }
-                    NavigationLink(value: Destination.mixBuilder(.albums)) {
-                        Label("Album Mix Builder", systemImage: Station.albumMix(ids: [], names: []).symbol)
-                    }
-                }
-
                 // From the sonic analysis: what the music sounds like, not how it is tagged.
                 if sonic.isAvailable {
                     Section("Moods") {
@@ -124,7 +115,8 @@ struct StationRow: View {
 struct StationsShelf: View {
     @Environment(StationService.self) private var stations
 
-    static let core: [Station] = [.library, .deepCuts, .timeTravel, .randomAlbum]
+    /// Time Travel and Random Album went 11-29, his call: too many ways of doing the same.
+    static let core: [Station] = [.library, .deepCuts]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.headerToContent) {
@@ -141,16 +133,6 @@ struct StationsShelf: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    NavigationLink(value: Destination.mixBuilder(.artists)) {
-                        card(title: "Artist Mix Builder", subtitle: "Pick a few artists",
-                             symbol: Station.artistMix(ids: [], names: []).symbol, isLoading: false)
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(value: Destination.mixBuilder(.albums)) {
-                        card(title: "Album Mix Builder", subtitle: "Pick a few albums",
-                             symbol: Station.albumMix(ids: [], names: []).symbol, isLoading: false)
-                    }
-                    .buttonStyle(.plain)
                 }
                 .scrollTargetLayout()
             }

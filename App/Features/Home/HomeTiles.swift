@@ -126,16 +126,6 @@ struct StationTiles: View {
                     }
                     .buttonStyle(.plain)
                 }
-                NavigationLink(value: Destination.mixBuilder(.artists)) {
-                    tile(title: "Artist Mix Builder", subtitle: "Pick a few artists",
-                         symbol: Station.artistMix(ids: [], names: []).symbol, isLoading: false)
-                }
-                .buttonStyle(.plain)
-                NavigationLink(value: Destination.mixBuilder(.albums)) {
-                    tile(title: "Album Mix Builder", subtitle: "Pick a few albums",
-                         symbol: Station.albumMix(ids: [], names: []).symbol, isLoading: false)
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, Metrics.gutter)
         }
