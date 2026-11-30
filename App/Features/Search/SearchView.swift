@@ -230,28 +230,21 @@ struct SearchView: View {
                 let top = outcome.flatMap { SearchRanking.topResult(for: $0.rankedFor, in: $0.results) }
                 // The sections below without it, so it is not listed twice.
                 let rest = results.map { SearchRanking.rest($0, after: top) }
+                // The Linux search's order (his, 11-12; the phone matches since 11-29): the top
+                // result and the songs, then artists, albums, playlists and lyrics.
                 if let top {
                     Section("Top Result") {
                         topResultRow(top)
                     }
                 }
 
-                let playlists = matchingPlaylists
-                if !playlists.isEmpty {
-                    Section("Playlists") {
-                        ForEach(playlists.prefix(4)) { playlist in
-                            NavigationLink(value: Destination.playlist(PlaylistRef(playlist))) {
-                                HStack(spacing: Metrics.itemSpacing) {
-                                    ArtworkImage(id: playlist.coverArt, size: .thumb, cornerRadius: Metrics.radiusThumb)
-                                        .frame(width: Metrics.thumbSmall, height: Metrics.thumbSmall)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(playlist.name).lineLimit(1)
-                                        if let count = playlist.songCount {
-                                            Text("\(count) songs").font(.footnote).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
+                if let songs = rest?.songs, !songs.isEmpty {
+                    // Capped at 20, then played as that list: results past the cap are
+                    // not on screen, so queueing them would be a surprise.
+                    let visible = Array(songs.prefix(20))
+                    Section("Songs") {
+                        ForEach(Array(visible.enumerated()), id: \.element.id) { index, _ in
+                            PlayableSongRow(songs: visible, index: index, source: "Search", onPlay: recordQuery)
                         }
                     }
                 }
@@ -301,13 +294,22 @@ struct SearchView: View {
                     }
                 }
 
-                if let songs = rest?.songs, !songs.isEmpty {
-                    // Capped at 20, then played as that list: results past the cap are
-                    // not on screen, so queueing them would be a surprise.
-                    let visible = Array(songs.prefix(20))
-                    Section("Songs") {
-                        ForEach(Array(visible.enumerated()), id: \.element.id) { index, _ in
-                            PlayableSongRow(songs: visible, index: index, source: "Search", onPlay: recordQuery)
+                let playlists = matchingPlaylists
+                if !playlists.isEmpty {
+                    Section("Playlists") {
+                        ForEach(playlists.prefix(4)) { playlist in
+                            NavigationLink(value: Destination.playlist(PlaylistRef(playlist))) {
+                                HStack(spacing: Metrics.itemSpacing) {
+                                    ArtworkImage(id: playlist.coverArt, size: .thumb, cornerRadius: Metrics.radiusThumb)
+                                        .frame(width: Metrics.thumbSmall, height: Metrics.thumbSmall)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(playlist.name).lineLimit(1)
+                                        if let count = playlist.songCount {
+                                            Text("\(count) songs").font(.footnote).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

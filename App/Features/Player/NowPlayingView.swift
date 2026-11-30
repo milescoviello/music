@@ -28,8 +28,30 @@ struct NowPlayingView: View {
     @State private var changingVideo: Song?
     @State private var showsFullScreenVideo = false
     @Namespace private var modeNamespace
+    /// The player's own size, for `shape`.
+    @State private var layoutSize = CGSize.zero
 
     private var player: PlaybackController { appState.player }
+
+    /// The unfolded iPhone Duo's two shapes, measured on its simulator (11-29): 669 x 951
+    /// points upright, 951 x 669 wide. The folded phone, either way up, is neither and keeps
+    /// the one column it always had.
+    private enum Shape {
+        case phone, upright, wide
+    }
+
+    private var shape: Shape {
+        if layoutSize.width >= 700, layoutSize.width > layoutSize.height { return .wide }
+        if layoutSize.width >= 600, layoutSize.height >= layoutSize.width { return .upright }
+        return .phone
+    }
+
+    /// Upright and unfolded, the volume goes beside the mode buttons: the row it had to itself
+    /// was what kept the art from the screen's width. A computer's volume, while one is played
+    /// to, says where the music is and keeps its own row.
+    private var inlinesVolume: Bool {
+        shape == .upright && remotes.session == nil
+    }
 
     private var keepAwake: Binding<Bool> {
         Binding(
@@ -96,7 +118,39 @@ struct NowPlayingView: View {
         VStack(spacing: 0) {
             topBar
 
-            if isScrollingMode, let song = player.currentSong {
+            if shape == .wide, !isScrollingMode, let song = player.currentSong {
+                // Unfolded and wide: the art at the full height on the left, and the rest of
+                // the player in a column beside it, in the order the one column has.
+                HStack(spacing: 28) {
+                    VStack(spacing: 0) {
+                        if videos.isAvailable || videos.wantsVideo {
+                            videoSwitch
+                        }
+                        content
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        resumeStrip
+                        unreachableStrip
+                        troubleStrip
+                        PlayerSeekBar()
+                        VStack(spacing: 0) {
+                            metadata(song)
+                            PlayerDetailLine(song: song)
+                        }
+                        .contentShape(Rectangle())
+                        .gesture(dismissDrag)
+                        transport
+                        volumeRow
+                        Spacer(minLength: 0)
+                        bottomRow
+                    }
+                    .frame(width: 340)
+                }
+                .padding(.leading, 24)
+                .padding(.trailing, 12)
+            } else if isScrollingMode, let song = player.currentSong {
                 // Lyrics and Up Next take the screen: the song shrinks to a row over them,
                 // and the whole player comes back with a tap on it. With all of it in
                 // place they had a third of the screen -- four lines, or three songs.
@@ -110,6 +164,27 @@ struct NowPlayingView: View {
                 videoSwitch
             }
 
+            if shape != .wide || isScrollingMode || player.currentSong == nil {
+                onePlayerColumn
+            }
+        }
+        // `contentShape` is the fix for "it only works on the album art": empty layout
+        // space in a stack is not hit-testable, so a drag starting to the right of the
+        // title was landing on nothing at all. The artwork worked only because an image
+        // is opaque. This makes the whole screen a drag surface.
+        .contentShape(Rectangle())
+        // Masked off in the scrolling modes, where the queue and lyrics own the vertical
+        // pan; the top bar and the title block carry the gesture there instead.
+        .gesture(dismissDrag, including: isScrollingMode ? .subviews : .all)
+        .background(alignment: .top) { backdrop }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { layoutSize = $0 }
+    }
+
+    /// The player as one column, under the top bar: the phone's, and the unfolded Duo's
+    /// upright, where the art grows to the width.
+    @ViewBuilder
+    private var onePlayerColumn: some View {
+        Group {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -132,20 +207,13 @@ struct NowPlayingView: View {
                     .gesture(dismissDrag)
 
                     transport
-                    volumeRow
+                    if !inlinesVolume {
+                        volumeRow
+                    }
                 }
                 bottomRow
             }
         }
-        // `contentShape` is the fix for "it only works on the album art": empty layout
-        // space in a stack is not hit-testable, so a drag starting to the right of the
-        // title was landing on nothing at all. The artwork worked only because an image
-        // is opaque. This makes the whole screen a drag surface.
-        .contentShape(Rectangle())
-        // Masked off in the scrolling modes, where the queue and lyrics own the vertical
-        // pan; the top bar and the title block carry the gesture there instead.
-        .gesture(dismissDrag, including: isScrollingMode ? .subviews : .all)
-        .background(alignment: .top) { backdrop }
     }
 
     // MARK: - Dismissal
@@ -354,10 +422,12 @@ struct NowPlayingView: View {
                     cornerRadius: Metrics.radiusPlayer
                 )
                 .aspectRatio(1, contentMode: .fit)
-                .padding(.horizontal, 24)
+                // Wide, the column it is in has the margin.
+                .padding(.horizontal, shape == .wide ? 0 : 24)
                 .shadow(radius: 24, y: 12)
-                // One small motion cue that makes the screen feel alive.
-                .scaleEffect(player.isPlaying ? 1 : 0.86)
+                // One small motion cue that makes the screen feel alive. On the phone only:
+                // unfolded, the art is as big as it can be, and he wants it so (11-29).
+                .scaleEffect(player.isPlaying || shape != .phone ? 1 : 0.86)
                 .animation(.spring(duration: 0.35), value: player.isPlaying)
                 .matchedGeometryEffect(id: "artwork", in: modeNamespace)
                 // Plexamp's artwork is the visualiser's other side: a tap turns it over,
@@ -765,8 +835,23 @@ struct NowPlayingView: View {
         .padding(.top, Metrics.itemSpacing)
     }
 
+    /// The volume as part of the bottom row: see `inlinesVolume`.
+    private var inlineVolume: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "speaker.fill")
+            SystemVolumeSlider()
+        }
+        .font(.caption2)
+        .foregroundStyle(.white.opacity(0.5))
+        .frame(width: 170)
+    }
+
     private var bottomRow: some View {
         HStack {
+            if inlinesVolume {
+                inlineVolume
+                Spacer()
+            }
             modeButton(.lyrics, "quote.bubble")
             Spacer()
             modeButton(.artwork, "photo")

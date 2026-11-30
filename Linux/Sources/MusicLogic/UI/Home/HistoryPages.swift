@@ -178,8 +178,14 @@ enum StatsPage {
         let history = app.history
         // All time, always: no window to pick.
         let window = ListeningHistory.Window.all
+        // In the phone's order (StatsView): the whole picture and what is playing lately, the
+        // charts, when you listen and what you pass over, what of the library you reach, then
+        // what is live, the server and this computer, and your data. Boxes, so `fill` can
+        // empty and refill its own parts around the charts, which keep their state.
         let local = Box.vertical(spacing: 24)
+        let patterns = Box.vertical(spacing: 24)
         let libraryInsights = Box.vertical(spacing: 24)
+        let data = Box.vertical(spacing: 24)
         var libraryGeneration = 0
 
         func fillLibraryInsights() {
@@ -200,6 +206,8 @@ enum StatsPage {
 
         func fill() {
             local.removeAll()
+            patterns.removeAll()
+            data.removeAll()
             fillLibraryInsights()
             let plays = history.plays(in: window)
             let seconds = history.totalSeconds(in: window)
@@ -216,55 +224,6 @@ enum StatsPage {
                 footer: history.plays.isEmpty ? "Nothing yet. The server's play log comes in when the app next reaches it." : "Every play your server has logged\(since), from any player, with what this app recorded here and on your other devices.",
                 figures))
 
-            // Lately, and the years side by side, worked out together.
-            let insights = StatsInsights.of(history.plays)
-            for section in StatsInsightSections.recent(env, insights) { local.append(section) }
-
-            let byHour = history.playsByHour(in: window)
-            let byWeekday = history.playsByWeekday(in: window)
-            let byMonth = history.playsByMonth()
-            local.append(RediscoverPage.section("When You Listen", footer: nil, Box.vertical(spacing: 12) {
-                bars(byHour.map(Double.init), height: 70, labels: ["12a", "12p", "11p"])
-                bars(byWeekday.map(Double.init), height: 50, labels: Calendar.current.veryShortWeekdaySymbols, centered: true)
-                bars(byMonth.map { Double($0.count) }, height: 50,
-                     labels: byMonth.first.map { ["By month, since \($0.date.formatted(.dateTime.month(.abbreviated).year()))"] } ?? [])
-            }))
-
-            // Every day, and the years: the whole log, a square a day and a row a year.
-            let daySeconds = history.secondsByDay()
-            let years = history.years()
-            let calendars = years.compactMap { ListeningCalendar.year($0.year, seconds: daySeconds) }
-            if !calendars.isEmpty {
-                let grids = calendars.map { yearGrid($0) { day in env.open(.listeningDay(day)) } }
-                local.append(RediscoverPage.section("Every Day", footer: "Each square is a day, darker the longer you listened: half an hour, an hour, two hours. The newest weeks are at the right. Click a day to see what you played.",
-                    Box.vertical(spacing: 8) { grids }))
-            }
-            // Each year's top artists and songs, in place of a list of years.
-            if let thenAndNow = StatsInsightSections.thenAndNow(env, insights.eras) { local.append(thenAndNow) }
-            // Charts, below, has the songs, albums and artists; genres only here.
-            for (title, entries) in [
-                ("Top Genres", history.topGenres(in: window)),
-            ] where !entries.isEmpty {
-                let group = PreferencesGroup(title)
-                for (index, entry) in entries.enumerated() {
-                    let row = ActionRow(entry.name, subtitle: entry.subtitle)
-                    row.prefix(Label("\(index + 1)", "song-number"))
-                    row.suffix(Label("\(entry.count)", "accent"))
-                    group.add(row)
-                }
-                local.append(group)
-            }
-            let skipped = SkipStats.mostSkipped(app.skips.skips, plays: history.plays)
-            if !skipped.isEmpty {
-                let group = PreferencesGroup("Most Skipped", description: "Skipped by hand early in a song, from every device that shares the log. A song's plays are counted beside its skips.")
-                for (index, song) in skipped.enumerated() {
-                    let row = ActionRow(song.title, subtitle: song.artist)
-                    row.prefix(Label("\(index + 1)", "song-number"))
-                    row.suffix(Label("\(song.skips) skipped · \(song.plays) plays", "accent"))
-                    group.add(row)
-                }
-                local.append(group)
-            }
             let numbers = ListeningNumbers.of(history.plays)
             if numbers.plays > 0 {
                 let group = PreferencesGroup("In Numbers")
@@ -293,8 +252,59 @@ enum StatsPage {
                 row("On repeat", percent(numbers.repeatShare), "songs played 10 or more times")
                 local.append(group)
             }
+
+            // Lately, and the years side by side, worked out together.
+            let insights = StatsInsights.of(history.plays)
+            for section in StatsInsightSections.recent(env, insights) { local.append(section) }
+
+            // Charts, between `local` and `patterns`, has the songs, albums and artists; genres only here.
+            for (title, entries) in [
+                ("Top Genres", history.topGenres(in: window)),
+            ] where !entries.isEmpty {
+                let group = PreferencesGroup(title)
+                for (index, entry) in entries.enumerated() {
+                    let row = ActionRow(entry.name, subtitle: entry.subtitle)
+                    row.prefix(Label("\(index + 1)", "song-number"))
+                    row.suffix(Label("\(entry.count)", "accent"))
+                    group.add(row)
+                }
+                patterns.append(group)
+            }
+
+            let byHour = history.playsByHour(in: window)
+            let byWeekday = history.playsByWeekday(in: window)
+            let byMonth = history.playsByMonth()
+            patterns.append(RediscoverPage.section("When You Listen", footer: nil, Box.vertical(spacing: 12) {
+                bars(byHour.map(Double.init), height: 70, labels: ["12a", "12p", "11p"])
+                bars(byWeekday.map(Double.init), height: 50, labels: Calendar.current.veryShortWeekdaySymbols, centered: true)
+                bars(byMonth.map { Double($0.count) }, height: 50,
+                     labels: byMonth.first.map { ["By month, since \($0.date.formatted(.dateTime.month(.abbreviated).year()))"] } ?? [])
+            }))
+
+            // Every day, and the years: the whole log, a square a day and a row a year.
+            let daySeconds = history.secondsByDay()
+            let years = history.years()
+            let calendars = years.compactMap { ListeningCalendar.year($0.year, seconds: daySeconds) }
+            if !calendars.isEmpty {
+                let grids = calendars.map { yearGrid($0) { day in env.open(.listeningDay(day)) } }
+                patterns.append(RediscoverPage.section("Every Day", footer: "Each square is a day, darker the longer you listened: half an hour, an hour, two hours. The newest weeks are at the right. Click a day to see what you played.",
+                    Box.vertical(spacing: 8) { grids }))
+            }
+            // Each year's top artists and songs, in place of a list of years.
+            if let thenAndNow = StatsInsightSections.thenAndNow(env, insights.eras) { patterns.append(thenAndNow) }
+            let skipped = SkipStats.mostSkipped(app.skips.skips, plays: history.plays)
+            if !skipped.isEmpty {
+                let group = PreferencesGroup("Most Skipped", description: "Skipped by hand early in a song, from every device that shares the log. A song's plays are counted beside its skips.")
+                for (index, song) in skipped.enumerated() {
+                    let row = ActionRow(song.title, subtitle: song.artist)
+                    row.prefix(Label("\(index + 1)", "song-number"))
+                    row.suffix(Label("\(song.skips) skipped · \(song.plays) plays", "accent"))
+                    group.add(row)
+                }
+                patterns.append(group)
+            }
             if !history.plays.isEmpty {
-                local.append(PreferencesGroup(description: "Every play, one row each.") {
+                data.append(PreferencesGroup("Your Data", description: "Every play, one row each.") {
                     ButtonRow("Export History…", icon: "document-save-symbolic") {
                         FilePicker.save(Data(csv(history.plays).utf8), suggestedName: "listening-history.csv", title: "Export Listening History")
                     }
@@ -310,46 +320,26 @@ enum StatsPage {
         let body = Box.vertical(spacing: 24) {
             recap
             local
-            // The decades and the library explored, once the library's album list is in. Beside
-            // `local`, not in it: `fill` empties that, and a box taken out of the tree is gone.
-            libraryInsights
             ChartsPage.section(env)
+            patterns
+            // The decades and the library explored, once the library's album list is in. Beside
+            // the others, not in them: `fill` empties those, and a box taken out of the tree is gone.
+            libraryInsights
             server
+            data
         }.margin(horizontal: 12, vertical: 24)
         let alive = body.liveness
         Task { @MainActor in
             await history.loaded()
             guard alive.isAlive else { return }
             fill()
+            // One list of each thing, as on the phone: the server's most played and recently played
+            // are Charts' and Home's, so only what is live and the library's counts come from here.
             async let status = try? app.client.scanStatus()
             async let stars = try? app.client.starred()
-            async let frequent = try? app.client.mostPlayedAlbums(size: 10)
             async let playing = try? app.client.nowPlaying()
-            async let recent = try? app.native.recentlyPlayed(limit: 25)
-            async let top = try? app.native.mostPlayedRecordings(limit: 25)
-            let (scan, starred, mostPlayed, nowPlaying, recentTracks, topTracks) = await (status, stars, frequent ?? [], playing ?? [], recent ?? [], top ?? [])
+            let (scan, starred, nowPlaying) = await (status, stars, playing ?? [])
             guard alive.isAlive else { return }
-            if !topTracks.isEmpty {
-                let group = PreferencesGroup("Most Played Tracks", description: "Every device, all time.")
-                for (index, song) in topTracks.prefix(10).enumerated() {
-                    let row = ActionRow(song.title, subtitle: song.artist)
-                    row.prefix(Label("\(index + 1)", "song-number"))
-                    row.suffix(Label("\(song.playCount ?? 0)", "dim"))
-                    group.add(row)
-                }
-                server.append(group)
-            }
-            if !recentTracks.isEmpty {
-                let group = PreferencesGroup("Recently Played", description: "From Navidrome — so a track played on another device shows here too.")
-                let formatter = RelativeDateTimeFormatter()
-                formatter.unitsStyle = .abbreviated
-                for song in recentTracks.prefix(15) {
-                    let row = ActionRow(song.title, subtitle: song.artist)
-                    row.suffix(Label(song.playDate.map { formatter.localizedString(for: $0, relativeTo: .now) } ?? "", "dim"))
-                    group.add(row)
-                }
-                server.append(group)
-            }
             if !nowPlaying.isEmpty {
                 let group = PreferencesGroup("Playing Now", description: "Anything your account is playing, on any device.")
                 for entry in nowPlaying {
@@ -372,9 +362,6 @@ enum StatsPage {
             }
             if let last = scan?.lastScanAt { value("Last scan", last.formatted(date: .abbreviated, time: .shortened)) }
             server.append(library)
-            if !mostPlayed.isEmpty {
-                server.append(Shelf.make("Most Played, All Time", cards: mostPlayed.map { Cards.album(env, $0) }))
-            }
             let storage = PreferencesGroup("On This Computer")
             storage.add(ActionRow("Downloaded").suffix(Label("\(app.downloads.catalog.entries.count) tracks", "dim")))
             storage.add(ActionRow("Audio").suffix(Label(app.downloads.catalog.totalBytes.asFileSize, "dim")))

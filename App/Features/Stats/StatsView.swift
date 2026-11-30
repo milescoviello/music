@@ -69,17 +69,21 @@ struct StatsView: View {
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                     )
                 }
+                // In the same order on Linux (StatsPage): the whole picture; what is playing lately;
+                // the tops, all time or by period; when you listen, over the day, the week, every
+                // day and the years; what you pass over and what of the library you reach; then
+                // what is live, the server and this phone, and your data.
                 listeningSection
                 numbersSection
                 if let insights = insights?.value { RecentInsightSections(insights: insights) }
+                ChartsSections()
+                genreSection.id("genres")
                 standingSection.id("standing")
                 shapeSection.id("shape")
                 calendarSection
                 ThenAndNowSection(eras: insights?.value.eras ?? [])
-                ChartsSections()
-                genreSection.id("genres")
-                if let libraryInsights = libraryInsights?.value { LibraryInsightSections(insights: libraryInsights) }
                 skippedSection
+                if let libraryInsights = libraryInsights?.value { LibraryInsightSections(insights: libraryInsights) }
                 nowPlayingSection
                 librarySection.id("library")
                 StorageSection()
@@ -111,9 +115,9 @@ struct StatsView: View {
             let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"]
             if show == "stats" {
                 try? await Task.sleep(for: .seconds(15))
-                // In Numbers as the bottom of the screen above Top Listener: scrolled to directly, it stayed put
-                for (section, anchor) in [("standing", UnitPoint.bottom), ("onrepeat", .top), ("newtoyou", .top), ("thenandnow", .top),
-                                          ("genres", .top), ("explored", .top), ("data", .top)] {
+                // In Numbers as the bottom of the screen above On Repeat: scrolled to directly, it stayed put
+                for (section, anchor) in [("onrepeat", UnitPoint.bottom), ("onrepeat", .top), ("newtoyou", .top), ("genres", .top),
+                                          ("thenandnow", .top), ("explored", .top), ("data", .top)] {
                     try? await Task.sleep(for: .seconds(5))
                     withAnimation { proxy.scrollTo(section, anchor: anchor) }
                 }

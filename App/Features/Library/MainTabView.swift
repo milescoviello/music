@@ -157,8 +157,19 @@ struct MainTabView: View {
     /// opens Stats once the tabs are up, and Stats then opens its Wrapped story, so a screenshot
     /// can show them with nothing tapping. None of this exists in a device build.
     private func openFromLaunchEnvironment() async {
-        guard let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"], show == "stats" || show == "wrapped" else { return }
+        guard let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"], ["stats", "wrapped", "player"].contains(show) else { return }
         try? await Task.sleep(for: .seconds(3))
+        if show == "player" {
+            // Now Playing on its own, for the pictures of how it fills the Duo: a made-up song,
+            // which the stand-in server cannot stream, so the cover is the placeholder.
+            var song = Song(id: "look-1", title: "Glass Harbor")
+            song.artist = "The Lanterns"
+            song.album = "Low Tide"
+            song.duration = 214
+            appState.player.play(songs: [song], startingAt: 0, source: "Duo look")
+            navigator.showsPlayer = true
+            return
+        }
         // The stand-in server answers every request with an empty success, which the launch's own
         // catch-up does not get past; the plays come in through the taste log, so ask for it here.
         await appState.taste.sync()
