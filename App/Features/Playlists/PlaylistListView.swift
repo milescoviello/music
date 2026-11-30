@@ -456,6 +456,10 @@ struct PlaylistDetailView: View {
             )
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: isWide ? 300 : Metrics.detailArtwork)
+            // Wide, beside the tracks, as big as the column leaves room for once the words and
+            // the buttons have theirs.
+            .frame(maxHeight: isWide ? .infinity : nil)
+            .layoutPriority(isWide ? -1 : 0)
             .shadow(radius: 12, y: 6)
 
             VStack(spacing: 4) {
