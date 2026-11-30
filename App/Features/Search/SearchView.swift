@@ -216,7 +216,7 @@ struct SearchView: View {
                 }
             }
         }
-        .onGeometryChange(for: Bool.self) { FoldShape.isWide($0.size) } action: { isWide = $0 }
+        .tracksFoldWidth($isWide)
         // Opening or playing a result is what records the search, in `onChange(of:
         // path.count)` and the song rows' `onPlay`. A tap gesture over the whole list did
         // it before, and it stopped album and artist rows opening at all: in a List those
