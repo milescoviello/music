@@ -37,6 +37,8 @@ struct StatsView: View {
     /// Lately and the years side by side, and the same against the library, each for what it was made from.
     @State private var insights: (key: PlayLogKey, value: StatsInsights)?
     @State private var libraryInsights: (key: LibraryInsightsKey, value: LibraryInsights)?
+    /// The simulator tour's listening page (`MUSIC_SHOW=stats`).
+    @State private var tourSubject: ListeningSubject?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -99,17 +101,29 @@ struct StatsView: View {
         .task(id: scope.generation) { await appState.libraryIndex.ensureLoaded(scope: scope.scope) }
         .task(id: libraryInsightsKey) { await workLibraryInsights(libraryInsightsKey) }
         #if targetEnvironment(simulator)
+        .navigationDestination(item: $tourSubject) { subject in
+            ListeningDetailView(subject: subject).pageBackdrop()
+        }
         // The Duo look check (MainTabView.openFromLaunchEnvironment): Wrapped on its own, or with
-        // MUSIC_SHOW=stats a tour down the screen, a section every 5 s, for the pictures.
+        // MUSIC_SHOW=stats a tour down the screen, a section every 5 s, then a day and an artist's
+        // listening page, for the pictures.
         .task {
             let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"]
             if show == "stats" {
                 try? await Task.sleep(for: .seconds(15))
                 // In Numbers as the bottom of the screen above Top Listener: scrolled to directly, it stayed put
-                for (section, anchor) in [("standing", UnitPoint.bottom), ("standing", .top), ("shape", .top), ("genres", .top),
-                                          ("library", .top), ("data", .top)] {
+                for (section, anchor) in [("standing", UnitPoint.bottom), ("onrepeat", .top), ("newtoyou", .top), ("thenandnow", .top),
+                                          ("genres", .top), ("explored", .top), ("data", .top)] {
                     try? await Task.sleep(for: .seconds(5))
                     withAnimation { proxy.scrollTo(section, anchor: anchor) }
+                }
+                try? await Task.sleep(for: .seconds(5))
+                openedDay = numbers?.value.biggestDay?.date
+                try? await Task.sleep(for: .seconds(5))
+                openedDay = nil
+                try? await Task.sleep(for: .seconds(2))
+                if let top = insights?.value.eras.last?.artists.first {
+                    tourSubject = .artist(top.title, id: top.artistID, coverArt: top.coverArt)
                 }
             }
             guard show == "wrapped" else { return }

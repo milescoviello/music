@@ -34,6 +34,7 @@ struct RecentInsightSections: View {
         } footer: {
             Text("What you've played most in the last two weeks. Tap a song to play the list from there.")
         }
+        .id("onrepeat")
     }
 
     private func moverSection(_ title: String, _ movers: [ListeningInsights.Mover], footer: String) -> some View {
@@ -89,6 +90,7 @@ struct RecentInsightSections: View {
             Text(count == 1 ? "The artist you played for the first time in the last 30 days."
                             : "Artists you played for the first time in the last 30 days: \(count) in all\(count > found.count ? ", the most played shown" : "").")
         }
+        .id("newtoyou")
     }
 }
 
@@ -117,6 +119,7 @@ struct ThenAndNowSection: View {
             } footer: {
                 Text("Each year's top five artists and songs, the newest at the right. Tap one for its own story.")
             }
+            .id("thenandnow")
         }
     }
 }
@@ -279,6 +282,7 @@ struct LibraryInsightSections: View {
         } footer: {
             Text("How much of your library you have played at least once, each record counted once even when both library folders hold it.")
         }
+        .id("explored")
     }
 
     private func share(_ title: String, _ heard: Int, of total: Int, _ fraction: Double) -> some View {
