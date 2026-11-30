@@ -53,7 +53,8 @@ struct ArtistDetailView: View {
 
                 if !popular.isEmpty {
                     VStack(alignment: .leading, spacing: Metrics.headerToContent) {
-                        Text("Popular")
+                        // The Linux artist page's name for it (his, 11-12).
+                        Text("Top Songs")
                             .font(.title3.weight(.semibold))
                             .padding(.horizontal, Metrics.gutter)
 
