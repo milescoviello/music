@@ -143,16 +143,19 @@ struct QRCodeTests {
     }
 }
 
+// The slow jobs take a minute and the checks allow half of one: waiting for them would
+// still show, and a busy CI machine running every suite at once, where the old 5 s job and
+// 2 s limit came out at 2.2 s, has all the room it needs.
 struct RaceTests {
     @Test func theFirstAnswerWinsWithoutWaitingForTheRest() async {
         let started = Date.now
         let jobs: [@Sendable () async -> String?] = [
-            { try? await Task.sleep(for: .seconds(5)); return "slow" },
+            { try? await Task.sleep(for: .seconds(60)); return "slow" },
             { try? await Task.sleep(for: .milliseconds(50)); return "fast" },
         ]
-        let answer = await Race.first(of: jobs, within: 10)
+        let answer = await Race.first(of: jobs, within: 120)
         #expect(answer == "fast")
-        #expect(Date.now.timeIntervalSince(started) < 2, "the slow one is not waited for")
+        #expect(Date.now.timeIntervalSince(started) < 30, "the slow one is not waited for")
     }
 
     @Test func nothingWhenEveryJobAnswersNothing() async {
@@ -163,9 +166,9 @@ struct RaceTests {
 
     @Test func nothingOnceTheTimeIsUp() async {
         let started = Date.now
-        let jobs: [@Sendable () async -> String?] = [{ try? await Task.sleep(for: .seconds(5)); return "late" }]
+        let jobs: [@Sendable () async -> String?] = [{ try? await Task.sleep(for: .seconds(60)); return "late" }]
         let answer = await Race.first(of: jobs, within: 0.2)
         #expect(answer == nil)
-        #expect(Date.now.timeIntervalSince(started) < 2)
+        #expect(Date.now.timeIntervalSince(started) < 30)
     }
 }
