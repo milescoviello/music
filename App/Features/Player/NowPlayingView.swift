@@ -1002,7 +1002,7 @@ private struct PlayerDetailLine: View {
         if let dj = guestDJ.dj { rest.append("✦ \(dj.name)") }
         if player.speed != 1 { rest.append(String(format: "%.1f×", player.speed)) }
         if let label = sleepTimer.label { rest.append("☾ \(label)") }
-        if appState.screenAwake.isEnabled { rest.append("☀ Screen on") }
+        if appState.screenAwake.isEnabled { rest.append("Screen on") }
         return rest.joined(separator: " · ")
     }
 

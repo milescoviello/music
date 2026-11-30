@@ -889,7 +889,7 @@ final class NowPlaying {
             if let dj = app.guestDJ.dj { rest.append("✦ \(dj.name)") }
             if player.speed != 1 { rest.append(String(format: "%.1f×", player.speed)) }
             if let timer = app.sleepTimer.label { rest.append("☾ \(timer)") }
-            if app.screenAwake.isEnabled { rest.append("☀ Screen on") }
+            if app.screenAwake.isEnabled { rest.append("Screen on") }
             detail.text = rest.joined(separator: " · ")
 
             let starred = app.userState.isStarred(song)
