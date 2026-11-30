@@ -10,6 +10,11 @@ name: iPhone Duo look
 
 on:
     workflow_dispatch:
+        inputs:
+            folds_only:
+                description: "Only Now Playing, an album and Search in each fold"
+                type: boolean
+                default: false
     push:
         branches: [duo-look]
 
@@ -63,6 +68,14 @@ jobs:
                               first = "offset=0" in self.path or "offset=" not in self.path
                               body = json.dumps({"subsonic-response": {"status": "ok", "version": "1.16.1",
                                                  "albumList2": {"album": ALBUMS if first else []}}}).encode()
+                          # One album with tracks, and results for any search: the wide album page and
+                          # Search's two columns.
+                          elif "getAlbum.view" in self.path:
+                              body = json.dumps({"subsonic-response": {"status": "ok", "version": "1.16.1",
+                                                 "album": ALBUM}}).encode()
+                          elif "search3.view" in self.path:
+                              body = json.dumps({"subsonic-response": {"status": "ok", "version": "1.16.1",
+                                                 "searchResult3": SEARCH}}).encode()
                           self.send_response(200)
                           self.send_header("Content-Type", "application/json")
                           self.send_header("Content-Length", str(len(body)))
@@ -85,6 +98,12 @@ jobs:
                              "songCount": 6, "year": YEARS[i]} for i, name in enumerate(ARTISTS)]
                   ALBUMS += [{"id": f"al-live-{i}", "name": f"{ARTISTS[i]} Live at Night", "artist": ARTISTS[i],
                               "artistId": f"ar-fake-{i}", "songCount": 9, "year": 2019 + i} for i in range(2)]
+                  SONGS = [{"id": f"look-song-{n}", "title": f"Song {n} of Lanterns", "track": n, "duration": 180 + 7 * n,
+                            "album": "Lanterns Under Glass Sessions", "albumId": "al-fake-0", "artist": ARTISTS[0],
+                            "artistId": "ar-fake-0", "suffix": "flac", "year": 1971} for n in range(1, 13)]
+                  ALBUM = dict(ALBUMS[0], songCount=len(SONGS), duration=sum(x["duration"] for x in SONGS), song=SONGS)
+                  SEARCH = {"artist": [{"id": f"ar-fake-{i}", "name": ARTISTS[i], "albumCount": 1} for i in range(4)],
+                            "album": ALBUMS[:6], "song": SONGS}
                   EVENTS = []
                   def play(a, at, artist=None):
                       name = artist or ARTISTS[a]
@@ -164,6 +183,7 @@ jobs:
                   sleep 12
 
             - name: Folded, unfolded, unfolded on its side, folded again
+              if: ${{ !inputs.folds_only }}
               run: |
                   mkdir -p "$RUNNER_TEMP/shots"
                   shot() { sleep 3; "$HINGE" posture; "$HINGE" screenshot "$RUNNER_TEMP/shots/$1.png"; }
@@ -179,6 +199,7 @@ jobs:
                   sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP"/shots/*.png
 
             - name: Now Playing, folded, unfolded wide and unfolded upright
+              if: ${{ !inputs.folds_only }}
               run: |
                   # Opened from the launch environment (MainTabView.openFromLaunchEnvironment, simulator only):
                   # a made-up song in the player after 3 s. "open" is the wide posture and turning it
@@ -196,7 +217,50 @@ jobs:
                   "$HINGE" orient portrait
                   xcrun simctl spawn "$UDID" launchctl list | grep -i com.milescoviello.music || echo "Music is NOT running"
 
+            - name: Now Playing in each fold, with the art, the lyrics and Up Next
+              run: |
+                  # Each mode from the launch (MUSIC_PLAYER_MODE, NowPlayingView, simulator only), then
+                  # folded, wide, half open wide (a book), upright, and half open upright (a tabletop).
+                  mkdir -p "$RUNNER_TEMP/shots"
+                  shot() { sleep 3; "$HINGE" posture; "$HINGE" screenshot "$RUNNER_TEMP/shots/$1.png"; }
+                  for mode in artwork lyrics queue; do
+                      xcrun simctl terminate "$UDID" com.milescoviello.music || true
+                      "$HINGE" orient portrait; "$HINGE" close
+                      sleep 3
+                      SIMCTL_CHILD_MUSIC_SHOW=player SIMCTL_CHILD_MUSIC_PLAYER_MODE=$mode SIMCTL_CHILD_MUSIC_SONIC=http://127.0.0.1:8650 \
+                        SIMCTL_CHILD_MUSIC_SERVER=http://127.0.0.1:4533 SIMCTL_CHILD_MUSIC_USER=look SIMCTL_CHILD_MUSIC_PASSWORD=look \
+                        xcrun simctl launch "$UDID" com.milescoviello.music
+                      sleep 12
+                      shot "9-$mode-1-folded"
+                      "$HINGE" open; shot "9-$mode-2-wide"
+                      "$HINGE" half; shot "9-$mode-3-book"
+                      "$HINGE" open; "$HINGE" orient landscape-left; shot "9-$mode-4-upright"
+                      "$HINGE" half; shot "9-$mode-5-tabletop"
+                      "$HINGE" open; "$HINGE" orient portrait
+                  done
+                  xcrun simctl spawn "$UDID" launchctl list | grep -i com.milescoviello.music || echo "Music is NOT running"
+
+            - name: An album and Search, folded, wide and upright
+              run: |
+                  # Opened from the launch environment (MainTabView.openFromLaunchEnvironment, simulator only).
+                  shot() { sleep 3; "$HINGE" screenshot "$RUNNER_TEMP/shots/$1.png"; }
+                  for show in album search; do
+                      xcrun simctl terminate "$UDID" com.milescoviello.music || true
+                      "$HINGE" orient portrait; "$HINGE" close
+                      sleep 3
+                      SIMCTL_CHILD_MUSIC_SHOW=$show SIMCTL_CHILD_MUSIC_SEARCH=Lanterns SIMCTL_CHILD_MUSIC_SONIC=http://127.0.0.1:8650 \
+                        SIMCTL_CHILD_MUSIC_SERVER=http://127.0.0.1:4533 SIMCTL_CHILD_MUSIC_USER=look SIMCTL_CHILD_MUSIC_PASSWORD=look \
+                        xcrun simctl launch "$UDID" com.milescoviello.music
+                      sleep 14
+                      shot "10-$show-1-folded"
+                      "$HINGE" open; shot "10-$show-2-wide"
+                      "$HINGE" orient landscape-left; shot "10-$show-3-upright"
+                      "$HINGE" orient portrait
+                  done
+                  sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP"/shots/*.png | grep -c pixelWidth
+
             - name: Stats and the Wrapped story, unfolded
+              if: ${{ !inputs.folds_only }}
               run: |
                   # Opened from the launch environment (MainTabView.openFromLaunchEnvironment, simulator only):
                   # Stats after 3 s, its Wrapped story 20 s later, then a picture every 4 s as the pages move on.

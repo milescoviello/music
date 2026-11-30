@@ -126,6 +126,12 @@ struct NowPlayingView: View {
         }
         .onAppear {
             if mode == .artwork, visualizerShown, !videos.wantsVideo { mode = .visualizer }
+            #if targetEnvironment(simulator)
+            // The Duo look's pictures of each mode (duo-look.yml).
+            if let wanted = ProcessInfo.processInfo.environment["MUSIC_PLAYER_MODE"].flatMap(PlayerMode.init(rawValue:)) {
+                mode = wanted
+            }
+            #endif
         }
     }
 
@@ -182,7 +188,8 @@ struct NowPlayingView: View {
     /// grows to the width.
     @ViewBuilder
     private var onePlayerColumn: some View {
-        if shape == .shortPhone {
+        // Folded and upright unfolded, the top bar up beside the clock (his calls, 11-30).
+        if shape == .shortPhone || shape == .upright {
             statusBarRow
             if let note = videoNote {
                 videoNoteText(note)
@@ -202,7 +209,7 @@ struct NowPlayingView: View {
             resumeStrip
             unreachableStrip
             troubleStrip
-        } else if showsVideoSwitch, shape != .shortPhone {
+        } else if showsVideoSwitch, shape == .phone {
             videoSwitch
         }
 
@@ -218,74 +225,51 @@ struct NowPlayingView: View {
     }
 
     /// Unfolded and wide, or half folded into a book: two columns, nothing across the top.
-    /// Wide, the art is as tall as the screen on the left, from the very top -- the clock
-    /// and the rest of the status bar are over on the right -- and the whole rest of the
-    /// player is beside it, under them; the lyrics and Up Next take the right
-    /// instead, with the art and the controls on the left. As a book, the columns are the two
-    /// pages and the fold runs between them (his calls, 11-30).
+    /// What to look at is on the left -- the art, the lyrics, Up Next, the visualiser or the
+    /// video, as the mode buttons choose -- and the rest of the player stays on the right
+    /// whichever it is: the controls moving across for the lyrics was a jolt (his call,
+    /// 11-30). Wide, the left runs from the very top, the clock and the rest of the status
+    /// bar being over on the right, and is as wide as the controls leave; as a book, the
+    /// columns are the two pages and the fold runs between them.
     private func sideBySide(_ song: Song) -> some View {
         let isBook = shape == .book
-        // Wide, what the art leaves the controls is at least what the transport and the mode
-        // buttons need in a row; its height runs from 12 pt under the top of the glass to 8
-        // above the bottom of the safe area.
-        let artSide = max(0, min(
-            layoutSize.height + layoutInsets.top - 12 - 8,
-            layoutSize.width - 12 - 16 - 310
-        ))
+        // What the controls leave: at least what the transport and the mode buttons need in
+        // a row. The art is the largest square that fits.
+        let paneWidth = max(0, layoutSize.width - 12 - 16 - 310)
 
         return HStack(alignment: .top, spacing: 0) {
-            if isScrollingMode {
-                VStack(spacing: 0) {
-                    // Up in the status bar, which is empty on this side (his call, 11-30).
-                    statusBarRow
-                    if let note = videoNote {
-                        videoNoteText(note)
-                            .padding(.bottom, 4)
-                    }
-                    sidePicture
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    controls(song)
-                    bottomRow
+            Group {
+                if isBook {
+                    content
+                        .padding(.trailing, 12)
+                        .frame(width: max(0, hinge.x))
+                        .frame(maxHeight: .infinity)
+                } else {
+                    content
+                        .padding(.top, 12)
+                        .padding(.bottom, 8)
+                        .frame(width: paneWidth)
+                        .frame(maxHeight: .infinity)
+                        .padding(.leading, 12)
+                        .padding(.trailing, 16)
+                        .ignoresSafeArea(edges: .top)
                 }
-                .frame(width: isBook ? max(0, hinge.x - 12) : 380)
-                .frame(maxHeight: .infinity)
-
-                content
-                    .padding(.leading, isBook ? 24 : 12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Group {
-                    if isBook {
-                        content
-                            .padding(.trailing, 12)
-                            .frame(width: max(0, hinge.x))
-                            .frame(maxHeight: .infinity)
-                    } else {
-                        content
-                            .frame(width: artSide, height: artSide)
-                            .padding(.top, 12)
-                            .padding(.leading, 12)
-                            .padding(.trailing, 16)
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            .ignoresSafeArea(edges: .top)
-                    }
-                }
-
-                VStack(spacing: 0) {
-                    topBar
-                    if showsVideoSwitch {
-                        videoSwitch
-                    }
-                    Spacer(minLength: 0)
-                    controls(song)
-                    Spacer(minLength: 0)
-                    bottomRow
-                }
-                .padding(.leading, isBook ? 12 : 0)
-                // Never wider than what is left: a row a few points too wide would push the
-                // whole player sideways.
-                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             }
+
+            VStack(spacing: 0) {
+                topBar
+                if showsVideoSwitch {
+                    videoSwitch
+                }
+                Spacer(minLength: 0)
+                controls(song)
+                Spacer(minLength: 0)
+                bottomRow
+            }
+            .padding(.leading, isBook ? 12 : 0)
+            // Never wider than what is left: a row a few points too wide would push the
+            // whole player sideways.
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -339,24 +323,6 @@ struct NowPlayingView: View {
         transport
         if !inlinesVolume {
             volumeRow
-        }
-    }
-
-    /// The picture beside the lyrics or Up Next, side by side: the video while it is up,
-    /// otherwise the art. A tap on the art brings the whole player back.
-    @ViewBuilder
-    private var sidePicture: some View {
-        if showsVideo {
-            videoPane
-        } else {
-            ArtworkImage(id: player.currentSong?.coverArt, size: .full, cornerRadius: Metrics.radiusPlayer)
-                .aspectRatio(1, contentMode: .fit)
-                .shadow(radius: 24, y: 12)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 8)
-                .onTapGesture { mode = pictureMode }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Shows the whole player")
         }
     }
 
@@ -457,8 +423,8 @@ struct NowPlayingView: View {
 
     /// The top bar up in the status bar, left of the clock, which is the only thing in it on
     /// the Duo: the close button, Song | Video and the menu, and the art has the rows they
-    /// were in. Folded, on the standing half of a tabletop, and beside the lyrics or Up Next
-    /// unfolded. "Playing From" has no room, and the queue says it (his calls, 11-30).
+    /// were in. Folded, upright unfolded, and on the standing half of a tabletop. "Playing
+    /// From" has no room, and the queue says it (his calls, 11-30).
     private var statusBarRow: some View {
         HStack(spacing: 4) {
             closeButton
