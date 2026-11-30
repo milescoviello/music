@@ -60,6 +60,10 @@ enum Pages {
             return TripModePage.make(env)
         case .stats:
             return StatsPage.make(env)
+        case let .listening(subject):
+            return ListeningPage.make(env, subject: subject)
+        case let .listeningDay(date):
+            return ListeningDayPage.make(env, date: date)
         case .recap:
             return RecapPage.make(env)
         case .charts:

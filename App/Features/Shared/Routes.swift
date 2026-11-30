@@ -33,6 +33,9 @@ enum Destination: Hashable {
     case remoteControl
     case diagnostics
     case stats
+    /// One artist, album or song in the play log (`ListeningSubject`), and one day of it.
+    case listening(ListeningSubject)
+    case listeningDay(Date)
     /// By id rather than by value: the mix itself lives in `DailyMixes`, which is
     /// rebuilt daily, and a route carrying 25 songs would pin a stale copy.
     case dailyMix(String)
@@ -129,6 +132,10 @@ private struct DestinationPage: View {
             DiagnosticsView()
         case .stats:
             StatsView()
+        case let .listening(subject):
+            ListeningDetailView(subject: subject)
+        case let .listeningDay(date):
+            ListeningDayView(date: date)
         case let .dailyMix(id):
             DailyMixView(mixID: id)
         case .rediscover:

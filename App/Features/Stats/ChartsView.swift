@@ -177,13 +177,19 @@ struct ChartsSections: View {
         if rows.isEmpty {
             empty
         } else {
+            // A tap opens the song's own story; touch and hold to play the chart from it.
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                Button {
-                    play(fromTrack: index, rows: rows)
-                } label: {
+                NavigationLink(value: Destination.listening(.song(row.title, artist: row.subtitle ?? "", id: row.songID,
+                                                                 albumID: row.albumID, artistID: row.artistID, coverArt: row.coverArt))) {
                     rowLabel(rank: index + 1, row: row)
                 }
-                .buttonStyle(.plain)
+                .contextMenu {
+                    Button {
+                        play(fromTrack: index, rows: rows)
+                    } label: {
+                        Label("Play from Here", systemImage: "play.fill")
+                    }
+                }
             }
         }
     }
@@ -207,11 +213,8 @@ struct ChartsSections: View {
             empty
         } else {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if let id = row.albumID {
-                    NavigationLink(value: Destination.album(AlbumRef(id: id, name: row.title, artist: row.subtitle, coverArt: row.coverArt))) {
-                        rowLabel(rank: index + 1, row: row)
-                    }
-                } else {
+                NavigationLink(value: Destination.listening(.album(row.title, artist: row.subtitle, id: row.albumID,
+                                                                  artistID: row.artistID, coverArt: row.coverArt))) {
                     rowLabel(rank: index + 1, row: row)
                 }
             }
@@ -231,11 +234,7 @@ struct ChartsSections: View {
             empty
         } else {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if let id = row.artistID {
-                    NavigationLink(value: Destination.artist(ArtistRef(id: id, name: row.title))) {
-                        rowLabel(rank: index + 1, row: row)
-                    }
-                } else {
+                NavigationLink(value: Destination.listening(.artist(row.title, id: row.artistID, coverArt: row.coverArt))) {
                     rowLabel(rank: index + 1, row: row)
                 }
             }

@@ -143,6 +143,10 @@ enum AlbumPage {
             for fact in facts { panel.append(Label(fact, "side-fact").xalign(0).wrap().maxWidthChars(30)) }
             side.append(panel)
         }
+        // How much the album was played, a way into its listening page; shown once known to be played.
+        side.append(ListeningPanel.make(env) {
+            .album(album.name, artist: detail.artist ?? album.artist, id: album.id, artistID: detail.artistId, coverArt: album.coverArt)
+        })
         let copies = Box.vertical(spacing: 6).css("glass", "side-panel").visible(false)
         let similarPanel = Box.vertical(spacing: 4).css("glass", "side-panel").visible(false)
         side.append(copies)
