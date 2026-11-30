@@ -56,11 +56,18 @@ jobs:
                   OK = json.dumps({"subsonic-response": {"status": "ok", "version": "1.16.1"}}).encode()
                   class Answer(http.server.BaseHTTPRequestHandler):
                       def do_GET(self):
+                          body = OK
+                          # The library's album list, for Stats' decades and Library Explored: each
+                          # stand-in artist's album, and two never played. One page, then none.
+                          if "getAlbumList2" in self.path:
+                              first = "offset=0" in self.path or "offset=" not in self.path
+                              body = json.dumps({"subsonic-response": {"status": "ok", "version": "1.16.1",
+                                                 "albumList2": {"album": ALBUMS if first else []}}}).encode()
                           self.send_response(200)
                           self.send_header("Content-Type", "application/json")
-                          self.send_header("Content-Length", str(len(OK)))
+                          self.send_header("Content-Length", str(len(body)))
                           self.end_headers()
-                          self.wfile.write(OK)
+                          self.wfile.write(body)
                       do_POST = do_GET
                       def log_message(self, *args):
                           pass
@@ -72,15 +79,33 @@ jobs:
                              "Velvet Arcade", "North Ember", "Quiet Engines", "Saltwater Radio", "Paper Satellites"]
                   GENRES = ["Dream Pop", "Indie Rock", "Electronic", "Jazz", "Hip-Hop"]
                   start = time.mktime((2026, 1, 1, 0, 0, 0, 0, 0, -1)); now = time.time()
+                  y2024 = time.mktime((2024, 1, 1, 0, 0, 0, 0, 0, -1)); y2025 = time.mktime((2025, 1, 1, 0, 0, 0, 0, 0, -1))
+                  YEARS = [1971, 1984, 1993, 1997, 2004, 2008, 2012, 2016, 2021, 2025]
+                  ALBUMS = [{"id": f"al-fake-{i}", "name": f"{name} Sessions", "artist": name, "artistId": f"ar-fake-{i}",
+                             "songCount": 6, "year": YEARS[i]} for i, name in enumerate(ARTISTS)]
+                  ALBUMS += [{"id": f"al-live-{i}", "name": f"{ARTISTS[i]} Live at Night", "artist": ARTISTS[i],
+                              "artistId": f"ar-fake-{i}", "songCount": 9, "year": 2019 + i} for i in range(2)]
                   EVENTS = []
-                  for n in range(3000):
-                      a = min(int(random.expovariate(0.45)), len(ARTISTS) - 1)
+                  def play(a, at, artist=None):
+                      name = artist or ARTISTS[a]
                       song = min(int(random.expovariate(0.6)), 5)
                       EVENTS.append({"id": str(uuid.UUID(int=random.getrandbits(128))).upper(), "kind": "play",
-                                     "at": start + random.random() * (now - start), "songID": f"fake-{a}-{song}",
-                                     "title": f"Song {song + 1} of {ARTISTS[a].split()[0]}", "artist": ARTISTS[a],
-                                     "album": f"{ARTISTS[a]} Sessions", "genre": GENRES[a % len(GENRES)],
+                                     "at": at, "songID": f"fake-{a}-{song}",
+                                     "title": f"Song {song + 1} of {name.split()[0]}", "artist": name,
+                                     "album": f"{name} Sessions", "genre": GENRES[a % len(GENRES)],
+                                     "albumID": f"al-fake-{a}", "artistID": f"ar-fake-{a}",
                                      "duration": random.randint(150, 300)})
+                  # Two earlier years with the order reversed, so Then and Now has something to compare.
+                  for n in range(900):
+                      a = len(ARTISTS) - 1 - min(int(random.expovariate(0.45)), len(ARTISTS) - 1)
+                      play(a, (y2024 + random.random() * (y2025 - y2024)) if n < 600 else (y2025 + random.random() * (start - y2025)))
+                  for n in range(3000):
+                      play(min(int(random.expovariate(0.45)), len(ARTISTS) - 1), start + random.random() * (now - start))
+                  # Lately: one artist climbing, and one never heard before this month.
+                  for n in range(40):
+                      play(2, now - random.random() * 25 * 86400)
+                  for n in range(14):
+                      play(10, now - random.random() * 18 * 86400, artist="Glass Harbor")
                   EVENTS.sort(key=lambda e: e["at"])
                   SUMMARY = {"plays": len(EVENTS), "seconds": sum(e["duration"] for e in EVENTS), "first": EVENTS[0]["at"],
                              "last": EVENTS[-1]["at"], "lastRow": 0}
@@ -164,7 +189,7 @@ jobs:
                   SIMCTL_CHILD_MUSIC_SHOW=stats SIMCTL_CHILD_MUSIC_SONIC=http://127.0.0.1:8650 SIMCTL_CHILD_MUSIC_SERVER=http://127.0.0.1:4533 SIMCTL_CHILD_MUSIC_USER=look \
                     SIMCTL_CHILD_MUSIC_PASSWORD=look xcrun simctl launch "$UDID" com.milescoviello.music
                   sleep 17
-                  for n in 0 1 2 3 4 5 6; do "$HINGE" screenshot "$RUNNER_TEMP/shots/6-stats-$n.png"; sleep 5; done
+                  for n in $(seq -w 0 12); do "$HINGE" screenshot "$RUNNER_TEMP/shots/6-stats-$n.png"; sleep 5; done
                   xcrun simctl terminate "$UDID" com.milescoviello.music || true
                   sleep 3
                   date +"%H:%M:%S launching for Stats and Wrapped" >> "$RUNNER_TEMP/standin.log"
