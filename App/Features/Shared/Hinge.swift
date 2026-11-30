@@ -55,6 +55,34 @@ private struct FoldWidthTracker: ViewModifier {
     }
 }
 
+/// An album's or a playlist's header in its own column beside the tracks, unfolded and wide:
+/// the cover as large as the column leaves once what is under it has its room. Worked out
+/// from the column's height and the words' -- left to the stack, the cover kept its ideal
+/// size, centred with room to spare (seen on the Duo look, 11-30).
+struct WideHeader<Cover: View, Below: View>: View {
+    var largestCover: CGFloat = 300
+    @ViewBuilder let cover: Cover
+    @ViewBuilder let below: Below
+
+    @State private var room: CGFloat = 0
+    @State private var belowHeight: CGFloat = 0
+
+    var body: some View {
+        let side = max(120, min(largestCover, room - belowHeight - Metrics.headerToContent - 2 * Metrics.gutter))
+        VStack(spacing: Metrics.headerToContent) {
+            cover
+                .frame(width: side, height: side)
+            below
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { belowHeight = $0 }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Metrics.gutter)
+        // The space offered, not what is inside: zero minimum.
+        .frame(minHeight: 0, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+    }
+}
+
 /// The view that carries the interaction: put behind the root once.
 struct HingeWatcher: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {

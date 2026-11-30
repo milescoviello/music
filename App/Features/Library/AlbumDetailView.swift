@@ -34,10 +34,14 @@ struct AlbumDetailView: View {
             if isWide {
                 // Not a scroll view: the cover gives way to what is under it, so the buttons
                 // are never under the player bar (seen on the Duo look, 11-30).
-                header
-                    .frame(maxHeight: .infinity)
-                    .playerClearance()
-                    .frame(width: 360)
+                WideHeader {
+                    cover
+                        .shadow(radius: 12, y: 6)
+                } below: {
+                    headerWords
+                }
+                .playerClearance()
+                .frame(width: 360)
             }
             trackList
         }
@@ -224,18 +228,26 @@ struct AlbumDetailView: View {
 
     private var header: some View {
         VStack(spacing: Metrics.headerToContent) {
-            ArtworkImage(
-                id: album.coverArt, size: .full,
-                cornerRadius: Metrics.radiusHeader, fallbackText: album.name
-            )
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: isWide ? 300 : Metrics.detailArtwork)
-                // Wide, beside the tracks, as big as the column leaves room for once the words and
-                // the buttons have theirs.
-                .frame(maxHeight: isWide ? .infinity : nil)
-                .layoutPriority(isWide ? -1 : 0)
+            cover
+                .frame(maxWidth: Metrics.detailArtwork)
                 .shadow(radius: 12, y: 6)
+            headerWords
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Metrics.gutter)
+    }
 
+    private var cover: some View {
+        ArtworkImage(
+            id: album.coverArt, size: .full,
+            cornerRadius: Metrics.radiusHeader, fallbackText: album.name
+        )
+        .aspectRatio(1, contentMode: .fit)
+    }
+
+    /// What the album is and the buttons, under the cover.
+    private var headerWords: some View {
+        VStack(spacing: Metrics.headerToContent) {
             VStack(spacing: 4) {
                 Text(album.name)
                     .font(.title2.weight(.bold))
@@ -267,8 +279,6 @@ struct AlbumDetailView: View {
             .padding(.horizontal, Metrics.gutter)
             // No Hermes note here since 11-29 (his call): About This Album has its story.
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Metrics.gutter)
     }
 
     private var subtitle: String {
