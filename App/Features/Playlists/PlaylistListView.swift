@@ -309,7 +309,8 @@ struct PlaylistDetailView: View {
                 } below: {
                     headerWords
                 }
-                .playerClearance()
+                // No `playerClearance`: the system keeps the player bar's room here already,
+                // and both took 72 pt from the cover (seen on the Duo look, 11-30).
                 .frame(width: 360)
             }
             songList
