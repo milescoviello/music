@@ -229,15 +229,7 @@ struct ArtistDetailView: View {
                 isBusy: isGatheringDiscography
             )
             .padding(.horizontal, Metrics.gutter)
-
-            // Where a biography would go if the server had one. It does not: this
-            // server's `getArtistInfo2` returns no text at all and its image URLs 404.
-            HermesNoteSection(
-                subject: .artist(id: artist.id, name: artist.name),
-                isCompact: true
-            )
-            .padding(.horizontal, Metrics.gutter)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // No Hermes note here since 11-29 (his call): the About section has the artist's story.
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Metrics.gutter)

@@ -143,8 +143,6 @@ struct HomeView: View {
         case .shows: ShowsShelf()
         case .favourites: favoriteSongs
         case .mostPlayed: albumShelf("Most Played", model.mostPlayed, sort: .frequent)
-        case .mostPlayedThisMonth:
-            albumShelf(model.monthTitle, model.mostPlayedThisMonth, seeAll: .stats)
         case .forgottenFavourites: forgottenFavourites
         case .onThisDay: onThisDay
         case .moreInGenre:
@@ -154,9 +152,6 @@ struct HomeView: View {
         case .bestOfLastYear:
             albumShelf("Best of \(model.lastYear)", model.bestOfLastYear,
                        seeAll: .albumCollection(title: "Best of \(model.lastYear)", albums: model.bestOfLastYear))
-        case .notPlayedLately:
-            albumShelf("Haven't Played Lately", model.notPlayedLately,
-                       seeAll: .albumCollection(title: "Haven't Played Lately", albums: model.notPlayedLately))
         }
     }
 
@@ -204,7 +199,8 @@ struct HomeView: View {
         let songs = model.forgotten.remaining(after: appState.history, limit: 3)
         if !songs.isEmpty {
             VStack(alignment: .leading, spacing: Metrics.headerToContent) {
-                ShelfHeader(title: "Forgotten Favourites", seeAll: .rediscover)
+                // All the favourites: Rediscover, which had the rest of these, went 11-29.
+                ShelfHeader(title: "Forgotten Favourites", seeAll: .favorites)
 
                 VStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in

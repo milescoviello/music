@@ -12,11 +12,12 @@ enum HomeHub: String, Codable, CaseIterable, Identifiable, Sendable {
     case shows
     case favourites
     case mostPlayed
-    case mostPlayedThisMonth
     case moreInGenre
     case bestOfLastYear
-    case notPlayedLately
     case forgottenFavourites
+    // Gone 11-29, his calls: Most Played This Month (Stats' charts have any month) and
+    // Haven't Played Lately (Forgotten Favourites does it). A stored layout naming one reads
+    // without it (`ItemLayout.restored`).
 
     var id: String { rawValue }
 
@@ -32,10 +33,8 @@ enum HomeHub: String, Codable, CaseIterable, Identifiable, Sendable {
         case .shows: return "Shows Near You"
         case .favourites: return "Favourites"
         case .mostPlayed: return "Most Played"
-        case .mostPlayedThisMonth: return "Most Played This Month"
         case .moreInGenre: return "More in a Genre"
         case .bestOfLastYear: return "Best of Last Year"
-        case .notPlayedLately: return "Haven't Played Lately"
         case .forgottenFavourites: return "Forgotten Favourites"
         }
     }

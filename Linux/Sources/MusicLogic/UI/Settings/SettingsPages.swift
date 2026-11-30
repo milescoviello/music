@@ -93,7 +93,6 @@ enum SettingsPages {
                 return count == 0 ? "None" : "\(count) · \(app.downloads.catalog.totalBytes.asFileSize)"
             }
             link("Offline & Library", .offlineSettings) { app.playlistSync.isEnabled ? "Playlists kept offline" : "Manual" }
-            link("Music Requests", .requestSettings) { app.requests.isConfigured ? "Connected" : "Not set up" }
             link("Remote Control", .remoteControl) { RemoteControlPage.summary }
         })
         page.add(PreferencesGroup {

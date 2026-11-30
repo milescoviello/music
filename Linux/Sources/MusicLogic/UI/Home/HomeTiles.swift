@@ -19,15 +19,11 @@ enum HomeTiles {
 
     static func stations(_ env: Env) -> Widget {
         let app = env.app
-        var tiles: [Widget] = MixPages.core.map { station in
+        let tiles: [Widget] = MixPages.core.map { station in
             stationTile(app, title: station.title, subtitle: station.subtitle, symbol: station.symbol, station: station) {
                 app.stations.play(station)
             }
         }
-        tiles.append(stationTile(app, title: "Artist Mix Builder", subtitle: "Pick a few artists",
-                                 symbol: Station.artistMix(ids: [], names: []).symbol) { env.open(.mixBuilder(.artists)) })
-        tiles.append(stationTile(app, title: "Album Mix Builder", subtitle: "Pick a few albums",
-                                 symbol: Station.albumMix(ids: [], names: []).symbol) { env.open(.mixBuilder(.albums)) })
         let grid = TileGrid(tiles, tileWidth: 260, maxColumns: 3).root
         return Box.vertical(spacing: 10) {
             Box.horizontal(spacing: 8) {

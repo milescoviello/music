@@ -162,19 +162,14 @@ enum MixPages {
 
     // MARK: - Stations
 
-    static let core: [Station] = [.library, .deepCuts, .timeTravel, .randomAlbum]
+    /// As on the phone: Time Travel, Random Album and the mix builders went 11-29, his call.
+    static let core: [Station] = [.library, .deepCuts]
 
     static func stationsShelf(_ env: Env) -> Widget {
         let app = env.app
-        var cards: [Widget] = core.map { station in
+        let cards: [Widget] = core.map { station in
             stationCard(title: station.title, subtitle: station.subtitle, symbol: station.symbol) { app.stations.play(station) }
         }
-        cards.append(stationCard(title: "Artist Mix Builder", subtitle: "Pick a few artists", symbol: Station.artistMix(ids: [], names: []).symbol) {
-            env.open(.mixBuilder(.artists))
-        })
-        cards.append(stationCard(title: "Album Mix Builder", subtitle: "Pick a few albums", symbol: Station.albumMix(ids: [], names: []).symbol) {
-            env.open(.mixBuilder(.albums))
-        })
         return Shelf.make("Stations", more: { env.open(.stations) }, cards: cards)
     }
 
@@ -212,10 +207,6 @@ enum MixPages {
         }
         let body = Box.vertical(spacing: 24)
         body.append(PreferencesGroup("Stations") { core.map(row) })
-        body.append(PreferencesGroup("Mix Builders") {
-            ActionRow("Artist Mix Builder", icon: Icons.named(Station.artistMix(ids: [], names: []).symbol)) { env.open(.mixBuilder(.artists)) }.chevron()
-            ActionRow("Album Mix Builder", icon: Icons.named(Station.albumMix(ids: [], names: []).symbol)) { env.open(.mixBuilder(.albums)) }.chevron()
-        })
         let moods = PreferencesGroup("Moods")
         for tag in Station.moodTags { moods.add(row(.mood(tag))) }
         body.append(moods)

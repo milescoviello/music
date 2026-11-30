@@ -61,17 +61,6 @@ struct SearchView: View {
                                 source = .soulseek
                             }
                             .buttonStyle(.borderedProminent)
-                        } else {
-                            NavigationLink(value: Destination.requestMusic(query)) {
-                                Label("Ask Hermes to find it", systemImage: "arrow.down.heart")
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-
-                        // Metadata search has just failed, which is exactly when a
-                        // half-remembered lyric is the only thing left to go on.
-                        NavigationLink(value: Destination.lyricSearch(query)) {
-                            Label("Search lyrics instead", systemImage: "text.magnifyingglass")
                         }
                     }
                 } else {
@@ -218,12 +207,12 @@ struct SearchView: View {
                         .listRowSeparator(.hidden)
                 }
 
-                if let outcome, outcome.isCorrectionOnly {
+                if let outcome, outcome.isCorrectionOnly, appState.grab.isAvailable {
                     // Nothing matched what was typed, so these are the library's nearest words
                     // -- which for an artist not in the library ("nerio") is something else
-                    // entirely. Asking for it has to stay a tap away, as it is under No Results.
-                    NavigationLink(value: Destination.requestMusic(outcome.query)) {
-                        Label("Ask Hermes to find “\(outcome.query)”", systemImage: "arrow.down.heart")
+                    // entirely. Finding it has to stay a tap away, as it is under No Results.
+                    Button("Find “\(outcome.query)” on Soulseek", systemImage: "arrow.down.circle") {
+                        source = .soulseek
                     }
                 }
 
@@ -322,14 +311,6 @@ struct SearchView: View {
                     }
                 }
 
-                // A trailing row rather than a second search field: metadata results and
-                // lyric results answer different questions, and the second one costs an
-                // agent run, so it stays opt-in.
-                Section {
-                    NavigationLink(value: Destination.lyricSearch(query)) {
-                        Label("Search lyrics for “\(query)”", systemImage: "text.magnifyingglass")
-                    }
-                }
             }
             .clearRow()
         }

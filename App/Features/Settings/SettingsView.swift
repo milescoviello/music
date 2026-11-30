@@ -7,7 +7,6 @@ struct SettingsView: View {
     @Environment(StreamingSettings.self) private var streaming
     @Environment(SonicService.self) private var sonic
     @Environment(DownloadCenter.self) private var downloads
-    @Environment(MusicRequestService.self) private var requests
     @Environment(PlaylistSync.self) private var playlistSync
     @Environment(RemotePlayers.self) private var remotePlayers
 
@@ -85,12 +84,6 @@ struct SettingsView: View {
                     }
                     NavigationLink(value: Destination.offlineSettings) {
                         LabeledContent("Offline & Library", value: offlineSummary)
-                    }
-                    NavigationLink(value: Destination.requestSettings) {
-                        LabeledContent(
-                            "Music Requests",
-                            value: requests.isConfigured ? "Connected" : "Not set up"
-                        )
                     }
                     NavigationLink(value: Destination.remoteControl) {
                         LabeledContent("Remote Players", value: remoteSummary)

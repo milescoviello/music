@@ -80,9 +80,6 @@ struct PlaylistListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("New Playlist", systemImage: "plus") { isCreating = true }
-                    NavigationLink(value: Destination.vibePlaylist) {
-                        Label("Ask Hermes for One", systemImage: "sparkles")
-                    }
                 } label: {
                     Image(systemName: "plus")
                 }
