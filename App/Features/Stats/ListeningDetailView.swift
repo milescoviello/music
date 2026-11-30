@@ -59,6 +59,7 @@ struct ListeningDetailView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         List {
             Group {
                 Section { header }
@@ -88,7 +89,7 @@ struct ListeningDetailView: View {
                     }
                 }
 
-                linksSection
+                linksSection.id("links")
             }
             .glassRow()
         }
@@ -96,6 +97,15 @@ struct ListeningDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .playerClearance()
         .task(id: PlayLogKey(history)) { await work() }
+        #if targetEnvironment(simulator)
+        // The Duo look check's Stats tour: down to the bottom after a picture of the top.
+        .task {
+            guard ProcessInfo.processInfo.environment["MUSIC_SHOW"] == "stats" else { return }
+            try? await Task.sleep(for: .seconds(6))
+            withAnimation { proxy.scrollTo("links", anchor: .bottom) }
+        }
+        #endif
+        }
     }
 
     private func work() async {

@@ -11,6 +11,7 @@ struct RecentInsightSections: View {
         if !insights.onRepeat.isEmpty { onRepeatSection(insights.onRepeat) }
         if !insights.rising.isEmpty {
             moverSection("On the Rise", insights.rising, footer: "Played more in the last 30 days than in the 30 before.")
+                .id("rising")
         }
         if !insights.cooling.isEmpty {
             moverSection("Cooling Off", insights.cooling, footer: "Played less in the last 30 days than in the 30 before.")

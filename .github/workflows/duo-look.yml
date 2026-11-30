@@ -189,7 +189,7 @@ jobs:
                   SIMCTL_CHILD_MUSIC_SHOW=stats SIMCTL_CHILD_MUSIC_SONIC=http://127.0.0.1:8650 SIMCTL_CHILD_MUSIC_SERVER=http://127.0.0.1:4533 SIMCTL_CHILD_MUSIC_USER=look \
                     SIMCTL_CHILD_MUSIC_PASSWORD=look xcrun simctl launch "$UDID" com.milescoviello.music
                   sleep 17
-                  for n in $(seq -w 0 12); do "$HINGE" screenshot "$RUNNER_TEMP/shots/6-stats-$n.png"; sleep 5; done
+                  for n in $(seq -w 0 23); do "$HINGE" screenshot "$RUNNER_TEMP/shots/6-stats-$n.png"; sleep 3; done
                   xcrun simctl terminate "$UDID" com.milescoviello.music || true
                   sleep 3
                   date +"%H:%M:%S launching for Stats and Wrapped" >> "$RUNNER_TEMP/standin.log"

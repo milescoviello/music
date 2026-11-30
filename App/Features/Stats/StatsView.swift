@@ -111,15 +111,13 @@ struct StatsView: View {
             let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"]
             if show == "stats" {
                 try? await Task.sleep(for: .seconds(15))
-                // In Numbers as the bottom of the screen above Top Listener: scrolled to directly, it stayed put
-                for (section, anchor) in [("standing", UnitPoint.bottom), ("onrepeat", .top), ("newtoyou", .top), ("thenandnow", .top),
-                                          ("genres", .top), ("explored", .top), ("data", .top)] {
-                    try? await Task.sleep(for: .seconds(5))
-                    withAnimation { proxy.scrollTo(section, anchor: anchor) }
+                // Six seconds a stop, so the pictures (one every three) catch each one twice.
+                for section in ["onrepeat", "rising", "newtoyou", "thenandnow", "genres", "explored"] {
+                    withAnimation { proxy.scrollTo(section, anchor: .top) }
+                    try? await Task.sleep(for: .seconds(6))
                 }
-                try? await Task.sleep(for: .seconds(5))
                 openedDay = numbers?.value.biggestDay?.date
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: .seconds(8))
                 openedDay = nil
                 try? await Task.sleep(for: .seconds(2))
                 if let top = insights?.value.eras.last?.artists.first {
