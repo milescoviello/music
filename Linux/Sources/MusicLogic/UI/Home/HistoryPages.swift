@@ -1,72 +1,11 @@
 import CGtk
 import Foundation
 
-/// Rediscover: forgotten favourites, never-played tracks, a year and a month ago.
+/// A titled section with an optional footer, as Stats lays its parts out. The Rediscover
+/// page it came from went 11-29 (his call: Home's shelves and Stats have what it had), and
+/// Trip Mode with it.
 @MainActor
 enum RediscoverPage {
-    static func make(_ env: Env) -> NavigationPage {
-        let app = env.app
-        let model = RediscoverModel()
-        let body = Box.vertical(spacing: 24)
-        body.keep(model)
-        let rebuild = Observer {
-            _ = model.isLoading
-            _ = model.neverPlayed
-            _ = model.yearAgo
-            _ = model.monthAgo
-            let forgotten = model.forgotten
-            _ = forgotten
-            // Each play: a favourite played drops out of Forgotten Favourites.
-            _ = app.history.plays.count
-            fill(body, model: model, env: env)
-        }
-        body.keep(rebuild)
-        body.observe {
-            let scope = app.scope.scope
-            _ = app.scope.generation
-            Task { await model.load(appState: app, scope: scope) }
-        }
-        return Page.make("Rediscover", content: body.margin(horizontal: 12, vertical: 24)) { bar in
-            bar.end(Button(icon: "view-refresh-symbolic", "flat") { Task { await model.load(appState: app, scope: app.scope.scope) } }.tooltip("Refresh"))
-        }
-    }
-
-    private static func fill(_ body: Box, model: RediscoverModel, env: Env) {
-        let app = env.app
-        body.removeAll()
-        if model.isEmpty {
-            if model.isLoading {
-                body.append(Spinner().size(32).halign(GTK_ALIGN_CENTER).margin(48))
-            } else {
-                body.append(StatusPage(icon: "document-open-recent-symbolic", title: "Nothing to Rediscover", description: "Star a few tracks, and this fills in as your library ages."))
-            }
-            return
-        }
-        let forgotten = model.forgotten.remaining(after: app.history)
-        if !forgotten.isEmpty {
-            let lastPlayed: (Song) -> String? = { model.lastPlayedText(for: $0) }
-            let list = SongList.make(env, forgotten, source: "Forgotten Favourites", trailing: lastPlayed)
-            body.append(section("Forgotten Favourites", footer: "Starred, and least recently played. A favourite you have never played at all comes first.", list))
-        }
-        if !model.neverPlayed.isEmpty {
-            let list = SongList.make(env, model.neverPlayed, source: "Never Played")
-            let reroll = Button("Show Me Another Handful", icon: "view-refresh-symbolic", "flat") {
-                Task { await model.reroll(appState: app, scope: app.scope.scope) }
-            }
-            reroll.halign(GTK_ALIGN_START)
-            let box = Box.vertical(spacing: 6)
-            box.append(list)
-            box.append(reroll)
-            body.append(section("Never Played", footer: "Most of a library has never been played once.", box))
-        }
-        if !model.yearAgo.isEmpty {
-            body.append(section("A Year Ago Today", footer: nil, SongList.make(env, model.yearAgo, source: "A Year Ago Today")))
-        }
-        if !model.monthAgo.isEmpty {
-            body.append(section("A Month Ago", footer: nil, SongList.make(env, model.monthAgo, source: "A Month Ago")))
-        }
-    }
-
     static func section(_ title: String, footer: String?, _ content: Widget) -> Widget {
         let box = Box.vertical(spacing: 8) {
             Label(title, "shelf-title")
@@ -74,97 +13,6 @@ enum RediscoverPage {
         }
         if let footer { box.append(Label(footer, "caption", "dim").wrap()) }
         return box
-    }
-}
-
-/// Trip Mode: how long, at what quality, and the plan that packs it — the phone's model.
-@MainActor
-enum TripModePage {
-    static func make(_ env: Env) -> NavigationPage {
-        let app = env.app
-        let model = TripModeModel()
-        let days = SpinRow("Days", min: 1, max: 21, step: 1, value: Double(model.days)) { value in
-            model.days = Int(value)
-            model.replan(downloads: app.downloads)
-        }
-        let hours = SpinRow("Hours a day", min: 1, max: 12, step: 1, value: Double(model.hoursPerDay)) { value in
-            model.hoursPerDay = Int(value)
-            model.replan(downloads: app.downloads)
-        }
-        let needed = ActionRow("Music needed")
-        let neededValue = Label("", "dim")
-        needed.suffix(neededValue)
-        let qualities = DownloadQuality.allCases
-        let quality = ComboRow("Quality", options: qualities.map(\.label), selected: qualities.firstIndex(of: model.quality) ?? 0) { index in
-            guard qualities.indices.contains(index) else { return }
-            model.quality = qualities[index]
-            model.replan(downloads: app.downloads)
-        }
-        let qualityDetail = Label("", "caption", "dim").wrap()
-
-        let plan = PreferencesGroup("The Plan", description: "Built from your favourites, today's mixes and what you play most — whole albums where it can, and never the same recording twice.")
-        func figure(_ title: String) -> (ActionRow, Label) {
-            let row = ActionRow(title)
-            let value = Label("", "dim")
-            row.suffix(value)
-            plan.add(row)
-            return (row, value)
-        }
-        let songs = figure("Songs").1
-        let time = figure("Playing time").1
-        let already = figure("Already downloaded").1
-        let toDownload = figure("To download").1
-        let free = figure("Free space").1
-        let warning = Label("Some of it was left out — there isn't room at this quality.", "caption", "warning").wrap()
-        let pack = Button("Download", icon: "folder-download-symbolic", "suggested-action", "pill") { model.pack(appState: app) }
-        let packing = PreferencesGroup("What Gets Packed")
-
-        let body = Box.vertical(spacing: 24) {
-            PreferencesGroup("How Long") {
-                days
-                hours
-                needed
-            }
-            PreferencesGroup("Quality", description: "Original is what this app normally downloads. The other three are transcoded by the server on the way out, which is the only way a long trip fits.") {
-                quality
-            }
-            qualityDetail
-            plan
-            warning
-            pack.halign(GTK_ALIGN_START)
-            packing
-        }.margin(horizontal: 12, vertical: 24)
-        body.keep(model)
-
-        body.observe {
-            neededValue.text = model.targetText
-            qualityDetail.text = model.quality.detail
-            let current = model.plan
-            songs.text = "\(current.songCount)"
-            time.text = current.seconds.asLongDuration
-            already.text = "\(current.alreadyCount) songs"
-            toDownload.text = current.bytesToDownload.asFileSize
-            free.text = model.freeBytes.asFileSize
-            warning.isVisible = current.isSpaceLimited
-            pack.label = current.toDownload.isEmpty ? "Already Packed" : "Download \(current.toDownload.count) Songs"
-            pack.isSensitive = !current.toDownload.isEmpty
-        }
-        let packingRows = Box.vertical(spacing: 0)
-        packing.add(packingRows)
-        packing.observe {
-            let groups = model.plan.groups
-            packingRows.removeAll()
-            packing.isVisible = !groups.isEmpty
-            for group in groups {
-                packingRows.append(ActionRow(group.name, subtitle: "\(group.songs.count) songs\(group.subtitle.map { " · \($0)" } ?? "")"))
-            }
-        }
-        body.observe {
-            _ = app.downloads.catalog.entries.count
-            model.replan(downloads: app.downloads)
-        }
-        Task { await model.load(appState: app, scope: app.scope.scope) }
-        return Page.make("Trip Mode", content: body)
     }
 }
 

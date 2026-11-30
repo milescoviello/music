@@ -202,7 +202,6 @@ enum ArtistPage {
                 albumCount.hexpand().margins(top: 0, bottom: 0, start: 8, end: 0)
             }
         })
-        body.append(HermesNoteView.make(env, subject: .artist(id: artist.id, name: artist.name), compact: true))
         // How much the artist was played, a way into its listening page; shown once known to be played.
         body.append(ListeningPanel.make(env) { .artist(artist.name, id: artist.id, coverArt: artist.coverArt) }.halign(GTK_ALIGN_START))
 

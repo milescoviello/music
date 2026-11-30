@@ -22,10 +22,8 @@ enum HomePage {
             _ = layoutVersion.value
             _ = model.hasLoaded
             _ = model.recentlyPlayed
-            _ = model.mostPlayedThisMonth
             _ = model.onThisDay
             _ = model.moreInGenre?.name
-            _ = model.notPlayedLately
             _ = app.mixes.mixes
             _ = app.mixes.isBuilding
             _ = app.recentPlays.recent.origins
@@ -142,17 +140,12 @@ enum HomePage {
             return ShowsShelf.make(env)
         case .mostPlayed:
             return albums(env, "Most Played", model.mostPlayed, more: .albums(.frequent))
-        case .mostPlayedThisMonth:
-            return albums(env, model.monthTitle, model.mostPlayedThisMonth, more: .stats)
         case .moreInGenre:
             guard let genre = model.moreInGenre else { return nil }
             return albums(env, "More in \(genre.name)", genre.albums, more: .genre(genre.name))
         case .bestOfLastYear:
             return albums(env, "Best of \(model.lastYear)", model.bestOfLastYear,
                           more: .albumCollection(title: "Best of \(model.lastYear)", albums: model.bestOfLastYear))
-        case .notPlayedLately:
-            return albums(env, "Haven't Played Lately", model.notPlayedLately,
-                          more: .albumCollection(title: "Haven't Played Lately", albums: model.notPlayedLately))
         case .favourites:
             guard !model.favoriteSongs.isEmpty else { return nil }
             return Box.vertical(spacing: 8) {
@@ -165,7 +158,8 @@ enum HomePage {
             let songs = forgotten.remaining(after: app.history, limit: 3)
             guard !songs.isEmpty else { return nil }
             return Box.vertical(spacing: 8) {
-                header("Forgotten Favourites") { env.open(.rediscover) }
+                // All the favourites: Rediscover, which had the rest of these, went 11-29.
+                header("Forgotten Favourites") { env.open(.favorites) }
                 SongList.make(env, songs, source: "Forgotten Favourites") { song in
                     Rediscovery.lastPlayedText(forgotten.lastPlayed[song.id])
                 }

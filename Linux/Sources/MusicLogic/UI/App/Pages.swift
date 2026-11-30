@@ -50,14 +50,8 @@ enum Pages {
             return MixPages.mix(env, id: id)
         case .stations:
             return MixPages.stations(env)
-        case let .mixBuilder(kind):
-            return MixBuilder.make(env, kind: kind)
         case let .sonicAdventure(song):
             return SonicAdventure.make(env, start: song)
-        case .rediscover:
-            return RediscoverPage.make(env)
-        case .tripMode:
-            return TripModePage.make(env)
         case .stats:
             return StatsPage.make(env)
         case let .listening(subject):
@@ -91,24 +85,12 @@ enum Pages {
             return RemoteControlPage.make(env)
         case .diagnostics:
             return SettingsPages.diagnostics(env)
-        case let .requestMusic(text):
-            return HermesPages.request(env, prefill: text)
-        case .requestSettings:
-            return HermesPages.requestSettings(env)
         case .requests:
             return RequestsPage.make(env)
         case let .grabRequest(id):
             return RequestPage.make(env, id: id)
         case .soulseek:
             return SoulseekPage.make(env)
-        case let .lyricSearch(query):
-            return HermesPages.lyricSearch(env, prefill: query)
-        case .vibePlaylist:
-            return HermesPages.vibePlaylist(env)
-        case .libraryHealth:
-            return HermesPages.libraryHealth(env)
-        case .duplicateAlbums:
-            return DuplicateAlbumsPage.make(env)
         }
     }
 }

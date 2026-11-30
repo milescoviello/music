@@ -168,7 +168,6 @@ enum AlbumPage {
 
         let body = Box.vertical(spacing: 22) {
             header
-            HermesNoteView.make(env, subject: .album(id: album.id, name: album.name, artist: artist))
             sizer
             columns
         }

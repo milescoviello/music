@@ -75,7 +75,6 @@ enum PlaylistList {
             bar.end(MenuButton(icon: "list-add-symbolic", "flat") {
                 Menu([[
                     .action("New Playlist…") { Menus.newPlaylist(env, [], suggested: "") },
-                    .action("Ask Hermes for One…") { env.open(.vibePlaylist) },
                 ]])
             })
             bar.end(Button(icon: "view-refresh-symbolic", "flat") { Task { await store.load() } }.tooltip("Refresh"))

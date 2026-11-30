@@ -455,9 +455,7 @@ enum StatsInsightSections {
                 group.add(row)
             }
             out.append(group)
-            if !explored.unplayed.isEmpty {
-                out.append(Shelf.make("Never Played, by Artists You Love", cards: explored.unplayed.map { Cards.album(env, $0) }))
-            }
+            // "Never Played, by Artists You Love" went 11-29, as on the phone: his call.
         }
         return out
     }
