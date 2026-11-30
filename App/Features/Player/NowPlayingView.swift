@@ -28,22 +28,34 @@ struct NowPlayingView: View {
     @State private var changingVideo: Song?
     @State private var showsFullScreenVideo = false
     @Namespace private var modeNamespace
-    /// The player's own size, for `shape`.
+    /// The player's own size, for `shape`, and the bars around it, for `hinge`.
     @State private var layoutSize = CGSize.zero
+    @State private var layoutInsets = EdgeInsets()
 
     private var player: PlaybackController { appState.player }
 
-    /// The unfolded iPhone Duo's two shapes, measured on its simulator (11-29): 669 x 951
-    /// points upright, 951 x 669 wide. The folded phone, either way up, is neither and keeps
-    /// the one column it always had.
+    /// The unfolded iPhone Duo's shapes, measured on its simulator (11-29): 669 x 951 points
+    /// upright, 951 x 669 wide; half folded, wide is a book (left and right pages) and upright
+    /// a little laptop (a standing half and a flat one). The folded phone, either way up, is
+    /// none of them and keeps the one column it always had (his call, 11-30).
     private enum Shape {
-        case phone, upright, wide
+        case phone, upright, wide, book, tabletop
     }
 
     private var shape: Shape {
-        if layoutSize.width >= 700, layoutSize.width > layoutSize.height { return .wide }
-        if layoutSize.width >= 600, layoutSize.height >= layoutSize.width { return .upright }
+        let halfFolded = HingeState.shared.isHalfFolded
+        if FoldShape.isWide(layoutSize) { return halfFolded ? .book : .wide }
+        if FoldShape.isUpright(layoutSize) { return halfFolded ? .tabletop : .upright }
         return .phone
+    }
+
+    /// Where the fold is, in the player's own space: the middle of the screen, which is not
+    /// the middle of the player when the status bar and the home bar differ.
+    private var hinge: CGPoint {
+        CGPoint(
+            x: (layoutInsets.leading + layoutSize.width + layoutInsets.trailing) / 2 - layoutInsets.leading,
+            y: (layoutInsets.top + layoutSize.height + layoutInsets.bottom) / 2 - layoutInsets.top
+        )
     }
 
     /// Upright and unfolded, the volume goes beside the mode buttons: the row it had to itself
@@ -116,55 +128,16 @@ struct NowPlayingView: View {
 
     private var playerBody: some View {
         VStack(spacing: 0) {
-            topBar
-
-            if shape == .wide, !isScrollingMode, let song = player.currentSong {
-                // Unfolded and wide: the art at the full height on the left, and the rest of
-                // the player in a column beside it, in the order the one column has.
-                HStack(spacing: 28) {
-                    VStack(spacing: 0) {
-                        if videos.isAvailable || videos.wantsVideo {
-                            videoSwitch
-                        }
-                        content
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        resumeStrip
-                        unreachableStrip
-                        troubleStrip
-                        PlayerSeekBar()
-                        VStack(spacing: 0) {
-                            metadata(song)
-                            PlayerDetailLine(song: song)
-                        }
-                        .contentShape(Rectangle())
-                        .gesture(dismissDrag)
-                        transport
-                        volumeRow
-                        Spacer(minLength: 0)
-                        bottomRow
-                    }
-                    .frame(width: 340)
+            if let song = player.currentSong {
+                switch shape {
+                case .wide, .book:
+                    sideBySide(song)
+                case .tabletop:
+                    tabletop(song)
+                case .phone, .upright:
+                    onePlayerColumn
                 }
-                .padding(.leading, 24)
-                .padding(.trailing, 12)
-            } else if isScrollingMode, let song = player.currentSong {
-                // Lyrics and Up Next take the screen: the song shrinks to a row over them,
-                // and the whole player comes back with a tap on it. With all of it in
-                // place they had a third of the screen -- four lines, or three songs.
-                compactHeader(song)
-                    .contentShape(Rectangle())
-                    .gesture(dismissDrag)
-                resumeStrip
-                unreachableStrip
-                troubleStrip
-            } else if videos.isAvailable || videos.wantsVideo {
-                videoSwitch
-            }
-
-            if shape != .wide || isScrollingMode || player.currentSong == nil {
+            } else {
                 onePlayerColumn
             }
         }
@@ -178,42 +151,177 @@ struct NowPlayingView: View {
         .gesture(dismissDrag, including: isScrollingMode ? .subviews : .all)
         .background(alignment: .top) { backdrop }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { layoutSize = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { layoutInsets = $0 }
     }
 
-    /// The player as one column, under the top bar: the phone's, and the unfolded Duo's
-    /// upright, where the art grows to the width.
+    /// The player as one column: the phone's, and the unfolded Duo's upright, where the art
+    /// grows to the width.
     @ViewBuilder
     private var onePlayerColumn: some View {
-        Group {
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        topBar
 
-            if let song = player.currentSong {
-                if !isScrollingMode {
-                    // The Linux player's order: the seekbar under the cover, then the three
-                    // centred lines and the codec line with the stars and the heart in it.
-                    resumeStrip
-                    unreachableStrip
-                    troubleStrip
-                    PlayerSeekBar()
+        if isScrollingMode, let song = player.currentSong {
+            // Lyrics and Up Next take the screen: the song shrinks to a row over them,
+            // and the whole player comes back with a tap on it. With all of it in
+            // place they had a third of the screen -- four lines, or three songs.
+            compactHeader(song)
+                .contentShape(Rectangle())
+                .gesture(dismissDrag)
+            resumeStrip
+            unreachableStrip
+            troubleStrip
+        } else if showsVideoSwitch {
+            videoSwitch
+        }
 
-                    // The title block is its own drag surface. It is the natural place to
-                    // grab from and it never scrolls, so nothing competes for the gesture.
-                    VStack(spacing: 0) {
-                        metadata(song)
-                        PlayerDetailLine(song: song)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+        if let song = player.currentSong {
+            if !isScrollingMode {
+                controls(song)
+            }
+            bottomRow
+        }
+    }
+
+    /// Unfolded and wide, or half folded into a book: two columns, nothing across the top.
+    /// Wide, the art is as tall as the screen on the left, from just under the status bar,
+    /// and the whole rest of the player is beside it; the lyrics and Up Next take the right
+    /// instead, with the art and the controls on the left. As a book, the columns are the two
+    /// pages and the fold runs between them (his calls, 11-30).
+    private func sideBySide(_ song: Song) -> some View {
+        let isBook = shape == .book
+        // Wide, what the art leaves the controls is at least what the transport and the mode
+        // buttons need in a row.
+        let artSide = max(0, min(layoutSize.height, layoutSize.width - 16 - 16 - 320))
+
+        return HStack(alignment: .top, spacing: 0) {
+            if isScrollingMode {
+                VStack(spacing: 0) {
+                    topBar
+                    if showsVideoSwitch {
+                        videoSwitch
                     }
-                    .contentShape(Rectangle())
-                    .gesture(dismissDrag)
+                    sidePicture
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    controls(song)
+                    bottomRow
+                }
+                .frame(width: isBook ? max(0, hinge.x - 12) : 380)
+                .frame(maxHeight: .infinity)
 
-                    transport
-                    if !inlinesVolume {
-                        volumeRow
+                content
+                    .padding(.leading, isBook ? 24 : 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Group {
+                    if isBook {
+                        content
+                            .padding(.trailing, 12)
+                            .frame(width: max(0, hinge.x))
+                            .frame(maxHeight: .infinity)
+                    } else {
+                        content
+                            .frame(width: artSide, height: artSide)
+                            .padding(.leading, 16)
+                            .padding(.trailing, 16)
                     }
                 }
-                bottomRow
+
+                VStack(spacing: 0) {
+                    topBar
+                    if showsVideoSwitch {
+                        videoSwitch
+                    }
+                    Spacer(minLength: 0)
+                    controls(song)
+                    Spacer(minLength: 0)
+                    bottomRow
+                }
+                .padding(.leading, isBook ? 12 : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    /// Half folded upright, standing like a little laptop: what to look at on the standing
+    /// half -- the art, the lyrics, the visualiser, Up Next or the video, as the mode buttons
+    /// choose -- and everything to touch on the flat half (his call, 11-30).
+    private func tabletop(_ song: Song) -> some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                topBar
+                if showsVideoSwitch {
+                    videoSwitch
+                }
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(.bottom, 12)
+            .frame(height: max(0, hinge.y))
+
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                controls(song)
+                Spacer(minLength: 0)
+                bottomRow
+            }
+            .padding(.top, 12)
+            .frame(maxHeight: .infinity)
+        }
+    }
+
+    /// Everything under the picture, in the Linux player's order: the seekbar under the
+    /// cover, then the three centred lines and the codec line with the stars and the heart
+    /// in it, the transport and the volume.
+    @ViewBuilder
+    private func controls(_ song: Song) -> some View {
+        resumeStrip
+        unreachableStrip
+        troubleStrip
+        PlayerSeekBar()
+
+        // The title block is its own drag surface. It is the natural place to
+        // grab from and it never scrolls, so nothing competes for the gesture.
+        VStack(spacing: 0) {
+            metadata(song)
+            PlayerDetailLine(song: song)
+        }
+        .contentShape(Rectangle())
+        .gesture(dismissDrag)
+
+        transport
+        if !inlinesVolume {
+            volumeRow
+        }
+    }
+
+    /// The picture beside the lyrics or Up Next, side by side: the video while it is up,
+    /// otherwise the art. A tap on the art brings the whole player back.
+    @ViewBuilder
+    private var sidePicture: some View {
+        if showsVideo {
+            videoPane
+        } else {
+            ArtworkImage(id: player.currentSong?.coverArt, size: .full, cornerRadius: Metrics.radiusPlayer)
+                .aspectRatio(1, contentMode: .fit)
+                .shadow(radius: 24, y: 12)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+                .onTapGesture { mode = pictureMode }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Shows the whole player")
+        }
+    }
+
+    private var showsVideoSwitch: Bool {
+        videos.isAvailable || videos.wantsVideo
+    }
+
+    /// The side of the picture that was up before the lyrics or the queue.
+    private var pictureMode: PlayerMode {
+        visualizerShown && !videos.wantsVideo ? .visualizer : .artwork
     }
 
     // MARK: - Dismissal
@@ -560,7 +668,7 @@ struct NowPlayingView: View {
     private func compactHeader(_ song: Song) -> some View {
         HStack(spacing: Metrics.itemSpacing) {
             Button {
-                mode = visualizerShown && !videos.wantsVideo ? .visualizer : .artwork
+                mode = pictureMode
             } label: {
                 HStack(spacing: Metrics.itemSpacing) {
                     ArtworkImage(id: song.coverArt, size: .thumb, cornerRadius: Metrics.radiusThumb)
@@ -881,7 +989,7 @@ struct NowPlayingView: View {
 
         return Button {
             // Leaving the lyrics or the queue goes back to whichever side was up.
-            mode = isSelected ? (visualizerShown && !videos.wantsVideo ? .visualizer : .artwork) : target
+            mode = isSelected ? pictureMode : target
         } label: {
             Image(systemName: symbol)
                 .font(.title3.weight(isSelected ? .bold : .regular))
