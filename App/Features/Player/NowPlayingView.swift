@@ -236,9 +236,11 @@ struct NowPlayingView: View {
         return HStack(alignment: .top, spacing: 0) {
             if isScrollingMode {
                 VStack(spacing: 0) {
-                    topBar
-                    if showsVideoSwitch {
-                        videoSwitch
+                    // Up in the status bar, which is empty on this side (his call, 11-30).
+                    statusBarRow
+                    if let note = videoNote {
+                        videoNoteText(note)
+                            .padding(.bottom, 4)
                     }
                     sidePicture
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -293,9 +295,10 @@ struct NowPlayingView: View {
     private func tabletop(_ song: Song) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                topBar
-                if showsVideoSwitch {
-                    videoSwitch
+                statusBarRow
+                if let note = videoNote {
+                    videoNoteText(note)
+                        .padding(.bottom, 4)
                 }
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -452,9 +455,10 @@ struct NowPlayingView: View {
         .gesture(dismissDrag, including: isScrollingMode ? .all : .subviews)
     }
 
-    /// Folded, the top bar goes up into the status bar, left of the clock, which is the only
-    /// thing in it there: the close button, Song | Video and the menu, and the art has the
-    /// rows they were in. "Playing From" has no room, and the queue says it (his call, 11-30).
+    /// The top bar up in the status bar, left of the clock, which is the only thing in it on
+    /// the Duo: the close button, Song | Video and the menu, and the art has the rows they
+    /// were in. Folded, on the standing half of a tabletop, and beside the lyrics or Up Next
+    /// unfolded. "Playing From" has no room, and the queue says it (his calls, 11-30).
     private var statusBarRow: some View {
         HStack(spacing: 4) {
             closeButton
@@ -467,9 +471,9 @@ struct NowPlayingView: View {
         .padding(.horizontal, 8)
         .contentShape(Rectangle())
         .gesture(dismissDrag, including: isScrollingMode ? .all : .subviews)
-        // Centred on the clock, 34 pt above the safe area's top on the folded Duo; where
-        // the bar is shorter than that, as far up as it goes.
-        .padding(.top, -min(layoutInsets.top, 56))
+        // Centred on the clock: 48 pt down a status bar 82 tall on the folded Duo, and
+        // as far down the bar as that, wherever it is taller or shorter.
+        .padding(.top, -min(layoutInsets.top, layoutInsets.top * 0.415 + 22))
     }
 
     private var closeButton: some View {
