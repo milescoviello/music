@@ -92,6 +92,12 @@ struct SearchView: View {
             // Fetches the words that put a misspelled search right, if this phone does not
             // have them yet or they are a day old.
             .task { appState.search.prepare() }
+            #if targetEnvironment(simulator)
+            // The Duo look's pictures of the results (duo-look.yml).
+            .task {
+                if query.isEmpty, let typed = ProcessInfo.processInfo.environment["MUSIC_SEARCH"] { query = typed }
+            }
+            #endif
             .onChange(of: path.count) { old, new in
                 if old == 0, new > 0 { appState.recentSearches.record(query) }
             }

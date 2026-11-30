@@ -159,8 +159,21 @@ struct MainTabView: View {
     /// opens Stats once the tabs are up, and Stats then opens its Wrapped story, so a screenshot
     /// can show them with nothing tapping. None of this exists in a device build.
     private func openFromLaunchEnvironment() async {
-        guard let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"], ["stats", "wrapped", "player"].contains(show) else { return }
+        guard let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"],
+              ["stats", "wrapped", "player", "album", "search"].contains(show) else { return }
         try? await Task.sleep(for: .seconds(3))
+        if show == "album" {
+            // The stand-in's one album with tracks, for the wide album page.
+            selection = .library
+            navigator.open(.album(AlbumRef(id: "al-fake-0", name: "Lanterns Under Glass Sessions",
+                                           artist: "Lanterns Under Glass", coverArt: nil)))
+            return
+        }
+        if show == "search" {
+            // Search fills in MUSIC_SEARCH itself (SearchView).
+            selection = .search
+            return
+        }
         if show == "player" {
             // Now Playing on its own, for the pictures of how it fills the Duo: a made-up song,
             // which the stand-in server cannot stream, so the cover is the placeholder.
