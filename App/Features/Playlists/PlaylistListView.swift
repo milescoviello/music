@@ -310,7 +310,7 @@ struct PlaylistDetailView: View {
             }
             songList
         }
-        .onGeometryChange(for: Bool.self) { FoldShape.isWide($0.size) } action: { isWide = $0 }
+        .tracksFoldWidth($isWide)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if isReordering {

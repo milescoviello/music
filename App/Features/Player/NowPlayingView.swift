@@ -36,17 +36,26 @@ struct NowPlayingView: View {
 
     /// The unfolded iPhone Duo's shapes, measured on its simulator (11-29): 669 x 951 points
     /// upright, 951 x 669 wide; half folded, wide is a book (left and right pages) and upright
-    /// a little laptop (a standing half and a flat one). The folded phone, either way up, is
-    /// none of them and keeps the one column it always had (his call, 11-30).
+    /// a little laptop (a standing half and a flat one). Folded, the Duo's outer screen is a
+    /// short phone, some 466 x 575 inside its bars, where the art is short of height rather
+    /// than width; any other iPhone is a phone.
     private enum Shape {
-        case phone, upright, wide, book, tabletop
+        case phone, shortPhone, upright, wide, book, tabletop
     }
 
     private var shape: Shape {
         let halfFolded = HingeState.shared.isHalfFolded
         if FoldShape.isWide(layoutSize) { return halfFolded ? .book : .wide }
         if FoldShape.isUpright(layoutSize) { return halfFolded ? .tabletop : .upright }
+        // The tallest iPhone inside its bars is about twice as tall as it is wide, the
+        // shortest 1.7 times; the folded Duo 1.25.
+        if layoutSize.width > 0, layoutSize.height < layoutSize.width * 1.5 { return .shortPhone }
         return .phone
+    }
+
+    /// One column on a phone, which shrinks the art a little while paused.
+    private var isPhone: Bool {
+        shape == .phone || shape == .shortPhone
     }
 
     /// Where the fold is, in the player's own space: the middle of the screen, which is not
@@ -134,13 +143,22 @@ struct NowPlayingView: View {
                     sideBySide(song)
                 case .tabletop:
                     tabletop(song)
-                case .phone, .upright:
+                case .phone, .shortPhone, .upright:
                     onePlayerColumn
                 }
             } else {
                 onePlayerColumn
             }
         }
+        // Folding or unfolding: the art glides to its new place (`matchedGeometryEffect`)
+        // and the rest fades across, quickly (his call, 11-30).
+        .animation(.smooth(duration: 0.3), value: shape)
+        // What the player is offered, whatever is inside it: `shape` and the art's size are
+        // worked out from this, so measured from the content -- the art included -- a few
+        // points too many made the next measure bigger, the art bigger again, and so on
+        // until it ran off the screen (11-30). Zero minimums make the frame take the space
+        // offered and nothing else.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         // `contentShape` is the fix for "it only works on the album art": empty layout
         // space in a stack is not hit-testable, so a drag starting to the right of the
         // title was landing on nothing at all. The artwork worked only because an image
@@ -150,7 +168,13 @@ struct NowPlayingView: View {
         // pan; the top bar and the title block carry the gesture there instead.
         .gesture(dismissDrag, including: isScrollingMode ? .subviews : .all)
         .background(alignment: .top) { backdrop }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { layoutSize = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            // The first measure, as the player opens, is not a fold: no gliding in from the
+            // phone's layout.
+            var transaction = Transaction()
+            transaction.disablesAnimations = layoutSize == .zero
+            withTransaction(transaction) { layoutSize = size }
+        }
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { layoutInsets = $0 }
     }
 
@@ -158,7 +182,15 @@ struct NowPlayingView: View {
     /// grows to the width.
     @ViewBuilder
     private var onePlayerColumn: some View {
-        topBar
+        if shape == .shortPhone {
+            statusBarRow
+            if let note = videoNote {
+                videoNoteText(note)
+                    .padding(.bottom, 4)
+            }
+        } else {
+            topBar
+        }
 
         if isScrollingMode, let song = player.currentSong {
             // Lyrics and Up Next take the screen: the song shrinks to a row over them,
@@ -170,7 +202,7 @@ struct NowPlayingView: View {
             resumeStrip
             unreachableStrip
             troubleStrip
-        } else if showsVideoSwitch {
+        } else if showsVideoSwitch, shape != .shortPhone {
             videoSwitch
         }
 
@@ -186,15 +218,20 @@ struct NowPlayingView: View {
     }
 
     /// Unfolded and wide, or half folded into a book: two columns, nothing across the top.
-    /// Wide, the art is as tall as the screen on the left, from just under the status bar,
-    /// and the whole rest of the player is beside it; the lyrics and Up Next take the right
+    /// Wide, the art is as tall as the screen on the left, from the very top -- the clock
+    /// and the rest of the status bar are over on the right -- and the whole rest of the
+    /// player is beside it, under them; the lyrics and Up Next take the right
     /// instead, with the art and the controls on the left. As a book, the columns are the two
     /// pages and the fold runs between them (his calls, 11-30).
     private func sideBySide(_ song: Song) -> some View {
         let isBook = shape == .book
         // Wide, what the art leaves the controls is at least what the transport and the mode
-        // buttons need in a row.
-        let artSide = max(0, min(layoutSize.height, layoutSize.width - 16 - 16 - 320))
+        // buttons need in a row; its height runs from 12 pt under the top of the glass to 8
+        // above the bottom of the safe area.
+        let artSide = max(0, min(
+            layoutSize.height + layoutInsets.top - 12 - 8,
+            layoutSize.width - 12 - 16 - 310
+        ))
 
         return HStack(alignment: .top, spacing: 0) {
             if isScrollingMode {
@@ -224,8 +261,11 @@ struct NowPlayingView: View {
                     } else {
                         content
                             .frame(width: artSide, height: artSide)
-                            .padding(.leading, 16)
+                            .padding(.top, 12)
+                            .padding(.leading, 12)
                             .padding(.trailing, 16)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .ignoresSafeArea(edges: .top)
                     }
                 }
 
@@ -240,7 +280,9 @@ struct NowPlayingView: View {
                     bottomRow
                 }
                 .padding(.leading, isBook ? 12 : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Never wider than what is left: a row a few points too wide would push the
+                // whole player sideways.
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -390,16 +432,7 @@ struct NowPlayingView: View {
 
     private var topBar: some View {
         HStack(spacing: Metrics.itemSpacing) {
-            Button {
-                onDismiss()
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(minWidth: Metrics.minimumTouchTarget, minHeight: Metrics.minimumTouchTarget)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Close player")
+            closeButton
 
             VStack(spacing: 1) {
                 Text("Playing From")
@@ -412,83 +445,121 @@ struct NowPlayingView: View {
             }
             .frame(maxWidth: .infinity)
 
-            if let song = player.currentSong {
-                Menu {
-                    // No rating rows here: the five stars are already on screen a few
-                    // points below, and a heart is what marks a favourite now — one
-                    // meaning per glyph.
-                    // `showsNavigation: false` because the menu's own Go to Album/Artist
-                    // are `NavigationLink`s, which push *inside* the player — the dead end
-                    // this screen's own jumps avoid. Replaced below with jumps.
-                    // No queue items either: this song is already playing, so Play Next and
-                    // Add to Queue would only queue a second copy of it.
-                    SongMenu(song: song, showsNavigation: false, showsRating: false, showsQueueItems: false)
-
-                    if let albumId = song.albumId, let album = song.album {
-                        Button("Go to Album", systemImage: "square.stack") {
-                            appState.navigator.open(.album(AlbumRef(
-                                id: albumId, name: album,
-                                artist: song.artist, coverArt: song.coverArt
-                            )))
-                        }
-                    }
-
-                    if let artistId = song.artistId, let artist = song.artist {
-                        Button("Go to Artist", systemImage: "music.mic") {
-                            appState.navigator.open(
-                                .artist(ArtistRef(id: artistId, name: artist))
-                            )
-                        }
-                    }
-
-                    Button("About This Song", systemImage: "info.circle") {
-                        aboutSong = song
-                    }
-                    Button("Show Similar Tracks", systemImage: "wand.and.stars") {
-                        similarTo = song
-                    }
-                    Button("Sonic Adventure…", systemImage: Station.adventure(fromID: "", toID: "").symbol) {
-                        appState.navigator.open(.sonicAdventure(song))
-                    }
-                    if videos.isAvailable {
-                        Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
-                            changingVideo = song
-                        }
-                    }
-                    Divider()
-
-                    GuestDJMenu()
-                    PlaybackSpeedMenu()
-                    // Next to the sleep timer deliberately: one puts the music to sleep,
-                    // the other stops the screen doing it, and they get reached for in the
-                    // same moments — lyrics propped up on a desk, or a long mix.
-                    Toggle(isOn: keepAwake) {
-                        Label("Keep Screen On", systemImage: "sun.max")
-                    }
-
-                    SleepTimerMenu()
-
-                    Button("Select Visualizer…", systemImage: "waveform") {
-                        showsVisualizerPicker = true
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.8))
-                        .frame(
-                            width: Metrics.minimumTouchTarget,
-                            height: Metrics.minimumTouchTarget
-                        )
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("More")
-            } else {
-                Spacer().frame(width: Metrics.minimumTouchTarget)
-            }
+            moreMenu
         }
         .padding(.horizontal, 8)
         .contentShape(Rectangle())
         .gesture(dismissDrag, including: isScrollingMode ? .all : .subviews)
+    }
+
+    /// Folded, the top bar goes up into the status bar, left of the clock, which is the only
+    /// thing in it there: the close button, Song | Video and the menu, and the art has the
+    /// rows they were in. "Playing From" has no room, and the queue says it (his call, 11-30).
+    private var statusBarRow: some View {
+        HStack(spacing: 4) {
+            closeButton
+            if showsVideoSwitch {
+                videoSwitchCapsule(segmentWidth: 70)
+            }
+            moreMenu
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .contentShape(Rectangle())
+        .gesture(dismissDrag, including: isScrollingMode ? .all : .subviews)
+        // Centred on the clock, 34 pt above the safe area's top on the folded Duo; where
+        // the bar is shorter than that, as far up as it goes.
+        .padding(.top, -min(layoutInsets.top, 56))
+    }
+
+    private var closeButton: some View {
+        Button {
+            onDismiss()
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(minWidth: Metrics.minimumTouchTarget, minHeight: Metrics.minimumTouchTarget)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Close player")
+    }
+
+    @ViewBuilder
+    private var moreMenu: some View {
+        if let song = player.currentSong {
+            Menu {
+                // No rating rows here: the five stars are already on screen a few
+                // points below, and a heart is what marks a favourite now — one
+                // meaning per glyph.
+                // `showsNavigation: false` because the menu's own Go to Album/Artist
+                // are `NavigationLink`s, which push *inside* the player — the dead end
+                // this screen's own jumps avoid. Replaced below with jumps.
+                // No queue items either: this song is already playing, so Play Next and
+                // Add to Queue would only queue a second copy of it.
+                SongMenu(song: song, showsNavigation: false, showsRating: false, showsQueueItems: false)
+
+                if let albumId = song.albumId, let album = song.album {
+                    Button("Go to Album", systemImage: "square.stack") {
+                        appState.navigator.open(.album(AlbumRef(
+                            id: albumId, name: album,
+                            artist: song.artist, coverArt: song.coverArt
+                        )))
+                    }
+                }
+
+                if let artistId = song.artistId, let artist = song.artist {
+                    Button("Go to Artist", systemImage: "music.mic") {
+                        appState.navigator.open(
+                            .artist(ArtistRef(id: artistId, name: artist))
+                        )
+                    }
+                }
+
+                Button("About This Song", systemImage: "info.circle") {
+                    aboutSong = song
+                }
+                Button("Show Similar Tracks", systemImage: "wand.and.stars") {
+                    similarTo = song
+                }
+                Button("Sonic Adventure…", systemImage: Station.adventure(fromID: "", toID: "").symbol) {
+                    appState.navigator.open(.sonicAdventure(song))
+                }
+                if videos.isAvailable {
+                    Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
+                        changingVideo = song
+                    }
+                }
+                Divider()
+
+                GuestDJMenu()
+                PlaybackSpeedMenu()
+                // Next to the sleep timer deliberately: one puts the music to sleep,
+                // the other stops the screen doing it, and they get reached for in the
+                // same moments — lyrics propped up on a desk, or a long mix.
+                Toggle(isOn: keepAwake) {
+                    Label("Keep Screen On", systemImage: "sun.max")
+                }
+
+                SleepTimerMenu()
+
+                Button("Select Visualizer…", systemImage: "waveform") {
+                    showsVisualizerPicker = true
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .frame(
+                        width: Metrics.minimumTouchTarget,
+                        height: Metrics.minimumTouchTarget
+                    )
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("More")
+        } else {
+            Spacer().frame(width: Metrics.minimumTouchTarget)
+        }
     }
 
     /// Blurred artwork behind everything: the only place colour comes from content.
@@ -535,7 +606,7 @@ struct NowPlayingView: View {
                 .shadow(radius: 24, y: 12)
                 // One small motion cue that makes the screen feel alive. On the phone only:
                 // unfolded, the art is as big as it can be, and he wants it so (11-29).
-                .scaleEffect(player.isPlaying || shape != .phone ? 1 : 0.86)
+                .scaleEffect(player.isPlaying || !isPhone ? 1 : 0.86)
                 .animation(.spring(duration: 0.35), value: player.isPlaying)
                 .matchedGeometryEffect(id: "artwork", in: modeNamespace)
                 // Plexamp's artwork is the visualiser's other side: a tap turns it over,
@@ -574,41 +645,49 @@ struct NowPlayingView: View {
     /// YouTube Music's Song | Video switch. A long press is Change Video.
     private var videoSwitch: some View {
         VStack(spacing: 4) {
-            HStack(spacing: 0) {
-                switchSegment("Song", isOn: !videos.wantsVideo) { videos.setWantsVideo(false) }
-                switchSegment("Video", isOn: videos.wantsVideo) {
-                    videos.setWantsVideo(true)
-                    // Chosen from the lyrics or the visualiser: it is asking to see it.
-                    if videos.wantsVideo { mode = .artwork }
-                }
-            }
-            .padding(3)
-            .background(.white.opacity(0.12), in: Capsule())
-            .contextMenu {
-                if let song = player.currentSong, videos.isAvailable {
-                    Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
-                        changingVideo = song
-                    }
-                }
-            }
+            videoSwitchCapsule(segmentWidth: 84)
 
             if let note = videoNote {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .transition(.opacity)
+                videoNoteText(note)
             }
         }
         .padding(.bottom, 6)
         .animation(.easeInOut(duration: 0.2), value: videos.showing)
     }
 
-    private func switchSegment(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+    private func videoSwitchCapsule(segmentWidth: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            switchSegment("Song", isOn: !videos.wantsVideo, width: segmentWidth) { videos.setWantsVideo(false) }
+            switchSegment("Video", isOn: videos.wantsVideo, width: segmentWidth) {
+                videos.setWantsVideo(true)
+                // Chosen from the lyrics or the visualiser: it is asking to see it.
+                if videos.wantsVideo { mode = .artwork }
+            }
+        }
+        .padding(3)
+        .background(.white.opacity(0.12), in: Capsule())
+        .contextMenu {
+            if let song = player.currentSong, videos.isAvailable {
+                Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
+                    changingVideo = song
+                }
+            }
+        }
+    }
+
+    private func videoNoteText(_ note: String) -> some View {
+        Text(note)
+            .font(.caption)
+            .foregroundStyle(.white.opacity(0.6))
+            .transition(.opacity)
+    }
+
+    private func switchSegment(_ title: String, isOn: Bool, width: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(isOn ? .black : .white.opacity(0.8))
-                .frame(width: 84, height: 30)
+                .frame(width: width, height: 30)
                 .background { if isOn { Capsule().fill(.white) } }
                 .contentShape(Capsule())
         }
@@ -976,7 +1055,8 @@ struct NowPlayingView: View {
                 .frame(width: 22, height: 22)
                 .frame(width: Metrics.minimumTouchTarget, height: Metrics.minimumTouchTarget)
         }
-        .padding(.horizontal, 20)
+        // Wide, in a column only just wide enough for it.
+        .padding(.horizontal, shape == .wide ? 4 : 20)
         .padding(.top, 4)
         .padding(.bottom, 4)
     }
