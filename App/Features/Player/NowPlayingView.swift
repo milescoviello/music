@@ -10,7 +10,6 @@ struct NowPlayingView: View {
     @Environment(PlayerSettings.self) private var playerSettings
     @Environment(RemotePlayers.self) private var remotes
     @Environment(VideoService.self) private var videos
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Called instead of `dismiss()`: this is no longer a modal, it is a layer drawn
     /// above the library, so closing it is the presenter's business.
     var onDismiss: () -> Void = {}
@@ -62,8 +61,8 @@ struct NowPlayingView: View {
     /// The art's largest side opened out flat; nil folded, where the screen limits it.
     private var largestArt: CGFloat? {
         switch shape {
-        case .wide: 500
-        case .upright: 480
+        case .wide: 470
+        case .upright: 500
         default: nil
         }
     }
@@ -243,10 +242,10 @@ struct NowPlayingView: View {
     /// columns are the two pages and the fold runs between them.
     private func sideBySide(_ song: Song) -> some View {
         let isBook = shape == .book
-        // As wide as the art at its largest, 500 (his call, 11-30), and never so wide the
-        // controls lose what the transport and the mode buttons need in a row; the controls
-        // have the rest.
-        let paneWidth = max(0, min(500, layoutSize.width - 12 - 16 - 310))
+        // As wide as the art at its largest (`largestArt`), and never so wide the controls
+        // lose what the transport and the mode buttons need in a row: the controls have the
+        // rest, as room rather than as bigger controls (his call, 11-30).
+        let paneWidth = max(0, min(largestArt ?? .infinity, layoutSize.width - 12 - 16 - 310))
 
         return HStack(alignment: .top, spacing: 0) {
             Group {
@@ -278,9 +277,6 @@ struct NowPlayingView: View {
                 bottomRow
             }
             .padding(.leading, isBook ? 12 : 0)
-            // Wide, the controls a size up, in the room the smaller art leaves them (his call,
-            // 11-30); never smaller than the size he has set.
-            .dynamicTypeSize(isBook ? dynamicTypeSize : max(dynamicTypeSize, .xxLarge))
             // Never wider than what is left: a row a few points too wide would push the
             // whole player sideways.
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
@@ -590,7 +586,7 @@ struct NowPlayingView: View {
                     cornerRadius: Metrics.radiusPlayer
                 )
                 .aspectRatio(1, contentMode: .fit)
-                // Unfolded, no bigger than 500 wide and a touch smaller upright: as large as it
+                // Unfolded, no bigger than 500 upright and a little smaller wide: as large as it
                 // would go was too big, either way up (his calls, 11-30).
                 .frame(maxWidth: largestArt, maxHeight: largestArt)
                 // Wide, the column it is in has the margin.
@@ -954,9 +950,7 @@ struct NowPlayingView: View {
     private var transport: some View {
         let showsSkip = playerSettings.showsSkipButtons
 
-        // Wide, a size up with the rest of its column.
-        let isLarge = shape == .wide
-        return HStack(spacing: showsSkip ? (isLarge ? 22 : 16) : (isLarge ? 36 : 28)) {
+        return HStack(spacing: showsSkip ? 16 : 28) {
             ShuffleButton()
 
             if showsSkip {
@@ -973,7 +967,7 @@ struct NowPlayingView: View {
 
             Button { player.togglePlayPause() } label: {
                 Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: isLarge ? 68 : 56))
+                    .font(.system(size: 56))
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
 
