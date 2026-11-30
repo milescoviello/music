@@ -303,10 +303,14 @@ struct PlaylistDetailView: View {
             if isWide {
                 // Not a scroll view: the cover gives way to what is under it, so the buttons
                 // are never under the player bar (seen on the Duo look, 11-30).
-                header
-                    .frame(maxHeight: .infinity)
-                    .playerClearance()
-                    .frame(width: 360)
+                WideHeader {
+                    cover
+                        .shadow(radius: 12, y: 6)
+                } below: {
+                    headerWords
+                }
+                .playerClearance()
+                .frame(width: 360)
             }
             songList
         }
@@ -447,21 +451,29 @@ struct PlaylistDetailView: View {
 
     private var header: some View {
         VStack(spacing: Metrics.headerToContent) {
-            ArtworkImage(
-                id: detail?.coverArt ?? playlist.coverArt,
-                size: .full,
-                cornerRadius: Metrics.radiusHeader,
-                playlistID: playlist.id,
-                fallbackText: name
-            )
-            .aspectRatio(1, contentMode: .fit)
-            .frame(maxWidth: isWide ? 300 : Metrics.detailArtwork)
-            // Wide, beside the tracks, as big as the column leaves room for once the words and
-            // the buttons have theirs.
-            .frame(maxHeight: isWide ? .infinity : nil)
-            .layoutPriority(isWide ? -1 : 0)
-            .shadow(radius: 12, y: 6)
+            cover
+                .frame(maxWidth: Metrics.detailArtwork)
+                .shadow(radius: 12, y: 6)
+            headerWords
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Metrics.gutter)
+    }
 
+    private var cover: some View {
+        ArtworkImage(
+            id: detail?.coverArt ?? playlist.coverArt,
+            size: .full,
+            cornerRadius: Metrics.radiusHeader,
+            playlistID: playlist.id,
+            fallbackText: name
+        )
+        .aspectRatio(1, contentMode: .fit)
+    }
+
+    /// What the playlist is and the buttons, under the cover.
+    private var headerWords: some View {
+        VStack(spacing: Metrics.headerToContent) {
             VStack(spacing: 4) {
                 Text(name)
                     .font(.title2.weight(.bold))
@@ -493,8 +505,6 @@ struct PlaylistDetailView: View {
             )
             .padding(.horizontal, Metrics.gutter)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Metrics.gutter)
     }
 
     @State private var editing: Playlist?
