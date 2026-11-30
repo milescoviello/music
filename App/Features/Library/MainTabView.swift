@@ -162,6 +162,15 @@ struct MainTabView: View {
         guard let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"],
               ["stats", "wrapped", "player", "album", "search"].contains(show) else { return }
         try? await Task.sleep(for: .seconds(3))
+        // A song playing, so the player bar is there as it is in use. Not for Stats, whose
+        // pictures are of the stand-in's plays alone.
+        if ["player", "album", "search"].contains(show) {
+            var song = Song(id: "look-1", title: "Glass Harbor")
+            song.artist = "The Lanterns"
+            song.album = "Low Tide"
+            song.duration = 214
+            appState.player.play(songs: [song], startingAt: 0, source: "Duo look")
+        }
         if show == "album" {
             // The stand-in's one album with tracks, for the wide album page.
             selection = .library
@@ -175,13 +184,8 @@ struct MainTabView: View {
             return
         }
         if show == "player" {
-            // Now Playing on its own, for the pictures of how it fills the Duo: a made-up song,
+            // Now Playing on its own, for the pictures of how it fills the Duo: the made-up song,
             // which the stand-in server cannot stream, so the cover is the placeholder.
-            var song = Song(id: "look-1", title: "Glass Harbor")
-            song.artist = "The Lanterns"
-            song.album = "Low Tide"
-            song.duration = 214
-            appState.player.play(songs: [song], startingAt: 0, source: "Duo look")
             navigator.showsPlayer = true
             return
         }

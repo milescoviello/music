@@ -301,12 +301,12 @@ struct PlaylistDetailView: View {
         // left and the songs run down the right (his call, 11-30).
         HStack(spacing: 0) {
             if isWide {
-                ScrollView {
-                    header
-                }
-                .scrollIndicators(.hidden)
-                .playerClearance()
-                .frame(width: 360)
+                // Not a scroll view: the cover gives way to what is under it, so the buttons
+                // are never under the player bar (seen on the Duo look, 11-30).
+                header
+                    .frame(maxHeight: .infinity)
+                    .playerClearance()
+                    .frame(width: 360)
             }
             songList
         }

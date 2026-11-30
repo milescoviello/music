@@ -207,7 +207,9 @@ struct SearchView: View {
             if isWide {
                 HStack(spacing: 0) {
                     resultColumn {
-                        notices
+                        if hasNotices {
+                            notices
+                        }
                         leadingSections(top: top, rest: rest)
                     }
                     resultColumn {
@@ -216,7 +218,9 @@ struct SearchView: View {
                 }
             } else {
                 resultColumn {
-                    notices
+                    if hasNotices {
+                        notices
+                    }
                     leadingSections(top: top, rest: rest)
                     trailingSections(rest: rest)
                 }
@@ -240,6 +244,13 @@ struct SearchView: View {
             .clearRow()
         }
         .listStyle(.plain)
+    }
+
+    /// Any of `notices` to show: with none, the empty group is left out of the list rather
+    /// than standing in front of the first section (the wide left column sat 22 pt low).
+    private var hasNotices: Bool {
+        guard let outcome else { return false }
+        return outcome.isOffline || outcome.correction != nil || (outcome.isCorrectionOnly && appState.grab.isAvailable)
     }
 
     /// Offline, a corrected spelling, and the way to Soulseek when only the correction
