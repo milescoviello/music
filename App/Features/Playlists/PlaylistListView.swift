@@ -268,6 +268,8 @@ struct PlaylistDetailView: View {
     @State private var isPickingPhoto = false
     @State private var pickedItem: PhotosPickerItem?
     @State private var isReordering = false
+    /// Unfolded and wide (`FoldShape`): the header beside the songs rather than over them.
+    @State private var isWide = false
 
     /// Reordering goes through Navidrome's own API — Subsonic has no move at all, only
     /// append and remove-by-index, so the alternative would be emptying the playlist and
@@ -295,50 +297,20 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
-        List {
-            Group {
-                Section {
+        // Unfolded and wide, the cover, what the playlist is and the buttons stay put on the
+        // left and the songs run down the right (his call, 11-30).
+        HStack(spacing: 0) {
+            if isWide {
+                ScrollView {
                     header
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
                 }
-
-                // Playlist order is the server's order; never re-sorted.
-                //
-                // The indices, not `Array(songs.enumerated())`: the same identities, without
-                // copying every song into a new array on each redraw, which for a smart
-                // playlist of the whole library is 28,000 of them.
-                ForEach(keyedRows, id: \.key) { row in
-                    let index = row.index
-                    let song = songs[index]
-                    // Trailing swipe removes from the playlist here, rather than the generic
-                    // "add to queue": in a playlist, removal is the action you actually want.
-                    PlayableSongRow(
-                        songs: songs, index: index, source: name, selection: selection,
-                        onRemove: {
-                            // Gone from the screen at once; the server's answer then decides.
-                            if var shown = detail, shown.entry?.indices.contains(index) == true {
-                                shown.entry?.remove(at: index)
-                                detail = shown
-                            }
-                            Task {
-                                _ = await store.remove(song, shownAt: index, from: playlist.id)
-                                await load()
-                            }
-                        }
-                    )
-                }
-                .onMove { offsets, destination in
-                    move(from: offsets, to: destination)
-                }
+                .scrollIndicators(.hidden)
+                .playerClearance()
+                .frame(width: 360)
             }
-            .clearRow()
+            songList
         }
-        .listStyle(.plain)
-        .playerClearance()
-        .environment(\.editMode, .constant(isReordering ? .active : .inactive))
-        .collapsingTitle(name)
+        .onGeometryChange(for: Bool.self) { FoldShape.isWide($0.size) } action: { isWide = $0 }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if isReordering {
@@ -423,6 +395,56 @@ struct PlaylistDetailView: View {
         .onChange(of: appState.serverReturns) { Task { await load() } }
     }
 
+    private var songList: some View {
+        List {
+            Group {
+                if !isWide {
+                    Section {
+                        header
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
+
+                // Playlist order is the server's order; never re-sorted.
+                //
+                // The indices, not `Array(songs.enumerated())`: the same identities, without
+                // copying every song into a new array on each redraw, which for a smart
+                // playlist of the whole library is 28,000 of them.
+                ForEach(keyedRows, id: \.key) { row in
+                    let index = row.index
+                    let song = songs[index]
+                    // Trailing swipe removes from the playlist here, rather than the generic
+                    // "add to queue": in a playlist, removal is the action you actually want.
+                    PlayableSongRow(
+                        songs: songs, index: index, source: name, selection: selection,
+                        onRemove: {
+                            // Gone from the screen at once; the server's answer then decides.
+                            if var shown = detail, shown.entry?.indices.contains(index) == true {
+                                shown.entry?.remove(at: index)
+                                detail = shown
+                            }
+                            Task {
+                                _ = await store.remove(song, shownAt: index, from: playlist.id)
+                                await load()
+                            }
+                        }
+                    )
+                }
+                .onMove { offsets, destination in
+                    move(from: offsets, to: destination)
+                }
+            }
+            .clearRow()
+        }
+        .listStyle(.plain)
+        .playerClearance()
+        .environment(\.editMode, .constant(isReordering ? .active : .inactive))
+        // On the list, the scroll it follows.
+        .collapsingTitle(name)
+    }
+
     private var header: some View {
         VStack(spacing: Metrics.headerToContent) {
             ArtworkImage(
@@ -433,7 +455,7 @@ struct PlaylistDetailView: View {
                 fallbackText: name
             )
             .aspectRatio(1, contentMode: .fit)
-            .frame(maxWidth: Metrics.detailArtwork)
+            .frame(maxWidth: isWide ? 300 : Metrics.detailArtwork)
             .shadow(radius: 12, y: 6)
 
             VStack(spacing: 4) {

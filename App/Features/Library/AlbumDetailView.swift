@@ -20,19 +20,91 @@ struct AlbumDetailView: View {
     @State private var isReviewExpanded = false
     /// The album in the play log, for the Your Listening row.
     @State private var listening: ListeningInsights.Focus?
+    /// Unfolded and wide (`FoldShape`): the header beside the tracks rather than over them.
+    @State private var isWide = false
 
     private var listeningSubject: ListeningSubject {
         .album(album.name, artist: detail?.artist ?? album.artist, id: album.id, artistID: detail?.artistId, coverArt: album.coverArt)
     }
 
     var body: some View {
+        // Unfolded and wide, the cover, what the album is and the buttons stay put on the left
+        // and the tracks run down the right (his call, 11-30).
+        HStack(spacing: 0) {
+            if isWide {
+                ScrollView {
+                    header
+                }
+                .scrollIndicators(.hidden)
+                .playerClearance()
+                .frame(width: 360)
+            }
+            trackList
+        }
+        .onGeometryChange(for: Bool.self) { FoldShape.isWide($0.size) } action: { isWide = $0 }
+        // The album's own colours behind it, as on Linux, not the playing song's.
+        .backdropCover(album.coverArt)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                CollectionDownloadButton(
+                    songs: songs, groupID: album.id, groupName: album.name
+                )
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                FavoriteButton(
+                    id: album.id,
+                    kind: .album,
+                    serverValue: detail?.starred != nil
+                )
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    QueueInsertItems(songs: songs)
+                    Divider()
+                    Button("Start Radio", systemImage: "dot.radiowaves.left.and.right") {
+                        startRadio()
+                    }
+                    AddToPlaylistButton(songs: songs, suggestedName: album.name)
+                    Divider()
+                    Button("Select Tracks", systemImage: "checkmark.circle") {
+                        selection.begin()
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .disabled(songs.isEmpty)
+            }
+
+            if selection.isActive {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Done") { selection.end() }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selection.isActive {
+                SelectionToolbar(selection: selection, all: songs, source: album.name)
+            }
+        }
+        .task { await load() }
+        // Again once the album's artist id is known: it finds the copy in the other library folder.
+        .task(id: "\(PlayLogKey(history).hashValue)-\(detail?.artistId ?? "")") {
+            listening = await YourListeningRow.focus(of: listeningSubject, in: history)
+        }
+        // The server back after a silence: the saved copy shown meanwhile, fresh.
+        .onChange(of: appState.serverReturns) { Task { await load() } }
+    }
+
+    private var trackList: some View {
         List {
             Group {
-                Section {
-                    header
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                if !isWide {
+                    Section {
+                        header
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
                 }
 
                 if let listening, listening.plays > 0 {
@@ -119,58 +191,8 @@ struct AlbumDetailView: View {
         }
         .listStyle(.plain)
         .playerClearance()
-        // The album's own colours behind it, as on Linux, not the playing song's.
-        .backdropCover(album.coverArt)
+        // On the list, the scroll it follows.
         .collapsingTitle(album.name)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                CollectionDownloadButton(
-                    songs: songs, groupID: album.id, groupName: album.name
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                FavoriteButton(
-                    id: album.id,
-                    kind: .album,
-                    serverValue: detail?.starred != nil
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    QueueInsertItems(songs: songs)
-                    Divider()
-                    Button("Start Radio", systemImage: "dot.radiowaves.left.and.right") {
-                        startRadio()
-                    }
-                    AddToPlaylistButton(songs: songs, suggestedName: album.name)
-                    Divider()
-                    Button("Select Tracks", systemImage: "checkmark.circle") {
-                        selection.begin()
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .disabled(songs.isEmpty)
-            }
-
-            if selection.isActive {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { selection.end() }
-                }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if selection.isActive {
-                SelectionToolbar(selection: selection, all: songs, source: album.name)
-            }
-        }
-        .task { await load() }
-        // Again once the album's artist id is known: it finds the copy in the other library folder.
-        .task(id: "\(PlayLogKey(history).hashValue)-\(detail?.artistId ?? "")") {
-            listening = await YourListeningRow.focus(of: listeningSubject, in: history)
-        }
-        // The server back after a silence: the saved copy shown meanwhile, fresh.
-        .onChange(of: appState.serverReturns) { Task { await load() } }
     }
 
     private var songs: [Song] { detail?.songs ?? [] }
@@ -207,7 +229,7 @@ struct AlbumDetailView: View {
                 cornerRadius: Metrics.radiusHeader, fallbackText: album.name
             )
                 .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: Metrics.detailArtwork)
+                .frame(maxWidth: isWide ? 300 : Metrics.detailArtwork)
                 .shadow(radius: 12, y: 6)
 
             VStack(spacing: 4) {

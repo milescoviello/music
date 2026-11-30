@@ -74,6 +74,8 @@ struct MainTabView: View {
             }
         }
         .overlay(alignment: .bottom) { toast }
+        // Half folded or not, for the player's and the pages' layouts on a folding phone.
+        .background { HingeWatcher() }
         // The accent follows the playing song's cover, as on Linux; read here so the
         // whole app redraws in it when the song changes.
         .tint(Color.appTint)

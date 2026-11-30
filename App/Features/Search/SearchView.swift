@@ -11,6 +11,8 @@ struct SearchView: View {
     /// server is down. Said so, rather than shown as an empty list.
     @State private var failed = false
     @State private var genres: [Genre] = []
+    /// Unfolded and wide (`FoldShape`): the results in two columns.
+    @State private var isWide = false
     /// Bound so that opening a result can be noticed: that is when a search is worth
     /// keeping in Recent.
     @State private var path = NavigationPath()
@@ -188,139 +190,176 @@ struct SearchView: View {
     }
 
     private var resultsList: some View {
-        List {
-            Group {
-                if let outcome, outcome.isOffline {
-                    Label("Offline · showing what is downloaded", systemImage: "wifi.slash")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .listRowSeparator(.hidden)
-                }
+        let top = outcome.flatMap { SearchRanking.topResult(for: $0.rankedFor, in: $0.results) }
+        // The sections below without it, so it is not listed twice.
+        let rest = results.map { SearchRanking.rest($0, after: top) }
 
-                if let outcome, let correction = outcome.correction {
-                    // Said, so a result that is not what was typed is not a mystery.
-                    Text(outcome.isCorrectionOnly
-                        ? "Showing results for “\(correction)”"
-                        : "Including results for “\(correction)”")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .listRowSeparator(.hidden)
-                }
-
-                if let outcome, outcome.isCorrectionOnly, appState.grab.isAvailable {
-                    // Nothing matched what was typed, so these are the library's nearest words
-                    // -- which for an artist not in the library ("nerio") is something else
-                    // entirely. Finding it has to stay a tap away, as it is under No Results.
-                    Button("Find “\(outcome.query)” on Soulseek", systemImage: "arrow.down.circle") {
-                        source = .soulseek
+        // The Linux search's order (his, 11-12; the phone matches since 11-29): the top
+        // result and the songs, then artists, albums, playlists and lyrics. Unfolded and
+        // wide, the first two are one column and the rest the other (his call, 11-30).
+        return Group {
+            if isWide {
+                HStack(spacing: 0) {
+                    resultColumn {
+                        notices
+                        leadingSections(top: top, rest: rest)
+                    }
+                    resultColumn {
+                        trailingSections(rest: rest)
                     }
                 }
-
-                let top = outcome.flatMap { SearchRanking.topResult(for: $0.rankedFor, in: $0.results) }
-                // The sections below without it, so it is not listed twice.
-                let rest = results.map { SearchRanking.rest($0, after: top) }
-                // The Linux search's order (his, 11-12; the phone matches since 11-29): the top
-                // result and the songs, then artists, albums, playlists and lyrics.
-                if let top {
-                    Section("Top Result") {
-                        topResultRow(top)
-                    }
+            } else {
+                resultColumn {
+                    notices
+                    leadingSections(top: top, rest: rest)
+                    trailingSections(rest: rest)
                 }
-
-                if let songs = rest?.songs, !songs.isEmpty {
-                    // Capped at 20, then played as that list: results past the cap are
-                    // not on screen, so queueing them would be a surprise.
-                    let visible = Array(songs.prefix(20))
-                    Section("Songs") {
-                        ForEach(Array(visible.enumerated()), id: \.element.id) { index, _ in
-                            PlayableSongRow(songs: visible, index: index, source: "Search", onPlay: recordQuery)
-                        }
-                    }
-                }
-
-                if let artists = rest?.artists, !artists.isEmpty {
-                    Section("Artists") {
-                        ForEach(artists.prefix(4)) { artist in
-                            NavigationLink(value: Destination.artist(ArtistRef(artist))) {
-                                HStack(spacing: Metrics.itemSpacing) {
-                                    ArtistArtwork(
-                                        id: artist.coverArt,
-                                        diameter: Metrics.thumbSmall,
-                                        initials: artist.name.monogram
-                                    )
-                                    Text(artist.name).lineLimit(1)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if let albums = rest?.albums, !albums.isEmpty {
-                    Section("Albums") {
-                        ForEach(albums.prefix(6)) { album in
-                            NavigationLink(value: Destination.album(AlbumRef(album))) {
-                                HStack(spacing: Metrics.itemSpacing) {
-                                    ArtworkImage(
-                                        id: album.coverArt,
-                                        size: .thumb,
-                                        cornerRadius: Metrics.radiusThumb
-                                    )
-                                    .frame(width: Metrics.thumbSmall, height: Metrics.thumbSmall)
-
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(album.name).lineLimit(1)
-                                        if let artist = album.artist {
-                                            Text(artist)
-                                                .font(.footnote)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                    }
-                                }
-                            }
-                            .albumFavorite(album)
-                        }
-                    }
-                }
-
-                let playlists = matchingPlaylists
-                if !playlists.isEmpty {
-                    Section("Playlists") {
-                        ForEach(playlists.prefix(4)) { playlist in
-                            NavigationLink(value: Destination.playlist(PlaylistRef(playlist))) {
-                                HStack(spacing: Metrics.itemSpacing) {
-                                    ArtworkImage(id: playlist.coverArt, size: .thumb, cornerRadius: Metrics.radiusThumb)
-                                        .frame(width: Metrics.thumbSmall, height: Metrics.thumbSmall)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(playlist.name).lineLimit(1)
-                                        if let count = playlist.songCount {
-                                            Text("\(count) songs").font(.footnote).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if let lyrics = outcome?.lyrics, !lyrics.isEmpty {
-                    Section("Lyrics") {
-                        ForEach(lyrics) { match in
-                            lyricRow(match)
-                        }
-                    }
-                }
-
             }
-            .clearRow()
         }
-        .listStyle(.plain)
+        .onGeometryChange(for: Bool.self) { FoldShape.isWide($0.size) } action: { isWide = $0 }
         // Opening or playing a result is what records the search, in `onChange(of:
         // path.count)` and the song rows' `onPlay`. A tap gesture over the whole list did
         // it before, and it stopped album and artist rows opening at all: in a List those
         // open by row selection, which a tap gesture laid over the list takes first.
         .overlay {
             if isSearching, results == nil { ProgressView() }
+        }
+    }
+
+    private func resultColumn<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        List {
+            Group {
+                content()
+            }
+            .clearRow()
+        }
+        .listStyle(.plain)
+    }
+
+    /// Offline, a corrected spelling, and the way to Soulseek when only the correction
+    /// matched.
+    @ViewBuilder
+    private var notices: some View {
+        if let outcome, outcome.isOffline {
+            Label("Offline · showing what is downloaded", systemImage: "wifi.slash")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .listRowSeparator(.hidden)
+        }
+
+        if let outcome, let correction = outcome.correction {
+            // Said, so a result that is not what was typed is not a mystery.
+            Text(outcome.isCorrectionOnly
+                ? "Showing results for “\(correction)”"
+                : "Including results for “\(correction)”")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .listRowSeparator(.hidden)
+        }
+
+        if let outcome, outcome.isCorrectionOnly, appState.grab.isAvailable {
+            // Nothing matched what was typed, so these are the library's nearest words
+            // -- which for an artist not in the library ("nerio") is something else
+            // entirely. Finding it has to stay a tap away, as it is under No Results.
+            Button("Find “\(outcome.query)” on Soulseek", systemImage: "arrow.down.circle") {
+                source = .soulseek
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func leadingSections(top: SearchRanking.TopResult?, rest: SearchResult3?) -> some View {
+        if let top {
+            Section("Top Result") {
+                topResultRow(top)
+            }
+        }
+
+        if let songs = rest?.songs, !songs.isEmpty {
+            // Capped at 20, then played as that list: results past the cap are
+            // not on screen, so queueing them would be a surprise.
+            let visible = Array(songs.prefix(20))
+            Section("Songs") {
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, _ in
+                    PlayableSongRow(songs: visible, index: index, source: "Search", onPlay: recordQuery)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func trailingSections(rest: SearchResult3?) -> some View {
+        if let artists = rest?.artists, !artists.isEmpty {
+            Section("Artists") {
+                ForEach(artists.prefix(4)) { artist in
+                    NavigationLink(value: Destination.artist(ArtistRef(artist))) {
+                        HStack(spacing: Metrics.itemSpacing) {
+                            ArtistArtwork(
+                                id: artist.coverArt,
+                                diameter: Metrics.thumbSmall,
+                                initials: artist.name.monogram
+                            )
+                            Text(artist.name).lineLimit(1)
+                        }
+                    }
+                }
+            }
+        }
+
+        if let albums = rest?.albums, !albums.isEmpty {
+            Section("Albums") {
+                ForEach(albums.prefix(6)) { album in
+                    NavigationLink(value: Destination.album(AlbumRef(album))) {
+                        HStack(spacing: Metrics.itemSpacing) {
+                            ArtworkImage(
+                                id: album.coverArt,
+                                size: .thumb,
+                                cornerRadius: Metrics.radiusThumb
+                            )
+                            .frame(width: Metrics.thumbSmall, height: Metrics.thumbSmall)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(album.name).lineLimit(1)
+                                if let artist = album.artist {
+                                    Text(artist)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                    .albumFavorite(album)
+                }
+            }
+        }
+
+        let playlists = matchingPlaylists
+        if !playlists.isEmpty {
+            Section("Playlists") {
+                ForEach(playlists.prefix(4)) { playlist in
+                    NavigationLink(value: Destination.playlist(PlaylistRef(playlist))) {
+                        HStack(spacing: Metrics.itemSpacing) {
+                            ArtworkImage(id: playlist.coverArt, size: .thumb, cornerRadius: Metrics.radiusThumb)
+                                .frame(width: Metrics.thumbSmall, height: Metrics.thumbSmall)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(playlist.name).lineLimit(1)
+                                if let count = playlist.songCount {
+                                    Text("\(count) songs").font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let lyrics = outcome?.lyrics, !lyrics.isEmpty {
+            Section("Lyrics") {
+                ForEach(lyrics) { match in
+                    lyricRow(match)
+                }
+            }
         }
     }
 
