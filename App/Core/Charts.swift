@@ -220,13 +220,27 @@ enum Charts {
         return hours > 0 ? "\(hours) h \(minutes) min" : "\(minutes) min"
     }
 
+    /// What a song is counted under: its title and artist, so a copy in each library folder is one song.
+    static func trackKey(_ play: ChartPlay) -> String {
+        "\(SearchRanking.normalised(play.title))\u{1F}\(SearchRanking.normalised(play.artist))"
+    }
+
+    /// What an album is counted under: its name and album artist. A play whose album was not
+    /// known is no album: the empty key is left out by `rank`.
+    static func albumKey(_ play: ChartPlay) -> String {
+        play.album == unknownAlbum ? "" : "\(SearchRanking.normalised(play.album))\u{1F}\(play.artistID ?? SearchRanking.normalised(play.artist))"
+    }
+
+    /// What an artist is counted under: the album artist's id where the play has it, else the name.
+    static func artistKey(_ play: ChartPlay) -> String {
+        play.artistID ?? play.artist
+    }
+
     /// By title and artist, not by song id. The library's two folders hold most songs
     /// twice, under two ids, and a song played from both was two rows, each with part of
     /// its plays: in October 2026, 26 of the songs played had been played from both.
     static func topTracks(_ plays: [ChartPlay], in period: ChartPeriod, limit: Int, by measure: ChartMeasure = .plays) -> [ChartRow] {
-        let key = { (play: ChartPlay) in
-            "\(SearchRanking.normalised(play.title))\u{1F}\(SearchRanking.normalised(play.artist))"
-        }
+        let key = trackKey
         return rank(plays, in: period, limit: limit, by: measure, key: key) { play in
             ChartRow(id: key(play), title: play.title, subtitle: play.artist, plays: 0,
                      songID: play.songID, albumID: play.albumID, artistID: play.artistID, coverArt: play.coverArt)
@@ -242,10 +256,7 @@ enum Charts {
     /// The row's id is what it is counted under. By the album's name alone, two artists'
     /// "Greatest Hits" were two rows with one id, and the list showed one of them twice.
     static func topAlbums(_ plays: [ChartPlay], in period: ChartPeriod, limit: Int, by measure: ChartMeasure = .plays) -> [ChartRow] {
-        // A play whose album was not known is no album: an empty key is left out by `rank`.
-        let key = { (play: ChartPlay) in
-            play.album == unknownAlbum ? "" : "\(SearchRanking.normalised(play.album))\u{1F}\(play.artistID ?? SearchRanking.normalised(play.artist))"
-        }
+        let key = albumKey
         return rank(plays, in: period, limit: limit, by: measure, key: key) { play in
             ChartRow(id: key(play), title: play.album, subtitle: play.artist, plays: 0,
                      albumID: play.albumID, artistID: play.artistID, coverArt: play.coverArt)
@@ -253,7 +264,7 @@ enum Charts {
     }
 
     static func topArtists(_ plays: [ChartPlay], in period: ChartPeriod, limit: Int, by measure: ChartMeasure = .plays) -> [ChartRow] {
-        rank(plays, in: period, limit: limit, by: measure, key: { $0.artistID ?? $0.artist }) { play in
+        rank(plays, in: period, limit: limit, by: measure, key: artistKey) { play in
             ChartRow(id: play.artistID ?? play.artist, title: play.artist, subtitle: nil, plays: 0,
                      artistID: play.artistID, coverArt: play.coverArt)
         }

@@ -1,3 +1,5 @@
+import Foundation
+
 /// Everything that can be opened as a page: the phone's `Destination`, case for case, so
 /// the Core's `Navigator` and the screens agree on what a route is.
 enum Destination: Hashable {
@@ -30,6 +32,9 @@ enum Destination: Hashable {
     case remoteControl
     case diagnostics
     case stats
+    /// One artist, album or song in the play log (`ListeningSubject`), and one day of it.
+    case listening(ListeningSubject)
+    case listeningDay(Date)
     case recap
     /// By id: the mix itself lives in `DailyMixes`, which is rebuilt daily.
     case dailyMix(String)

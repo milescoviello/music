@@ -6,6 +6,7 @@ import SwiftUI
 struct ArtistDetailView: View {
     @Environment(AppState.self) private var appState
     @Environment(LibraryScopeStore.self) private var scope
+    @Environment(ListeningHistory.self) private var history
 
     let artist: ArtistRef
 
@@ -35,11 +36,20 @@ struct ArtistDetailView: View {
     @State private var isBiographyExpanded = false
     /// Who the artist is, from the companion service: Claude's summary and the Genius and Wikipedia pages.
     @State private var about: SongAbout?
+    /// The artist in the play log, for the Your Listening row.
+    @State private var listening: ListeningInsights.Focus?
+
+    private var listeningSubject: ListeningSubject { .artist(artist.name, id: artist.id, coverArt: artist.coverArt) }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.shelfSpacing) {
                 header
+
+                if let listening, listening.plays > 0 {
+                    YourListeningRow(subject: listeningSubject, focus: listening, boxed: true)
+                        .padding(.horizontal, Metrics.gutter)
+                }
 
                 if !popular.isEmpty {
                     VStack(alignment: .leading, spacing: Metrics.headerToContent) {
@@ -186,6 +196,7 @@ struct ArtistDetailView: View {
             }
         }
         .task { await load() }
+        .task(id: PlayLogKey(history)) { listening = await YourListeningRow.focus(of: listeningSubject, in: history) }
         .task(id: artist.id) { missingAlbums = await MissingAlbumsSection.load(artist, appState: appState) }
         // The server back after a silence: the saved copy shown meanwhile, fresh.
         .onChange(of: appState.serverReturns) { Task { await load() } }
