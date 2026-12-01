@@ -2,7 +2,7 @@ import CGtk
 import Foundation
 
 /// New releases by artists you play that the library does not have yet, from the sonic
-/// service's radar. A click asks Hermes to get one.
+/// service's radar. A click gets one, lossless, from Soulseek.
 @MainActor
 enum ReleaseShelf {
     static func make(_ env: Env) -> Widget? {
@@ -32,19 +32,19 @@ enum ReleaseShelf {
 
     private static func ask(_ env: Env, _ item: SonicClient.RadarItem) {
         let radar = env.app.radar
-        guard radar.canRequest else {
-            env.toast("\(ReleaseRadar.detail(item)). Set up requests in Settings to ask Hermes for it.")
+        guard radar.canRequest, !item.upcoming else {
+            env.toast(ReleaseRadar.offer(item, canRequest: radar.canRequest))
             return
         }
         Dialogs.alert(
             "“\(item.title)” by \(item.artist)",
-            body: "\(ReleaseRadar.detail(item)). Hermes will look for it and add it to the library.",
-            responses: [("cancel", "Cancel", ADW_RESPONSE_DEFAULT), ("request", "Request It", ADW_RESPONSE_SUGGESTED)]
+            body: ReleaseRadar.offer(item, canRequest: true),
+            responses: [("cancel", "Cancel", ADW_RESPONSE_DEFAULT), ("request", "Get It", ADW_RESPONSE_SUGGESTED)]
         ) { response in
             guard response == "request" else { return }
             Task { @MainActor in
                 let sent = await radar.request(item)
-                env.toast(sent ? "Asked Hermes for “\(item.title)”" : "Couldn't send the request")
+                env.toast(sent ? "Getting “\(item.title)”" : "Couldn't ask for it")
             }
         }
     }

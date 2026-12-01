@@ -14,7 +14,6 @@ import Foundation
 /// secret, so signing in again — on a new install, after Sign Out — starts filled in.
 enum Keychain {
     private static let account = "server-credentials"
-    private static let requestAccount = "music-request-webhook"
     private static let remoteAccount = "remote-devices"
     static let lastServerKey = "signIn.server"
     static let lastUsernameKey = "signIn.username"
@@ -33,22 +32,6 @@ enum Keychain {
 
     static func clear() {
         delete(account: account)
-    }
-
-    // MARK: - Music request webhook
-
-    static func saveMusicRequestConfiguration(_ configuration: MusicRequestService.Configuration) {
-        guard let data = try? JSONEncoder().encode(configuration) else { return }
-        write(data, account: requestAccount)
-    }
-
-    static func loadMusicRequestConfiguration() -> MusicRequestService.Configuration? {
-        guard let data = read(account: requestAccount) else { return nil }
-        return try? JSONDecoder().decode(MusicRequestService.Configuration.self, from: data)
-    }
-
-    static func clearMusicRequestConfiguration() {
-        delete(account: requestAccount)
     }
 
     // MARK: - Remote players

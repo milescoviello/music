@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// New releases by the artists actually played, that the library does not have, from the
-/// sonic service's radar; one tap asks Hermes to get one.
+/// sonic service's radar; one tap gets one, lossless, from Soulseek.
 @MainActor
 @Observable
 final class ReleaseRadar {
@@ -45,26 +45,32 @@ final class ReleaseRadar {
         }
     }
 
-    /// Whether requests can be sent at all: Hermes set up in Settings.
-    var canRequest: Bool { appState?.requests.configuration != nil }
+    /// Whether a release can be got now: the service that gets music answers. Hermes did
+    /// this once, set up in a Settings screen cut on 11-29, which left the shelf pointing at
+    /// a setting that was no longer there (found 12-01).
+    var canRequest: Bool { appState?.grab.isAvailable ?? false }
+
+    /// Which library a release goes into: the one music was last got for.
+    var library: SonicClient.Library { appState?.grab.lastLibrary ?? .music }
 
     func request(_ item: SonicClient.RadarItem) async -> Bool {
         guard let appState else { return false }
-        let kind: String
-        switch item.type {
-        case "Album": kind = "the album"
-        case "Single": kind = "the single"
-        case "EP": kind = "the EP"
-        default: kind = ""
-        }
-        let text = "Get \(kind.isEmpty ? "" : kind + " ")“\(item.title)” by \(item.artist), released \(item.date)."
-        let sent = await appState.requests.send(text)
+        let ask = SonicClient.GrabAsk(kind: .album, artist: item.artist, title: item.title, library: library,
+                                      year: String(item.date.prefix(4)))
+        let sent = (try? await appState.grab.ask(ask)) != nil
         if sent {
             requested.insert(item.id)
             UserDefaults.standard.set(Array(requested), forKey: Self.requestedKey)
         }
         await Diagnostics.shared.record("radar", "\(sent ? "requested" : "could not request") “\(item.title)” by \(item.artist)")
         return sent
+    }
+
+    /// What tapping a release says, on both apps.
+    static func offer(_ item: SonicClient.RadarItem, canRequest: Bool) -> String {
+        if item.upcoming { return "\(detail(item)). It can be got once it is out." }
+        guard canRequest else { return "\(detail(item)). Getting music is not reachable right now." }
+        return "\(detail(item)). A lossless copy from Soulseek, into the library music was last got for."
     }
 
     /// "Single · Oct 10", or "EP · Coming Dec 1".

@@ -83,7 +83,7 @@ public enum MusicApplication {
 
     /// `music --action=play-heavy-rotation` and the others in `QuickPlay` (with `--mix=N`
     /// for Made for You), `--play-playlist=NAME`, `--play-artist=NAME`, `--play-album=NAME`
-    /// (each with `--shuffle`), `--make-playlist=VIBE`, and for the song playing `--love`,
+    /// (each with `--shuffle`), and for the song playing `--love`,
     /// `--song-radio` and `--add-to-playlist=NAME`:
     /// the launcher's right-click menu, the desktop's shortcuts, the phone's Siri. A second
     /// launch hands the command to the running app and exits; a first one starts the app
@@ -98,7 +98,6 @@ public enum MusicApplication {
             ("play-artist", G_OPTION_ARG_STRING, "Play the artist with this name", "NAME"),
             ("play-album", G_OPTION_ARG_STRING, "Play the album with this name", "NAME"),
             ("shuffle", G_OPTION_ARG_NONE, "With --play-playlist, --play-artist or --play-album: shuffled", nil),
-            ("make-playlist", G_OPTION_ARG_STRING, "Ask Hermes for a playlist from a description", "VIBE"),
             ("love", G_OPTION_ARG_NONE, "Love the song playing", nil),
             ("song-radio", G_OPTION_ARG_NONE, "Start a radio from the song playing", nil),
             ("add-to-playlist", G_OPTION_ARG_STRING, "Add the song playing to the playlist with this name", "NAME"),
@@ -133,8 +132,6 @@ public enum MusicApplication {
                 command = .song(.radio)
             } else if let name = string("add-to-playlist") {
                 command = .song(.addToPlaylist, playlist: name)
-            } else if let vibe = string("make-playlist") {
-                command = .makePlaylist(vibe: vibe)
             } else if let name = string("action") {
                 guard let action = QuickPlay(rawValue: name) else {
                     FileHandle.standardError.write("Unknown action \(name). One of: \(names)\n".data(using: .utf8)!)
