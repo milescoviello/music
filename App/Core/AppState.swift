@@ -58,7 +58,6 @@ final class AppState {
     let userState = UserStateStore()
     let playlistStore = PlaylistStore()
     let playlistArrangement = PlaylistArrangement()
-    let requests = MusicRequestService()
     let queueSync = QueueSync()
     /// Carrying the music on from another device (`Handoff`), made with the remote players.
     @ObservationIgnored var handoff: Handoff?
@@ -75,7 +74,6 @@ final class AppState {
     /// Lyrics, their translation and word timing, and covers, kept with every download.
     let downloadExtras = DownloadExtras()
     let mixes = DailyMixes()
-    let hermes = HermesAsk()
     let recentSearches = RecentSearches()
     let search = SearchService()
     let navigator = Navigator()
@@ -117,18 +115,6 @@ final class AppState {
         userState.configure(client: client, outbox: outbox)
         resume.configure(client: client, outbox: outbox)
         playlistStore.configure(client: client, appState: self)
-        requests.configure(client: client)
-        hermes.configure(requests: requests)
-        hermes.onKeepOffline = { [weak self] id in
-            guard let self else { return }
-            Task {
-                // Hermes may have answered before the list was fetched again.
-                if !self.playlistStore.playlists.contains(where: { $0.id == id }) { await self.playlistStore.load() }
-                guard let playlist = self.playlistStore.playlists.first(where: { $0.id == id }) else { return }
-                self.playlistSync.setIncluded(true, for: playlist)
-                await self.playlistSync.sync()
-            }
-        }
         queueSync.configure(client: client)
         playlistSync.configure(
             client: client, downloads: downloads, reachability: reachability,
@@ -590,12 +576,12 @@ final class AppState {
         try? await client.startScan()
     }
 
-    /// Checks whether requested music has landed. Called at launch and on foreground:
-    /// acquisition takes minutes to hours, so the useful moments to look are the ones
-    /// where the app is coming back anyway.
+    /// Checks whether music asked for has landed (`GrabService`). Called at launch, on
+    /// foreground and after a rescan: getting music takes minutes to hours, so the useful
+    /// moments to look are the ones where the app is coming back anyway.
     func refreshRequests() async {
-        guard credentials != nil, requests.isWatchingAnything else { return }
-        await requests.refresh()
+        guard credentials != nil else { return }
+        await grab.refresh()
     }
 
     /// Best-effort: neither the folder list nor the capability list is worth

@@ -64,7 +64,6 @@ struct MusicApp: App {
                 .environment(appState.scope)
                 .environment(appState.userState)
                 .environment(appState.playlistStore)
-                .environment(appState.requests)
                 .environment(appState.queueSync)
                 .environment(appState.playlistSync)
                 .environment(appState.downloads)

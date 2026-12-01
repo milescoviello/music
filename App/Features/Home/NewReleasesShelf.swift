@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// New releases by artists you play that the library does not have yet. Tap one to have
-/// Hermes get it.
+/// New releases by artists you play that the library does not have yet. Tap one to get it,
+/// lossless, from Soulseek.
 struct NewReleasesShelf: View {
     @Environment(AppState.self) private var appState
     @State private var asking: SonicClient.RadarItem?
@@ -35,15 +35,13 @@ struct NewReleasesShelf: View {
             titleVisibility: .visible,
             presenting: asking
         ) { item in
-            if radar.canRequest {
-                Button(radar.requested.contains(item.id) ? "Request Again" : "Request It") {
+            if radar.canRequest, !item.upcoming {
+                Button(radar.requested.contains(item.id) ? "Get It Again" : "Get It") {
                     Task { _ = await radar.request(item) }
                 }
             }
         } message: { item in
-            Text(radar.canRequest
-                ? "\(ReleaseRadar.detail(item)). Hermes will look for it and add it to the library."
-                : "\(ReleaseRadar.detail(item)). Set up requests in Settings to ask Hermes for it.")
+            Text(ReleaseRadar.offer(item, canRequest: radar.canRequest))
         }
     }
 

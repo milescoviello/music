@@ -153,33 +153,6 @@ struct ResumeMusicIntent: AppIntent {
     }
 }
 
-/// Asks Hermes for a playlist without opening a screen first.
-///
-/// The one intent here that does not start playback: it hands a sentence to the agent and
-/// comes back. Deliberately no waiting — the build takes minutes, so the dialog says it is
-/// under way and the app shows it when it lands.
-struct MakeVibePlaylistIntent: AppIntent {
-    static let title: LocalizedStringResource = "Make a Playlist"
-    static let description = IntentDescription("Asks Hermes to build a playlist from a description.")
-    static let openAppWhenRun = true
-
-    @Parameter(title: "Vibe")
-    var vibe: String
-
-    static var parameterSummary: some ParameterSummary {
-        Summary("Make a playlist for \(\.$vibe)")
-    }
-
-    @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
-        }
-        let said = await appState.makeVibePlaylist(vibe)
-        return .result(dialog: "\(said)")
-    }
-}
-
 // MARK: - Playlists, artists and albums by name
 
 /// A playlist, an artist or an album: what "Play <name> in Navidrome" names. One kind for
@@ -558,15 +531,6 @@ struct MusicShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Play Favourites",
             systemImageName: "heart.fill"
-        )
-        AppShortcut(
-            intent: MakeVibePlaylistIntent(),
-            phrases: [
-                "Make a playlist in \(.applicationName)",
-                "Build me a playlist in \(.applicationName)",
-            ],
-            shortTitle: "Make a Playlist",
-            systemImageName: "sparkles"
         )
         AppShortcut(
             intent: PlayLibraryItemIntent(),

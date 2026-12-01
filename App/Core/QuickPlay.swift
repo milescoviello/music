@@ -30,14 +30,13 @@ enum SongAction: String, CaseIterable, Sendable {
     case addToPlaylist = "add-to-playlist"
 }
 
-/// A start with something to say: which mix, which playlist, what to make. What a second
+/// A start with something to say: which mix, which playlist. What a second
 /// launch of the desktop app hands the one already running, as one string.
 enum QuickCommand: Equatable, Sendable {
     case play(QuickPlay, mix: Int = 1)
     case playlist(name: String, shuffled: Bool)
     case artist(name: String, shuffled: Bool)
     case album(name: String, shuffled: Bool)
-    case makePlaylist(vibe: String)
     /// `playlist`: the name of the one to add to, for `.addToPlaylist`.
     case song(SongAction, playlist: String? = nil)
 
@@ -47,7 +46,6 @@ enum QuickCommand: Equatable, Sendable {
         case let .playlist(name, shuffled): return "playlist\u{1F}\(shuffled ? 1 : 0)\u{1F}\(name)"
         case let .artist(name, shuffled): return "artist\u{1F}\(shuffled ? 1 : 0)\u{1F}\(name)"
         case let .album(name, shuffled): return "album\u{1F}\(shuffled ? 1 : 0)\u{1F}\(name)"
-        case let .makePlaylist(vibe): return "vibe\u{1F}\(vibe)"
         case let .song(action, playlist): return "song\u{1F}\(action.rawValue)\u{1F}\(playlist ?? "")"
         }
     }
@@ -64,8 +62,6 @@ enum QuickCommand: Equatable, Sendable {
             self = .artist(name: parts[2], shuffled: parts[1] == "1")
         case "album" where parts.count == 3:
             self = .album(name: parts[2], shuffled: parts[1] == "1")
-        case "vibe" where parts.count == 2:
-            self = .makePlaylist(vibe: parts[1])
         case "song" where parts.count == 3:
             guard let action = SongAction(rawValue: parts[1]) else { return nil }
             self = .song(action, playlist: parts[2].isEmpty ? nil : parts[2])
@@ -80,7 +76,6 @@ enum QuickCommand: Equatable, Sendable {
         case let .playlist(name, _): return "Play Playlist \(name)"
         case let .artist(name, _): return "Play Artist \(name)"
         case let .album(name, _): return "Play Album \(name)"
-        case let .makePlaylist(vibe): return "Make a Playlist for \(vibe)"
         case .song(.love, _): return "Love This Song"
         case .song(.radio, _): return "Start a Radio from This Song"
         case let .song(.addToPlaylist, name): return "Add This Song to \(name ?? "a Playlist")"
@@ -155,7 +150,6 @@ extension AppState {
         case let .album(name, shuffled):
             guard let album = await findAlbum(named: name) else { return "I couldn't find an album called \(name)." }
             return await play(album, shuffled: shuffled)
-        case let .makePlaylist(vibe): return await makeVibePlaylist(vibe)
         case let .song(action, name):
             guard action == .addToPlaylist else { return await songAction(action) }
             guard let name, let playlist = await findPlaylist(named: name) else {
@@ -264,20 +258,6 @@ extension AppState {
         }
     }
 
-    /// Asks Hermes for a playlist from a description.
-    func makeVibePlaylist(_ vibe: String) async -> String {
-        guard hermes.isAvailable else { return "Set the Hermes results address in Music's settings first." }
-        await playlistStore.loadIfNeeded()
-        let name = VibeTitle.unique(
-            VibeTitle.sanitised(vibe),
-            existing: playlistStore.playlists.map(\.name),
-            requestID: UUID()
-        )
-        let sent = await hermes.startVibe(name: name, vibe: vibe)
-        return sent
-            ? "Hermes is building \(name). It'll appear in your playlists shortly."
-            : "I couldn't reach Hermes."
-    }
 }
 
 extension AppState {
