@@ -245,7 +245,7 @@ struct NowPlayingView: View {
         // As wide as the art at its largest (`largestArt`), and never so wide the controls
         // lose what the transport and the mode buttons need in a row: the controls have the
         // rest, as room rather than as bigger controls (his call, 11-30).
-        let paneWidth = max(0, min(largestArt ?? .infinity, layoutSize.width - 12 - 16 - 310))
+        let paneWidth = max(0, min(largestArt ?? .infinity, layoutSize.width - 24 - 16 - 310))
 
         return HStack(alignment: .top, spacing: 0) {
             Group {
@@ -260,7 +260,9 @@ struct NowPlayingView: View {
                         .padding(.bottom, 8)
                         .frame(width: paneWidth)
                         .frame(maxHeight: .infinity)
-                        .padding(.leading, 12)
+                        // The same margin as the controls keep from the right edge: at 12
+                        // the art sat lopsided against the left (his call, 11-30).
+                        .padding(.leading, 24)
                         .padding(.trailing, 16)
                         .ignoresSafeArea(edges: .top)
                 }
