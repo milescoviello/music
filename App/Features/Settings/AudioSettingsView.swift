@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Plexamp's Playback settings: Loudness Leveling, Sweet Fades and the equaliser.
 ///
@@ -117,6 +118,8 @@ struct EqualizerView: View {
 
     @State private var isNamingPreset = false
     @State private var newPresetName = ""
+    @State private var isPickingFile = false
+    @State private var importFailed = false
 
     var body: some View {
         @Bindable var audio = audio
@@ -183,9 +186,52 @@ struct EqualizerView: View {
             }
             .disabled(!audio.equalizer)
 
+            // Not under the switch: an import turns the equaliser on.
+            HStack(spacing: 12) {
+                Menu {
+                    Button {
+                        importCurve(UIPasteboard.general.string ?? "", from: "the clipboard", name: "Imported")
+                    } label: {
+                        Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
+                    }
+                    Button {
+                        isPickingFile = true
+                    } label: {
+                        Label("From a File…", systemImage: "doc")
+                    }
+                } label: {
+                    Label("Import", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+
+                Button {
+                    UIPasteboard.general.string = audio.curveText
+                    audio.noteExported("copied")
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+                .disabled(!audio.equalizer)
+
+                ShareLink(item: audio.curveText) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+                .simultaneousGesture(TapGesture().onEnded { audio.noteExported("shared") })
+                .disabled(!audio.equalizer)
+            }
+            .labelStyle(.iconOnly)
+            .font(.body)
+
             Text("Double-tap a band to flatten it. A curve that boosts everywhere is better as a lower preamp.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+
+            if let output = audio.output {
+                Text(outputLine(output))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
 
             Spacer(minLength: 0)
         }
@@ -197,6 +243,41 @@ struct EqualizerView: View {
             Button("Save") { audio.saveCurrent(as: newPresetName) }
             Button("Cancel", role: .cancel) {}
         }
+        .alert("No EQ in That", isPresented: $importFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("It takes AutoEQ's FixedBandEQ, ParametricEQ and GraphicEQ files, Equalizer APO's filter lines, or ten numbers, one per band.")
+        }
+        .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.plainText, .text, .data]) { result in
+            guard case let .success(url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                importFailed = true
+                return
+            }
+            importCurve(String(decoding: data, as: UTF8.self), from: "a file",
+                        name: EqualizerImport.name(fromFile: url.lastPathComponent))
+        }
+    }
+
+    /// Set at once, then the name to keep it under asked for, already filled in.
+    private func importCurve(_ text: String, from source: String, name: String) {
+        guard audio.importCurve(text, from: source) != nil else {
+            importFailed = true
+            return
+        }
+        newPresetName = name
+        isNamingPreset = true
+    }
+
+    /// Which output this curve is for, and what the others keep.
+    private func outputLine(_ output: OutputDevice) -> String {
+        let others = audio.profiles.all.filter { $0.name != output.name }
+            .map { "\($0.name): \($0.curve.isOn ? $0.curve.presetName : "off")" }
+        var line = "For \(output.name): each output keeps its own."
+        if !others.isEmpty { line += " Others: " + others.joined(separator: ", ") + "." }
+        return line
     }
 
     private func gainLabel(_ gain: Float) -> String {

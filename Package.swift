@@ -125,6 +125,7 @@ func logicPackage() -> Package {
                     "SkipMemory.swift",
                     "SmartShuffle.swift",
                     "Recap.swift",
+                    "EqualizerProfiles.swift",
                     "ListeningShape.swift",
                     "ListeningInsights.swift",
                     "ListeningCalendar.swift",

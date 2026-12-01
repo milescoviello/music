@@ -172,6 +172,28 @@ final class PulseOutput: @unchecked Sendable {
         }
         sinkIndex = pa_stream_get_device_index(stream)
         isConnected = true
+        querySink(sinkIndex)
+    }
+
+    /// The device the music is on, for the equaliser to follow (`AudioDevice.onOutput`).
+    /// Main thread.
+    func reportSink() {
+        pa_threaded_mainloop_lock(mainloop)
+        defer { pa_threaded_mainloop_unlock(mainloop) }
+        querySink(sinkIndex)
+    }
+
+    /// With the mainloop locked: the sink's name, which stays the same for a device from one
+    /// connection to the next, and its description, which is what the desktop calls it.
+    private func querySink(_ index: UInt32) {
+        guard let context, index != UInt32.max else { return }
+        let operation = pa_context_get_sink_info_by_index(context, index, { _, info, eol, _ in
+            guard eol == 0, let info, let name = info.pointee.name else { return }
+            let id = String(cString: name)
+            let shown = info.pointee.description.map { String(cString: $0) } ?? id
+            Task { @MainActor in AudioDevice.onOutput?(OutputDevice(id: id, name: shown)) }
+        }, nil)
+        if let operation { pa_operation_unref(operation) }
     }
 
     private func fail(_ message: String) {
@@ -284,6 +306,7 @@ final class PulseOutput: @unchecked Sendable {
         guard let context, let stream else { return }
         let previous = sinkIndex
         sinkIndex = pa_stream_get_device_index(stream)
+        querySink(sinkIndex)
         guard previous != UInt32.max else { return }
         let operation = pa_context_get_sink_info_by_index(context, previous, { _, _, eol, _ in
             // A negative end-of-list is the server saying there is no such sink.

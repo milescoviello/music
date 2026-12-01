@@ -27,6 +27,7 @@ final class AudioSettings {
         static let equalizerPreamp = "audio.eq.preamp"
         static let preset = "audio.eq.preset"
         static let custom = "audio.eq.custom"
+        static let profiles = "audio.eq.profiles"
 
         // The five-band engine EQ this replaces. Read once, to carry a curve over.
         static let legacyEnabled = "audio.enhanced.enabled"
@@ -88,6 +89,7 @@ final class AudioSettings {
         didSet {
             save(equalizer, Key.equalizer)
             SettingsLog.changed("Equalizer", from: oldValue, to: equalizer)
+            rememberForOutput()
         }
     }
 
@@ -100,6 +102,7 @@ final class AudioSettings {
                 from: oldValue.map { String(format: "%.1f", $0) }.joined(separator: " "),
                 to: bands.map { String(format: "%.1f", $0) }.joined(separator: " ")
             )
+            rememberForOutput()
         }
     }
 
@@ -107,6 +110,7 @@ final class AudioSettings {
         didSet {
             save(equalizerPreamp, Key.equalizerPreamp)
             SettingsLog.changed("Equalizer preamp", from: oldValue, to: equalizerPreamp)
+            rememberForOutput()
         }
     }
 
@@ -114,8 +118,25 @@ final class AudioSettings {
         didSet {
             UserDefaults.standard.set(presetName, forKey: Key.preset)
             SettingsLog.changed("Equalizer preset", from: oldValue, to: presetName)
+            rememberForOutput()
         }
     }
+
+    /// Where the sound is going now, as the platform last said: the equaliser above is this
+    /// output's own (`EqualizerProfiles`). Nil until it has said.
+    private(set) var output: OutputDevice?
+
+    /// Each output's own equaliser.
+    private(set) var profiles: EqualizerProfiles {
+        didSet {
+            let encoded = try? JSONEncoder().encode(profiles)
+            UserDefaults.standard.set(encoded, forKey: Key.profiles)
+        }
+    }
+
+    /// Set while one output's curve is being put in place of another's, so the half-done
+    /// state is not kept as either's.
+    private var isSwitchingOutput = false
 
     /// Curves the user saved under their own names.
     private(set) var customPresets: [Preset] {
@@ -134,6 +155,13 @@ final class AudioSettings {
         beatMatchedFades = defaults.bool(forKey: Key.beatMatchedFades)
         equalizerPreamp = defaults.object(forKey: Key.equalizerPreamp) as? Float ?? 0
         presetName = defaults.string(forKey: Key.preset) ?? Preset.flat.name
+
+        if let data = defaults.data(forKey: Key.profiles),
+           let stored = try? JSONDecoder().decode(EqualizerProfiles.self, from: data) {
+            profiles = stored
+        } else {
+            profiles = EqualizerProfiles()
+        }
 
         if let data = defaults.data(forKey: Key.custom),
            let stored = try? JSONDecoder().decode([Preset].self, from: data) {
@@ -179,22 +207,103 @@ final class AudioSettings {
 
     func apply(_ preset: Preset) {
         bands = preset.gains
+        // A saved curve brings its own preamp (an AutoEQ correction's matters); the built-in
+        // ones leave it where it is.
+        if let preamp = preset.preamp { equalizerPreamp = preamp }
         presetName = preset.name
         publish()
     }
 
-    /// Saves the current curve under `name`, replacing a custom preset of the same name.
+    /// Saves the current curve, and its preamp, under `name`, replacing a custom preset of
+    /// the same name.
     func saveCurrent(as name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !Preset.builtIn.contains(where: { $0.name == trimmed }) else { return }
         customPresets.removeAll { $0.name == trimmed }
-        customPresets.append(Preset(name: trimmed, gains: bands))
+        customPresets.append(Preset(name: trimmed, gains: bands, preamp: equalizerPreamp))
         presetName = trimmed
+        log("saved preset \"\(trimmed)\": \(Self.describe(bands)), preamp \(String(format: "%.1f", equalizerPreamp)) dB")
     }
 
     func deleteCustom(_ preset: Preset) {
         customPresets.removeAll { $0.name == preset.name }
         if presetName == preset.name { presetName = Preset.custom }
+        log("deleted preset \"\(preset.name)\"")
+    }
+
+    // MARK: - Import and export
+
+    /// A curve read from text (`EqualizerImport`): set, with its preamp, and switched on.
+    /// Nil when nothing in the text is a curve. Saving it under a name is the caller's next
+    /// step, so it can ask for one.
+    @discardableResult
+    func importCurve(_ text: String, from source: String) -> EqualizerImport.Curve? {
+        guard let curve = EqualizerImport.parse(text) else {
+            log("import from \(source): no curve in \(text.count) characters")
+            return nil
+        }
+        bands = curve.bands
+        if let preamp = curve.preamp { equalizerPreamp = min(max(preamp, -12), 6) }
+        presetName = Preset.match(bands, among: allPresets)?.name ?? Preset.custom
+        equalizer = true
+        publish()
+        log("imported \(curve.format) from \(source): \(Self.describe(bands))"
+            + (curve.preamp.map { String(format: ", preamp %.1f dB", $0) } ?? ""))
+        return curve
+    }
+
+    /// The curve as text another app, or this one, can read back: AutoEQ's FixedBandEQ.
+    var curveText: String {
+        EqualizerImport.text(bands: bands, preamp: equalizerPreamp)
+    }
+
+    /// For the log: the curve copied, shared or saved to a file.
+    func noteExported(_ how: String) {
+        log("\(how) \"\(presetName)\": \(Self.describe(bands)), preamp \(String(format: "%.1f", equalizerPreamp)) dB")
+    }
+
+    // MARK: - Each output's own
+
+    /// The platform's word that the sound now goes to `device`: what was set is kept as the
+    /// last output's, and `device`'s own curve put in its place (`EqualizerProfiles`).
+    func outputChanged(to device: OutputDevice) {
+        guard device != output else { return }
+        guard device.id != output?.id else {
+            // Renamed, nothing more.
+            output = device
+            rememberForOutput()
+            return
+        }
+        let previous = output
+        let (curve, isNew) = profiles.switching(from: previous, current: currentCurve, to: device)
+        output = device
+        isSwitchingOutput = true
+        equalizer = curve.isOn
+        bands = curve.bands
+        equalizerPreamp = curve.preamp
+        presetName = curve.presetName
+        isSwitchingOutput = false
+        publish()
+        let what = curve.isOn ? "\"\(curve.presetName)\" \(Self.describe(curve.bands)), preamp \(String(format: "%.1f", curve.preamp)) dB" : "off"
+        let whose = !isNew ? "its own" : previous == nil ? "the one already set" : "new here, so off"
+        log("output now \(device.name) (was \(previous?.name ?? "not known yet")): \(whose), \(what)")
+    }
+
+    private var currentCurve: EqualizerCurve {
+        EqualizerCurve(isOn: equalizer, bands: bands, preamp: equalizerPreamp, presetName: presetName)
+    }
+
+    private func rememberForOutput() {
+        guard !isSwitchingOutput, let output else { return }
+        profiles.remember(currentCurve, for: output)
+    }
+
+    private func log(_ line: String) {
+        Task { await Diagnostics.shared.record("eq", line) }
+    }
+
+    private static func describe(_ bands: [Float]) -> String {
+        "[" + bands.map { String(format: "%g", $0) }.joined(separator: " ") + "]"
     }
 
     // MARK: - Publishing
@@ -230,6 +339,9 @@ final class AudioSettings {
     struct Preset: Codable, Identifiable, Hashable, Sendable {
         let name: String
         let gains: [Float]
+        /// A saved curve's own preamp; nil for the built-in ones and those saved before
+        /// presets kept it.
+        var preamp: Float? = nil
 
         var id: String { name }
 

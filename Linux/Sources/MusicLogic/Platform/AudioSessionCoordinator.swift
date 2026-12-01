@@ -15,11 +15,17 @@ final class AudioSessionCoordinator {
     var onResume: (() -> Void)?
     /// Never raised: the sound server has no reset that kills the app's streams unseen.
     var onMediaServicesReset: (() -> Void)?
+    /// The sound server's device for the music, when the stream is opened or moved to
+    /// another: the equaliser follows it (`AudioSettings.outputChanged`).
+    var onOutputChange: ((OutputDevice) -> Void)?
 
     private var isPlaying = false
     private var pausedForCork = false
 
     func configure() {
+        AudioDevice.onOutput = { [weak self] device in
+            self?.onOutputChange?(device)
+        }
         AudioDevice.onLost = { [weak self] in
             guard let self, isPlaying else { return }
             pausedForCork = false
@@ -41,6 +47,10 @@ final class AudioSessionCoordinator {
 
     func activate() {}
 
+    func reportOutput() {
+        PulseOutput.shared.reportSink()
+    }
+
     func deactivate() {}
 
     func resumeIfInterruptionWentUnreported() {}
@@ -60,4 +70,5 @@ final class AudioSessionCoordinator {
 enum AudioDevice {
     static var onLost: (() -> Void)?
     static var onCork: ((Bool) -> Void)?
+    static var onOutput: ((OutputDevice) -> Void)?
 }

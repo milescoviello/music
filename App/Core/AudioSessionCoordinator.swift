@@ -14,6 +14,9 @@ final class AudioSessionCoordinator {
     /// The system's media services restarted: every player made before is dead, and the
     /// session has been set up again here. The controller makes new players.
     var onMediaServicesReset: (() -> Void)?
+    /// Where the sound goes now, at every route change and when asked (`reportOutput`):
+    /// the equaliser follows it (`AudioSettings.outputChanged`).
+    var onOutputChange: ((OutputDevice) -> Void)?
 
     private var isActivated = false
     /// Mirrors the controller's play state, kept current by `noteIsPlaying`.
@@ -199,12 +202,20 @@ final class AudioSessionCoordinator {
         // type, but a device's name can be a person's.
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue)
         log("route changed (\(Self.describe(reason))), now \(outputs.joined(separator: ", "))")
+        reportOutput()
 
         // Headphones pulled out or an AirPod removed. Never auto-resume when a new
         // device appears -- that starts music in someone's pocket.
         if reason == .oldDeviceUnavailable {
             onPause?()
         }
+    }
+
+    /// The first output of the route as it is now: a Bluetooth device's UID stays the same
+    /// from one connection to the next, and its name is the one shown in Settings.
+    func reportOutput() {
+        guard let port = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return }
+        onOutputChange?(OutputDevice(id: port.uid, name: port.portName))
     }
 
     /// Calls, other apps, headphones: the commonest reasons music stops by itself, and
