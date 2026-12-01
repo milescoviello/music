@@ -1111,7 +1111,7 @@ final class DailyMixes {
     /// this server, which is already noted where the client method is defined.
     nonisolated private static func seeds(from samples: [MixEngine.Sample]) -> [String] {
         var weights: [String: Double] = [:]
-        for sample in samples { weights[sample.songID, default: 0] += sample.weight }
+        for sample in samples where !sample.songID.isEmpty { weights[sample.songID, default: 0] += sample.weight }
         return MixEngine.ranked(weights, limit: 3)
     }
 
