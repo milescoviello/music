@@ -23,9 +23,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sqlite3
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .lyricsfile import SIDECARS, read_text, timed_lines
@@ -104,6 +105,42 @@ def read(connection: sqlite3.Connection) -> list[LyricTrack]:
         if lines:
             tracks.append(LyricTrack(id=track_id, title=title or "", artist=artist or "", lines=lines, starts=starts))
     return tracks
+
+
+# MARK: - What a lyrics site's page leaves
+
+
+_HEADER = re.compile(r"^\s*\d+\s*Contributors?")
+_EMBED = re.compile(r"(\d+Embed|^Embed)\s*$")
+_PAGE = ("Discographies:", "Album History", "Don't hesitate and leave EP/album suggestions")
+
+
+def cleaned(track: LyricTrack) -> LyricTrack | None:
+    """`track` without what a tagger copied from a lyrics site's page along with the words:
+    "9 ContributorsMiss Ann Lyrics" before the first line, "You might also like" and
+    "12Embed" after; None for an instrumental whose "lyrics" are the site's whole album page
+    ("Discographies: will.i.am, Kekra, …", found 12-01). The apps read them the same way
+    (`LyricsCleanup`)."""
+    text = "\n".join(track.lines)
+    if any(marker in text for marker in _PAGE):
+        return None
+    starts = track.starts or (None,) * len(track.lines)
+    lines, kept_starts = [], []
+    for index, (line, start) in enumerate(zip(track.lines, starts)):
+        value = line
+        if index == 0:
+            header = _HEADER.match(value)
+            if header:
+                rest = value[header.end():]
+                title = rest.find("Lyrics")
+                value = rest[title + len("Lyrics"):] if title >= 0 else ""
+        value = _EMBED.sub("", value.replace("You might also like", "")).strip()
+        if value:
+            lines.append(value)
+            kept_starts.append(start)
+    if not lines:
+        return None
+    return replace(track, lines=tuple(lines), starts=tuple(kept_starts) if track.starts else ())
 
 
 # MARK: - Files beside the songs
@@ -224,7 +261,7 @@ class _Entry:
 
 class LyricIndex:
     def __init__(self, tracks: list[LyricTrack]):
-        self._tracks = [self._entry(track) for track in tracks]
+        self._tracks = [self._entry(track) for track in map(cleaned, tracks) if track is not None]
 
     @staticmethod
     def _entry(track: LyricTrack) -> _Entry:
@@ -241,7 +278,8 @@ class LyricIndex:
         other threads."""
         changed = LyricIndex([])
         changed._tracks = [entry for entry in self._tracks if entry.track.id != track.id]
-        if track.lines:
+        track = cleaned(track) if track.lines else None
+        if track is not None:
             changed._tracks.append(self._entry(track))
         return changed
 

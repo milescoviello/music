@@ -101,3 +101,25 @@ class Reading(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CleanedTests(unittest.TestCase):
+    def test_the_sites_header_and_footer_go(self):
+        from sonic.lyrics import LyricTrack, cleaned
+        track = LyricTrack("a", "Paper Moons", "The Lanterns",
+                           ("9 ContributorsPaper Moons Lyrics", "walkin' home slow", "You might also like", "the end12Embed"),
+                           (0, 1000, 2000, 3000))
+        result = cleaned(track)
+        self.assertEqual(result.lines, ("walkin' home slow", "the end"))
+        self.assertEqual(result.starts, (1000, 3000))
+
+    def test_an_album_page_is_no_lyrics(self):
+        from sonic.lyrics import LyricIndex, LyricTrack, cleaned
+        page = LyricTrack("b", "Lagoon", "The Lanterns", ("7 ContributorsAlbum History Lyrics", "Discographies: will.i.am, Kekra"))
+        self.assertIsNone(cleaned(page))
+        self.assertEqual(LyricIndex([page]).search("Discographies"), [])
+
+    def test_ordinary_lyrics_are_left_alone(self):
+        from sonic.lyrics import LyricTrack, cleaned
+        track = LyricTrack("c", "Song", "Band", ("Contributors to the cause", "we embed it"))
+        self.assertEqual(cleaned(track), track)
