@@ -317,6 +317,8 @@ def make_handler(service):
                 return self._import_history()
             if path == "/v1/standing":
                 return self._standing()
+            if path == "/v1/smooth":
+                return self._smooth()
             if path in ("/v1/lyrics/readings", "/v1/lyrics/translate"):
                 return self._words(path)
             if path == "/v1/lyrics/save":
@@ -392,6 +394,21 @@ def make_handler(service):
             except (ValueError, AttributeError) as error:
                 return self._send(400, {"error": str(error)})
             return self._send(200, result)
+
+        def _smooth(self):
+            """`{"ids": [...], "start"?: id, "seed"?: n}`: the same ids in Smooth Shuffle's
+            order, `{"ids", "known"}` (`smooth`)."""
+            try:
+                body = self._body(4 * 1024 * 1024)
+                ids = [str(track_id) for track_id in body.get("ids") or []]
+                start = body.get("start")
+                seed = body.get("seed")
+            except (ValueError, TypeError) as error:
+                return self._send(400, {"error": str(error)})
+            if not ids:
+                return self._send(400, {"error": "no ids"})
+            return self._send(200, service.smooth(ids, start=None if start is None else str(start),
+                                                  seed=seed if isinstance(seed, int) else None))
 
         def _standing(self):
             """`{"artists": [{"name", "plays"}]}`, your top artists: where you stand among each

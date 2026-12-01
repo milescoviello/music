@@ -364,4 +364,46 @@ struct PlaybackQueueTests {
         #expect(queue.current?.id == "s1")
         #expect(ids(queue) == ["s2", "s3"])
     }
+
+    // MARK: - Smooth Shuffle's answer
+
+    @Test func smoothShufflesAnswerReordersWhatIsToCome() {
+        var queue = PlaybackQueue.make(tracks: songs(6), startingAt: 0, shuffled: true, source: "Mix")
+        let current = queue.current?.id
+        let upcoming = queue.upcomingShuffledIDs
+        #expect(upcoming.count == 5)
+        let wanted = Array(upcoming.reversed())
+        let applied1 = queue.reorderUpcoming(wanted)
+        #expect(applied1)
+        #expect(queue.current?.id == current)
+        #expect(queue.upcomingShuffledIDs == wanted)
+        #expect(Set(queue.order) == Set(0..<6))
+    }
+
+    @Test func anAnswerForADifferentQueueChangesNothing() {
+        var queue = PlaybackQueue.make(tracks: songs(4), startingAt: 0, shuffled: true, source: "Mix")
+        let before = queue.order
+        let applied2 = queue.reorderUpcoming(["s1", "s2"])
+        #expect(!applied2)
+        let applied3 = queue.reorderUpcoming(queue.upcomingShuffledIDs.dropLast() + ["s99"])
+        #expect(!applied3)
+        #expect(queue.order == before)
+    }
+
+    @Test func aSongInTheQueueTwiceKeepsBothPlaces() {
+        let tracks = songs(3) + [Song(id: "s1", title: "Track 1")]
+        var queue = PlaybackQueue.make(tracks: tracks, startingAt: 1, shuffled: true, source: "Playlist")
+        let upcoming = queue.upcomingShuffledIDs
+        let applied4 = queue.reorderUpcoming(upcoming.reversed())
+        #expect(applied4)
+        #expect(queue.order.count == 4)
+        #expect(Set(queue.order) == Set(0..<4))
+    }
+
+    @Test func notShuffledHasNothingToReorder() {
+        var queue = PlaybackQueue.make(tracks: songs(4), startingAt: 0, shuffled: false, source: "Album")
+        #expect(queue.upcomingShuffledIDs.isEmpty)
+        let applied5 = queue.reorderUpcoming(["s2", "s3", "s4"])
+        #expect(!applied5)
+    }
 }

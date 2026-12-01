@@ -160,6 +160,21 @@ class Store:
                 (track_id,),
             ).fetchone()
 
+    def features(self, ids: list[str]) -> dict[str, tuple]:
+        """(bpm, key, scale, loudness) of each analysed track among `ids`, for Smooth Shuffle."""
+        found: dict[str, tuple] = {}
+        unique = list(dict.fromkeys(ids))
+        with self._lock:
+            for start in range(0, len(unique), 900):
+                chunk = unique[start:start + 900]
+                marks = ",".join("?" * len(chunk))
+                for row in self._db.execute(
+                    f"select id, bpm, key, scale, loudness from tracks where analysed_at is not null and id in ({marks})",
+                    chunk,
+                ):
+                    found[row[0]] = tuple(row[1:])
+        return found
+
     def levels(self, track_id: str) -> bytes | None:
         with self._lock:
             row = self._db.execute("select levels from tracks where id = ?", (track_id,)).fetchone()

@@ -21,20 +21,23 @@ final class PlayerSettings {
         static let shuffle = "player.shuffle"
     }
 
-    /// Shuffle as random as ever, or weighted by `SmartShuffle`.
+    /// Shuffle as random as ever, weighted by `SmartShuffle`, or ordered for its transitions
+    /// by the sonic service (Smooth, his ask 12-01).
     enum ShuffleStyle: String, CaseIterable, Identifiable, Sendable {
-        case random, smart
+        case random, smart, smooth
         var id: String { rawValue }
         var title: String {
             switch self {
             case .random: return "Random"
             case .smart: return "Smart"
+            case .smooth: return "Smooth"
             }
         }
         var detail: String {
             switch self {
             case .random: return "Every order equally likely."
             case .smart: return "Songs not heard lately lean early, ones skipped lately lean late, and no artist twice running."
+            case .smooth: return "Each next song chosen to flow from the one before: tempo, key, loudness and sound."
             }
         }
     }

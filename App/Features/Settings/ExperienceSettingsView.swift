@@ -37,7 +37,8 @@ struct ExperienceSettingsView: View {
                     Show Full Player opens the player whenever something starts playing. The \
                     Smooth and Bars seekbars draw the track's loudness once it is on the phone. \
                     Keep Screen On stops the phone sleeping while the app is open. Random \
-                    shuffle makes every order equally likely; Smart puts songs not heard lately \
+                    shuffle makes every order equally likely; Smooth picks each next song to flow from \
+                    the one before, by tempo, key, loudness and sound; Smart puts songs not heard lately \
                     earlier, ones skipped lately later, and no artist twice running. Higher \
                     Quality Visualizers draws them at the screen's full resolution: higher \
                     quality, but more expensive.
