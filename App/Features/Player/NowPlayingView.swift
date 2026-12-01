@@ -178,7 +178,11 @@ struct NowPlayingView: View {
         // space in a stack is not hit-testable, so a drag starting to the right of the
         // title was landing on nothing at all. The artwork worked only because an image
         // is opaque. This makes the whole screen a drag surface.
-        .contentShape(Rectangle())
+        //
+        // Up through the status bar too: the shape decides what in the player can be
+        // touched at all, and the Duo's top row is drawn up there, beside the clock, where
+        // a plain rectangle left its buttons dead (his report, 12-01).
+        .contentShape(ReachingUp(by: layoutInsets.top))
         // Masked off in the scrolling modes, where the queue and lyrics own the vertical
         // pan; the top bar and the title block carry the gesture there instead.
         .gesture(dismissDrag, including: isScrollingMode ? .subviews : .all)
@@ -1696,5 +1700,14 @@ private extension View {
                         .frame(height: fade)
                 }
             }
+    }
+}
+
+/// A view's rectangle and `by` points above it.
+private struct ReachingUp: Shape {
+    var by: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY - by, width: rect.width, height: rect.height + by))
     }
 }

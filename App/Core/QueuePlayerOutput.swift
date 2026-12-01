@@ -901,10 +901,12 @@ final class QueuePlayerOutput: AudioOutput {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(0.5))
             guard let self, let outgoing = fadingIndex,
-                  let late = lateness(of: active, against: outgoing, plan: beats),
-                  abs(late) > Self.syncTolerance
+                  let late = lateness(of: active, against: outgoing, plan: beats)
             else { return }
-            let message = "beat-matched start \(Self.describe(late))"
+            // On time too, so the log says how often a match lands and how closely (12-01).
+            let message = abs(late) > Self.syncTolerance
+                ? "beat-matched start \(Self.describe(late))"
+                : "beat-matched start on the beat (\(Self.describe(late)))"
             Task { await Diagnostics.shared.record("fades", message) }
         }
     }
