@@ -49,8 +49,27 @@ enum SearchRanking {
         return SearchResult3(
             artist: ranked(unique(results.artists) { comparable($0.name) }, wanted) { $0.name },
             album: ranked(unique(results.albums) { "\(comparable($0.name))\u{1F}\(comparable($0.artist ?? ""))" }, wanted) { $0.name },
-            song: ranked(unique(results.songs) { "\(comparable($0.title))\u{1F}\(comparable($0.artist ?? ""))" }, wanted) { $0.title }
+            song: rankedSongs(unique(results.songs) { "\(comparable($0.title))\u{1F}\(comparable($0.artist ?? ""))" }, wanted)
         )
+    }
+
+    /// Songs: titles that are the query, then those that start with it; then, for a search
+    /// that names an artist, that artist's songs most played first; then the server's order.
+    /// "linkin park" listed Faint, Foreword, Numb, Session -- the server's alphabetical order,
+    /// a 13-second intro second (12-01).
+    private static func rankedSongs(_ songs: [Song], _ wanted: String) -> [Song] {
+        songs.enumerated()
+            .map { entry in
+                let byArtist = strength(entry.element.artist ?? "", wanted) == 2
+                return (offset: entry.offset, song: entry.element, strength: strength(entry.element.title, wanted),
+                        plays: byArtist ? (entry.element.playCount ?? 0) : -1)
+            }
+            .sorted { a, b in
+                if a.strength != b.strength { return a.strength > b.strength }
+                if a.plays != b.plays { return a.plays > b.plays }
+                return a.offset < b.offset
+            }
+            .map(\.song)
     }
 
     /// One of each album by name and artist, the first kept. The library's two folders
