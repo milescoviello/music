@@ -73,12 +73,17 @@ extension AppState {
             .init(label: "Cache size", value: "\(policy.cacheMegabytes) MB"),
             .init(label: "Prefer downloads", value: "\(policy.preferDownloads)"),
             .init(label: "Sweet Fades", value: "\(on(audio.sweetFades)), beat-matched \(on(audio.beatMatchedFades))"),
-            .init(label: "Loudness leveling", value: on(audio.loudnessLeveling)),
-            .init(label: "Equalizer", value: audio.equalizer ? "on, \(audio.presetName)" : "off"),
+            .init(label: "Loudness leveling", value: audio.loudnessLeveling
+                ? "on, preamp \(gain(audio.preamp)), limiter \(on(audio.limiter))" : "off"),
+            // The whole curve, and which output it is for: the EQ follows the headphones.
+            .init(label: "Output", value: audio.output?.name ?? "not known yet"),
+            .init(label: "Equalizer", value: curve(audio.equalizer, audio.presetName, audio.bands, audio.equalizerPreamp)),
             .init(label: "Autoplay", value: on(autoplay.isEnabled)),
             .init(label: "Made for You", value: scope.mixScope.logName),
             .init(label: "Browsing", value: scope.scope.logName),
-        ]
+        ] + audio.profiles.all.filter { $0.name != audio.output?.name }.map { entry in
+            .init(label: "EQ for \(entry.name)", value: curve(entry.curve.isOn, entry.curve.presetName, entry.curve.bands, entry.curve.preamp))
+        }
 
         return LogReport(
             sentAt: .now,
@@ -103,4 +108,16 @@ extension AppState {
     private static func logTime(_ date: Date) -> String {
         date.formatted(date: .abbreviated, time: .standard)
     }
+}
+
+/// "+4.0 dB".
+private func gain(_ decibels: some BinaryFloatingPoint) -> String {
+    String(format: "%+.1f dB", Double(decibels))
+}
+
+/// "on, Punch [3 5 4 0 -1 -1 0 2 3 0], preamp -2.0 dB", or "off".
+private func curve(_ isOn: Bool, _ preset: String, _ bands: [Float], _ preamp: Float) -> String {
+    guard isOn else { return "off" }
+    let shape = bands.map { String(format: "%g", $0) }.joined(separator: " ")
+    return "on, \(preset) [\(shape)], preamp \(gain(preamp))"
 }
