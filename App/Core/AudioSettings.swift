@@ -285,7 +285,7 @@ final class AudioSettings {
         isSwitchingOutput = false
         publish()
         let what = curve.isOn ? "\"\(curve.presetName)\" \(Self.describe(curve.bands)), preamp \(String(format: "%.1f", curve.preamp)) dB" : "off"
-        let whose = !isNew ? "its own" : previous == nil ? "the one already set" : "new here, so off"
+        let whose = !isNew ? "its own" : previous == nil ? "the one already set" : "new here"
         log("output now \(device.name) (was \(previous?.name ?? "not known yet")): \(whose), \(what)")
     }
 
