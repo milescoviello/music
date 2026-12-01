@@ -1,17 +1,19 @@
 import CGtk
 import Foundation
 
-/// The year in music, as one long page: what the play log says about this year.
+/// A year in music, as one long page: what the play log says about it. This year from Stats,
+/// or any earlier one in the log from Earlier Years there.
 @MainActor
 enum RecapPage {
-    static func make(_ env: Env) -> NavigationPage {
+    static func make(_ env: Env, year wanted: Int) -> NavigationPage {
         let app = env.app
-        let recap = app.history.recap()
+        let recap = app.history.recap(year: wanted)
         let body = Box.vertical(spacing: 24).margin(horizontal: 12, vertical: 24)
         let year = String(recap.year)
 
         guard !recap.isEmpty else {
-            body.append(StatusPage(icon: "audio-x-generic-symbolic", title: "Nothing Yet", description: "Nothing has been played this year.", child: nil))
+            body.append(StatusPage(icon: "audio-x-generic-symbolic", title: "Nothing Yet", description: wanted == Calendar.current.component(.year, from: .now)
+                ? "Nothing has been played this year." : "Nothing was played in \(year).", child: nil))
             return Page.make("Your \(year)", content: body)
         }
 

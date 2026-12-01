@@ -124,6 +124,12 @@ struct Recap: Sendable {
         )
     }
 
+    /// The years there is a Wrapped of, newest first: this one whatever was played, and every
+    /// other year with a play in the log (his ask, 12-01: other years too).
+    static func years(_ all: [ListeningYear], thisYear: Int) -> [ListeningYear] {
+        all.filter { $0.plays > 0 || $0.year == thisYear }.sorted { $0.year > $1.year }
+    }
+
     /// "9 PM", for the favourite hour.
     static func hourName(_ hour: Int) -> String {
         let suffix = hour < 12 ? "AM" : "PM"

@@ -58,8 +58,8 @@ enum Pages {
             return ListeningPage.make(env, subject: subject)
         case let .listeningDay(date):
             return ListeningDayPage.make(env, date: date)
-        case .recap:
-            return RecapPage.make(env)
+        case let .recap(year):
+            return RecapPage.make(env, year: year)
         case .charts:
             // Charts is part of Stats now; the route stays for links made before.
             return StatsPage.make(env)

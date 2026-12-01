@@ -65,4 +65,12 @@ struct RecapTests {
     @Test func nothingPlayedIsEmpty() {
         #expect(Recap.make([], year: 2026).isEmpty)
     }
+
+    @Test func everyYearWithPlaysNewestFirstAndThisYearAlways() {
+        let years = [2023, 2024, 2025, 2026].map { year in
+            ListeningYear(year: year, plays: year == 2024 || year == 2026 ? 0 : 5, seconds: 0, topArtist: nil)
+        }
+        #expect(Recap.years(years, thisYear: 2026).map(\.year) == [2026, 2025, 2023])
+        #expect(Recap.years([], thisYear: 2026).isEmpty)
+    }
 }
