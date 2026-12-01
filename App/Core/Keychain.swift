@@ -9,7 +9,6 @@ import Security
 enum Keychain {
     private static let service = "com.milescoviello.music"
     private static let account = "server-credentials"
-    private static let requestAccount = "music-request-webhook"
     private static let remoteAccount = "remote-players"
 
     static func save(_ credentials: SubsonicClient.Credentials) {
@@ -51,26 +50,6 @@ enum Keychain {
 
     static func clear() {
         delete(account: account)
-    }
-
-    // MARK: - Music request webhook
-    //
-    // A second item rather than a field on the credentials: it is a different service
-    // with a different lifetime, and signing out of Navidrome should not throw away a
-    // working request route.
-
-    static func saveMusicRequestConfiguration(_ configuration: MusicRequestService.Configuration) {
-        guard let data = try? JSONEncoder().encode(configuration) else { return }
-        write(data, account: requestAccount)
-    }
-
-    static func loadMusicRequestConfiguration() -> MusicRequestService.Configuration? {
-        guard let data = read(account: requestAccount) else { return nil }
-        return try? JSONDecoder().decode(MusicRequestService.Configuration.self, from: data)
-    }
-
-    static func clearMusicRequestConfiguration() {
-        delete(account: requestAccount)
     }
 
     // MARK: - Remote players
