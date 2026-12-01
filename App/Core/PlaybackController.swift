@@ -785,6 +785,7 @@ final class PlaybackController {
             station: station,
             ordering: shuffleOrdering()
         )
+        if shuffled { smoothen() }
         appState?.guestDJ.queueReplaced()
         recordStart(of: songs, source: source, station: station)
         clearTrouble()
@@ -1305,15 +1306,47 @@ final class PlaybackController {
             queue.unshuffle()
         } else {
             queue.shuffle(keepingCurrent: true, ordering: shuffleOrdering())
+            smoothen()
         }
         refillWindow()
         persist()
     }
 
+    /// Smooth Shuffle's order for what is still to come, from the sonic service, put in place
+    /// of the order the shuffle began with once it arrives -- if the queue is still that
+    /// shuffle. Offline, or from a service that does not know, the Smart order stays.
+    private func smoothen() {
+        guard let appState, appState.playerSettings.shuffleStyle == .smooth, remote == nil,
+              let current = queue.current
+        else { return }
+        let upcoming = queue.upcomingShuffledIDs
+        guard upcoming.count > 1 else { return }
+        let list = queue.listID
+        let client = SonicClient(configuration: appState.sonic.configuration)
+        Task { [weak self] in
+            let started = Date.now
+            let answer = try? await client.smooth([current.id] + upcoming, start: current.id)
+            guard let self else { return }
+            guard let answer, answer.first == current.id else {
+                await Diagnostics.shared.record("shuffle", "smooth shuffle: no answer from sonic, the Smart order stays")
+                return
+            }
+            guard queue.listID == list, queue.current?.id == current.id, queue.reorderUpcoming(Array(answer.dropFirst())) else {
+                await Diagnostics.shared.record("shuffle", "smooth shuffle: the queue changed before sonic answered")
+                return
+            }
+            refillWindow()
+            persist()
+            let took = String(format: "%.1f", Date.now.timeIntervalSince(started))
+            await Diagnostics.shared.record("shuffle", "smooth shuffle: \(upcoming.count) songs put in order by sonic in \(took) s")
+        }
+    }
+
     /// `SmartShuffle`'s order when that is the setting, read from the play log and the
-    /// skips as they are now. Nil, the plain shuffle, otherwise.
+    /// skips as they are now -- also Smooth Shuffle's first order, until the sonic service's
+    /// arrives (`smoothen`). Nil, the plain shuffle, otherwise.
     private func shuffleOrdering() -> PlaybackQueue.Ordering? {
-        guard let appState, appState.playerSettings.shuffleStyle == .smart else { return nil }
+        guard let appState, appState.playerSettings.shuffleStyle != .random else { return nil }
         var lastPlayed: [String: Date] = [:]
         for play in appState.history.plays {
             let key = MixEngine.identity(title: play.title, artist: play.artist)

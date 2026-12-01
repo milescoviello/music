@@ -516,7 +516,8 @@ enum SettingsPages {
         page.add(PreferencesGroup("Player", description: """
         Show Full Player opens the player whenever something starts playing. The Smooth and Bars \
         seekbars draw the track's loudness. Keep Screen On stops the screen blanking while the app \
-        is open. Random shuffle makes every order equally likely; Smart puts songs not heard lately \
+        is open. Random shuffle makes every order equally likely; Smooth picks each next song to flow \
+        from the one before, by tempo, key, loudness and sound; Smart puts songs not heard lately \
         earlier, ones skipped lately later, and no artist twice running.
         """) {
             SwitchRow("Show Full Player", isOn: settings.opensPlayerOnPlay) { settings.opensPlayerOnPlay = $0 }

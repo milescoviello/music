@@ -167,6 +167,35 @@ struct PlaybackQueue: Codable, Sendable {
         isShuffled = true
     }
 
+    /// The songs still to come, after the one playing and what was added to come next, as
+    /// song ids in their order: what Smooth Shuffle sends the sonic service to put in order.
+    var upcomingShuffledIDs: [String] {
+        guard isShuffled, order.indices.contains(position) else { return [] }
+        return order.dropFirst(position + 1 + addedUpNext.count).map { tracks[$0].id }
+    }
+
+    /// The songs still to come put in the order of `ids`, Smooth Shuffle's answer, which
+    /// arrives a moment after the shuffle it reorders. Every one of them must be there, as
+    /// many times as in the queue; anything else means the queue changed meanwhile, and
+    /// nothing moves. True when it was applied.
+    @discardableResult
+    mutating func reorderUpcoming(_ ids: [String]) -> Bool {
+        guard isShuffled, order.indices.contains(position) else { return false }
+        let start = position + 1 + addedUpNext.count
+        let upcoming = Array(order.dropFirst(start))
+        guard ids.count == upcoming.count, !upcoming.isEmpty else { return false }
+        var waiting: [String: [Int]] = [:]
+        for trackIndex in upcoming.reversed() { waiting[tracks[trackIndex].id, default: []].append(trackIndex) }
+        var reordered: [Int] = []
+        reordered.reserveCapacity(ids.count)
+        for id in ids {
+            guard let trackIndex = waiting[id]?.popLast() else { return false }
+            reordered.append(trackIndex)
+        }
+        order = Array(order.prefix(start)) + reordered
+        return true
+    }
+
     /// Back to the album's or playlist's own order from the track playing, with what was
     /// added to come next still straight after it. Rebuilt from the track order alone,
     /// those songs -- added last, so numbered last -- went to the very end.
