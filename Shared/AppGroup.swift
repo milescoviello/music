@@ -31,6 +31,11 @@ enum AppGroup {
         identifier.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
     }
 
+    /// Settings both sides read and write: the widget's button presses on their way to the app.
+    static var defaults: UserDefaults? {
+        identifier.flatMap { UserDefaults(suiteName: $0) }
+    }
+
     /// The groups a provisioning profile allows, from the plist inside its signature.
     static func applicationGroups(in url: URL) -> [String]? {
         guard let data = try? Data(contentsOf: url),
