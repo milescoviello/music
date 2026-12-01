@@ -450,12 +450,40 @@ final class PlaybackController {
     /// and a server conversion to MP3 can begin with tens of milliseconds of encoder delay
     /// that the stored file does not have — enough to put every beat audibly off.
     private func beatMatch(from current: Song, to next: Song, overlap: Double) -> BeatMatch.Plan? {
-        guard let appState, appState.audio.beatMatchedFades,
-              playsStoredFile(current), playsStoredFile(next),
-              let outgoing = appState.rhythms.rhythm(for: current.id),
+        guard let appState, appState.audio.beatMatchedFades else { return nil }
+        guard playsStoredFile(current), playsStoredFile(next) else {
+            noteFade(current, next, "plain fade: one of them plays from a converted copy, whose beats can be off")
+            return nil
+        }
+        guard let outgoing = appState.rhythms.rhythm(for: current.id),
               let incoming = appState.rhythms.rhythm(for: next.id)
-        else { return nil }
-        return BeatMatch.plan(outgoing: outgoing, incoming: incoming, overlap: overlap)
+        else {
+            noteFade(current, next, "plain fade: no beats from sonic for one of them yet")
+            return nil
+        }
+        switch BeatMatch.decide(outgoing: outgoing, incoming: incoming, overlap: overlap) {
+        case let .success(plan):
+            let bpm = 60 * Double(plan.beats) / max(plan.overlap, 0.001)
+            noteFade(current, next, String(
+                format: "beat-matched: %d beats (%.1f s, about %.0f BPM), the incoming one at %.1f%% speed",
+                plan.beats, plan.overlap, bpm, plan.rate * 100
+            ))
+            return plan
+        case let .failure(refusal):
+            noteFade(current, next, "plain fade: \(refusal)")
+            return nil
+        }
+    }
+
+    /// The last pair whose fade was logged, and what was said: the player asks again
+    /// whenever it re-plans the window, and once a pair is enough unless the answer changes.
+    private var lastFadeNote = ""
+
+    private func noteFade(_ from: Song, _ to: Song, _ what: String) {
+        let note = "\(from.id)>\(to.id): \(what)"
+        guard note != lastFadeNote else { return }
+        lastFadeNote = note
+        Task { await Diagnostics.shared.record("fades", "“\(from.title)” into “\(to.title)”: \(what)") }
     }
 
     /// Whether `locate` plays a song from its stored file — downloaded, cached or streamed as

@@ -73,24 +73,66 @@ enum BeatMatch {
         overlap: Double,
         outgoingDuration: Double? = nil
     ) -> Plan? {
+        try? decide(outgoing: outgoing, incoming: incoming, overlap: overlap, outgoingDuration: outgoingDuration).get()
+    }
+
+    /// Why a pair was not matched, for the log: whether beat-matched fades happen at all
+    /// was a question the log could not answer (12-01).
+    enum Refusal: Error, Equatable, CustomStringConvertible {
+        /// The tracker was unsure of one side's beats; its confidence, outgoing then incoming.
+        case unsure(Double, Double)
+        case noLength
+        /// Too few beats near the end of the outgoing track or the start of the incoming one.
+        case fewBeats
+        /// Tempos too far apart, even at half or double: outgoing, then incoming, in BPM.
+        case tempos(Double, Double)
+        /// Beats there, but not on a straight enough grid, on one side or both.
+        case unsteady(outgoing: Bool, incoming: Bool)
+        case noRoom
+
+        var description: String {
+            switch self {
+            case let .unsure(out, into):
+                String(format: "the beats are too uncertain (confidence %.1f and %.1f, %.1f needed)", out, into, BeatMatch.minimumConfidence)
+            case .noLength: "the outgoing track's length is not known"
+            case .fewBeats: "too few beats at the end of one or the start of the other"
+            case let .tempos(out, into): String(format: "tempos too far apart: %.0f and %.0f BPM", out, into)
+            case let .unsteady(out, into):
+                "the beats drift at " + [out ? "the end of the outgoing track" : nil, into ? "the start of the incoming one" : nil]
+                    .compactMap { $0 }.joined(separator: " and ")
+            case .noRoom: "no whole number of bars fits the fade"
+            }
+        }
+    }
+
+    /// `plan`, or why not.
+    static func decide(
+        outgoing: SonicClient.Rhythm,
+        incoming: SonicClient.Rhythm,
+        overlap: Double,
+        outgoingDuration: Double? = nil
+    ) -> Result<Plan, Refusal> {
         guard outgoing.bpm != nil, incoming.bpm != nil,
               (outgoing.confidence ?? 0) >= minimumConfidence,
-              (incoming.confidence ?? 0) >= minimumConfidence,
-              let end = outgoingDuration ?? outgoing.duration, end > 0
-        else { return nil }
+              (incoming.confidence ?? 0) >= minimumConfidence
+        else { return .failure(.unsure(outgoing.confidence ?? 0, incoming.confidence ?? 0)) }
+        guard let end = outgoingDuration ?? outgoing.duration, end > 0 else { return .failure(.noLength) }
 
         // Rough tempos over the most an overlap can be, for sizing the windows and for
         // whether one track is at half or double the other's. Loosely: the grids decide.
         let horizon = SweetFades.maximumOverlap
         guard let outPeriod = typicalPeriod(outgoing.beats.filter { $0 >= end - horizon && $0 <= end }),
-              let inPeriod = typicalPeriod(incoming.beats.filter { $0 <= horizon }),
-              let rough = tempoMatch(incomingPeriod: inPeriod, outgoingPeriod: outPeriod, within: 2 * maximumRateChange)
-        else { return nil }
+              let inPeriod = typicalPeriod(incoming.beats.filter { $0 <= horizon })
+        else { return .failure(.fewBeats) }
+        guard let rough = tempoMatch(incomingPeriod: inPeriod, outgoingPeriod: outPeriod, within: 2 * maximumRateChange) else {
+            return .failure(.tempos(60 / outPeriod, 60 / inPeriod))
+        }
 
         let barSeconds = outPeriod * Double(beatsPerBar)
         let fewest = minimumBeats / beatsPerBar
         let most = Int(horizon / barSeconds)
-        guard most >= fewest else { return nil }
+        guard most >= fewest else { return .failure(.noRoom) }
+        var refusal = Refusal.noRoom
         let nearest = min(max(Int((overlap / barSeconds).rounded()), fewest), most)
 
         // Shorter overlaps are steadier — an outro that slows down often only does so in its
@@ -102,15 +144,21 @@ enum BeatMatch {
             // The incoming track's own seconds the overlap covers.
             let incomingSpan = span * min(max(rough.rate, 1 - maximumRateChange), 1 + maximumRateChange)
 
-            guard let out = Grid.fit(outgoing.beats.filter { $0 >= end - span - outPeriod / 2 && $0 <= end }),
-                  out.isSteady(expecting: span / out.period),
-                  let into = Grid.fit(incoming.beats.filter { $0 <= incomingSpan + inPeriod / 2 }),
-                  into.isSteady(expecting: incomingSpan / into.period)
-            else { continue }
+            let out = Grid.fit(outgoing.beats.filter { $0 >= end - span - outPeriod / 2 && $0 <= end })
+            let into = Grid.fit(incoming.beats.filter { $0 <= incomingSpan + inPeriod / 2 })
+            let outSteady = out.map { $0.isSteady(expecting: span / $0.period) } ?? false
+            let inSteady = into.map { $0.isSteady(expecting: incomingSpan / $0.period) } ?? false
+            guard let out, let into, outSteady, inSteady else {
+                refusal = .unsteady(outgoing: !outSteady, incoming: !inSteady)
+                continue
+            }
 
             // From the fitted grids, which are finer than any one beat.
             let rate = into.period / (rough.multiple * out.period)
-            guard abs(rate - 1) <= maximumRateChange else { continue }
+            guard abs(rate - 1) <= maximumRateChange else {
+                refusal = .tempos(60 / out.period, 60 / into.period)
+                continue
+            }
 
             // Outgoing seconds from the incoming track's start to its first beat.
             let lead = into.origin / rate
@@ -123,17 +171,20 @@ enum BeatMatch {
                 landing += 1
                 start = out.origin + landing * out.period - lead
             }
-            guard start > 0, end - start >= SweetFades.minimumOverlap else { continue }
+            guard start > 0, end - start >= SweetFades.minimumOverlap else {
+                refusal = .noRoom
+                continue
+            }
 
-            return Plan(
+            return .success(Plan(
                 start: start,
                 outgoingDuration: end,
                 rate: rate,
                 easeOut: Double(easeBeats) * out.period,
                 beats: beats
-            )
+            ))
         }
-        return nil
+        return .failure(refusal)
     }
 
     /// The incoming track's speed that puts its beats on the outgoing one's — or on every
