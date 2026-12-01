@@ -142,6 +142,30 @@ struct Biquad: Equatable, Sendable {
         )
     }
 
+    /// For reading AutoEQ's and Equalizer APO's low shelves (`EqualizerImport`); the player's
+    /// own EQ is bells only.
+    static func lowShelf(
+        frequency: Double,
+        gain decibels: Double,
+        q: Double,
+        sampleRate: Double
+    ) -> Biquad {
+        let a = pow(10, decibels / 40)
+        let w0 = 2 * Double.pi * frequency / sampleRate
+        let cosW0 = cos(w0)
+        let alpha = sin(w0) / (2 * q)
+        let root = 2 * sqrt(a) * alpha
+
+        return normalised(
+            b0: a * ((a + 1) - (a - 1) * cosW0 + root),
+            b1: 2 * a * ((a - 1) - (a + 1) * cosW0),
+            b2: a * ((a + 1) - (a - 1) * cosW0 - root),
+            a0: (a + 1) + (a - 1) * cosW0 + root,
+            a1: -2 * ((a - 1) + (a + 1) * cosW0),
+            a2: (a + 1) + (a - 1) * cosW0 - root
+        )
+    }
+
     static func highPass(frequency: Double, q: Double, sampleRate: Double) -> Biquad {
         let w0 = 2 * Double.pi * frequency / sampleRate
         let cosW0 = cos(w0)
