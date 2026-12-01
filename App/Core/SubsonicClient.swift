@@ -772,7 +772,10 @@ actor SubsonicClient {
     /// Verified: a **song** id returns results, an **artist** id returns none, so this
     /// is seeded from a track rather than from an artist.
     func similarSongs(toSongID id: String, count: Int = 50) async throws -> [Song] {
-        try await get(
+        // A seed from a play with no song of its own (imported history, a video) has no id:
+        // asked anyway, the server refused it, five times in two days' logs (12-01).
+        guard !id.isEmpty else { return [] }
+        return try await get(
             "getSimilarSongs2.view",
             query: ["count": String(count), "id": id],
             as: SimilarSongs.self
