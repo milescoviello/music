@@ -288,6 +288,17 @@ final class AudioSessionCoordinator {
 
     func noteIsPlaying(_ isPlaying: Bool) {
         self.isPlaying = isPlaying
+        // So the next launch can say whether this run ended mid-music (`ExitReports`).
+        ExitReports.notePlaying(isPlaying)
+        // A start already on its way when an interruption came is not a new decision to
+        // play: on 11-27 Siri's prompt ended, the music was resumed, a call rang a second
+        // later, and that resume's "playing" arrived after the call had begun -- clearing
+        // the latch, so the call's end said "wasn't playing" and the music stayed paused.
+        // Only a start well after the interruption began settles it.
+        if isPlaying, let interruptedAt, Date.now.timeIntervalSince(interruptedAt) < 2 {
+            log("playing reported \(String(format: "%.1f", Date.now.timeIntervalSince(interruptedAt))) s into an interruption: kept as interrupted")
+            return
+        }
         // Playing again -- by any route -- settles the question, so a stale latch cannot
         // restart music minutes later -- nor make the next interruption look like a repeat
         // of an old one.
