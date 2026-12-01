@@ -102,12 +102,12 @@ class Service:
             if row is None:
                 unknown.append(track_id)
                 continue
-            bpm, key, scale, loudness = row
+            bpm, key, scale, loudness, confidence = row
             at = index.row.get(track_id)
             songs.append(smooth.Song(
                 id=track_id, bpm=bpm, key=key, scale=scale, loudness=loudness,
                 artist=None if at is None else (index.track_artist[at] or index.artist[at]),
-                vector=None if at is None else index.unit[at],
+                vector=None if at is None else index.unit[at], confidence=confidence,
             ))
         return {"ids": smooth.order(songs, unknown, start=start, seed=seed), "known": len(songs)}
 
