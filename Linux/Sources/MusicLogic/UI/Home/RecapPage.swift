@@ -23,7 +23,9 @@ enum RecapPage {
             Label("minutes listened", "title-4", "dim").xalign(0.5)
             Label("\(recap.plays.formatted()) plays · \(recap.songCount.formatted()) songs · \(recap.artistCount.formatted()) artists", "dim").xalign(0.5)
         }
-        if let since = recap.since {
+        // Only when the log begins after the year's first week, as on the phone: before, every
+        // year said its log began on the 1st of January.
+        if let since = recap.since, Calendar.current.component(.dayOfYear, from: since) > 7 {
             intro.append(Label("Counted since \(since.formatted(.dateTime.month(.wide).day())), when the play log began.", "caption", "dim").xalign(0.5))
         }
         body.append(intro)
