@@ -266,6 +266,9 @@ enum SearchPage {
                         record()
                         app.player.play(songs: [match.song], startingAt: 0, source: "Search")
                     }
+                    // Two lines, as on the phone: an unsynced song kept as one long line
+                    // filled the screen with it.
+                    row.subtitleLines(2)
                     row.prefix(artwork.root)
                     let song = match.song
                     row.contextMenu { Menus.song(env, song) }

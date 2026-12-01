@@ -172,6 +172,8 @@ extension StructuredLyrics {
     /// synced one, else the first. Also what a download keeps translated, so the two agree.
     static func shown(from sets: [StructuredLyrics], language: String? = Locale.preferredLanguages.first) -> StructuredLyrics? {
         let preferred = language?.prefix(2).lowercased() ?? ""
+        // Without what a lyrics site's page left in the tags; a set that was only that goes.
+        let sets = sets.compactMap(\.cleaned)
         let synced = sets.filter(\.synced)
         return synced.first { $0.lang?.lowercased().hasPrefix(preferred) == true } ?? synced.first ?? sets.first
     }
