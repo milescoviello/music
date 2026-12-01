@@ -33,7 +33,8 @@ enum Destination: Hashable {
     /// One artist, album or song in the play log (`ListeningSubject`), and one day of it.
     case listening(ListeningSubject)
     case listeningDay(Date)
-    case recap
+    /// Wrapped for one year.
+    case recap(Int)
     /// By id: the mix itself lives in `DailyMixes`, which is rebuilt daily.
     case dailyMix(String)
     /// The first year of the decade: 1990 means 1990-1999.

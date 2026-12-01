@@ -9,6 +9,9 @@ struct RecapView: View {
     @Environment(ListeningHistory.self) private var history
     @Environment(\.dismiss) private var dismiss
 
+    /// Which year: this one from the Wrapped card, an earlier one from Earlier Years in Stats.
+    var year = Calendar.current.component(.year, from: .now)
+
     @State private var recap: Recap?
     @State private var page = 0
     @State private var progress: CGFloat = 0
@@ -38,8 +41,17 @@ struct RecapView: View {
         // it said "Nothing Yet" and stayed that way.
         .task(id: history.plays.count) {
             await history.loaded()
-            recap = history.recap()
+            recap = history.recap(year: year)
         }
+    }
+
+    private var isThisYear: Bool {
+        year == Calendar.current.component(.year, from: .now)
+    }
+
+    /// "this year", or "in 2024" for an earlier one.
+    private var whenPlayed: String {
+        isThisYear ? "this year" : "in \(String(year))"
     }
 
     // MARK: - The story
@@ -183,7 +195,7 @@ struct RecapView: View {
             Text("Your \(String(recap.year))\nWrapped")
                 .font(.system(size: 54, weight: .black, design: .rounded))
                 .multilineTextAlignment(.center)
-            Text("Everything you played this year, from every player")
+            Text("Everything you played \(whenPlayed), from every player")
                 .font(.title3.weight(.semibold))
                 .multilineTextAlignment(.center)
                 .opacity(0.85)
@@ -197,7 +209,7 @@ struct RecapView: View {
     private func minutes(_ recap: Recap) -> some View {
         VStack(spacing: 16) {
             Spacer()
-            Text("This year you listened for")
+            Text(isThisYear ? "This year you listened for" : "In \(String(year)) you listened for")
                 .font(.title2.weight(.bold))
             Text(shownMinutes.formatted())
                 .font(.system(size: 80, weight: .black, design: .rounded).monospacedDigit())
@@ -484,7 +496,7 @@ struct RecapView: View {
     private var empty: some View {
         VStack(spacing: 16) {
             ContentUnavailableView("Nothing Yet", systemImage: "music.note",
-                                   description: Text("Nothing has been played this year."))
+                                   description: Text("Nothing has been played \(whenPlayed)."))
             Button("Close") { dismiss() }
         }
     }

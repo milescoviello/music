@@ -34,7 +34,28 @@ enum StatsPage {
         let patterns = Box.vertical(spacing: 24)
         let libraryInsights = Box.vertical(spacing: 24)
         let data = Box.vertical(spacing: 24)
+        let wrapped = Box.vertical(spacing: 24)
         var libraryGeneration = 0
+
+        // This year's Wrapped, and the earlier years in the log under it (his ask, 12-01).
+        func fillWrapped() {
+            wrapped.removeAll()
+            let year = Calendar.current.component(.year, from: .now)
+            let group = PreferencesGroup(description: "Your year so far: top songs, artists and albums, and how you listened.") {
+                ButtonRow("Your \(year) in Music", icon: "starred-symbolic", suggested: true) { env.open(.recap(year)) }
+            }
+            let earlier = history.recapYears().filter { $0.year != year }
+            if !earlier.isEmpty {
+                let row = ExpanderRow("Earlier Years", subtitle: "Every year in your play log")
+                for past in earlier {
+                    row.add(ActionRow("Your \(past.year) in Music", subtitle: "\(past.plays.formatted()) plays") {
+                        env.open(.recap(past.year))
+                    }.chevron())
+                }
+                group.add(row)
+            }
+            wrapped.append(group)
+        }
 
         func fillLibraryInsights() {
             libraryGeneration += 1
@@ -53,6 +74,7 @@ enum StatsPage {
         }
 
         func fill() {
+            fillWrapped()
             local.removeAll()
             patterns.removeAll()
             data.removeAll()
@@ -161,12 +183,9 @@ enum StatsPage {
         }
 
         let server = Box.vertical(spacing: 24)
-        let year = Calendar.current.component(.year, from: .now)
-        let recap = PreferencesGroup(description: "Your year so far: top songs, artists and albums, and how you listened.") {
-            ButtonRow("Your \(year) in Music", icon: "starred-symbolic", suggested: true) { env.open(.recap) }
-        }
+        fillWrapped()
         let body = Box.vertical(spacing: 24) {
-            recap
+            wrapped
             local
             ChartsPage.section(env)
             patterns

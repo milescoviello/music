@@ -26,7 +26,10 @@ struct StatsView: View {
     @State private var standing: [SonicClient.Standing] = []
     /// The songs skipped most, worked out off the main thread for the skips and plays it was made from.
     @State private var skipped: [SkipStats.Song] = []
-    @State private var isShowingRecap = false
+    /// The year whose Wrapped is open: this one from the card, an earlier one from Earlier Years.
+    @State private var wrapped: WrappedYear?
+    /// Every year there is a Wrapped of, newest first (`Recap.years`), worked out with the insights.
+    @State private var wrappedYears: [ListeningYear] = []
     /// The server's own count of its play log: the all-time figures, when it can be had.
     @State private var server: SonicClient.ServerPlaysSummary?
     @State private var isPickingImport = false
@@ -46,13 +49,13 @@ struct StatsView: View {
             Group {
                 Section {
                     Button {
-                        isShowingRecap = true
+                        wrapped = WrappedYear(year: thisYear)
                     } label: {
                         HStack(spacing: 14) {
                             Image(systemName: "sparkles")
                                 .font(.title.weight(.bold))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Your \(String(Calendar.current.component(.year, from: .now))) Wrapped")
+                                Text("Your \(String(thisYear)) Wrapped")
                                     .font(.title3.weight(.heavy))
                                 Text("Your year in music, a story at a time")
                                     .font(.subheadline)
@@ -68,6 +71,7 @@ struct StatsView: View {
                         LinearGradient(colors: [Color.appTint, Color(red: 0.12, green: 0.84, blue: 0.38)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                     )
+                    earlierWrapped
                 }
                 // In the same order on Linux (StatsPage): the whole picture; what is playing lately;
                 // the tops, all time or by period; when you listen, over the day, the week, every
@@ -92,7 +96,7 @@ struct StatsView: View {
             .glassRow()
         }
         .navigationTitle("Stats")
-        .fullScreenCover(isPresented: $isShowingRecap) { RecapView() }
+        .fullScreenCover(item: $wrapped) { RecapView(year: $0.year) }
         .navigationDestination(item: $openedDay) { day in
             ListeningDayView(date: day).pageBackdrop()
         }
@@ -133,7 +137,7 @@ struct StatsView: View {
             guard show == "wrapped" else { return }
             // Long enough for the first sync to bring the stand-in's plays in, and for a picture of Stats.
             try? await Task.sleep(for: .seconds(20))
-            isShowingRecap = true
+            wrapped = WrappedYear(year: thisYear)
         }
         #endif
         }
@@ -213,9 +217,52 @@ struct StatsView: View {
         let key = PlayLogKey(history)
         guard insights?.key != key else { return }
         let plays = history.plays
-        let made = await Task.detached(priority: .userInitiated) { StatsInsights.of(plays) }.value
+        let year = thisYear
+        let (made, years) = await Task.detached(priority: .userInitiated) {
+            (StatsInsights.of(plays), Recap.years(ListeningShape.years(plays), thisYear: year))
+        }.value
         guard !Task.isCancelled else { return }
         insights = (key, made)
+        wrappedYears = years
+    }
+
+    // MARK: - Wrapped
+
+    struct WrappedYear: Identifiable {
+        let year: Int
+        var id: Int { year }
+    }
+
+    private var thisYear: Int {
+        Calendar.current.component(.year, from: .now)
+    }
+
+    /// The years before this one with plays in the log, as a menu under the card: one row
+    /// however far back the log goes.
+    @ViewBuilder
+    private var earlierWrapped: some View {
+        let earlier = wrappedYears.filter { $0.year != thisYear }
+        if !earlier.isEmpty {
+            Menu {
+                ForEach(earlier) { year in
+                    Button {
+                        wrapped = WrappedYear(year: year.year)
+                    } label: {
+                        Text("Your \(String(year.year)) Wrapped")
+                        Text("\(year.plays.formatted()) plays")
+                    }
+                }
+            } label: {
+                HStack {
+                    Label("Earlier Years", systemImage: "calendar")
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+        }
     }
 
     /// What the library figures depend on: the log, and which album list, by its size and scope.

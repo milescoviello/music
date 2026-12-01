@@ -421,6 +421,11 @@ extension ListeningHistory {
                        coverArt: $0.coverArt, genre: $0.genre, duration: $0.duration, at: $0.at)
         }, year: year, limit: limit)
     }
+
+    /// Every year there is a Wrapped of, newest first. See `Recap.years`.
+    func recapYears() -> [ListeningYear] {
+        Recap.years(years(), thisYear: Calendar.current.component(.year, from: .now))
+    }
 }
 
 // MARK: - The shape of listening
