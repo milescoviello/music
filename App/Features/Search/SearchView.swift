@@ -13,6 +13,11 @@ struct SearchView: View {
     @State private var genres: [Genre] = []
     /// Unfolded and wide (`FoldShape`): the results in two columns.
     @State private var isWide = false
+    /// Unfolded and wide, each list's own top inset, without the margin added to line them
+    /// up (`resultColumn`): the left one, under the search field, started 22 pt lower.
+    @State private var columnInsets: [Side: CGFloat] = [:]
+
+    private enum Side { case left, right, only }
     /// Bound so that opening a result can be noticed: that is when a search is worth
     /// keeping in Recent.
     @State private var path = NavigationPath()
@@ -206,18 +211,18 @@ struct SearchView: View {
         return Group {
             if isWide {
                 HStack(spacing: 0) {
-                    resultColumn {
+                    resultColumn(.left) {
                         if hasNotices {
                             notices
                         }
                         leadingSections(top: top, rest: rest)
                     }
-                    resultColumn {
+                    resultColumn(.right) {
                         trailingSections(rest: rest)
                     }
                 }
             } else {
-                resultColumn {
+                resultColumn(.only) {
                     if hasNotices {
                         notices
                     }
@@ -236,14 +241,24 @@ struct SearchView: View {
         }
     }
 
-    private func resultColumn<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        List {
+    private func resultColumn<Content: View>(_ side: Side, @ViewBuilder _ content: () -> Content) -> some View {
+        // Side by side, the two lists start level: the search field gives the list it takes
+        // as its own more room above than the other, so the other is given the difference.
+        // A list is measured only while it has no margin, so the margin cannot feed itself.
+        let other: Side = side == .left ? .right : .left
+        let margin = side == .only ? 0 : min(40, max(0, (columnInsets[other] ?? 0) - (columnInsets[side] ?? 0)))
+        return List {
             Group {
                 content()
             }
             .clearRow()
         }
         .listStyle(.plain)
+        .contentMargins(.top, margin, for: .scrollContent)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, inset in
+            guard side != .only, margin == 0 else { return }
+            if abs((columnInsets[side] ?? -1) - inset) > 0.5 { columnInsets[side] = inset }
+        }
     }
 
     /// Any of `notices` to show: with none, the empty group is left out of the list rather
