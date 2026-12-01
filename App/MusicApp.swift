@@ -29,7 +29,10 @@ struct MusicApp: App {
         WatchBridge.shared.start(appState: appState)
         // The widgets' buttons, run here (`WidgetControl`).
         WidgetControl.handler = { action in
-            guard let appState = await MusicIntentBridge.state() else { return }
+            guard let appState = await MusicIntentBridge.state() else {
+                await Diagnostics.shared.record("widget", "\(action.written): the app was not ready")
+                return
+            }
             switch action {
             case .toggle: appState.player.togglePlayPause()
             case .next: appState.player.next()
@@ -37,10 +40,17 @@ struct MusicApp: App {
             case let .mix(number): _ = await appState.quickPlay(.madeForYou, mix: number)
             case let .playlist(id):
                 await appState.playlistStore.loadIfNeeded()
-                guard let target = appState.playlistStore.playlists.first(where: { $0.id == id }) else { return }
+                guard let target = appState.playlistStore.playlists.first(where: { $0.id == id }) else {
+                    await Diagnostics.shared.record("widget", "\(action.written): no such playlist")
+                    return
+                }
                 _ = await appState.play(target, shuffled: false)
             }
+            let now = appState.player.isPlaying ? "playing" : "paused"
+            await Diagnostics.shared.record("widget", "\(action.written) done, now \(now): \(appState.player.currentSong?.title ?? "nothing")")
         }
+        // And the presses the system ran in the widget instead, handed over (`WidgetRelay`).
+        WidgetRelayListener.start()
     }
 
     var body: some Scene {
@@ -98,6 +108,7 @@ struct MusicApp: App {
                     case .active:
                         // Whether the app was on screen when something went wrong.
                         Task { await Diagnostics.shared.record("app", "foreground") }
+                        WidgetRelayListener.check(at: "the app coming to the front")
                         // Some apps interrupt playback and then never release the
                         // session, so `.ended` never arrives and coming back here is the
                         // only signal that the interruption is over.
