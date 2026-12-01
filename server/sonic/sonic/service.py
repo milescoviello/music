@@ -15,7 +15,7 @@ from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
 
-from . import duplicates, imports, library, lrclib, lyricsfile, serverplays, taste as taste_store
+from . import duplicates, imports, library, lrclib, lyricsfile, serverplays, smooth, taste as taste_store
 from .standing import Standing
 from . import lyrics as lyric_files
 from .analyse import analyse, init_worker
@@ -90,6 +90,26 @@ class Service:
         if readings is None:
             return None
         return {"id": track_id, "hop": 0.1, "levels": bucket_levels(readings, points)}
+
+    def smooth(self, ids: list[str], start: str | None = None, seed: int | None = None) -> dict:
+        """`ids` in Smooth Shuffle's order (`smooth`): each next song the best fit for the one
+        before, from the next few dozen of a plain shuffle."""
+        features = self.store.features(ids)
+        index = self.index
+        songs, unknown = [], []
+        for track_id in ids:
+            row = features.get(track_id)
+            if row is None:
+                unknown.append(track_id)
+                continue
+            bpm, key, scale, loudness = row
+            at = index.row.get(track_id)
+            songs.append(smooth.Song(
+                id=track_id, bpm=bpm, key=key, scale=scale, loudness=loudness,
+                artist=None if at is None else (index.track_artist[at] or index.artist[at]),
+                vector=None if at is None else index.unit[at],
+            ))
+        return {"ids": smooth.order(songs, unknown, start=start, seed=seed), "known": len(songs)}
 
     def rhythm(self, track_id: str) -> dict | None:
         """Beats, tempo and key, for beat-matched crossfades. 404 until analysed; a track

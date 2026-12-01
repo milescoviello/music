@@ -254,6 +254,17 @@ struct SonicClient: Sendable {
         var id: String { name }
     }
 
+    /// `ids` in Smooth Shuffle's order: each next song the best fit, by tempo, key, loudness
+    /// and sound, for the one before (the service's `smooth`). `start` stays first. Nil from
+    /// a service too old to know.
+    func smooth(_ ids: [String], start: String?) async throws -> [String]? {
+        struct Body: Encodable { var ids: [String]; var start: String? }
+        struct Answer: Decodable { var ids: [String] }
+        let (data, status) = try await post("v1/smooth", Body(ids: ids, start: start), timeout: 30)
+        guard (200...299).contains(status) else { return nil }
+        return try JSONDecoder().decode(Answer.self, from: data).ids
+    }
+
     /// Your top artists, most played first, as `(name, plays)`: each one's standing. Empty from a
     /// service too old to know, or when ListenBrainz could not be reached.
     func standing(_ artists: [(name: String, plays: Int)]) async throws -> [Standing] {
