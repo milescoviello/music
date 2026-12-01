@@ -153,14 +153,18 @@ enum AlbumPage {
         side.append(similarPanel)
 
         // Side by side when there is room; the column under the tracks when there isn't.
+        // Held to its 300 by a clamp: a size request is only a minimum, and the column took
+        // most of a wide window, the track names cut short beside it (12-01).
+        let sideClamp = Clamp(side, maximum: 300, threshold: 300)
         let columns = Box.horizontal(spacing: 28) {
             tracks.hexpand()
-            side
+            sideClamp
         }
         let sizer = Widths.watch { width in
             let narrow = width < 860
             columns.orientation(narrow ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL)
             side.size(width: narrow ? -1 : 300, height: -1)
+            adw_clamp_set_maximum_size(sideClamp.widget.cast(), narrow ? 4000 : 300)
             // The cover over the title on a phone's width.
             header.orientation(width < 560 ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL)
             artwork.root.halign(width < 560 ? GTK_ALIGN_CENTER : GTK_ALIGN_FILL)
