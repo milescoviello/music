@@ -84,6 +84,12 @@ class OrderTests(unittest.TestCase):
         self.assertEqual(smooth.order(songs, ["x"], start="s42", seed=3)[0], "s42")
         self.assertEqual(smooth.order(songs, ["x"], start="x", seed=3)[0], "x")
 
+    def test_a_pair_beat_matched_fades_can_match_is_preferred(self):
+        here = Song("a", bpm=120, key="C", scale="major", loudness=-9, confidence=3.0)
+        sure = Song("b", bpm=122, key="C", scale="major", loudness=-9, confidence=3.0)
+        unsure = Song("c", bpm=122, key="C", scale="major", loudness=-9, confidence=0.8)
+        self.assertLess(smooth.cost(here, sure, []), smooth.cost(here, unsure, []))
+
     def test_nothing_known(self):
         self.assertEqual(sorted(smooth.order([], ["a", "b"], seed=1)), ["a", "b"])
         self.assertEqual(smooth.order([], []), [])
