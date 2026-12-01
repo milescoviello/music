@@ -370,6 +370,11 @@ final class PlaybackController {
 
     func attach(appState: AppState) {
         self.appState = appState
+        // Each pair of headphones its own equaliser, from the output in use at launch on.
+        session.onOutputChange = { [weak appState] device in
+            appState?.audio.outputChanged(to: device)
+        }
+        session.reportOutput()
 
         output.locate = { [weak self] song in self?.locate(song) }
         // A chain per track: its own ReplayGain, the shared EQ and limiter.

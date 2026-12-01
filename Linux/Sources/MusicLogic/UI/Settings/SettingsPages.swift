@@ -314,6 +314,24 @@ enum SettingsPages {
             Dialogs.prompt("Save Preset", placeholder: "Name", confirm: "Save") { audio.saveCurrent(as: $0) }
         }
         let flat = Button("Flat", "pill") { audio.apply(.flat) }
+        // Not under the switch: an import turns the equaliser on, then asks what to keep it as.
+        let importButton = Button("Import…", "pill") {
+            FilePicker.text(title: "Import an EQ") { data, file in
+                guard audio.importCurve(String(decoding: data, as: UTF8.self), from: "a file") != nil else {
+                    env.toast("No EQ in that file: it takes AutoEQ's FixedBandEQ, ParametricEQ and GraphicEQ files, or ten numbers")
+                    return
+                }
+                Dialogs.prompt("Save Preset", placeholder: "Name", text: EqualizerImport.name(fromFile: file), confirm: "Save") {
+                    audio.saveCurrent(as: $0)
+                }
+            }
+        }
+        let exportButton = Button("Export…", "pill") {
+            audio.noteExported("saved to a file")
+            let name = audio.presetName == AudioSettings.Preset.custom ? "Equalizer" : audio.presetName
+            FilePicker.save(Data(audio.curveText.utf8), suggestedName: "\(name) FixedBandEQ.txt", title: "Export the EQ")
+        }
+        let outputLine = Label("", "caption", "dim").wrap()
         let controls = Box.vertical(spacing: 18) {
             faders
             Box.horizontal(spacing: 12) {
@@ -332,6 +350,13 @@ enum SettingsPages {
         let body = Box.vertical(spacing: 24) {
             PreferencesGroup { toggle }
             controls
+            Box.horizontal(spacing: 8) {
+                importButton
+                Spacer()
+                exportButton
+            }
+            Label("Import takes AutoEQ's files (FixedBandEQ, ParametricEQ or GraphicEQ), Equalizer APO's filter lines or ten numbers; Export writes AutoEQ's FixedBandEQ, which reads back in.", "caption", "dim").wrap()
+            outputLine
         }.margin(horizontal: 12, vertical: 24)
 
         body.observe {
@@ -352,6 +377,15 @@ enum SettingsPages {
             controls.opacity(audio.equalizer ? 1 : 0.4)
             save.isSensitive = !audio.isFlat
             flat.isSensitive = !audio.isFlat
+            exportButton.isSensitive = audio.equalizer
+            if let output = audio.output {
+                let others = audio.profiles.all.filter { $0.name != output.name }
+                    .map { "\($0.name): \($0.curve.isOn ? $0.curve.presetName : "off")" }
+                outputLine.text = "For \(output.name): each output keeps its own EQ, switched to when the sound moves to it."
+                    + (others.isEmpty ? "" : " Others: " + others.joined(separator: ", ") + ".")
+            } else {
+                outputLine.text = ""
+            }
         }
         return Page.make("Equalizer", content: body, clamp: 720)
     }
