@@ -161,7 +161,8 @@ class Store:
             ).fetchone()
 
     def features(self, ids: list[str]) -> dict[str, tuple]:
-        """(bpm, key, scale, loudness) of each analysed track among `ids`, for Smooth Shuffle."""
+        """(bpm, key, scale, loudness, beat confidence) of each analysed track among `ids`, for
+        Smooth Shuffle."""
         found: dict[str, tuple] = {}
         unique = list(dict.fromkeys(ids))
         with self._lock:
@@ -169,7 +170,8 @@ class Store:
                 chunk = unique[start:start + 900]
                 marks = ",".join("?" * len(chunk))
                 for row in self._db.execute(
-                    f"select id, bpm, key, scale, loudness from tracks where analysed_at is not null and id in ({marks})",
+                    f"select id, bpm, key, scale, loudness, beat_confidence from tracks "
+                    f"where analysed_at is not null and id in ({marks})",
                     chunk,
                 ):
                     found[row[0]] = tuple(row[1:])

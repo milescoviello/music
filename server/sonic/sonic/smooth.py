@@ -32,6 +32,11 @@ _PITCH = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "F": 5, "F
 WINDOW = 40
 #: Beat-matched fades' pitch range: tempos this close count as the same.
 SAME_TEMPO = math.log2(1.08)
+#: The confidence beat-matched fades trust beats from (the apps' `BeatMatch`).
+SURE_BEATS = 1.5
+#: Taken off a pair both of whose beats are sure and whose tempos match: the fades the
+#: apps can beat-match, which is most of what makes a transition seamless.
+MATCHABLE_BONUS = 0.5
 
 WEIGHTS = {"tempo": 1.0, "key": 0.6, "loudness": 0.5, "sound": 1.2}
 
@@ -46,6 +51,8 @@ class Song:
     artist: str | None = None
     #: A unit vector in sonic's space, or None.
     vector: np.ndarray | None = None
+    #: The beat tracker's confidence, Essentia's scale (to about 5.3).
+    confidence: float | None = None
 
 
 def camelot(key: str | None, scale: str | None) -> tuple[int, str] | None:
@@ -81,6 +88,8 @@ def cost(a: Song, b: Song, recent: list[str | None]) -> float:
 
     gap = tempo_gap(a, b)
     total += WEIGHTS["tempo"] * (0.6 if gap is None else 0 if gap <= SAME_TEMPO else min((gap - SAME_TEMPO) / 0.2, 1.0))
+    if gap is not None and gap <= SAME_TEMPO and (a.confidence or 0) >= SURE_BEATS and (b.confidence or 0) >= SURE_BEATS:
+        total -= MATCHABLE_BONUS
 
     steps = key_steps(a, b)
     total += WEIGHTS["key"] * (0.5 if steps is None else {0: 0.0, 1: 0.25, 2: 0.6}.get(steps, 1.0))
