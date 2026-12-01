@@ -86,6 +86,26 @@ struct LibraryFacetsTests {
 }
 
 struct SearchRankingTests {
+    @Test func anArtistsSongsComeMostPlayedFirst() {
+        func song(_ id: String, _ title: String, _ artist: String, plays: Int?) -> Song {
+            var song = Song(id: id, title: title)
+            song.artist = artist
+            song.playCount = plays
+            return song
+        }
+        var results = SearchResult3()
+        results.song = [
+            song("1", "Antlers", "The Lanterns", plays: 3),
+            song("2", "Intro", "The Lanterns", plays: 0),
+            song("3", "Paper Moons", "The Lanterns", plays: 41),
+            song("4", "Lanterns", "Someone Else", plays: nil),
+            song("5", "Tidewater", "The Lanterns", plays: 12),
+        ]
+        let titles = SearchRanking.arranged(results, for: "the lanterns").songs.map(\.title)
+        // A title that is the query still leads; then the band's songs by plays.
+        #expect(titles == ["Lanterns", "Paper Moons", "Tidewater", "Antlers", "Intro"])
+    }
+
     @Test func anExactArtistBeatsAnAlbumOfTheSameName() throws {
         var results = SearchResult3()
         results.artist = [Artist(id: "a", name: "Glass Harbor")]
