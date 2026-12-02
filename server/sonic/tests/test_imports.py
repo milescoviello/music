@@ -140,6 +140,58 @@ class Imports(unittest.TestCase):
         self.assertEqual([p["seconds"] for p in plays], [200, 200])
         self.assertEqual((plays[0]["artist"], plays[0]["title"]), ("The Lanterns", "Low Tide"))
 
+    def test_apple_activity_with_no_artist_takes_it_from_the_rest_of_the_export(self):
+        # Apple's own export since about 2023: no Artist Name; starts, lyrics and a paused song.
+        activity = """Song Name,Album Name,Container Artist Name,Event Type,Event Start Timestamp,Event End Timestamp,Play Duration Milliseconds,Media Duration In Milliseconds,Start Position In Milliseconds,End Position In Milliseconds
+Low Tide,Glass Harbor,,PLAY_START,2023-06-01T10:00:00.000Z,,0,201600,0,0
+Low Tide,Glass Harbor,,PLAY_END,2023-06-01T10:00:00.000Z,2023-06-01T10:01:00.000Z,60000,201600,0,60000
+Low Tide,Glass Harbor,,LYRIC_DISPLAY,2023-06-01T10:00:05.000Z,2023-06-01T10:00:55.000Z,50000,201600,0,0
+Low Tide,Glass Harbor,,PLAY_END,2023-06-01T10:20:00.000Z,2023-06-01T10:22:21.000Z,141000,201600,60500,201600
+Paper Moons (Remastered),Night Bus,,PLAY_END,2023-06-02T08:00:00.000Z,2023-06-02T08:00:20.000Z,20000,180000,0,20000
+Paper Moons (Remastered),Night Bus,,PLAY_END,2023-06-02T08:05:00.000Z,2023-06-02T08:05:20.000Z,20000,180000,20000,40000
+Paper Moons (Remastered),Night Bus,,PLAY_END,2023-06-03T09:00:00.000Z,2023-06-03T09:03:00.000Z,180000,180000,0,180000
+Elsewhere,Somewhere,,PLAY_END,2023-06-04T09:00:00.000Z,2023-06-04T09:03:00.000Z,180000,180000,0,180000
+"""
+        daily = """Country,Track Identifier,Date Played,Hours,Play Duration Milliseconds,Play Count,Track Description
+US,1,20230601,"9, 10",201000,1,The Lanterns - Low Tide
+US,2,20230601,10,100000,1,Somebody Else - Low Tide
+"""
+        library_tracks = json.dumps([{"Title": "Paper Moons (Remastered)", "Artist": "Juniper Vale", "Album": "Night Bus",
+                                      "Album Artist": "Juniper Vale"},
+                                     {"Title": "Low Tide", "Artist": "The Lanterns", "Album": "Glass Harbor"}])
+        inner = io.BytesIO()
+        with zipfile.ZipFile(inner, "w") as z:
+            z.writestr("Apple Music Activity/Apple Music Play Activity.csv", activity)
+            z.writestr("Apple Music Activity/Apple Music - Play History Daily Tracks.csv", daily)
+            tracks = io.BytesIO()
+            with zipfile.ZipFile(tracks, "w") as t:
+                t.writestr("Apple Music Library Tracks.json", library_tracks)
+            z.writestr("Apple Music Activity/Apple Music Library Tracks.json.zip", tracks.getvalue())
+        source, plays, counts = imports.read(inner.getvalue(), "Apple_Media_Services.zip")
+        self.assertEqual(source, "apple")
+        # Low Tide: one listen of 201 s (paused and taken up again), the start and the lyrics not plays;
+        # two artists sang a Low Tide that hour, so the library's song on that album decides.
+        # Paper Moons: two 20 s pieces of one listen make a play; the whole one another.
+        self.assertEqual([(p["artist"], p["title"], p["seconds"]) for p in plays], [
+            ("The Lanterns", "Low Tide", 201),
+            ("Juniper Vale", "Paper Moons (Remastered)", 40),
+            ("Juniper Vale", "Paper Moons (Remastered)", 180),
+            ("Unknown Artist", "Elsewhere", 180),
+        ])
+        self.assertEqual((counts["notPlays"], counts["joined"], counts["tooShort"], counts["noArtist"]), (2, 2, 0, 1))
+        events, matched = imports.events(source, plays, library())
+        self.assertEqual((matched, events[0]["songID"], events[1]["songID"]), (3, "s1", "s2"))
+
+    def test_apple_a_listen_dragged_along_is_one_and_never_longer_than_the_song(self):
+        activity = """Song Name,Album Name,Artist Name,Event Type,Event Start Timestamp,Event End Timestamp,Play Duration Milliseconds,Media Duration In Milliseconds,Start Position In Milliseconds,End Position In Milliseconds,End Reason Type
+Low Tide,Glass Harbor,The Lanterns,PLAY_END,2023-06-01T10:00:00.000Z,2023-06-01T10:01:00.000Z,60000,201600,0,60000,SCRUB_BEGIN
+Low Tide,Glass Harbor,The Lanterns,PLAY_END,2023-06-01T10:01:02.000Z,2023-06-01T10:02:02.000Z,60000,201600,120000,180000,NATURAL_END_OF_TRACK
+Low Tide,Glass Harbor,The Lanterns,PLAY_END,2023-06-02T03:00:00.000Z,2023-06-02T23:00:00.000Z,72000000,201600,0,50000,OTHER
+"""
+        _, plays, counts = imports.read(activity.encode(), "Apple Music Play Activity.csv")
+        self.assertEqual([p["seconds"] for p in plays], [120, 201])
+        self.assertEqual(counts["joined"], 1)
+
     def test_finds_the_history_inside_nested_zips(self):
         inner = io.BytesIO()
         with zipfile.ZipFile(inner, "w") as z:
