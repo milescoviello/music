@@ -15,6 +15,10 @@ played them, how many plays that comes to, and its top listeners with their coun
 The artist's id: Navidrome's, when its tags carried one, or else one of the artist's songs'
 recording id looked up in ListenBrainz's metadata. Ids are kept a month and the numbers a
 week, in `standing.json`.
+
+All time by default, as Stats asks; Wrapped asks for one year (`RANGES`): this one, or the one
+before, which is as far back as ListenBrainz keeps a year's numbers. The top listeners' names
+are kept with their counts for `twin`, and never handed on.
 """
 from __future__ import annotations
 
@@ -34,6 +38,8 @@ API = "https://api.listenbrainz.org/1"
 STATS_AGE = 7 * 86400
 ID_AGE = 30 * 86400
 MOST = 8
+#: ListenBrainz's names for the spans it counts: everything, this calendar year, and the last.
+RANGES = ("all_time", "this_year", "year")
 
 
 def fetch_json(url: str):
@@ -82,8 +88,11 @@ class Standing:
         except (OSError, ValueError):
             self.cache = {}
 
-    def answer(self, artists) -> list[dict]:
-        """`[{"name", "plays"}]` (your top artists, most played first) -> each one's standing."""
+    def answer(self, artists, span: str = "all_time") -> list[dict]:
+        """`[{"name", "plays"}]` (your top artists, most played first) -> each one's standing,
+        among their listeners over `span` (one of `RANGES`)."""
+        if span not in RANGES:
+            span = "all_time"
         out = []
         for artist in (artists or [])[:MOST]:
             if not isinstance(artist, dict):
@@ -91,25 +100,27 @@ class Standing:
             name, plays = str(artist.get("name") or ""), int(artist.get("plays") or 0)
             row = {"name": name, "plays": plays}
             mbid = self.mbid(name) if name else None
-            stats = self.stats(mbid) if mbid else None
+            stats = self.stats(mbid, span) if mbid else None
             if stats:
                 row.update(mbid=mbid, **place(plays, stats))
             out.append(row)
         self.save()
         return out
 
-    def stats(self, mbid: str) -> dict | None:
-        cached = self.cache.get("stats:" + mbid)
-        if cached and time.time() - cached["at"] < STATS_AGE:
+    def stats(self, mbid: str, span: str = "all_time") -> dict | None:
+        slot = "stats:" + mbid if span == "all_time" else f"stats:{span}:{mbid}"
+        cached = self.cache.get(slot)
+        if cached and time.time() - cached["at"] < STATS_AGE and (span == "all_time" or "names" in cached):
             return cached["stats"]
+        query = "" if span == "all_time" else f"?range={span}"
         try:
-            payload = self.fetch(f"{API}/stats/artist/{urllib.parse.quote(mbid)}/listeners").get("payload") or {}
+            payload = self.fetch(f"{API}/stats/artist/{urllib.parse.quote(mbid)}/listeners{query}").get("payload") or {}
         except Exception:                                   # noqa: BLE001 - no answer is no standing, not an error
             return cached["stats"] if cached else None
         stats = {"total_user_count": payload.get("total_user_count"), "total_listen_count": payload.get("total_listen_count"),
-                 "listeners": [{"listen_count": row.get("listen_count")} for row in payload.get("listeners") or []
-                               if isinstance(row, dict)]}
-        self.cache["stats:" + mbid] = {"at": time.time(), "stats": stats}
+                 "listeners": [{"listen_count": row.get("listen_count"), "user_name": row.get("user_name")}
+                               for row in payload.get("listeners") or [] if isinstance(row, dict)]}
+        self.cache[slot] = {"at": time.time(), "stats": stats, "names": True}
         return stats
 
     def mbid(self, name: str) -> str | None:

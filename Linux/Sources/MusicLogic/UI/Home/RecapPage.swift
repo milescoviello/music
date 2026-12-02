@@ -5,7 +5,9 @@ import Foundation
 /// or any earlier one in the log from Earlier Years there. In the order the 2026 Wrapped tells
 /// it, with what it added (his ask, 12-02), worked out in Core as on the phone: the first song,
 /// the top three and when each was found, receipts behind the top lists, the artists as cards,
-/// Sound Status, Listening Age, Listening Place, the year as a book and the Time Machine.
+/// Sound Status, Listening Age, Listening Place, the year as a book and the Time Machine. Then,
+/// from ListenBrainz through the service, as they come: each card artist's standing among their
+/// listeners, the Audio Twin and the Wrapped Party, and the top artist's video.
 @MainActor
 enum RecapPage {
     static func make(_ env: Env, year wanted: Int) -> NavigationPage {
@@ -97,11 +99,18 @@ enum RecapPage {
         receipt(body, app, "Top Songs", recap.topSongs, art: true) { "\($0.plays.formatted()) plays" }
         receipt(body, app, "Top Albums", recap.topAlbums, art: true) { "\($0.plays.formatted()) plays" }
 
+        var fanLabels: [String: Label] = [:]
         if !recap.artistCards.isEmpty {
             let cards = FlowBox(spacing: 12).columns(min: 1, max: 5)
-            for card in recap.artistCards { cards.append(tradingCard(app, card, year: recap.year)) }
+            for card in recap.artistCards {
+                let (widget, fan) = tradingCard(app, card, year: recap.year)
+                cards.append(widget)
+                fanLabels[card.name.lowercased()] = fan
+            }
             body.append(RediscoverPage.section("Your Top Artists", footer: "Your top five, each as a card.", cards))
         }
+        let videoSlot = Box.vertical(spacing: 0)
+        body.append(videoSlot)
         receipt(body, app, "Top Artists", recap.topArtists, art: false) { "\($0.minutes.formatted()) minutes" }
 
         if let status = recap.soundStatus {
@@ -134,6 +143,8 @@ enum RecapPage {
                 ActionRow(book.title, subtitle: book.subtitle).subtitleLines(2)
             })
         }
+        let twinSlot = Box.vertical(spacing: 0)
+        body.append(twinSlot)
 
         if recap.months.count > 1 {
             let months = PreferencesGroup("Month by Month")
@@ -161,6 +172,11 @@ enum RecapPage {
             }
             body.append(group)
         }
+
+        let partySlot = Box.vertical(spacing: 24)
+        body.append(partySlot)
+
+        loadCompany(env, recap, fans: fanLabels, video: videoSlot, twin: twinSlot, party: partySlot)
 
         body.append(PreferencesGroup {
             ButtonRow("Play Your Top Songs", icon: "media-playback-start-symbolic", suggested: true) {
@@ -205,7 +221,102 @@ enum RecapPage {
         body.append(group)
     }
 
-    private static func tradingCard(_ app: AppState, _ card: Recap.ArtistCard, year: Int) -> Widget {
+    /// The standings, the listeners like you and the artist's video, each into its place as it
+    /// comes; a service that cannot answer leaves the places empty.
+    private static func loadCompany(_ env: Env, _ recap: Recap, fans: [String: Label], video: Box, twin: Box, party: Box) {
+        let app = env.app
+        let alive = video.liveness
+        Task { @MainActor in
+            let client = SonicClient(configuration: app.sonic.configuration)
+            let range = Recap.listenBrainzRange(for: recap.year)
+            if let top = recap.artistCards.first, let song = top.topSong, app.video.isAvailable,
+               let found = try? await app.video.client.match(artist: top.name, title: song, duration: nil).video {
+                guard alive.isAlive else { return }
+                let row = ActionRow(song, subtitle: "The one of theirs you played most, its video")
+                row.suffix(Button("Watch", icon: "media-playback-start-symbolic", "pill") { app.video.watch(found) }.valign(GTK_ALIGN_CENTER))
+                video.append(PreferencesGroup("A Video from \(top.name)") { row })
+            }
+            let cards = recap.artistCards.map { (name: $0.name, plays: $0.plays) }
+            if let range, !cards.isEmpty, let ranked = try? await client.standing(cards, range: range) {
+                guard alive.isAlive else { return }
+                for standing in ranked {
+                    guard let label = fans[standing.name.lowercased()],
+                          let fan = Recap.FanStanding(topPercent: standing.topPercent, rank: standing.rank,
+                                                      exact: standing.exact, listeners: standing.listeners) else { continue }
+                    label.text = "\(fan.headline). \(fan.detail)."
+                    label.visible(true)
+                }
+            }
+            guard range != nil, !recap.artistPlays.isEmpty,
+                  let company = try? await client.company(year: recap.year, artists: recap.artistPlays) else { return }
+            guard alive.isAlive else { return }
+            if let found = company.twin { twin.append(audioTwin(env, found)) }
+            if let made = Recap.Party.make(recap, company: company) {
+                for widget in wrappedParty(made) { party.append(widget) }
+            }
+        }
+    }
+
+    /// Spotify's Audio Twin: the listener whose year was most like yours, on ListenBrainz, and a
+    /// song of theirs you have never played.
+    private static func audioTwin(_ env: Env, _ twin: Recap.Listener) -> Widget {
+        var facts: [String] = ["The listener on ListenBrainz whose year sounded most like yours."]
+        if !twin.shared.isEmpty { facts.append("You both played \(Recap.list(twin.shared.prefix(3).map(\.name))).") }
+        if let day = twin.weekday { facts.append("Listens most on \(day)s.") }
+        if let all = twin.allTime { facts.append("\(all.formatted()) listens logged in all.") }
+        let group = PreferencesGroup("Your Audio Twin")
+        group.add(ActionRow(twin.alias, subtitle: facts.joined(separator: " ")).subtitleLines(4))
+        if let gift = twin.gift {
+            let row = ActionRow("A gift from your twin: \(gift.title)", subtitle: gift.inLibrary
+                ? "\(gift.artist) · in your library, never played" : "\(gift.artist) · not in your library")
+            if let id = gift.songID {
+                row.suffix(Button(icon: "media-playback-start-symbolic", "flat", "circular") {
+                    Task { @MainActor in
+                        guard let song = try? await env.app.client.song(id: id) else {
+                            env.toast("Couldn't reach the server for that song")
+                            return
+                        }
+                        env.play([song], source: "From your Audio Twin")
+                    }
+                }.tooltip("Play \(gift.title)").valign(GTK_ALIGN_CENTER))
+            }
+            group.add(row)
+        }
+        return group
+    }
+
+    /// Spotify's Wrapped Party, with the listeners most like you on ListenBrainz for guests:
+    /// the year side by side, the awards and the quiz.
+    private static func wrappedParty(_ party: Recap.Party) -> [Widget] {
+        let guests = PreferencesGroup("Your Wrapped Party", description: "You and the listeners most like you on ListenBrainz.")
+        for guest in party.guests {
+            guests.add(ActionRow(guest.name, subtitle: "\(guest.artists.formatted()) artists · most of all \(guest.topArtist)")
+                .suffix(Label("\(guest.listens.formatted()) plays", guest.isYou ? "accent" : "dim")))
+        }
+        let awards = PreferencesGroup("Party Awards")
+        for award in party.awards {
+            awards.add(ActionRow(award.title, subtitle: award.why).suffix(Label(award.winner, "accent")))
+        }
+        var widgets: [Widget] = [guests, awards]
+        if let quiz = party.quiz {
+            let group = PreferencesGroup("Party Quiz", description: quiz.question)
+            let answer = ActionRow("", subtitle: quiz.reveal).subtitleLines(2)
+            let options = Box.horizontal(spacing: 6)
+            let choices = ActionRow("Who was it?").suffix(options)
+            for (index, option) in quiz.options.enumerated() {
+                options.append(Button(option, "pill") {
+                    answer.title = index == quiz.answer ? "Right!" : "Not quite"
+                    group.remove(choices)
+                    group.add(answer)
+                })
+            }
+            group.add(choices)
+            widgets.append(group)
+        }
+        return widgets
+    }
+
+    private static func tradingCard(_ app: AppState, _ card: Recap.ArtistCard, year: Int) -> (Widget, Label) {
         let artwork = ArtworkView(app, size: .full, side: 150, shape: .card)
         artwork.show(card.coverArt, fallback: card.name)
         // Held to a card's width, the words wrapping inside it: a wrapping label asks for its
@@ -227,10 +338,13 @@ enum RecapPage {
             }
             line(card.standout, ["caption", "accent"])
         }
+        // Filled in when the service says where you stand among their listeners.
+        let fan = line("", ["caption"]).visible(false)
+        box.append(fan)
         box.css("trading-card")
         box.size(width: 182)
         box.keep(artwork)
-        return box
+        return (box, fan)
     }
 
     /// Spotify's Listening Age, with last year's to guess against first when there is one.

@@ -380,6 +380,152 @@ extension Recap {
         }
     }
 
+    // MARK: - With other listeners
+
+    /// A listener on ListenBrainz whose year was close to yours, as the service finds them
+    /// (`server/sonic/sonic/twin.py`): never by name, only by the artist they play most.
+    struct Listener: Decodable, Sendable, Equatable, Identifiable {
+        struct Shared: Decodable, Sendable, Equatable {
+            var name: String
+            var listens: Int
+        }
+
+        /// A song from their year's top songs you have never played: Spotify's gift from the twin.
+        struct Gift: Decodable, Sendable, Equatable {
+            var title: String
+            var artist: String
+            var songID: String?
+            var coverArt: String?
+            var inLibrary: Bool
+        }
+
+        var alias: String
+        /// 0–1, how alike your two years' artists were.
+        var similarity: Double
+        var listens: Int
+        var artists: Int
+        var topArtist: String
+        var topShare: Double
+        /// Your artists they played too, under your spelling, the most shared first.
+        var shared: [Shared]
+        var gift: Gift?
+        var weekday: String?
+        var allTime: Int?
+
+        var id: String { alias }
+    }
+
+    /// The Audio Twin and the listeners for the Wrapped Party, for one year.
+    struct Company: Decodable, Sendable, Equatable {
+        var range: String?
+        var twin: Listener?
+        var party: [Listener]
+    }
+
+    /// Spotify's Wrapped Party, with the closest listeners on ListenBrainz for friends (no one
+    /// else listens on this server): the year side by side, an award each, and a quiz.
+    struct Party: Sendable, Equatable {
+        struct Guest: Sendable, Equatable, Identifiable {
+            var name: String
+            var listens: Int
+            var artists: Int
+            var topArtist: String
+            var topShare: Double
+            var isYou = false
+            var id: String { name }
+        }
+
+        struct Award: Sendable, Equatable, Identifiable {
+            var title: String
+            var winner: String
+            var why: String
+            var id: String { title }
+        }
+
+        struct Quiz: Sendable, Equatable {
+            var question: String
+            var options: [String]
+            var answer: Int
+            var reveal: String
+        }
+
+        var guests: [Guest]
+        var awards: [Award]
+        var quiz: Quiz?
+
+        static func make(_ recap: Recap, company: Company) -> Party? {
+            guard !company.party.isEmpty, let top = recap.topArtists.first, recap.plays > 0 else { return nil }
+            let you = Guest(name: "You", listens: recap.plays, artists: recap.artistCount, topArtist: top.name,
+                            topShare: Double(top.plays) / Double(recap.plays), isYou: true)
+            let guests = [you] + company.party.map {
+                Guest(name: $0.alias, listens: $0.listens, artists: $0.artists, topArtist: $0.topArtist, topShare: $0.topShare)
+            }
+            func best(_ value: (Guest) -> Double) -> Guest {
+                guests.max { value($0) != value($1) ? value($0) < value($1) : $0.name > $1.name } ?? you
+            }
+            let listener = best { Double($0.listens) }
+            let widest = best { Double($0.artists) }
+            let devoted = best { $0.topShare }
+            var awards = [
+                Award(title: "Biggest Listener", winner: listener.name, why: "\(listener.listens.formatted()) plays this year"),
+                Award(title: "Widest Taste", winner: widest.name, why: "\(widest.artists.formatted()) different artists"),
+                Award(title: "Most Devoted", winner: devoted.name,
+                      why: "\(Int((devoted.topShare * 100).rounded()))% of \(devoted.isYou ? "your" : "their") year on \(devoted.topArtist)"),
+            ]
+            if let twin = company.twin, let first = twin.shared.first {
+                awards.append(Award(title: "Closest to You", winner: twin.alias,
+                                    why: "\(twin.shared.count) of your artists in common, \(first.name) most of all"))
+            }
+            return Party(guests: guests, awards: awards, quiz: quiz(recap, company: company))
+        }
+
+        /// "Who played X the most this year?", for one of your top artists two or more of the
+        /// party played too.
+        private static func quiz(_ recap: Recap, company: Company) -> Quiz? {
+            let candidates = recap.topArtists.enumerated().compactMap { place, artist -> (Int, Recap.Entry, [(String, Int)])? in
+                let fans = company.party.compactMap { guest in
+                    guest.shared.first { $0.name.lowercased() == artist.name.lowercased() }.map { (guest.alias, $0.listens) }
+                }
+                return fans.count >= 2 ? (place, artist, fans) : nil
+            }
+            guard let (_, artist, fans) = candidates.max(by: { a, b in a.2.count != b.2.count ? a.2.count < b.2.count : a.0 > b.0 }) else {
+                return nil
+            }
+            let field = [("You", artist.plays)] + fans.prefix(3)
+            guard let winner = field.indices.max(by: { field[$0].1 < field[$1].1 }) else { return nil }
+            let reveal = winner == 0
+                ? "You did, with \(artist.plays.formatted()) plays."
+                : "\(field[winner].0), with \(field[winner].1.formatted()) plays. You: \(artist.plays.formatted())."
+            return Quiz(question: "Who played \(artist.name) the most this year?", options: field.map(\.0), answer: winner, reveal: reveal)
+        }
+    }
+
+    /// ListenBrainz's name for a Wrapped year's span, or nil for a year it no longer counts.
+    static func listenBrainzRange(for year: Int, now: Date = .now, calendar: Calendar = .current) -> String? {
+        let thisYear = calendar.component(.year, from: now)
+        return year == thisYear ? "this_year" : year == thisYear - 1 ? "year" : nil
+    }
+
+    /// Where you stand among an artist's ListenBrainz listeners, as a trading card says it:
+    /// Spotify's Top Fan percentage, and its Global Fan number when the rank is known.
+    struct FanStanding: Sendable, Equatable {
+        var headline: String
+        var detail: String
+
+        init?(topPercent: Double?, rank: Int?, exact: Bool?, listeners: Int?) {
+            guard let topPercent, topPercent > 0 else { return nil }
+            let share = topPercent < 1 ? String(format: "%.2f", topPercent)
+                : topPercent < 10 ? String(format: "%.1f", topPercent) : String(Int(topPercent.rounded()))
+            if exact == true, let rank {
+                headline = rank == 1 ? "Their number one listener" : "Top \(share)% of listeners"
+                detail = listeners.map { "Global fan #\(rank) of \($0.formatted()) on ListenBrainz" } ?? "Global fan #\(rank) on ListenBrainz"
+            } else {
+                headline = "Top \(share)% of listeners"
+                detail = listeners.map { "Estimated, among \($0.formatted()) listeners on ListenBrainz" } ?? "Estimated, on ListenBrainz"
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     /// The most days in a row among `days`.

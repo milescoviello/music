@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import SwiftUI
 
 // The pieces of Wrapped's 2026 pages (his ask, 12-02): the album crate, the artist trading
@@ -92,10 +93,10 @@ struct RecapAlbumCrate: View {
     private var order: [Recap.Entry] { albums.reversed() }
 
     var body: some View {
-        let order = order
+        let crate = order
         VStack(spacing: 26) {
             ZStack {
-                ForEach(Array(order.enumerated()), id: \.element.id) { index, album in
+                ForEach(Array(crate.enumerated()), id: \.element.id) { index, album in
                     let depth = index - flipped
                     ArtworkImage(id: album.coverArt, size: .full, cornerRadius: 8, fallbackText: album.name)
                         .frame(width: 230, height: 230)
@@ -110,8 +111,8 @@ struct RecapAlbumCrate: View {
             }
             .frame(height: 330, alignment: .bottom)
 
-            if order.indices.contains(flipped) {
-                let album = order[flipped]
+            if crate.indices.contains(flipped) {
+                let album = crate[flipped]
                 let rank = (albums.firstIndex(of: album) ?? 0) + 1
                 VStack(spacing: 6) {
                     Text("#\(rank)")
@@ -129,7 +130,7 @@ struct RecapAlbumCrate: View {
             }
         }
         .task {
-            for step in order.indices.dropFirst() {
+            for step in crate.indices.dropFirst() {
                 try? await Task.sleep(for: .seconds(Self.flipEvery))
                 guard !Task.isCancelled else { return }
                 withAnimation(.spring(duration: 0.6)) { flipped = step }
@@ -202,6 +203,8 @@ enum RecapFoil {
 struct RecapTradingCard: View {
     let card: Recap.ArtistCard
     let year: Int
+    /// Where you stand among their listeners on ListenBrainz, when the service could say.
+    var fan: Recap.FanStanding?
     var showsArt = true
 
     var body: some View {
@@ -246,6 +249,14 @@ struct RecapTradingCard: View {
                 }
                 if let first = card.firstPlayed {
                     line("First heard", first.formatted(.dateTime.month(.wide).year()))
+                }
+            }
+            if let fan {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(fan.headline.uppercased())
+                        .font(.caption.weight(.black))
+                        .foregroundStyle(RecapFoil.gradient)
+                    Text(fan.detail).font(.caption2.weight(.semibold)).opacity(0.8)
                 }
             }
             Text(card.standout)
@@ -459,5 +470,45 @@ struct RecapReceipt: View {
         }
         .frame(height: 34, alignment: .bottom)
         .padding(.leading, 26)
+    }
+}
+
+/// The top artist's video, played on its page: what stands in for Spotify's artist messages.
+/// What was playing pauses for it and carries on after.
+struct RecapArtistVideo: View {
+    let video: VideoClient.Video
+
+    @Environment(AppState.self) private var appState
+    @State private var player: AVPlayer?
+    @State private var resumes = false
+
+    var body: some View {
+        Group {
+            if let player {
+                VideoPlayer(player: player)
+            } else {
+                Color.black.overlay(ProgressView().tint(.white))
+            }
+        }
+        .aspectRatio(16 / 9, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onAppear {
+            guard player == nil, let url = appState.video.client.masterURL(videoID: video.id) else { return }
+            if appState.player.isPlaying {
+                appState.player.pause()
+                resumes = true
+            }
+            let made = AVPlayer(url: url)
+            player = made
+            made.play()
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+            if resumes {
+                resumes = false
+                appState.player.play()
+            }
+        }
     }
 }
