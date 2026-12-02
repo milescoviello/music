@@ -150,6 +150,9 @@ enum Style {
     .dim { opacity: 0.55; }
     .dimmer { opacity: 0.4; }
     .numeric { font-feature-settings: "tnum"; }
+    /* A number typed in by hand: the equaliser's gains and preamp, compact enough for ten
+       columns in a narrow window. */
+    entry.number-box { min-height: 26px; min-width: 0; padding: 0 4px; font-size: smaller; }
 
     /* Artwork: rounded, clipped, with a quiet placeholder and initials. */
     .artwork { border-radius: 8px; }

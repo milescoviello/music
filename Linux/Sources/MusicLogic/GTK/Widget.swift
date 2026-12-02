@@ -835,6 +835,9 @@ final class Scale: Widget {
 }
 
 final class Entry: Widget {
+    /// What `text` was last set to, as against typed.
+    private var setText = ""
+
     init(placeholder: String? = nil, text: String = "") {
         super.init(gtk_entry_new()!)
         gtk_entry_set_placeholder_text(widget.cast(), placeholder)
@@ -843,8 +846,15 @@ final class Entry: Widget {
 
     var text: String {
         get { String(cString: gtk_editable_get_text(widget.cast())) }
-        set { gtk_editable_set_text(widget.cast(), newValue) }
+        set {
+            setText = newValue
+            gtk_editable_set_text(widget.cast(), newValue)
+        }
     }
+
+    /// Typed in since `text` was last set: a box left showing an old value (the value
+    /// changed elsewhere while it held the focus) is not an edit.
+    var isEdited: Bool { text != setText }
 
     @discardableResult
     func onChange(_ action: @escaping @MainActor (String) -> Void) -> Self {
@@ -865,6 +875,32 @@ final class Entry: Widget {
         gtk_entry_set_visibility(widget.cast(), 0)
         gtk_entry_set_input_purpose(widget.cast(), GTK_INPUT_PURPOSE_PASSWORD)
         return self
+    }
+
+    /// A small box for one number: centred, `characters` wide, figures that line up.
+    @discardableResult
+    func numberBox(characters: Int32 = 4) -> Self {
+        gtk_editable_set_width_chars(widget.cast(), characters)
+        gtk_editable_set_max_width_chars(widget.cast(), characters)
+        gtk_editable_set_alignment(widget.cast(), 0.5)
+        return css("number-box", "numeric")
+    }
+
+    /// Typing done: Enter, or the focus moving elsewhere (a click on a fader, Tab).
+    @discardableResult
+    func onCommit(_ action: @escaping @MainActor (String) -> Void) -> Self {
+        let commit: @MainActor () -> Void = { [widget] in action(String(cString: gtk_editable_get_text(widget.cast()))) }
+        Signal.connect(widget, "activate", commit)
+        let focus = gtk_event_controller_focus_new()!
+        Signal.connect(focus, "leave", commit)
+        gtk_widget_add_controller(widget, focus)
+        return self
+    }
+
+    /// Being typed in. The text inside a GtkEntry is a child, so the entry itself never
+    /// holds the focus: it is on the path to it.
+    var isEditing: Bool {
+        gtk_widget_get_focus_child(widget) != nil
     }
 }
 

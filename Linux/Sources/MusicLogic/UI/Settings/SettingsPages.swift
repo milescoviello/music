@@ -266,13 +266,34 @@ enum SettingsPages {
         return preferencesPage("Playback", page)
     }
 
+    /// A gain as its box shows it, to the tenth the curve holds: "0", "+3", "-2.5", "+7.8".
+    static func gainText(_ gain: Float) -> String {
+        let tenths = (gain * 10).rounded() / 10
+        if abs(tenths) < 0.05 { return "0" }
+        let sign = tenths > 0 ? "+" : ""
+        return sign + (tenths == tenths.rounded() ? String(Int(tenths)) : String(format: "%.1f", tenths))
+    }
+
+    /// A gain typed by hand ("7.8", "+7.8", "-3,9", "5 dB", a typographic minus), to a
+    /// tenth and kept in `range`. Nil when it isn't a number.
+    static func typedGain(_ text: String, in range: ClosedRange<Float>) -> Float? {
+        var cleaned = text.lowercased()
+            .replacingOccurrences(of: "db", with: "")
+            .replacingOccurrences(of: ",", with: ".")
+            .replacingOccurrences(of: "\u{2212}", with: "-")
+            .trimmingCharacters(in: .whitespaces)
+        if cleaned.hasPrefix("+") { cleaned.removeFirst() }
+        guard let value = Float(cleaned), value.isFinite else { return nil }
+        return min(max((value * 10).rounded() / 10, range.lowerBound), range.upperBound)
+    }
+
     /// Ten faders, a preamp, presets: the phone's graphic equalizer, dragged with a mouse.
     static func equalizer(_ env: Env) -> NavigationPage {
         let audio = env.app.audio
         let toggle = SwitchRow("Equalizer", isOn: audio.equalizer) { audio.equalizer = $0 }
         let faders = Box.horizontal(spacing: 0).homogeneous()
         var scales: [Scale] = []
-        var values: [Label] = []
+        var values: [Entry] = []
         for index in 0..<Equalizer.bandCount {
             let scale = Scale(min: Double(Equalizer.gainRange.lowerBound), max: Double(Equalizer.gainRange.upperBound), step: 0.5,
                               value: Double(audio.bands[index]), orientation: GTK_ORIENTATION_VERTICAL)
@@ -287,7 +308,15 @@ enum SettingsPages {
                 if count == 2 { audio.setGain(0, forBand: index) }
             })
             gtk_widget_add_controller(scale.widget, click.cast())
-            let value = Label("0", "caption", "numeric").xalign(0.5)
+            // The exact gain, to a tenth (an AutoEQ curve's 7.8 stays 7.8), and a box to type
+            // one: the fader below moves in half decibels.
+            let value = Entry(text: SettingsPages.gainText(audio.bands[index])).numberBox().halign(GTK_ALIGN_CENTER)
+            value.onCommit { [weak value] text in
+                if value?.isEdited == true, let gain = SettingsPages.typedGain(text, in: Equalizer.gainRange) {
+                    audio.setGain(gain, forBand: index)
+                }
+                value?.text = SettingsPages.gainText(audio.bands[index])
+            }
             faders.append(Box.vertical(spacing: 6) {
                 value
                 scale
@@ -298,7 +327,14 @@ enum SettingsPages {
         }
         let preamp = Scale(min: -12, max: 6, step: 0.5, value: Double(audio.equalizerPreamp))
         preamp.hexpand().onUserChange { audio.equalizerPreamp = Float($0) }
-        let preampValue = Label("", "dim", "numeric")
+        let preampRange: ClosedRange<Float> = -12...6
+        let preampValue = Entry(text: SettingsPages.gainText(audio.equalizerPreamp)).numberBox()
+        preampValue.onCommit { [weak preampValue] text in
+            if preampValue?.isEdited == true, let gain = SettingsPages.typedGain(text, in: preampRange) {
+                audio.equalizerPreamp = gain
+            }
+            preampValue?.text = SettingsPages.gainText(audio.equalizerPreamp)
+        }
         let presets = MenuButton(icon: "view-list-symbolic", label: audio.presetName, "pill") {
             var sections: [[Menu.Item]] = [[.choice("Preset", options: audio.allPresets.map { ($0.name, $0.name) }, selected: audio.presetName) { name in
                 if let preset = audio.allPresets.first(where: { $0.name == name }) { audio.apply(preset) }
@@ -338,6 +374,7 @@ enum SettingsPages {
                 Label("Preamp")
                 preamp
                 preampValue
+                Label("dB", "dim")
             }
             Box.horizontal(spacing: 8) {
                 presets
@@ -345,7 +382,7 @@ enum SettingsPages {
                 save
                 flat
             }
-            Label("Double-click a band to flatten it. A curve that boosts everywhere is better as a lower preamp.", "caption", "dim").wrap()
+            Label("Double-click a band to flatten it, or type an exact gain in the box above it (to a tenth of a decibel). A curve that boosts everywhere is better as a lower preamp.", "caption", "dim").wrap()
         }
         let body = Box.vertical(spacing: 24) {
             PreferencesGroup { toggle }
@@ -363,13 +400,11 @@ enum SettingsPages {
             for index in 0..<Equalizer.bandCount {
                 let gain = audio.bands[index]
                 if abs(scales[index].value - Double(gain)) > 0.01 { scales[index].value = Double(gain) }
-                let rounded = (gain * 2).rounded() / 2
-                values[index].text = abs(rounded) < 0.01 ? "0" : (rounded > 0 ? "+" : "") + (rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%.1f", rounded))
-                values[index].setCSS("accent", abs(rounded) >= 0.01)
+                if !values[index].isEditing { values[index].text = SettingsPages.gainText(gain) }
+                values[index].setCSS("accent", abs(gain) >= 0.05)
             }
             if abs(preamp.value - Double(audio.equalizerPreamp)) > 0.01 { preamp.value = Double(audio.equalizerPreamp) }
-            let gain = audio.equalizerPreamp
-            preampValue.text = (gain > 0 ? "+" : "") + String(format: "%.1f dB", gain)
+            if !preampValue.isEditing { preampValue.text = SettingsPages.gainText(audio.equalizerPreamp) }
             if let content = gtk_button_get_child(presets.widget.cast()) {
                 adw_button_content_set_label(OpaquePointer(content), audio.presetName)
             }
