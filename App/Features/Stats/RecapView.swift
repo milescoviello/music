@@ -17,9 +17,27 @@ struct RecapView: View {
     @State private var progress: CGFloat = 0
     @State private var shownMinutes = 0
     @State private var isStarting = false
+    /// The receipt open over the story, which waits while it is.
+    @State private var receipt: RecapReceipt.Kind?
+    /// The guess on the Listening Age page: older, younger or the same as last year.
+    @State private var ageGuess: Recap.ListeningAge.Change?
+    @State private var sample = RecapSample()
+    @State private var summaryCard = 0
 
     private enum Page: Hashable {
-        case intro, minutes, genre, topArtist, artists, topSong, songs, albums, habits, months, summary, finale
+        case intro, introTrack, minutes, genre
+        /// The top three songs, the third first: Spotify's Top Song Journey.
+        case journey(Int)
+        case songs, albums
+        /// The artist cards' pack, then each card, the fifth first.
+        case pack, card(Int)
+        case status, habits, age, place, book, months, timeMachine, summary, finale
+    }
+
+    /// What the page timer waits on: a new page, or the story held and let go.
+    private struct Timing: Hashable {
+        var page: Int
+        var isHeld: Bool
     }
 
     var body: some View {
@@ -39,9 +57,24 @@ struct RecapView: View {
         .statusBarHidden()
         // Again whenever the log grows: opened while a first sync is still bringing the plays in,
         // it said "Nothing Yet" and stayed that way.
-        .task(id: history.plays.count) {
+        .task(id: [history.plays.count, appState.libraryIndex.albums.count]) {
             await history.loaded()
-            recap = history.recap(year: year)
+            recap = await history.recap(year: year, skips: appState.skips.skips.map(\.at), albums: appState.libraryIndex.albums)
+        }
+        .onChange(of: page) { sample.stop(appState) }
+        .onDisappear { sample.stop(appState) }
+        .sheet(item: $receipt) { kind in
+            if let recap {
+                RecapReceipt(kind: kind, year: recap.year, entries: receiptEntries(kind, recap))
+            }
+        }
+    }
+
+    private func receiptEntries(_ kind: RecapReceipt.Kind, _ recap: Recap) -> [Recap.Entry] {
+        switch kind {
+        case .songs: return recap.topSongs
+        case .artists: return recap.topArtists
+        case .albums: return recap.topAlbums
         }
     }
 
@@ -56,27 +89,57 @@ struct RecapView: View {
 
     // MARK: - The story
 
+    /// In the order the 2026 Wrapped tells it.
     private func pages(_ recap: Recap) -> [Page] {
-        var pages: [Page] = [.intro, .minutes]
+        var pages: [Page] = [.intro]
+        if recap.introTrack != nil { pages.append(.introTrack) }
+        pages.append(.minutes)
         if !recap.topGenres.isEmpty { pages.append(.genre) }
-        if !recap.topArtists.isEmpty { pages.append(.topArtist) }
-        if recap.topArtists.count > 1 { pages.append(.artists) }
-        if !recap.topSongs.isEmpty { pages.append(.topSong) }
+        pages += (0..<min(3, recap.topSongs.count)).reversed().map(Page.journey)
         if recap.topSongs.count > 1 { pages.append(.songs) }
         if !recap.topAlbums.isEmpty { pages.append(.albums) }
+        if !recap.artistCards.isEmpty {
+            pages.append(.pack)
+            pages += recap.artistCards.indices.reversed().map(Page.card)
+        }
+        if recap.soundStatus != nil { pages.append(.status) }
         pages.append(.habits)
+        if recap.listeningAge != nil { pages.append(.age) }
+        if recap.place != nil { pages.append(.place) }
+        if recap.book != nil { pages.append(.book) }
         if recap.months.count > 1 { pages.append(.months) }
+        if recap.timeMachine != nil { pages.append(.timeMachine) }
         pages.append(contentsOf: [.summary, .finale])
         return pages
     }
 
     /// How long a page stays before it moves on; nil for the ones that wait for a tap.
-    private func duration(_ page: Page) -> Double? {
+    private func duration(_ page: Page, _ recap: Recap) -> Double? {
         switch page {
-        case .intro: return 4
-        case .artists, .songs, .albums, .months: return 8
+        case .intro, .pack: return 4
+        case .songs, .months: return 8
+        case .albums: return RecapAlbumCrate.flipEvery * Double(max(min(recap.topAlbums.count, 5) - 1, 0)) + 4
+        case .genre: return 9
+        case .card: return 7
+        case .timeMachine: return 10
+        case .age: return isGuessing(recap) ? nil : 8
         case .summary, .finale: return nil
         default: return 6.5
+        }
+    }
+
+    /// Whether the Listening Age page is waiting for a guess at last year's.
+    private func isGuessing(_ recap: Recap) -> Bool {
+        recap.listeningAge?.lastYearAge != nil && ageGuess == nil
+    }
+
+    /// The receipt behind a page, when it has one.
+    private func receiptKind(_ page: Page, _ recap: Recap) -> RecapReceipt.Kind? {
+        switch page {
+        case .songs where recap.topSongs.count >= 3: return .songs
+        case .albums where recap.topAlbums.count >= 3: return .albums
+        case .card where recap.topArtists.count >= 3: return .artists
+        default: return nil
         }
     }
 
@@ -97,6 +160,13 @@ struct RecapView: View {
                     .padding(.horizontal, 28)
                     .padding(.top, 70)
                     .padding(.bottom, 40)
+
+                if let kind = receiptKind(current, recap) {
+                    receiptButton(kind)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(.trailing, 20)
+                        .padding(.bottom, 12)
+                }
 
                 VStack(spacing: 14) {
                     bars(count: all.count)
@@ -130,14 +200,26 @@ struct RecapView: View {
                 else if drag.translation.width > 60 { go(-1, of: all.count) }
             })
         }
-        .task(id: page) {
+        .task(id: Timing(page: page, isHeld: receipt != nil || (current == .age && isGuessing(recap)))) {
             progress = 0
-            guard let seconds = duration(current) else { return }
+            guard receipt == nil, let seconds = duration(current, recap) else { return }
             withAnimation(.linear(duration: seconds)) { progress = 1 }
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             go(1, of: all.count)
         }
+    }
+
+    private func receiptButton(_ kind: RecapReceipt.Kind) -> some View {
+        Button {
+            receipt = kind
+        } label: {
+            Label("Receipt", systemImage: "list.bullet.rectangle.portrait")
+                .font(.subheadline.weight(.bold))
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(.black.opacity(0.3), in: Capsule())
+        }
+        .accessibilityLabel("Your top \(kind.rawValue), with every month")
     }
 
     private func go(_ step: Int, of count: Int) {
@@ -173,18 +255,30 @@ struct RecapView: View {
     private func content(_ current: Page, _ recap: Recap) -> some View {
         switch current {
         case .intro: intro(recap)
+        case .introTrack: introTrack(recap)
         case .minutes: minutes(recap)
         case .genre: genre(recap)
-        case .topArtist: topArtist(recap)
-        case .artists: ranked("Your top artists", recap.topArtists.prefix(5), detail: { "\($0.minutes.formatted()) minutes" }, round: true)
-        case .topSong: topSong(recap)
+        case let .journey(index): journey(recap, index)
         case .songs: ranked("Your top songs", recap.topSongs.prefix(5), detail: { "\($0.plays.formatted()) plays" }, round: false)
-        case .albums: ranked("Your top albums", recap.topAlbums.prefix(5), detail: { "\($0.plays.formatted()) plays" }, round: false)
+        case .albums: albums(recap)
+        case .pack: pack(recap)
+        case let .card(index): artistCard(recap, index)
+        case .status: status(recap)
         case .habits: habits(recap)
+        case .age: age(recap)
+        case .place: place(recap)
+        case .book: book(recap)
         case .months: months(recap)
+        case .timeMachine: timeMachine(recap)
         case .summary: summary(recap)
         case .finale: finale(recap)
         }
+    }
+
+    private func header(_ text: String) -> some View {
+        Text(text)
+            .font(.title2.weight(.bold))
+            .multilineTextAlignment(.center)
     }
 
     private func intro(_ recap: Recap) -> some View {
@@ -203,6 +297,37 @@ struct RecapView: View {
             Text("Tap to start")
                 .font(.footnote.weight(.semibold))
                 .opacity(0.7)
+        }
+    }
+
+    /// The year's first song: Spotify's Intro Track.
+    private func introTrack(_ recap: Recap) -> some View {
+        VStack(spacing: 18) {
+            Spacer()
+            Text("Let's start at the very beginning")
+                .font(.title3.weight(.semibold))
+                .opacity(0.85)
+            header("Your first song of \(String(recap.year))")
+            if let first = recap.introTrack {
+                ArtworkImage(id: first.coverArt, size: .full, cornerRadius: 12, fallbackText: first.name)
+                    .frame(width: 250, height: 250)
+                    .shadow(radius: 24)
+                Text(first.name)
+                    .font(.system(size: 36, weight: .black, design: .rounded))
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.4)
+                    .lineLimit(2)
+                if let artist = first.detail {
+                    Text(artist).font(.title3.weight(.semibold)).opacity(0.85)
+                }
+                if let since = recap.since {
+                    Text(since.formatted(.dateTime.month(.wide).day().hour().minute()))
+                        .font(.headline)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(.white.opacity(0.18), in: Capsule())
+                }
+            }
+            Spacer()
         }
     }
 
@@ -236,79 +361,175 @@ struct RecapView: View {
         }
     }
 
+    /// The top five genres, each with a sample of its most played song a tap away.
     private func genre(_ recap: Recap) -> some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 18) {
             Spacer()
-            Text("Your top genre")
-                .font(.title2.weight(.bold))
+            header("Your top genres")
             if let top = recap.topGenres.first {
                 Text(top.name)
-                    .font(.system(size: 60, weight: .black, design: .rounded))
+                    .font(.system(size: 54, weight: .black, design: .rounded))
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.4)
                 Text("\(top.minutes.formatted()) minutes")
                     .font(.title3.weight(.semibold))
                     .opacity(0.85)
             }
-            VStack(spacing: 10) {
-                ForEach(Array(recap.topGenres.dropFirst().prefix(4).enumerated()), id: \.element.id) { place, entry in
-                    HStack {
-                        Text("\(place + 2)").font(.title3.weight(.heavy)).frame(width: 30)
-                        Text(entry.name).font(.title3.weight(.semibold)).lineLimit(1)
-                        Spacer()
-                    }
+            VStack(spacing: 8) {
+                ForEach(Array(recap.topGenres.prefix(5).enumerated()), id: \.element.id) { place, entry in
+                    genreRow(place + 1, entry, song: recap.genreSongs[entry.id])
                 }
             }
-            .padding(.top, 8)
+            .padding(.top, 6)
+            if recap.genreSongs.values.contains(where: { $0.songID != nil }) {
+                Text("Tap a genre to hear it")
+                    .font(.footnote.weight(.semibold))
+                    .opacity(0.7)
+            }
             Spacer()
         }
     }
 
-    private func topArtist(_ recap: Recap) -> some View {
+    private func genreRow(_ rank: Int, _ entry: Recap.Entry, song: Recap.Entry?) -> some View {
+        let isPlaying = song?.songID != nil && sample.playingID == song?.songID
+        return Button {
+            if let id = song?.songID { sample.toggle(id, appState: appState) }
+        } label: {
+            HStack(spacing: 12) {
+                Text("\(rank)").font(.title3.weight(.heavy)).frame(width: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.name).font(.headline.weight(.bold)).lineLimit(1)
+                    if let song {
+                        Text([song.name, song.detail].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption)
+                            .opacity(0.75)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if song?.songID != nil {
+                    Image(systemName: isPlaying ? "speaker.wave.2.fill" : "play.fill")
+                        .font(.headline)
+                        .symbolEffect(.variableColor.iterative, isActive: isPlaying)
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(.white.opacity(isPlaying ? 0.28 : 0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(song?.songID == nil)
+    }
+
+    /// One of the top three songs: how often, when it was found, and when it peaked.
+    private func journey(_ recap: Recap, _ index: Int) -> some View {
+        let song = recap.topSongs[index]
+        return VStack(spacing: 16) {
+            Spacer()
+            header(index == 0 ? "Your song of the year" : "Your number \(index + 1) song")
+            ArtworkImage(id: song.coverArt, size: .full, cornerRadius: 12, fallbackText: song.name)
+                .frame(width: index == 0 ? 270 : 230, height: index == 0 ? 270 : 230)
+                .shadow(radius: 24)
+            Text(song.name)
+                .font(.system(size: 36, weight: .black, design: .rounded))
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.4)
+                .lineLimit(2)
+            if let artist = song.detail {
+                Text(artist).font(.title3.weight(.semibold)).opacity(0.85)
+            }
+            Text("You played it \(song.plays.formatted()) times")
+                .font(.headline)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.white.opacity(0.18), in: Capsule())
+            VStack(spacing: 4) {
+                if let found = foundLine(song, recap) { Text(found) }
+                if let month = song.peakMonth { Text("Played most in \(Recap.monthName(month))") }
+            }
+            .font(.subheadline.weight(.semibold))
+            .opacity(0.85)
+            Spacer()
+        }
+    }
+
+    /// When a song was first played: "You found it in May 2024", or on a day this year.
+    private func foundLine(_ entry: Recap.Entry, _ recap: Recap) -> String? {
+        guard let first = entry.firstPlayed else { return nil }
+        if Calendar.current.component(.year, from: first) == recap.year {
+            // A log that starts this year cannot say it was found then.
+            guard recap.timeMachine != nil else { return nil }
+            return "You found it on \(first.formatted(.dateTime.month(.wide).day()))"
+        }
+        return "You found it in \(first.formatted(.dateTime.month(.wide).year()))"
+    }
+
+    private func albums(_ recap: Recap) -> some View {
         VStack(spacing: 18) {
             Spacer()
-            Text("Your top artist")
-                .font(.title2.weight(.bold))
-            if let top = recap.topArtists.first {
-                ArtworkImage(id: top.coverArt, size: .full, cornerRadius: 140, fallbackText: top.name)
-                    .frame(width: 260, height: 260)
-                    .shadow(radius: 24)
-                Text(top.name)
-                    .font(.system(size: 44, weight: .black, design: .rounded))
+            header("Your top albums")
+            RecapAlbumCrate(albums: Array(recap.topAlbums.prefix(5)))
+            Spacer()
+        }
+    }
+
+    private func pack(_ recap: Recap) -> some View {
+        VStack(spacing: 18) {
+            Spacer()
+            header("Your top artists, in a pack of cards")
+            RecapCardPack(year: recap.year, count: recap.artistCards.count)
+            Spacer()
+        }
+    }
+
+    private func artistCard(_ recap: Recap, _ index: Int) -> some View {
+        let card = recap.artistCards[index]
+        return VStack(spacing: 18) {
+            Spacer()
+            RecapTradingCard(card: card, year: recap.year)
+                .shadow(color: .black.opacity(0.5), radius: 20)
+            if let image = render(RecapTradingCard(card: card, year: recap.year, showsArt: false)) {
+                ShareLink(item: image, preview: SharePreview("\(card.name), my number \(card.rank)", image: image)) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                        .font(.headline)
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .background(.white, in: Capsule())
+                        .foregroundStyle(.black)
+                }
+            }
+            Spacer()
+        }
+    }
+
+    /// Spotify's Sound Status: the year's listening as a relationship.
+    private func status(_ recap: Recap) -> some View {
+        VStack(spacing: 22) {
+            Spacer()
+            header("Your Sound Status")
+            if let status = recap.soundStatus {
+                Image(systemName: Self.symbol(status.kind))
+                    .font(.system(size: 72, weight: .bold))
+                    .padding(28)
+                    .background(.white.opacity(0.15), in: Circle())
+                Text(status.title)
+                    .font(.system(size: 50, weight: .black, design: .rounded))
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.4)
-                    .lineLimit(2)
-                Text("\(top.minutes.formatted()) minutes, \(top.plays.formatted()) plays")
+                Text(status.line)
                     .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
                     .opacity(0.9)
             }
             Spacer()
         }
     }
 
-    private func topSong(_ recap: Recap) -> some View {
-        VStack(spacing: 18) {
-            Spacer()
-            Text("Your song of the year")
-                .font(.title2.weight(.bold))
-            if let top = recap.topSongs.first {
-                ArtworkImage(id: top.coverArt, size: .full, cornerRadius: 12, fallbackText: top.name)
-                    .frame(width: 270, height: 270)
-                    .shadow(radius: 24)
-                Text(top.name)
-                    .font(.system(size: 38, weight: .black, design: .rounded))
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.4)
-                    .lineLimit(2)
-                if let artist = top.detail {
-                    Text(artist).font(.title3.weight(.semibold)).opacity(0.85)
-                }
-                Text("You played it \(top.plays.formatted()) times")
-                    .font(.headline)
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                    .background(.white.opacity(0.18), in: Capsule())
-            }
-            Spacer()
+    private static func symbol(_ kind: Recap.SoundStatus.Kind) -> String {
+        switch kind {
+        case .married: return "infinity"
+        case .loveTriangle: return "triangle"
+        case .single: return "sparkles"
+        case .complicated: return "arrow.triangle.branch"
+        case .situationship: return "hourglass"
+        case .steady: return "heart.fill"
         }
     }
 
@@ -341,27 +562,153 @@ struct RecapView: View {
     }
 
     private func habits(_ recap: Recap) -> some View {
-        let who = personality(recap)
-        return VStack(spacing: 22) {
+        VStack(spacing: 24) {
             Spacer()
-            Text("Your listening personality")
-                .font(.title2.weight(.bold))
-            Text(who.title)
-                .font(.system(size: 46, weight: .black, design: .rounded))
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.4)
-            Text(who.line)
-                .font(.title3.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .opacity(0.9)
-            VStack(spacing: 16) {
+            Text("How you listened")
+                .font(.system(size: 40, weight: .black, design: .rounded))
+            VStack(spacing: 18) {
                 if let day = recap.biggestDay {
                     fact("\(day.minutes.formatted()) minutes", "on \(day.date.formatted(.dateTime.weekday(.wide).month(.wide).day())), your biggest day")
                 }
                 fact("\(recap.longestStreak) days", "in a row, your longest streak")
-                if let hour = recap.favouriteHour { fact(Recap.hourName(hour), "your favourite hour") }
+                if let hour = recap.favouriteHour { fact(Recap.hourName(hour), "your favourite hour, \(timeOfDay(hour))") }
+                if recap.skips > 0 { fact(recap.skips.formatted(), "songs skipped in their first seconds") }
             }
-            .padding(.top, 6)
+            Spacer()
+        }
+    }
+
+    private func timeOfDay(_ hour: Int) -> String {
+        switch hour {
+        case 5..<12: return "an early bird"
+        case 12..<18: return "a daytime listener"
+        case 18..<23: return "an evening listener"
+        default: return "a night owl"
+        }
+    }
+
+    /// Spotify's Listening Age, with last year's to guess against first when there is one.
+    private func age(_ recap: Recap) -> some View {
+        VStack(spacing: 20) {
+            Spacer()
+            header("Your Listening Age")
+            if let age = recap.listeningAge {
+                if let lastYear = age.lastYearAge, ageGuess == nil {
+                    Text("Last year you were")
+                        .font(.title3.weight(.semibold))
+                    Text("\(lastYear)")
+                        .font(.system(size: 90, weight: .black, design: .rounded))
+                    Text("Older or younger this year?")
+                        .font(.title3.weight(.bold))
+                    HStack(spacing: 12) {
+                        guessButton("Younger", .younger)
+                        guessButton("Same", .same)
+                        guessButton("Older", .older)
+                    }
+                } else {
+                    if let guess = ageGuess, let change = age.change {
+                        Text(guess == change ? "You called it" : "Not quite")
+                            .font(.headline)
+                            .padding(.horizontal, 14).padding(.vertical, 6)
+                            .background(.white.opacity(0.2), in: Capsule())
+                    }
+                    Text("\(age.age)")
+                        .font(.system(size: 110, weight: .black, design: .rounded))
+                    Text("Mostly music from \(age.eraName)")
+                        .font(.title3.weight(.bold))
+                    Text(age.changeLine ?? "Most of what you played came out around \(String(age.era)), the music people tend to love at eighteen.")
+                        .font(.body.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .opacity(0.9)
+                }
+            }
+            Spacer()
+        }
+    }
+
+    private func guessButton(_ title: String, _ change: Recap.ListeningAge.Change) -> some View {
+        Button {
+            withAnimation(.spring(duration: 0.5)) { ageGuess = change }
+        } label: {
+            Text(title)
+                .font(.headline)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(.white, in: Capsule())
+                .foregroundStyle(.black)
+        }
+    }
+
+    /// Spotify's Listening Place, without the film: where the year sounded like it was.
+    private func place(_ recap: Recap) -> some View {
+        VStack(spacing: 22) {
+            Spacer()
+            header("Your Listening Place")
+            if let place = recap.place {
+                Image(systemName: place.symbol)
+                    .font(.system(size: 76, weight: .bold))
+                    .frame(width: 170, height: 170)
+                    .background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 40, style: .continuous))
+                Text(place.name)
+                    .font(.system(size: 38, weight: .black, design: .rounded))
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.4)
+                Text(place.reason)
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .opacity(0.9)
+            }
+            Spacer()
+        }
+    }
+
+    private func book(_ recap: Recap) -> some View {
+        VStack(spacing: 24) {
+            Spacer()
+            header("Your year as a book")
+            if let book = recap.book {
+                RecapBookCover(book: book, year: recap.year)
+            }
+            Spacer()
+        }
+    }
+
+    /// Spotify's Time Machine: the years before this one, each by its top artist.
+    private func timeMachine(_ recap: Recap) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Spacer()
+            Text("Time Machine")
+                .font(.system(size: 40, weight: .black, design: .rounded))
+            if let machine = recap.timeMachine {
+                ForEach(machine.years.prefix(7)) { look in
+                    HStack(spacing: 12) {
+                        Text(String(look.year))
+                            .font(.system(size: 22, weight: .black, design: .rounded))
+                            .frame(width: 62, alignment: .leading)
+                        ArtworkImage(id: look.topArtistCover, size: .thumb, cornerRadius: 22, fallbackText: look.topArtist ?? "")
+                            .frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(look.topArtist ?? "Nothing").font(.headline.weight(.bold)).lineLimit(1)
+                            Text([look.topSong, "\(look.minutes.formatted()) min"].compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption)
+                                .opacity(0.8)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    if let constant = machine.constant {
+                        Text("\(constant.name) made your top five in \(constant.years) of those years.")
+                    }
+                    if let biggest = machine.biggest, biggest.minutes > recap.minutes {
+                        Text("Your biggest year was \(String(biggest.year)): \(biggest.minutes.formatted()) minutes.")
+                    } else if machine.years.count > 0 {
+                        Text("\(String(recap.year)) is your biggest year yet.")
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .opacity(0.9)
+                .padding(.top, 6)
+            }
             Spacer()
         }
     }
@@ -401,13 +748,22 @@ struct RecapView: View {
         }
     }
 
+    /// The year on three cards to share, as the 2026 Wrapped ends: the tops, the sound, the numbers.
     private func summary(_ recap: Recap) -> some View {
-        VStack(spacing: 20) {
+        let cards = summaryCards(recap)
+        return VStack(spacing: 16) {
             Spacer()
-            summaryCard(recap)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(radius: 20)
-            if let image = shareImage(recap) {
+            TabView(selection: $summaryCard) {
+                ForEach(cards.indices, id: \.self) { index in
+                    cards[index]
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .shadow(radius: 20)
+                        .tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .always))
+            .frame(height: 480)
+            if cards.indices.contains(summaryCard), let image = render(cards[summaryCard]) {
                 ShareLink(item: image, preview: SharePreview("My \(String(recap.year)) Wrapped", image: image)) {
                     Label("Share", systemImage: "square.and.arrow.up")
                         .font(.headline)
@@ -417,6 +773,68 @@ struct RecapView: View {
                 }
             }
             Spacer()
+        }
+    }
+
+    private func summaryCards(_ recap: Recap) -> [AnyView] {
+        var cards = [AnyView(summaryCard(recap))]
+        if recap.soundStatus != nil || recap.listeningAge != nil || recap.place != nil {
+            cards.append(AnyView(soundCard(recap)))
+        }
+        cards.append(AnyView(numbersCard(recap)))
+        return cards
+    }
+
+    private func soundCard(_ recap: Recap) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("My \(String(recap.year)) Sound")
+                .font(.system(size: 28, weight: .black, design: .rounded))
+            if let status = recap.soundStatus { cardFact("Sound Status", status.title) }
+            if let age = recap.listeningAge { cardFact("Listening Age", "\(age.age), \(age.eraName)") }
+            if let place = recap.place { cardFact("Listening Place", place.name) }
+            if let book = recap.book { cardFact("My year as a book", book.title) }
+        }
+        .foregroundStyle(.white)
+        .padding(24)
+        .frame(width: 340, alignment: .leading)
+        .background(LinearGradient(colors: [Color(red: 0.1, green: 0.55, blue: 0.5), Color(red: 0.12, green: 0.15, blue: 0.45)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    private func numbersCard(_ recap: Recap) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("My \(String(recap.year)) in Numbers")
+                .font(.system(size: 28, weight: .black, design: .rounded))
+            Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 12) {
+                GridRow {
+                    cardFact("Minutes", recap.minutes.formatted())
+                    cardFact("Plays", recap.plays.formatted())
+                }
+                GridRow {
+                    cardFact("Songs", recap.songCount.formatted())
+                    cardFact("Artists", recap.artistCount.formatted())
+                }
+                GridRow {
+                    cardFact("Albums", recap.albumCount.formatted())
+                    cardFact("Longest streak", "\(recap.longestStreak) days")
+                }
+            }
+            if let album = recap.topAlbums.first { cardFact("Top album", album.name) }
+            if let day = recap.biggestDay {
+                cardFact("Biggest day", "\(day.date.formatted(.dateTime.month(.wide).day())), \(day.minutes.formatted()) min")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(24)
+        .frame(width: 340, alignment: .leading)
+        .background(LinearGradient(colors: [Color(red: 0.95, green: 0.45, blue: 0.15), Color(red: 0.6, green: 0.08, blue: 0.35)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    private func cardFact(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold)).opacity(0.8)
+            Text(value).font(.system(size: 22, weight: .black, design: .rounded)).lineLimit(2).minimumScaleFactor(0.6)
         }
     }
 
@@ -459,9 +877,10 @@ struct RecapView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// A card as a picture to share.
     @MainActor
-    private func shareImage(_ recap: Recap) -> Image? {
-        let renderer = ImageRenderer(content: summaryCard(recap))
+    private func render(_ card: some View) -> Image? {
+        let renderer = ImageRenderer(content: card)
         renderer.scale = 3
         return renderer.uiImage.map { Image(uiImage: $0) }
     }
@@ -507,13 +926,19 @@ struct RecapView: View {
         let colours: [Color]
         switch page {
         case .intro: colours = [Color.appTint, Color(red: 0.07, green: 0.07, blue: 0.2)]
+        case .introTrack: colours = [Color(red: 0.95, green: 0.55, blue: 0.2), Color(red: 0.35, green: 0.08, blue: 0.2)]
         case .minutes: colours = [Color(red: 0.12, green: 0.84, blue: 0.38), Color(red: 0.02, green: 0.25, blue: 0.2)]
         case .genre: colours = [Color(red: 0.98, green: 0.45, blue: 0.1), Color(red: 0.55, green: 0.05, blue: 0.3)]
-        case .topArtist, .artists: colours = [Color(red: 0.2, green: 0.3, blue: 0.95), Color(red: 0.05, green: 0.02, blue: 0.3)]
-        case .topSong, .songs: colours = [Color(red: 0.93, green: 0.18, blue: 0.5), Color(red: 0.25, green: 0.02, blue: 0.25)]
+        case .pack, .card: colours = [Color(red: 0.2, green: 0.3, blue: 0.95), Color(red: 0.05, green: 0.02, blue: 0.3)]
+        case .journey, .songs: colours = [Color(red: 0.93, green: 0.18, blue: 0.5), Color(red: 0.25, green: 0.02, blue: 0.25)]
         case .albums: colours = [Color(red: 0.95, green: 0.75, blue: 0.1), Color(red: 0.6, green: 0.2, blue: 0.05)]
+        case .status: colours = [Color(red: 0.98, green: 0.3, blue: 0.45), Color(red: 0.3, green: 0.05, blue: 0.3)]
         case .habits: colours = [Color(red: 0.5, green: 0.2, blue: 0.95), Color(red: 0.08, green: 0.05, blue: 0.25)]
+        case .age: colours = [Color(red: 0.15, green: 0.75, blue: 0.7), Color(red: 0.03, green: 0.2, blue: 0.3)]
+        case .place: colours = [Color(red: 0.25, green: 0.45, blue: 0.3), Color(red: 0.05, green: 0.12, blue: 0.12)]
+        case .book: colours = [Color(red: 0.85, green: 0.7, blue: 0.5), Color(red: 0.3, green: 0.18, blue: 0.1)]
         case .months: colours = [Color(red: 0.1, green: 0.7, blue: 0.85), Color(red: 0.03, green: 0.15, blue: 0.3)]
+        case .timeMachine: colours = [Color(red: 0.35, green: 0.25, blue: 0.85), Color(red: 0.02, green: 0.02, blue: 0.12)]
         case .summary, .finale: colours = [Color.appTint, Color.black]
         }
         return LinearGradient(colors: colours, startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -532,31 +957,5 @@ struct RecapView: View {
         let end = min(Date.now, yearEnd)
         let days = max(1, (calendar.dateComponents([.day], from: start, to: end).day ?? 0) + 1)
         return recap.minutes / days
-    }
-
-    /// When the music mostly plays, and how widely it ranges.
-    private func personality(_ recap: Recap) -> (title: String, line: String) {
-        let hour = recap.favouriteHour ?? 20
-        let time: String
-        switch hour {
-        case 5..<12: time = "Early Bird"
-        case 12..<18: time = "Daytime"
-        case 18..<23: time = "Evening"
-        default: time = "Night Owl"
-        }
-        let variety = recap.plays > 0 ? Double(recap.songCount) / Double(recap.plays) : 0
-        let kind: String
-        let line: String
-        if variety > 0.45 {
-            kind = "Explorer"
-            line = "\(recap.songCount.formatted()) different songs: you were always after something new."
-        } else if variety > 0.2 {
-            kind = "Collector"
-            line = "\(recap.songCount.formatted()) songs, with favourites you kept coming back to."
-        } else {
-            kind = "Loyalist"
-            line = "You found what you love and played it again and again."
-        }
-        return ("The \(time) \(kind)", line)
     }
 }

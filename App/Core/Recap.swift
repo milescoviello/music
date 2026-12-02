@@ -15,6 +15,7 @@ struct Recap: Sendable {
         /// Seconds.
         var duration: Int
         var at: Date
+        var artistID: String?
     }
 
     struct Entry: Sendable, Identifiable, Equatable {
@@ -27,6 +28,18 @@ struct Recap: Sendable {
         var albumID: String?
         var plays: Int
         var minutes: Int
+        /// Plays and minutes in each month of the year, January first: the receipt's breakdown.
+        var monthlyPlays: [Int] = []
+        var monthlyMinutes: [Int] = []
+        /// The first play of it anywhere in the log, this year or before.
+        var firstPlayed: Date?
+
+        /// 1–12, the month it was played most; nil when it never was.
+        var peakMonth: Int? {
+            let byMinutes = monthlyMinutes.reduce(0, +) > 0 ? monthlyMinutes : monthlyPlays
+            guard let best = byMinutes.max(), best > 0, let index = byMinutes.firstIndex(of: best) else { return nil }
+            return index + 1
+        }
     }
 
     struct Month: Sendable, Equatable {
@@ -53,11 +66,51 @@ struct Recap: Sendable {
     var favouriteHour: Int?
     var months: [Month]
 
+    // What the 2026 Wrapped added (his ask, 12-02: "make sure we have all the things it
+    // covers"), worked out in `RecapStories.swift`.
+    /// The year's first song, from the first play: Spotify's Intro Track.
+    var introTrack: Entry?
+    /// Each genre's most played song, by the genre's id, for a sample of its sound.
+    var genreSongs: [String: Entry] = [:]
+    /// Early skips by hand this year (`SkipLog`), beside the plays.
+    var skips = 0
+    var artistCards: [ArtistCard] = []
+    var soundStatus: SoundStatus?
+    var listeningAge: ListeningAge?
+    var place: ListeningPlace?
+    var book: YearBook?
+    var timeMachine: TimeMachine?
+
     var isEmpty: Bool { plays == 0 }
 
-    static func make(_ all: [Play], year: Int, calendar: Calendar = .current, limit: Int = 10) -> Recap {
+    /// `skips`: when each early skip was, every year. `releaseYear`: a play's album's year,
+    /// from the library's album list, for the Listening Age; without it there is none.
+    static func make(_ all: [Play], year: Int, calendar: Calendar = .current, limit: Int = 20,
+                     skips skipDates: [Date] = [], releaseYear: ((Play) -> Int?)? = nil) -> Recap {
         let plays = all.filter { calendar.component(.year, from: $0.at) == year }.sorted { $0.at < $1.at }
         func minutes(_ group: [Play]) -> Int { group.reduce(0) { $0 + $1.duration } / 60 }
+
+        // When each song, artist and album was first played, over the whole log.
+        var firstSong: [String: Date] = [:], firstArtist: [String: Date] = [:], firstAlbum: [String: Date] = [:]
+        func earliest(_ key: String?, _ date: Date, in table: inout [String: Date]) {
+            guard let key else { return }
+            if let known = table[key], known <= date { return }
+            table[key] = date
+        }
+        for play in all {
+            earliest(songKey(play), play.at, in: &firstSong)
+            earliest(artistKey(play), play.at, in: &firstArtist)
+            earliest(albumKey(play), play.at, in: &firstAlbum)
+        }
+        func monthly(_ group: [Play]) -> (plays: [Int], minutes: [Int]) {
+            var counts = [Int](repeating: 0, count: 12), seconds = [Int](repeating: 0, count: 12)
+            for play in group {
+                let month = calendar.component(.month, from: play.at) - 1
+                counts[month] += 1
+                seconds[month] += play.duration
+            }
+            return (counts, seconds.map { $0 / 60 })
+        }
 
         func rank(byMinutes: Bool = false, _ key: (Play) -> String?, _ make: (String, [Play]) -> Entry) -> [Entry] {
             Dictionary(grouping: plays.compactMap { play in key(play).map { ($0, play) } }, by: \.0)
@@ -70,20 +123,26 @@ struct Recap: Sendable {
         }
 
         // Copies of a song or an album in the two libraries count as one.
-        let songs = rank({ "\($0.artist.lowercased())|\($0.title.lowercased())" }) { key, group in
-            Entry(id: key, songID: group.last?.songID, name: group[0].title, detail: group[0].artist, coverArt: group.last?.coverArt,
-                  albumID: group.last?.albumID, plays: group.count, minutes: minutes(group))
+        let songs = rank(songKey) { key, group in
+            let months = monthly(group)
+            return Entry(id: key, songID: group.last?.songID, name: group[0].title, detail: group[0].artist, coverArt: group.last?.coverArt,
+                         albumID: group.last?.albumID, plays: group.count, minutes: minutes(group),
+                         monthlyPlays: months.plays, monthlyMinutes: months.minutes, firstPlayed: firstSong[key])
         }
         // Artists by time listened, as they are shown: by plays, a band of short songs
         // outranked one with fewer, longer ones while showing fewer minutes.
-        let artists = rank(byMinutes: true, { $0.artist.isEmpty ? nil : $0.artist.lowercased() }) { key, group in
-            Entry(id: key, name: group[0].artist, detail: nil, coverArt: group.last?.coverArt,
-                  albumID: nil, plays: group.count, minutes: minutes(group))
+        let artists = rank(byMinutes: true, artistKey) { key, group in
+            let months = monthly(group)
+            return Entry(id: key, name: group[0].artist, detail: nil, coverArt: group.last?.coverArt,
+                         albumID: nil, plays: group.count, minutes: minutes(group),
+                         monthlyPlays: months.plays, monthlyMinutes: months.minutes, firstPlayed: firstArtist[key])
         }
         // A play with no known album names none, so it is no album here either.
-        let albums = rank({ $0.album == Charts.unknownAlbum ? nil : "\($0.artist.lowercased())|\($0.album.lowercased())" }) { key, group in
-            Entry(id: key, name: group[0].album, detail: group[0].artist, coverArt: group.last?.coverArt,
-                  albumID: group.last?.albumID, plays: group.count, minutes: minutes(group))
+        let albums = rank(albumKey) { key, group in
+            let months = monthly(group)
+            return Entry(id: key, name: group[0].album, detail: group[0].artist, coverArt: group.last?.coverArt,
+                         albumID: group.last?.albumID, plays: group.count, minutes: minutes(group),
+                         monthlyPlays: months.plays, monthlyMinutes: months.minutes, firstPlayed: firstAlbum[key])
         }
         let genres = rank({ $0.genre.flatMap { $0.isEmpty ? nil : $0 } }) { key, group in
             Entry(id: key, name: key, detail: nil, coverArt: nil, albumID: nil, plays: group.count, minutes: minutes(group))
@@ -93,17 +152,7 @@ struct Recap: Sendable {
         let biggest = byDay.map { (date: $0.key, minutes: minutes($0.value)) }
             .max { $0.minutes != $1.minutes ? $0.minutes < $1.minutes : $0.date > $1.date }
 
-        var longest = 0, run = 0
-        var previous: Date?
-        for day in byDay.keys.sorted() {
-            if let previous, calendar.dateComponents([.day], from: previous, to: day).day == 1 {
-                run += 1
-            } else {
-                run = 1
-            }
-            longest = max(longest, run)
-            previous = day
-        }
+        let longest = longestRun(Set(byDay.keys), calendar: calendar)
 
         let byHour = Dictionary(grouping: plays) { calendar.component(.hour, from: $0.at) }
         let hour = byHour.max { $0.value.count != $1.value.count ? $0.value.count < $1.value.count : $0.key > $1.key }?.key
@@ -115,13 +164,42 @@ struct Recap: Sendable {
             }
             .sorted { $0.month < $1.month }
 
-        return Recap(
+        var recap = Recap(
             year: year, since: plays.first?.at, plays: plays.count, minutes: minutes(plays),
             songCount: songs.count, artistCount: artists.count, albumCount: albums.count,
             topSongs: Array(songs.prefix(limit)), topArtists: Array(artists.prefix(limit)),
             topAlbums: Array(albums.prefix(limit)), topGenres: Array(genres.prefix(5)),
             biggestDay: biggest, longestStreak: longest, favouriteHour: hour, months: months
         )
+        guard !plays.isEmpty else { return recap }
+
+        let entries = Dictionary(uniqueKeysWithValues: songs.map { ($0.id, $0) })
+        recap.introTrack = songKey(plays[0]).flatMap { entries[$0] }
+        for genre in recap.topGenres {
+            let top = plays.filter { $0.genre == genre.id }.compactMap(songKey)
+            let best = Dictionary(grouping: top) { $0 }.max { a, b in a.value.count != b.value.count ? a.value.count < b.value.count : a.key > b.key }
+            if let best, let entry = entries[best.key] { recap.genreSongs[genre.id] = entry }
+        }
+        recap.skips = skipDates.filter { calendar.component(.year, from: $0) == year }.count
+        let earlier = all.filter { calendar.component(.year, from: $0.at) < year }
+        recap.artistCards = ArtistCard.make(artists.prefix(5), plays: plays, recap: recap, hasEarlierYears: !earlier.isEmpty, calendar: calendar)
+        recap.soundStatus = SoundStatus.make(recap, plays: plays, artists: artists, hasEarlierYears: !earlier.isEmpty, calendar: calendar)
+        if let releaseYear {
+            recap.listeningAge = ListeningAge.make(year: year, plays: plays,
+                                                   lastYear: all.filter { calendar.component(.year, from: $0.at) == year - 1 },
+                                                   releaseYear: releaseYear)
+        }
+        recap.place = ListeningPlace.make(recap)
+        recap.book = YearBook.make(recap, calendar: calendar)
+        recap.timeMachine = TimeMachine.make(earlier, calendar: calendar)
+        return recap
+    }
+
+    /// How plays are told apart as one song, artist or album, here and in the stories.
+    static func songKey(_ play: Play) -> String? { "\(play.artist.lowercased())|\(play.title.lowercased())" }
+    static func artistKey(_ play: Play) -> String? { play.artist.isEmpty ? nil : play.artist.lowercased() }
+    static func albumKey(_ play: Play) -> String? {
+        play.album == Charts.unknownAlbum ? nil : "\(play.artist.lowercased())|\(play.album.lowercased())"
     }
 
     /// The years there is a Wrapped of, newest first: this one whatever was played, and every
