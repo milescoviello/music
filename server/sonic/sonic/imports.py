@@ -12,6 +12,12 @@ Two exports are understood, as the zip they arrive in or as the file inside it:
 - Apple's data export (privacy.apple.com, Apple Media Services): Apple Music's
   `Apple Music Play Activity.csv`, or failing that `Apple Music - Play History Daily Tracks.csv`.
   The one with a row per listen is preferred; both together would count every play twice.
+  The play activity names a song and its album but no longer its artist: that comes from the
+  rest of the export (`AppleNames`). Only its PLAY_END rows are listens (a PLAY_START has run
+  no time yet, a LYRIC_DISPLAY is the words shown during a play that has its own row). A song
+  paused and taken up again where it stopped, or dragged along, is two rows but one listen,
+  joined here; and a listen runs at most the song's length (a phone left paused overnight is
+  sometimes counted as playing all of it).
 
 Each play is matched to the library by artist and title where it can be, which gives it the
 song's id, album, artwork, genre and length. One that is not in the library is kept too,
@@ -46,6 +52,9 @@ MIN_LISTEN_SECONDS = 30
 YOUTUBE_NAME = re.compile(r"watch-history\.(json|html?)$", re.I)
 APPLE_ACTIVITY = re.compile(r"Apple Music Play Activity\.csv$", re.I)
 APPLE_DAILY = re.compile(r"Play History Daily Tracks\.csv$", re.I)
+#: The rest of Apple's export that names artists: the library's songs, and two lists of "Artist - Title".
+APPLE_LIBRARY = re.compile(r"Apple Music Library Tracks\.json$", re.I)
+APPLE_NAMED = re.compile(r"(Track Play History|Recently Played Tracks)\.csv$", re.I)
 SPOTIFY_NAME = re.compile(r"Streaming_?History_?(Audio|music)[^/]*\.json$", re.I)
 
 
@@ -65,7 +74,8 @@ def files_in(blob: bytes, name: str = "", depth: int = 0):
                     continue
                 inner = info.filename
                 if inner.lower().endswith(".zip") or YOUTUBE_NAME.search(inner) or APPLE_ACTIVITY.search(inner) \
-                        or APPLE_DAILY.search(inner) or SPOTIFY_NAME.search(inner):
+                        or APPLE_DAILY.search(inner) or APPLE_LIBRARY.search(inner) or APPLE_NAMED.search(inner) \
+                        or SPOTIFY_NAME.search(inner):
                     yield from files_in(archive.read(info), inner, depth + 1)
         return
     yield name, blob
@@ -74,9 +84,13 @@ def files_in(blob: bytes, name: str = "", depth: int = 0):
 def read(blob: bytes, name: str = "") -> tuple[str, list[dict], dict]:
     """The plays in an upload: its source ("youtube" or "apple"), the plays, and counts of
     what was read and passed over."""
-    youtube, activity, daily, spotify = [], [], [], []
+    youtube, activity, daily, spotify, library, named = [], [], [], [], [], []
     for inner, data in files_in(blob, name):
-        if SPOTIFY_NAME.search(inner) or (inner.lower().endswith(".json") and b'"ms_played"' in data[:4096]) \
+        if APPLE_LIBRARY.search(inner):
+            library.append(data)                            # a list, like YouTube's: tell it apart first
+        elif APPLE_NAMED.search(inner):
+            named.append(data)
+        elif SPOTIFY_NAME.search(inner) or (inner.lower().endswith(".json") and b'"ms_played"' in data[:4096]) \
                 or (inner.lower().endswith(".json") and b'"msPlayed"' in data[:4096]):
             spotify.append(data)
         elif YOUTUBE_NAME.search(inner) or (inner.lower().endswith(".json") and data.lstrip()[:1] == b"["):
@@ -111,9 +125,10 @@ def read(blob: bytes, name: str = "") -> tuple[str, list[dict], dict]:
                 counts[key] += seen[key]
         return "youtube", plays, counts
     if activity:
-        plays, counts = [], {"read": 0, "tooShort": 0}
+        names = AppleNames(daily, library, named)
+        plays, counts = [], {"read": 0, "notPlays": 0, "joined": 0, "tooShort": 0, "noArtist": 0}
         for data in activity:
-            got, seen = apple_activity(data.decode("utf-8-sig", errors="replace"))
+            got, seen = apple_activity(data, names)
             plays += got
             for key in counts:
                 counts[key] += seen[key]
@@ -320,38 +335,157 @@ def column(row: dict, *names: str) -> str:
     return ""
 
 
-def apple_activity(text: str) -> tuple[list[dict], dict]:
-    plays, seen = [], {"read": 0, "tooShort": 0}
-    for row in csv.DictReader(io.StringIO(text)):
+#: A row taking a song up within this many seconds of where its last row stopped continues it...
+RESUMED_AT_SECONDS = 5
+#: ...if it began within this long of that row's end.
+#: A row ended by dragging along the song (SCRUB_BEGIN) is continued by the next within a minute.
+RESUMED_WITHIN_SECONDS = 6 * 3600
+
+
+def readings(described: str):
+    """(title, artist) for every way "Artist - Title" divides: either name can hold a " - "."""
+    parts = described.split(" - ")
+    for cut in range(1, len(parts)):
+        artist, title = " - ".join(parts[:cut]).strip(), " - ".join(parts[cut:]).strip()
+        if artist and title and artist != "N/A":
+            yield fold(title), artist
+
+
+class AppleNames:
+    """Who sang a song in Apple's play activity, which names only the song and its album, read
+    from the rest of the export. Most certain first: the daily tracks' "Artist - Title" for the
+    hour (UTC) the song played, the library's song of that title on that album, the daily tracks
+    of that day, the title anywhere in the export, and last the album's artist."""
+
+    def __init__(self, daily=(), library=(), named=()):
+        self.hour: dict[tuple, dict[str, set]] = {}
+        self.day: dict[str, dict[str, set]] = {}
+        self.anywhere: dict[str, set] = {}
+        self.on_album: dict[tuple, set] = {}
+        self.album: dict[str, set] = {}
+        for data in daily:
+            for row in csv.DictReader(stream(data)):
+                described, day = column(row, "Track Description"), column(row, "Date Played")
+                for title, artist in readings(described):
+                    self.anywhere.setdefault(title, set()).add(artist)
+                    self.day.setdefault(day, {}).setdefault(title, set()).add(artist)
+                    for hour in re.findall(r"\d+", column(row, "Hours")):
+                        self.hour.setdefault((day, int(hour)), {}).setdefault(title, set()).add(artist)
+        for data in named:
+            for row in csv.DictReader(stream(data)):
+                for title, artist in readings(column(row, "Track Description", "Track Name")):
+                    self.anywhere.setdefault(title, set()).add(artist)
+        for data in library:
+            try:
+                songs = json.loads(data.decode("utf-8-sig", errors="replace"))
+            except ValueError:
+                continue
+            for song in songs if isinstance(songs, list) else []:
+                if not isinstance(song, dict):
+                    continue
+                title, album = fold(str(song.get("Title") or "")).strip(), fold(str(song.get("Album") or "")).strip()
+                artist = str(song.get("Artist") or "").strip()
+                if title and artist:
+                    self.on_album.setdefault((title, album), set()).add(artist)
+                album_artist = str(song.get("Album Artist") or "").strip() or artist
+                if album and album_artist:
+                    self.album.setdefault(album, set()).add(album_artist)
+
+    def artist(self, title: str, album: str | None, at: float, end: float | None) -> str | None:
+        title, album = fold(title).strip(), fold(album or "").strip()
+        that_hour, that_day = set(), set()
+        for moment in {at, end if end is not None else at}:
+            stamp = datetime.fromtimestamp(moment, timezone.utc)
+            day = stamp.strftime("%Y%m%d")
+            that_hour |= self.hour.get((day, stamp.hour), {}).get(title, set())
+            that_day |= self.day.get(day, {}).get(title, set())
+        album_artists = self.album.get(album, set())
+        for found in (that_hour, self.on_album.get((title, album), set()), that_day, self.anywhere.get(title, set()),
+                      album_artists):
+            names = {fold(n): n for n in found}
+            if len(names) == 1:
+                return next(iter(names.values()))
+            if len(names) > 1:                              # two songs of that name: the album's artist decides
+                on_album = {fold(n) for n in album_artists}
+                narrowed = [n for f, n in names.items() if f in on_album]
+                if len(narrowed) == 1:
+                    return narrowed[0]
+        return None
+
+
+def stream(data: bytes | str):
+    """A CSV's text without holding it decoded whole: Apple's play activity runs to hundreds of MB."""
+    if isinstance(data, str):
+        return io.StringIO(data, newline="")
+    return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig", errors="replace", newline="")
+
+
+def apple_activity(data: bytes | str, names: AppleNames | None = None) -> tuple[list[dict], dict]:
+    seen = {"read": 0, "notPlays": 0, "joined": 0, "tooShort": 0, "noArtist": 0}
+    rows = []
+    for row in csv.DictReader(stream(data)):
         seen["read"] += 1
+        kind = column(row, "Event Type")
+        if kind and kind != "PLAY_END":
+            seen["notPlays"] += 1
+            continue
         title = column(row, "Song Name", "Content Name", "Track Name")
         if not title:
             continue
         try:
             listened = int(float(column(row, "Play Duration Milliseconds") or 0)) / 1000
             length = int(float(column(row, "Media Duration In Milliseconds") or 0)) / 1000
+            began_at = float(column(row, "Start Position In Milliseconds") or 0) / 1000
+            stopped_at = float(column(row, "End Position In Milliseconds") or 0) / 1000
         except ValueError:
             continue
-        if listened < MIN_LISTEN_SECONDS and not (length and listened >= length / 2):
-            seen["tooShort"] += 1
-            continue
+        end = when(column(row, "Event End Timestamp"))
         at = when(column(row, "Event Start Timestamp", "Event Received Timestamp"))
         if at is None:
-            end = when(column(row, "Event End Timestamp"))
             at = end - listened if end is not None else None
         if at is None:
             continue
-        plays.append({
-            "title": title, "artist": column(row, "Artist Name", "Container Artist Name") or "Unknown Artist",
-            "album": column(row, "Album Name", "Container Album Name") or None, "at": at, "seconds": int(listened),
-        })
+        rows.append({"title": title, "album": column(row, "Album Name", "Container Album Name") or None,
+                     "artist": column(row, "Artist Name"), "fallback": column(row, "Container Artist Name"),
+                     "at": at, "end": end if end is not None else at + listened, "listened": listened,
+                     "length": length, "from": began_at, "to": stopped_at, "why": column(row, "End Reason Type")})
+    rows.sort(key=lambda r: r["at"])
+    listens, last = [], {}
+    for row in rows:
+        song = (row["title"], row["album"])
+        before = last.get(song)
+        gap = row["at"] - before["end"] if before else None
+        resumed = before and row["from"] > RESUMED_AT_SECONDS and abs(row["from"] - before["to"]) <= RESUMED_AT_SECONDS \
+            and -60 <= gap <= RESUMED_WITHIN_SECONDS        # paused, then taken up where it stopped
+        dragged = before and before["why"] == "SCRUB_BEGIN" and -60 <= gap <= 60   # moved along the song
+        if resumed or dragged:
+            before["listened"] += row["listened"]
+            before["end"], before["to"], before["why"] = row["end"], row["to"], row["why"]
+            seen["joined"] += 1
+            continue
+        listens.append(row)
+        last[song] = row
+    plays = []
+    for row in listens:
+        # never longer than the song: a phone left paused is sometimes counted as playing for hours
+        length = row["length"]
+        listened = min(row["listened"], length) if length else row["listened"]
+        if listened < MIN_LISTEN_SECONDS and not (length and listened >= length / 2):
+            seen["tooShort"] += 1
+            continue
+        artist = row["artist"] or (names.artist(row["title"], row["album"], row["at"], row["end"]) if names else None) \
+            or row["fallback"]
+        if not artist:
+            seen["noArtist"] += 1
+        plays.append({"title": row["title"], "artist": artist or "Unknown Artist", "album": row["album"],
+                      "at": row["at"], "seconds": int(listened)})
     return plays, seen
 
 
 def apple_daily(text: str) -> tuple[list[dict], dict]:
     """A row per track per day: how many plays, and how long they ran together."""
     plays, seen = [], {"read": 0}
-    for row in csv.DictReader(io.StringIO(text)):
+    for row in csv.DictReader(stream(text)):
         seen["read"] += 1
         described = column(row, "Track Description")
         artist, _, title = described.partition(" - ")
