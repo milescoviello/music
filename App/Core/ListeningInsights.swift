@@ -367,8 +367,8 @@ enum ListeningInsights {
     }
 
     /// The library's albums by id, and by name and artist for a copy in the other library
-    /// folder, whose id the one-of-each album list does not hold.
-    private struct AlbumYears {
+    /// folder, whose id the one-of-each album list does not hold. Also the Listening Age's.
+    struct AlbumYears: Sendable {
         var byID: [String: Int] = [:]
         var byName: [String: Int] = [:]
 
@@ -382,10 +382,14 @@ enum ListeningInsights {
         }
 
         func year(of play: ChartPlay) -> Int? {
-            if let id = play.albumID, let year = byID[id] { return year }
-            guard play.album != Charts.unknownAlbum else { return nil }
-            if let artistID = play.artistID, let year = byName[Self.key(play.album, artistID: artistID)] { return year }
-            return byName[Self.key(play.album, play.artist)]
+            year(albumID: play.albumID, album: play.album, artist: play.artist, artistID: play.artistID)
+        }
+
+        func year(albumID: String?, album: String, artist: String, artistID: String?) -> Int? {
+            if let albumID, let year = byID[albumID] { return year }
+            guard album != Charts.unknownAlbum else { return nil }
+            if let artistID, let year = byName[Self.key(album, artistID: artistID)] { return year }
+            return byName[Self.key(album, artist)]
         }
 
         static func key(_ album: String, _ artist: String) -> String {
