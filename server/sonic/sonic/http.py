@@ -317,6 +317,8 @@ def make_handler(service):
                 return self._import_history()
             if path == "/v1/standing":
                 return self._standing()
+            if path == "/v1/twin":
+                return self._twin()
             if path == "/v1/smooth":
                 return self._smooth()
             if path in ("/v1/lyrics/readings", "/v1/lyrics/translate"):
@@ -417,7 +419,18 @@ def make_handler(service):
                 body = self._body()
             except ValueError as error:
                 return self._send(400, {"error": str(error)})
-            return self._send(200, {"items": service.standing.answer(body.get("artists")), "source": "ListenBrainz"})
+            span = body.get("range") if isinstance(body.get("range"), str) else "all_time"
+            return self._send(200, {"items": service.standing.answer(body.get("artists"), span), "source": "ListenBrainz"})
+
+        def _twin(self):
+            """`{"year", "artists": [{"name", "plays"}]}`, a year's top artists: the Audio Twin and
+            the Wrapped Party for it (`twin`)."""
+            try:
+                body = self._body()
+                year = int(body.get("year"))
+            except (ValueError, TypeError) as error:
+                return self._send(400, {"error": str(error)})
+            return self._send(200, service.twins.answer(year, body.get("artists")))
 
         def _import_history(self):
             """A history export as the body, its file name in X-File-Name: see `imports`."""

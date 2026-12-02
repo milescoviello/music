@@ -80,6 +80,8 @@ struct Recap: Sendable {
     var place: ListeningPlace?
     var book: YearBook?
     var timeMachine: TimeMachine?
+    /// The year's hundred top artists with their plays, for the listeners like you (`Company`).
+    var artistPlays: [(name: String, plays: Int)] = []
 
     var isEmpty: Bool { plays == 0 }
 
@@ -190,6 +192,7 @@ struct Recap: Sendable {
                                                    lastYear: all.filter { calendar.component(.year, from: $0.at) == year - 1 },
                                                    releaseYear: releaseYear)
         }
+        recap.artistPlays = artists.sorted { $0.plays > $1.plays }.prefix(100).map { (name: $0.name, plays: $0.plays) }
         recap.place = ListeningPlace.make(recap)
         recap.book = YearBook.make(recap, calendar: calendar)
         recap.timeMachine = TimeMachine.make(earlier, calendar: calendar)
