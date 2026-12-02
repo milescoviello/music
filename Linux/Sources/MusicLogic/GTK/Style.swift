@@ -134,6 +134,10 @@ enum Style {
 
     /* The recap's headline number. */
     .recap-big { font-size: 56px; font-weight: 800; }
+    /* Wrapped's artist trading cards: a foil edge round a dark card. */
+    .trading-card { padding: 14px; border-radius: 18px; border: 3px solid transparent;
+        background: linear-gradient(#22164f, #0d0826) padding-box,
+                    linear-gradient(135deg, #fa66b3, #7399ff, #66f2d9, #ffe566) border-box; color: #ffffff; }
 
     /* A row being dragged to a new place in its list. */
     row.dragging { background-color: alpha(var(--accent-bg-color), 0.18); }

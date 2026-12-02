@@ -144,7 +144,8 @@ struct Recap: Sendable {
                          albumID: group.last?.albumID, plays: group.count, minutes: minutes(group),
                          monthlyPlays: months.plays, monthlyMinutes: months.minutes, firstPlayed: firstAlbum[key])
         }
-        let genres = rank({ $0.genre.flatMap { $0.isEmpty ? nil : $0 } }) { key, group in
+        // Genres by time too, as they are shown with their minutes.
+        let genres = rank(byMinutes: true, { $0.genre.flatMap { $0.isEmpty ? nil : $0 } }) { key, group in
             Entry(id: key, name: key, detail: nil, coverArt: nil, albumID: nil, plays: group.count, minutes: minutes(group))
         }
 
