@@ -33,11 +33,17 @@ final class RecapSample {
         self.player = player
         playingID = songID
         task = Task { [weak self] in
-            // From a third of the way in, where a song is usually under way.
-            if let duration = try? await player.currentItem?.asset.load(.duration), duration.isNumeric, duration.seconds > 45 {
-                await player.seek(to: CMTime(seconds: duration.seconds * 0.35, preferredTimescale: 600))
+            // Ready first, for its length: then from a third of the way in, where a song is
+            // usually under way.
+            var waited = 0
+            while player.currentItem?.status == .unknown, waited < 60 {
+                try? await Task.sleep(for: .milliseconds(100))
+                waited += 1
             }
             guard !Task.isCancelled else { return }
+            if let item = player.currentItem, item.status == .readyToPlay, item.duration.isNumeric, item.duration.seconds > 45 {
+                player.seek(to: CMTime(seconds: item.duration.seconds * 0.35, preferredTimescale: 600))
+            }
             player.play()
             try? await Task.sleep(for: .seconds(Self.seconds - 1))
             for step in stride(from: 0.9, through: 0, by: -0.1) {
@@ -187,7 +193,7 @@ enum RecapFoil {
         Color(red: 0.98, green: 0.4, blue: 0.7), Color(red: 0.45, green: 0.6, blue: 1), Color(red: 0.4, green: 0.95, blue: 0.85),
         Color(red: 1, green: 0.9, blue: 0.4), Color(red: 0.98, green: 0.4, blue: 0.7),
     ]
-    static let gradient = AngularGradient(colors: colours, center: .center)
+    static var gradient: AngularGradient { AngularGradient(colors: colours, center: .center) }
 }
 
 /// One of the top five artists as a trading card: Spotify's Top Artist Trading Cards. With
