@@ -43,7 +43,8 @@ final class RecapSample {
             }
             guard !Task.isCancelled else { return }
             if let item = player.currentItem, item.status == .readyToPlay, item.duration.isNumeric, item.duration.seconds > 45 {
-                player.seek(to: CMTime(seconds: item.duration.seconds * 0.35, preferredTimescale: 600))
+                // The completion form: in a task, the plain call is the async one.
+                player.seek(to: CMTime(seconds: item.duration.seconds * 0.35, preferredTimescale: 600), completionHandler: { _ in })
             }
             player.play()
             try? await Task.sleep(for: .seconds(Self.seconds - 1))
