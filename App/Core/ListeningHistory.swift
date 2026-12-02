@@ -415,11 +415,27 @@ private actor HistoryWriter {
 // MARK: - The year in music
 
 extension ListeningHistory {
-    func recap(year: Int = Calendar.current.component(.year, from: .now), limit: Int = 10) -> Recap {
-        Recap.make(plays.map {
+    func recap(year: Int = Calendar.current.component(.year, from: .now), limit: Int = 20) -> Recap {
+        Recap.make(recapPlays(), year: year, limit: limit)
+    }
+
+    /// The whole Wrapped, off the main thread: the stories read every play in the log. The
+    /// skips are `SkipLog`'s and the albums the library's, for the release years.
+    func recap(year: Int, skips: [Date], albums: [Album]) async -> Recap {
+        let plays = recapPlays()
+        return await Task.detached(priority: .userInitiated) {
+            let years = ListeningInsights.AlbumYears(albums)
+            return Recap.make(plays, year: year, skips: skips, releaseYear: albums.isEmpty ? nil : { play in
+                years.year(albumID: play.albumID, album: play.album, artist: play.artist, artistID: play.artistID)
+            })
+        }.value
+    }
+
+    private func recapPlays() -> [Recap.Play] {
+        plays.map {
             Recap.Play(songID: $0.songID, title: $0.title, artist: $0.artist, album: $0.album, albumID: $0.albumID,
-                       coverArt: $0.coverArt, genre: $0.genre, duration: $0.duration, at: $0.at)
-        }, year: year, limit: limit)
+                       coverArt: $0.coverArt, genre: $0.genre, duration: $0.duration, at: $0.at, artistID: $0.artistID)
+        }
     }
 
     /// Every year there is a Wrapped of, newest first. See `Recap.years`.

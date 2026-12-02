@@ -16,8 +16,13 @@ struct RecapTests {
         calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour))!
     }
 
-    private func play(_ title: String, by artist: String = "Mira Vale", _ date: Date, minutes: Int = 4) -> Recap.Play {
-        Recap.Play(title: title, artist: artist, album: "Glass Harbor", genre: "Indie", duration: minutes * 60, at: date)
+    private func play(_ title: String, by artist: String = "Mira Vale", _ date: Date, minutes: Int = 4, genre: String = "Indie",
+                      album: String = "Glass Harbor") -> Recap.Play {
+        Recap.Play(title: title, artist: artist, album: album, genre: genre, duration: minutes * 60, at: date)
+    }
+
+    private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 21) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
     }
 
     @Test func theTopsAndTheTotals() {
@@ -72,5 +77,120 @@ struct RecapTests {
         }
         #expect(Recap.years(years, thisYear: 2026).map(\.year) == [2026, 2025, 2023])
         #expect(Recap.years([], thisYear: 2026).isEmpty)
+    }
+
+    // MARK: - The 2026 stories
+
+    @Test func theReceiptCountsEachMonthAndKnowsWhenASongWasFirstPlayed() {
+        let plays = [
+            play("Paper Lanterns", day(2024, 5, 1)),
+            play("Paper Lanterns", at(1, 3)), play("Paper Lanterns", at(1, 9)), play("Paper Lanterns", at(3, 2), minutes: 6),
+            play("Driftwood", by: "Northwind Choir", at(2, 1)),
+        ]
+        let recap = Recap.make(plays, year: 2026, calendar: calendar)
+        let song = recap.topSongs[0]
+        #expect(song.monthlyPlays == [2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        #expect(song.monthlyMinutes[2] == 6)
+        #expect(song.peakMonth == 1)
+        #expect(song.firstPlayed == day(2024, 5, 1))
+        #expect(recap.introTrack?.name == "Paper Lanterns")
+    }
+
+    @Test func eachGenreHasItsMostPlayedSongForASample() {
+        let plays = [
+            play("Static Bloom", by: "Volt Hour", at(4, 1), genre: "Techno"), play("Static Bloom", by: "Volt Hour", at(4, 2), genre: "Techno"),
+            play("Low Tide", by: "Volt Hour", at(4, 3), genre: "Techno"), play("Paper Lanterns", at(4, 4)),
+        ]
+        let recap = Recap.make(plays, year: 2026, calendar: calendar)
+        #expect(recap.genreSongs["Techno"]?.name == "Static Bloom")
+        #expect(recap.genreSongs["Indie"]?.name == "Paper Lanterns")
+    }
+
+    @Test func tradingCardsForTheTopFiveSaySomethingTrue() {
+        var plays: [Recap.Play] = []
+        for d in 1...10 { plays.append(play("Paper Lanterns", at(6, d), minutes: 10)) }
+        plays.append(play("Driftwood", by: "Northwind Choir", at(6, 11)))
+        plays.append(play("Driftwood", by: "Northwind Choir", day(2025, 1, 1)))
+        let recap = Recap.make(plays, year: 2026, calendar: calendar)
+        let cards = recap.artistCards
+        #expect(cards.map(\.rank) == [1, 2])
+        #expect(cards[0].standout == "96% of everything you played")
+        #expect(cards[0].longestRun == 10)
+        #expect(cards[0].topSong == "Paper Lanterns")
+        #expect(cards[0].isNew)
+        #expect(!cards[1].isNew)
+        // With nothing before the year, nobody is new.
+        let fresh = Recap.make(plays.filter { calendar.component(.year, from: $0.at) == 2026 }, year: 2026, calendar: calendar)
+        #expect(!fresh.artistCards[0].isNew)
+    }
+
+    @Test func soundStatusMarriedWhenOneArtistOwnsTheDays() {
+        var plays: [Recap.Play] = []
+        for d in 1...20 { plays.append(play("Paper Lanterns", at(7, d))) }
+        plays.append(play("Driftwood", by: "Northwind Choir", at(7, 21)))
+        let recap = Recap.make(plays, year: 2026, calendar: calendar)
+        #expect(recap.soundStatus?.kind == .married)
+        #expect(recap.soundStatus?.line.hasPrefix("95% of your listening days went to Mira Vale") == true)
+    }
+
+    @Test func soundStatusLoveTriangleWhenTwoArtistsSplitIt() {
+        // Each owns half the days, which alone would read as married.
+        let plays = (1...20).map { d in
+            d.isMultiple(of: 2) ? play("Paper Lanterns", at(7, d), minutes: 5) : play("Driftwood", by: "Northwind Choir", at(7, d), minutes: 6)
+        }
+        let recap = Recap.make(plays, year: 2026, calendar: calendar)
+        #expect(recap.soundStatus?.kind == .loveTriangle)
+    }
+
+    @Test func soundStatusComplicatedWhenHalfOfItIsSkipped() {
+        let plays = (1...10).map { play("Song \($0)", by: "Artist \($0)", at(7, $0)) }
+        let skips = (1...10).map { at(7, $0, 10) }
+        let recap = Recap.make(plays, year: 2026, calendar: calendar, skips: skips)
+        #expect(recap.skips == 10)
+        #expect(recap.soundStatus?.kind == .complicated)
+        #expect(recap.soundStatus?.line == "You skipped 10 songs, 50% of what you started.")
+    }
+
+    @Test func listeningAgeFromTheMiddleOfTheReleaseYears() {
+        let thisYear = (1...30).map { play("Song \($0)", at(5, $0 % 28 + 1), album: $0 <= 20 ? "Old" : "New") }
+        let lastYear = (1...30).map { play("Song \($0)", day(2025, 5, $0 % 28 + 1), album: "New") }
+        let recap = Recap.make(thisYear + lastYear, year: 2026, calendar: calendar) { $0.album == "Old" ? 1998 : 2024 }
+        let age = recap.listeningAge
+        #expect(age?.era == 1998)
+        #expect(age?.age == 2026 - 1998 + 18)
+        #expect(age?.eraName == "the late 90s")
+        #expect(age?.lastYearAge == 2025 - 2024 + 18)
+        #expect(age?.change == .older)
+        #expect(age?.changeLine == "You grew up: your listening went back from the mid 2020s to the late 90s.")
+        #expect(Recap.ListeningAge.name(2011) == "the early 2010s")
+        #expect(Recap.ListeningAge.name(2005) == "the mid 2000s")
+        // Too little with a year to say anything.
+        #expect(Recap.make(Array(thisYear.prefix(5)), year: 2026, calendar: calendar) { _ in 2000 }.listeningAge == nil)
+    }
+
+    @Test func aPlaceAndABookFromTheGenreAndTheHour() {
+        let plays = (1...5).map { play("Static \($0)", by: "Volt Hour", at(4, $0, 23), genre: "Deep House") }
+        let recap = Recap.make(plays, year: 2026, calendar: calendar)
+        #expect(recap.place?.name == "A warehouse after the doors close")
+        #expect(recap.place?.reason == "Because you played Deep House most, mostly after dark.")
+        #expect(recap.book?.title == "Till Death Do Us Play")
+        #expect(recap.book?.subtitle == "A Deep House story, written mostly after dark")
+    }
+
+    @Test func theTimeMachineLooksBackOverEveryEarlierYear() {
+        let plays = [
+            play("Paper Lanterns", day(2023, 3, 1)), play("Paper Lanterns", day(2023, 3, 2)),
+            play("Driftwood", by: "Northwind Choir", day(2024, 3, 1), minutes: 30),
+            play("Paper Lanterns", day(2024, 3, 2)),
+            play("Now", at(3, 1)),
+        ]
+        let machine = Recap.make(plays, year: 2026, calendar: calendar).timeMachine
+        #expect(machine?.years.map(\.year) == [2024, 2023])
+        #expect(machine?.years.first?.topArtist == "Northwind Choir")
+        #expect(machine?.years.last?.topSong == "Paper Lanterns")
+        #expect(machine?.constant?.name == "Mira Vale")
+        #expect(machine?.constant?.years == 2)
+        #expect(machine?.biggest?.year == 2024)
+        #expect(Recap.make([play("Now", at(3, 1))], year: 2026, calendar: calendar).timeMachine == nil)
     }
 }
