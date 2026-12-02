@@ -193,4 +193,63 @@ struct RecapTests {
         #expect(machine?.biggest?.year == 2024)
         #expect(Recap.make([play("Now", at(3, 1))], year: 2026, calendar: calendar).timeMachine == nil)
     }
+
+    // MARK: - With other listeners
+
+    private func listener(_ alias: String, listens: Int, artists: Int, top: String, share: Double,
+                          shared: [(String, Int)]) -> Recap.Listener {
+        Recap.Listener(alias: alias, similarity: 0.4, listens: listens, artists: artists, topArtist: top, topShare: share,
+                       shared: shared.map { Recap.Listener.Shared(name: $0.0, listens: $0.1) })
+    }
+
+    @Test func thePartyHandsOutAwardsAndAsksWhoPlayedOneArtistMost() throws {
+        var plays: [Recap.Play] = []
+        for d in 1...20 { plays.append(play("Paper Lanterns", at(5, d))) }
+        for d in 1...5 { plays.append(play("Driftwood", by: "Northwind Choir", at(6, d))) }
+        let recap = Recap.make(plays, year: 2026, calendar: calendar)
+        let twin = listener("The Mira Vale fan", listens: 900, artists: 120, top: "Mira Vale", share: 0.3,
+                            shared: [("Mira Vale", 270), ("Northwind Choir", 40)])
+        let other = listener("The Volt Hour fan", listens: 50, artists: 300, top: "Volt Hour", share: 0.9, shared: [("Mira Vale", 3)])
+        let party = try #require(Recap.Party.make(recap, company: Recap.Company(range: "this_year", twin: twin, party: [twin, other])))
+        #expect(party.guests.map(\.name) == ["You", "The Mira Vale fan", "The Volt Hour fan"])
+        #expect(party.awards.map(\.winner) == ["The Mira Vale fan", "The Volt Hour fan", "The Volt Hour fan", "The Mira Vale fan"])
+        #expect(party.awards[3].why == "2 of your artists in common, Mira Vale most of all")
+        let quiz = try #require(party.quiz)
+        #expect(quiz.question == "Who played Mira Vale the most this year?")
+        #expect(quiz.options == ["You", "The Mira Vale fan", "The Volt Hour fan"])
+        #expect(quiz.answer == 1)
+        #expect(quiz.reveal == "The Mira Vale fan, with 270 plays. You: 20.")
+        #expect(Recap.Party.make(recap, company: Recap.Company(range: nil, twin: nil, party: [])) == nil)
+    }
+
+    @Test func theFanStandingSaysTheRankWhenItIsKnown() throws {
+        let first = try #require(Recap.FanStanding(topPercent: 0.0042, rank: 1, exact: true, listeners: 23_800))
+        #expect(first.headline == "Their number one listener")
+        #expect(first.detail == "Global fan #1 of 23,800 on ListenBrainz")
+        let ninth = try #require(Recap.FanStanding(topPercent: 0.06, rank: 9, exact: true, listeners: 14_939))
+        #expect(ninth.headline == "Top 0.06% of listeners")
+        let guess = try #require(Recap.FanStanding(topPercent: 3.42, rank: nil, exact: false, listeners: 5_000))
+        #expect(guess.headline == "Top 3.4% of listeners")
+        #expect(guess.detail == "Estimated, among 5,000 listeners on ListenBrainz")
+        #expect(Recap.FanStanding(topPercent: nil, rank: nil, exact: nil, listeners: nil) == nil)
+        let now = day(2026, 12, 2)
+        #expect(Recap.listenBrainzRange(for: 2026, now: now, calendar: calendar) == "this_year")
+        #expect(Recap.listenBrainzRange(for: 2025, now: now, calendar: calendar) == "year")
+        #expect(Recap.listenBrainzRange(for: 2023, now: now, calendar: calendar) == nil)
+    }
+
+    @Test func theCompanyDecodesAsTheServiceSendsIt() throws {
+        let json = """
+        {"range": "this_year", "twin": {"alias": "The Mira Vale fan", "similarity": 0.34, "listens": 900, "artists": 120,
+          "topArtist": "Mira Vale", "topShare": 0.3, "shared": [{"name": "Mira Vale", "listens": 270}],
+          "gift": {"title": "Low Tide", "artist": "Volt Hour", "songID": "s1", "coverArt": "al-1", "inLibrary": true},
+          "weekday": "Sunday", "allTime": 12345},
+         "party": [{"alias": "The Mira Vale fan", "similarity": 0.34, "listens": 900, "artists": 120, "topArtist": "Mira Vale",
+          "topShare": 0.3, "shared": []}]}
+        """
+        let company = try JSONDecoder().decode(Recap.Company.self, from: Data(json.utf8))
+        #expect(company.twin?.gift?.songID == "s1")
+        #expect(company.twin?.weekday == "Sunday")
+        #expect(company.party.first?.gift == nil)
+    }
 }

@@ -17,6 +17,7 @@ import numpy as np
 
 from . import duplicates, imports, library, lrclib, lyricsfile, serverplays, smooth, taste as taste_store
 from .standing import Standing
+from .twin import Twins
 from . import lyrics as lyric_files
 from .analyse import analyse, init_worker
 from .config import ANALYSIS_VERSION, MODEL_NAME, MODEL_URL, Config
@@ -60,6 +61,7 @@ class Service:
         self.translations = Translations(config.data_dir, config.ollama, config.translate_model)
         self.videos = Videos(config.data_dir)
         self.standing = Standing(config.data_dir, config.navidrome_db)
+        self.twins = Twins(config.data_dir, config.navidrome_db, self.standing)
         self.catalog = Catalog(self.videos, lambda: list(self.songs.values()), self.artist_mbid)
         self.grab = GrabRelay(config.grab_url)
         self.analysing = False

@@ -267,14 +267,28 @@ struct SonicClient: Sendable {
 
     /// Your top artists, most played first, as `(name, plays)`: each one's standing. Empty from a
     /// service too old to know, or when ListenBrainz could not be reached.
-    func standing(_ artists: [(name: String, plays: Int)]) async throws -> [Standing] {
+    /// `range`: ListenBrainz's span, all time when nil; Wrapped asks for its year's
+    /// (`Recap.listenBrainzRange`).
+    func standing(_ artists: [(name: String, plays: Int)], range: String? = nil) async throws -> [Standing] {
         struct Artist: Encodable { var name: String; var plays: Int }
-        struct Body: Encodable { var artists: [Artist] }
+        struct Body: Encodable { var artists: [Artist]; var range: String? }
         struct Answer: Decodable { var items: [Standing] }
-        let (data, status) = try await post("v1/standing", Body(artists: artists.map { Artist(name: $0.name, plays: $0.plays) }),
+        let (data, status) = try await post("v1/standing", Body(artists: artists.map { Artist(name: $0.name, plays: $0.plays) }, range: range),
                                             timeout: 60)
         guard (200...299).contains(status) else { return [] }
         return try JSONDecoder().decode(Answer.self, from: data).items
+    }
+
+    /// A year's Audio Twin and Wrapped Party (the service's `twin`), from that year's top
+    /// artists, most played first. Nil from a service too old to know. The first ask for a
+    /// year takes half a minute, while ListenBrainz is read.
+    func company(year: Int, artists: [(name: String, plays: Int)]) async throws -> Recap.Company? {
+        struct Artist: Encodable { var name: String; var plays: Int }
+        struct Body: Encodable { var year: Int; var artists: [Artist] }
+        let (data, status) = try await post("v1/twin", Body(year: year, artists: artists.map { Artist(name: $0.name, plays: $0.plays) }),
+                                            timeout: 120)
+        guard (200...299).contains(status) else { return nil }
+        return try JSONDecoder().decode(Recap.Company.self, from: data)
     }
 
     #if os(iOS)
