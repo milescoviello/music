@@ -202,6 +202,14 @@ struct RecapView: View {
         }
         .task(id: Timing(page: page, isHeld: receipt != nil || (current == .age && isGuessing(recap)))) {
             progress = 0
+            #if targetEnvironment(simulator)
+            // The Duo look check (MUSIC_SHOW=wrapped) films the story through: a guess for it.
+            if current == .age, isGuessing(recap), ProcessInfo.processInfo.environment["MUSIC_SHOW"] == "wrapped" {
+                try? await Task.sleep(for: .seconds(4))
+                withAnimation(.spring(duration: 0.5)) { ageGuess = .older }
+                return
+            }
+            #endif
             guard receipt == nil, let seconds = duration(current, recap) else { return }
             withAnimation(.linear(duration: seconds)) { progress = 1 }
             try? await Task.sleep(for: .seconds(seconds))
