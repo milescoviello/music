@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Music
 
@@ -156,9 +157,11 @@ final class PlaybackControllerTests: XCTestCase {
         let (player, output) = make()
         player.play(songs: songs("a", "b", "c"), startingAt: 0, source: "test")
         let loads = output.loads.count
+        let replaced = output.replacements
 
         output.onCouldNotOpen?("a", false)
         XCTAssertEqual(output.loads.count, loads + 1, "asked for once more")
+        XCTAssertEqual(output.replacements, replaced + 1, "on new players")
         XCTAssertEqual(output.loads.last?.ids.first, "a")
         XCTAssertEqual(player.playTrouble?.step, .retrying)
         XCTAssertTrue(player.isPlaying)
@@ -224,5 +227,39 @@ final class PlaybackControllerTests: XCTestCase {
 
         XCTAssertEqual(player.duration, 321)
         XCTAssertEqual(player.elapsed, 5)
+    }
+
+    /// Play on a track that failed loads it on new players. On the same ones, left dead by
+    /// the media server restarting, it sat unopened again (12-01).
+    func testPlayAfterAFailedLoadUsesNewPlayers() {
+        let (player, output) = make()
+        player.play(songs: songs("a", "b"), startingAt: 0, source: "test")
+        player.pause()
+        output.holdsCurrent = false
+        let replaced = output.replacements
+
+        player.play()
+
+        XCTAssertEqual(output.replacements, replaced + 1)
+        XCTAssertEqual(output.loads.last?.ids.first, "a")
+        XCTAssertTrue(player.isPlaying)
+    }
+
+    /// The tracks failing for one restart of the media server make new players once. The
+    /// system's own notice, coming just after, makes them again: players made before it
+    /// can be dead too (12-01, the AirPods going).
+    func testTheSystemsResetNoticeIsNeverTakenForARepeat() {
+        let (player, output) = make()
+        player.play(songs: songs("a", "b"), startingAt: 0, source: "test")
+        let replaced = output.replacements
+
+        output.onMediaServicesReset?()
+        output.onMediaServicesReset?()
+        XCTAssertEqual(output.replacements, replaced + 1, "one restart, however many tracks say so")
+
+        NotificationCenter.default.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        XCTAssertEqual(output.replacements, replaced + 2, "the system's notice makes them again")
+        XCTAssertEqual(output.loads.last?.ids.first, "a")
+        XCTAssertTrue(player.isPlaying)
     }
 }
