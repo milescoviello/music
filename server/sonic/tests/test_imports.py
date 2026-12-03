@@ -123,6 +123,45 @@ class Imports(unittest.TestCase):
         self.assertEqual(imports.key("Paper Moons - 2012 Remaster"), imports.key("Paper Moons"))
         self.assertEqual(imports.key("Low Tide (2021 remaster)"), imports.key("Low Tide"))
 
+    def test_a_remix_or_a_live_take_is_not_the_song_played(self):
+        db = sqlite3.connect(":memory:")
+        db.execute("create table media_file (id text, title text, artist text, album text, album_id text,"
+                   " album_artist_id text, artist_id text, duration real, tags text)")
+        rows = [
+            # Navidrome lists the remix tape first; First Album is filed under another name
+            ("r1", "Paper Moons (Club remix)", "Test Artist", "Remixed"),
+            ("g1", "Paper Moons", "Other Name", "First Album"),
+            ("r2", "Low Light (Night remix)", "Test Artist", "Remixed"),
+            ("l1", "Paranoid (live at Portland Memorial Coliseum, 4/22/1982)", "Test Band Five", "Live Rules"),
+            ("p1", "Paranoid", "Test Band Five", "Paranoid"),
+            ("m1", "Field Lines (mono single)", "Test Band Two", "The Singles Collection"),
+            ("m2", "Field Lines", "Test Band Two", "Second Album"),
+            ("c1", "Have You Seen the Tide? (mono single)", "Test Band Two", "The Singles Collection"),
+            ("d1", "Low Tide", "The Lanterns", "Best Of"),
+            ("d2", "Low Tide", "The Lanterns", "Glass Harbor"),
+        ]
+        for sid, title, artist, album in rows:
+            db.execute("insert into media_file values (?, ?, ?, ?, ?, '', '', 200, '{}')", (sid, title, artist, album, "a" + sid))
+        lib = imports.Library(db)
+
+        def found(artist, title, album=None):
+            song = lib.find(artist, title, album)
+            return song["songID"] if song else None
+
+        self.assertEqual(found("Test Artist", "Paper Moons", "First Album"), "g1")   # the album, under "Other Name"
+        self.assertEqual(found("Test Artist", "Paper Moons"), "g1")                 # Ye is Test Artist
+        self.assertIsNone(found("Test Artist", "I Wonder", "First Album"))          # only the remix is here
+        self.assertEqual(found("Test Artist", "Paper Moons (Club remix)"), "r1")
+        self.assertEqual(found("Test Band Five", "Paranoid"), "p1")
+        self.assertEqual(found("Test Band Five", "Paranoid (Live)"), "l1")
+        self.assertEqual(found("Test Band Two", "Field Lines"), "m2")   # the plain one first
+        self.assertEqual(found("Test Band Two", "Have You Seen the Tide?"), "c1")  # mono is the same take
+        self.assertEqual(found("The Lanterns", "Low Tide", "Glass Harbor"), "d2")
+        self.assertEqual(imports.recording("Live Wires"), frozenset())
+        self.assertEqual(imports.recording("Forever (Mono Mix)"), frozenset())
+        self.assertEqual(imports.recording("Forever - Live at Wembley"), {"live"})
+        self.assertEqual(imports.recording("F-L-Y (1991 Mix)"), {"mix"})
+
     def test_takeout_times(self):
         self.assertEqual(imports.takeout_time("Aug 1, 2026, 8:23:17 PM EDT"), 1785630197.0)
         self.assertEqual(imports.takeout_time("1 Aug 2026, 20:23:17 CEST"), 1785608597.0)
