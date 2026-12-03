@@ -127,7 +127,7 @@ struct VideoClient: Sendable {
     func mediaURL(_ path: String, extra: [URLQueryItem] = []) -> URL? {
         let bare = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
         guard var components = URLComponents(
-            url: configuration.baseURL.appendingPathComponent(bare),
+            url: ServerRoute.shared.resolve(configuration.baseURL).appendingPathComponent(bare),
             resolvingAgainstBaseURL: false
         ) else { return nil }
         var items = extra

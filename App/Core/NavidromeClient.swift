@@ -186,7 +186,7 @@ actor NavidromeClient {
                 bearer = try await login()
             }
 
-            let url = credentials.baseURL
+            let url = ServerRoute.shared.resolve(credentials.baseURL)
                 .appendingPathComponent("api/playlist/\(playlistID)/tracks/\(position)")
 
             var request = URLRequest(url: url)
@@ -219,7 +219,7 @@ actor NavidromeClient {
         guard let credentials else { throw SubsonicClient.ClientError.notConfigured }
 
         var request = URLRequest(
-            url: credentials.baseURL.appendingPathComponent("auth/login")
+            url: ServerRoute.shared.resolve(credentials.baseURL).appendingPathComponent("auth/login")
         )
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -316,7 +316,7 @@ actor NavidromeClient {
             }
 
             var components = URLComponents(
-                url: credentials.baseURL.appendingPathComponent(path),
+                url: ServerRoute.shared.resolve(credentials.baseURL).appendingPathComponent(path),
                 resolvingAgainstBaseURL: false
             )
             components?.queryItems = items
