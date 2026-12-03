@@ -85,6 +85,12 @@ extension AppState {
             .init(label: "EQ for \(entry.name)", value: curve(entry.curve.isOn, entry.curve.presetName, entry.curve.bands, entry.curve.preamp))
         }
 
+        // Every page and mode opened here since the counting began, most used first.
+        let since = usage.since.formatted(date: .abbreviated, time: .omitted)
+        let used: [LogReport.Row] = usage.ranked.isEmpty
+            ? [.init(label: "Nothing yet", value: "counting since \(since)")]
+            : usage.ranked.map { .init(label: $0.what, value: "\($0.count)") }
+
         return LogReport(
             sentAt: .now,
             app: version,
@@ -95,6 +101,7 @@ extension AppState {
                 .init(title: "Connection", rows: connection),
                 .init(title: "Sync", rows: sync),
                 .init(title: "Settings", rows: settings),
+                .init(title: "Used since \(since)", rows: used),
             ],
             log: await Diagnostics.shared.export()
         )

@@ -66,6 +66,8 @@ final class AppState {
     let playlistArtwork = PlaylistArtwork()
     let history = ListeningHistory()
     let skips = SkipLog()
+    /// What is opened and used here, for Send Logs (`Usage`).
+    let usage = Usage()
     let mostPlayed = MostPlayedDownloads()
     let taste = TasteSync()
     let radar = ReleaseRadar()

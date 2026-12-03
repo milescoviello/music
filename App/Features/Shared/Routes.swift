@@ -61,7 +61,22 @@ extension View {
             DestinationPage(destination: destination)
                 // The cover's colours behind every pushed page, as behind the tab roots.
                 .pageBackdrop()
+                .countsUse(Usage.name(of: destination))
         }
+    }
+
+    /// Counted for Send Logs each time it comes on screen (`Usage`).
+    func countsUse(_ name: String) -> some View {
+        modifier(CountsUse(name: name))
+    }
+}
+
+private struct CountsUse: ViewModifier {
+    @Environment(AppState.self) private var appState
+    let name: String
+
+    func body(content: Content) -> some View {
+        content.onAppear { appState.usage.note(name) }
     }
 }
 
