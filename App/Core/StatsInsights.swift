@@ -1,7 +1,7 @@
 import Foundation
 
 /// What Stats works out from the play log past its own figures: lately (On Repeat, On the Rise,
-/// Cooling Off, New to You) and the years side by side. Worked out once per log, off the main
+/// Cooling Off, New to You). Worked out once per log, off the main
 /// thread, by `StatsView`, which is always on screen; a section that is empty has nothing to run on.
 struct StatsInsights: Sendable {
     var onRepeat: [ChartRow] = []
@@ -9,14 +9,13 @@ struct StatsInsights: Sendable {
     var cooling: [ListeningInsights.Mover] = []
     var discoveries: [ListeningInsights.Discovery] = []
     var discoveryCount = 0
-    var eras: [ListeningInsights.Era] = []
 
     static func of(_ plays: [ListeningHistory.Play]) -> StatsInsights {
         let chart = plays.map(\.chartPlay)
         let movers = ListeningInsights.movers(chart)
         let found = ListeningInsights.newArtists(chart)
         return StatsInsights(onRepeat: ListeningInsights.onRepeat(chart), rising: movers.rising, cooling: movers.cooling,
-                             discoveries: found.artists, discoveryCount: found.count, eras: ListeningInsights.eras(chart))
+                             discoveries: found.artists, discoveryCount: found.count)
     }
 }
 

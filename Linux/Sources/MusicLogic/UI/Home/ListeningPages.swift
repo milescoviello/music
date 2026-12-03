@@ -379,47 +379,6 @@ enum StatsInsightSections {
         return out
     }
 
-    /// Each year's top five artists and songs, side by side, the newest at the right.
-    static func thenAndNow(_ env: Env, _ eras: [ListeningInsights.Era]) -> Widget? {
-        guard !eras.isEmpty else { return nil }
-        let row = Box.horizontal(spacing: 12)
-        for era in eras {
-            let card = Box.vertical(spacing: 8).css("glass", "side-panel").size(width: 260)
-            card.append(Label(String(era.year), "title-2", "accent", "numeric").xalign(0))
-            card.append(Label("\(era.plays.formatted()) plays · \(Charts.listened(era.seconds))", "caption", "dim").xalign(0))
-            for (title, rows, isArtist) in [("ARTISTS", era.artists, true), ("SONGS", era.songs, false)] {
-                card.append(Label(title, "caption", "dim").xalign(0).margins(top: 6))
-                let list = ListBox().css("boxed-list")
-                for (index, entry) in rows.enumerated() {
-                    let line = Box.horizontal(spacing: 8) {
-                        Label("\(index + 1)", "caption", "dim", "numeric").widthChars(2).xalign(1)
-                        Box.vertical(spacing: 0) {
-                            Label(entry.title).xalign(0).ellipsize()
-                            if !isArtist, let subtitle = entry.subtitle { Label(subtitle, "caption", "dim").xalign(0).ellipsize() }
-                        }.hexpand()
-                        Label("\(entry.plays)", "caption", "dim", "numeric")
-                    }.margin(horizontal: 8, vertical: 4)
-                    list.append(line) {
-                        env.open(.listening(isArtist ? ListeningUI.artistSubject(entry) : ListeningUI.songSubject(entry)))
-                    }
-                }
-                card.append(list)
-            }
-            row.append(card)
-        }
-        let scroller = ScrolledWindow(row, horizontal: GTK_POLICY_AUTOMATIC, vertical: GTK_POLICY_NEVER)
-        // Opens on the newest year, at the right.
-        scroller.onMap {
-            Task { @MainActor in
-                // Once the cards are laid out, so the far end is known.
-                try? await Task.sleep(for: .milliseconds(50))
-                let adjustment = gtk_scrolled_window_get_hadjustment(scroller.widget.cast())
-                gtk_adjustment_set_value(adjustment, gtk_adjustment_get_upper(adjustment))
-            }
-        }
-        return RediscoverPage.section("Then and Now", footer: "Each year's top five artists and songs, the newest at the right. Click one for its own story.", scroller)
-    }
-
     static func library(_ env: Env, _ insights: LibraryInsights) -> [Widget] {
         var out: [Widget] = []
         if !insights.decades.isEmpty {

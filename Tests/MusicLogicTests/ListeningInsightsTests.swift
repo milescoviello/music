@@ -102,19 +102,6 @@ struct ListeningInsightsTests {
 
     // MARK: - Eras
 
-    @Test func erasGiveEachYearItsOwnTopFive() {
-        var plays: [ChartPlay] = []
-        for _ in 0..<3 { plays.append(play("Lamp", "The Lanterns", at: date(2024, 5, 1))) }
-        plays.append(play("Glass", "Mira Vale", at: date(2024, 6, 1)))
-        for _ in 0..<4 { plays.append(play("Moth", "Pale Orchid", at: date(2026, 2, 1))) }
-        let eras = ListeningInsights.eras(plays, calendar: utc)
-        #expect(eras.map(\.year) == [2024, 2026])
-        #expect(eras[0].plays == 4)
-        #expect(eras[0].artists.map(\.title) == ["The Lanterns", "Mira Vale"])
-        #expect(eras[0].songs.first?.plays == 3)
-        #expect(eras[1].artists.map(\.title) == ["Pale Orchid"])
-    }
-
     // MARK: - Movers
 
     @Test func moversCompareTheLastStretchWithTheOneBefore() {

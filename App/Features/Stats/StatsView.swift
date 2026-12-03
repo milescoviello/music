@@ -74,18 +74,16 @@ struct StatsView: View {
                     earlierWrapped
                 }
                 // In the same order on Linux (StatsPage): the whole picture; what is playing lately;
-                // the tops, all time or by period; when you listen, over the day, the week, every
-                // day and the years; what you pass over and what of the library you reach; then
-                // what is live, the server and this phone, and your data.
+                // the tops, all time or by period; when you listen, over the day, the week and every
+                // day; what you pass over and what of the library you reach; then what is live, the
+                // server and this phone, and your data.
                 listeningSection
-                numbersSection
                 if let insights = insights?.value { RecentInsightSections(insights: insights) }
                 ChartsSections()
                 genreSection.id("genres")
                 standingSection.id("standing")
                 shapeSection.id("shape")
                 calendarSection
-                ThenAndNowSection(eras: insights?.value.eras ?? [])
                 skippedSection
                 if let libraryInsights = libraryInsights?.value { LibraryInsightSections(insights: libraryInsights) }
                 nowPlayingSection
@@ -121,7 +119,7 @@ struct StatsView: View {
                 try? await Task.sleep(for: .seconds(15))
                 // In Numbers as the bottom of the screen above On Repeat: scrolled to directly, it stayed put
                 for (section, anchor) in [("onrepeat", UnitPoint.bottom), ("onrepeat", .top), ("newtoyou", .top), ("genres", .top),
-                                          ("thenandnow", .top), ("explored", .top), ("data", .top)] {
+                                          ("explored", .top), ("data", .top)] {
                     try? await Task.sleep(for: .seconds(5))
                     withAnimation { proxy.scrollTo(section, anchor: anchor) }
                 }
@@ -130,7 +128,8 @@ struct StatsView: View {
                 try? await Task.sleep(for: .seconds(5))
                 openedDay = nil
                 try? await Task.sleep(for: .seconds(2))
-                if let top = insights?.value.eras.last?.artists.first {
+                let all = ChartPeriod(span: .all, start: .distantPast, end: .distantFuture)
+                if let top = Charts.topArtists(history.plays.map(\.chartPlay), in: all, limit: 1).first {
                     tourSubject = .artist(top.title, id: top.artistID, coverArt: top.coverArt)
                 }
             }
@@ -171,6 +170,8 @@ struct StatsView: View {
                 figure(appState.skips.count(in: .all).formatted(), "skipped")
             }
             .frame(maxWidth: .infinity)
+
+            numbersGrid
         } header: {
             Text("Your Listening, All Time")
         } footer: {
@@ -304,47 +305,44 @@ struct StatsView: View {
         skipped = made
     }
 
+    /// What was In Numbers, under the totals it adds to: the two said the same things twice.
     @ViewBuilder
-    private var numbersSection: some View {
+    private var numbersGrid: some View {
         if let numbers = numbers?.value, numbers.plays > 0 {
-            Section {
-                // As many columns as fit: two on the phone folded, more on the Duo unfolded.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .topLeading)],
-                          alignment: .leading, spacing: 14) {
-                    tile(percent(numbers.listenedShare), "of days had music",
-                         "\(numbers.daysListened.formatted()) of \(numbers.days.formatted())")
-                    tile("\(numbers.minutesPerDay.formatted()) min", "a day on average", nil)
-                    tile("\(numbers.longestStreak.formatted()) days", "longest streak", nil)
-                    if let day = numbers.biggestDay {
-                        Button {
-                            openedDay = day.date
-                        } label: {
-                            tile(duration(day.seconds), "your biggest day", day.date.formatted(.dateTime.month(.abbreviated).day().year()))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+            // As many columns as fit: two on the phone folded, more on the Duo unfolded.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .topLeading)],
+                      alignment: .leading, spacing: 14) {
+                tile(percent(numbers.listenedShare), "of days had music",
+                     "\(numbers.daysListened.formatted()) of \(numbers.days.formatted())")
+                tile("\(numbers.minutesPerDay.formatted()) min", "a day on average", nil)
+                tile("\(numbers.longestStreak.formatted()) days", "longest streak", nil)
+                if let day = numbers.biggestDay {
+                    Button {
+                        openedDay = day.date
+                    } label: {
+                        tile(duration(day.seconds), "your biggest day", day.date.formatted(.dateTime.month(.abbreviated).day().year()))
+                            .contentShape(Rectangle())
                     }
-                    if let weekday = numbers.favouriteWeekday {
-                        tile(Calendar.current.weekdaySymbols[weekday - 1], "your day of the week",
-                             "\(percent(numbers.weekdayShare)) of plays")
-                    }
-                    tile(percent(numbers.nightShare), "after 10 PM", "night listening")
-                    tile(numbers.songs.formatted(), "different songs", nil)
-                    tile(numbers.artists.formatted(), "different artists", "\(numbers.albums.formatted()) albums")
-                    if let top = numbers.topArtist {
-                        tile(percent(numbers.topArtistShare), "of plays were", top)
-                    }
-                    tile(percent(numbers.topTenShare), "from your top 10 artists", nil)
-                    tile(percent(numbers.repeatShare), "on repeat", "songs played 10+ times")
-                    if let first = numbers.first, Calendar.current.component(.year, from: first) < Calendar.current.component(.year, from: .now) {
-                        tile(numbers.newArtistsThisYear.formatted(), "new artists this year", nil)
-                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(.vertical, 6)
-                .id("numbers")
-            } header: {
-                Text("In Numbers")
+                if let weekday = numbers.favouriteWeekday {
+                    tile(Calendar.current.weekdaySymbols[weekday - 1], "your day of the week",
+                         "\(percent(numbers.weekdayShare)) of plays")
+                }
+                tile(percent(numbers.nightShare), "after 10 PM", "night listening")
+                tile(numbers.songs.formatted(), "different songs", nil)
+                tile(numbers.artists.formatted(), "different artists", "\(numbers.albums.formatted()) albums")
+                if let top = numbers.topArtist {
+                    tile(percent(numbers.topArtistShare), "of plays were", top)
+                }
+                tile(percent(numbers.topTenShare), "from your top 10 artists", nil)
+                tile(percent(numbers.repeatShare), "on repeat", "songs played 10+ times")
+                if let first = numbers.first, Calendar.current.component(.year, from: first) < Calendar.current.component(.year, from: .now) {
+                    tile(numbers.newArtistsThisYear.formatted(), "new artists this year", nil)
+                }
             }
+            .padding(.vertical, 6)
+            .id("numbers")
         }
     }
 
