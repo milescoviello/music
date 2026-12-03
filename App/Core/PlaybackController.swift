@@ -242,6 +242,9 @@ final class PlaybackController {
         parts.append(output.reusedWaiting ? "already loaded" : "loaded anew")
         if let told = press.toldToPlay { parts.append("told to play at \(String(format: "%.2f", told))s") }
         parts += press.steps
+        // Where a slow one's time went, inside the player: 9 of 13 slow starts in a week came
+        // in bursts of skips, which this line could not see into.
+        if took >= 1, let report = output.startReport { parts.append(report) }
         let line = "\(press.what) → sound in \(String(format: "%.2f", took))s: \(parts.joined(separator: ", "))"
         Task { await Diagnostics.shared.record("latency", line) }
     }
