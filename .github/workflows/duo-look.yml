@@ -114,7 +114,7 @@ jobs:
                                      "album": f"{name} Sessions", "genre": GENRES[a % len(GENRES)],
                                      "albumID": f"al-fake-{a}", "artistID": f"ar-fake-{a}",
                                      "duration": random.randint(150, 300)})
-                  # Two earlier years with the order reversed, so Then and Now has something to compare.
+                  # Two earlier years with the order reversed, so Wrapped's Time Machine has something to compare.
                   for n in range(900):
                       a = len(ARTISTS) - 1 - min(int(random.expovariate(0.45)), len(ARTISTS) - 1)
                       play(a, (y2024 + random.random() * (y2025 - y2024)) if n < 600 else (y2025 + random.random() * (start - y2025)))

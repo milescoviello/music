@@ -187,34 +187,6 @@ enum ListeningInsights {
         return out
     }
 
-    // MARK: - Then and now
-
-    /// One year, with its top artists and songs, for the years side by side.
-    struct Era: Identifiable, Sendable {
-        let year: Int
-        let plays: Int
-        let seconds: Int
-        let artists: [ChartRow]
-        let songs: [ChartRow]
-
-        var id: Int { year }
-    }
-
-    /// Every year with plays in it, oldest first, each with its top `top` artists and songs.
-    static func eras(_ plays: [ChartPlay], top: Int = 5, calendar: Calendar = .current) -> [Era] {
-        var byYear: [Int: [ChartPlay]] = [:]
-        for play in plays { byYear[calendar.component(.year, from: play.at), default: []].append(play) }
-        let all = ChartPeriod(span: .all, start: .distantPast, end: .distantFuture)
-        return byYear.keys.sorted().map { year in
-            let these = byYear[year] ?? []
-            return Era(
-                year: year, plays: these.count, seconds: these.reduce(0) { $0 + max($1.duration, 0) },
-                artists: Charts.topArtists(these, in: all, limit: top),
-                songs: Charts.topTracks(these, in: all, limit: top)
-            )
-        }
-    }
-
     // MARK: - On the rise, cooling off
 
     /// An artist played more, or less, lately than in the stretch before.
