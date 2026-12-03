@@ -67,6 +67,12 @@ final class SonicService {
         do {
             status = try await client.status()
             lastError = nil
+            // The machine's other addresses, for when the one set up answers nothing: only for a
+            // music server on the same machine as this service.
+            if let host = configuration.baseURL.host, let others = status?.alsoAt, !others.isEmpty,
+               appState?.credentials?.baseURL.host == host {
+                ServerRoute.shared.learn(home: host, others: others)
+            }
         } catch {
             status = nil
             lastError = error.localizedDescription

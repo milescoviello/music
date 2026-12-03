@@ -36,6 +36,7 @@ extension AppState {
 
         let connection: [LogReport.Row] = [
             .init(label: "Server", value: credentials?.baseURL.host ?? "Not signed in"),
+            .init(label: "Reached at", value: ServerRoute.shared.away.map { "\($0), its other address" } ?? "its own address"),
             .init(label: "Network", value: reachability.isOnline ? "Online (\(reachability.network))" : "Offline"),
             .init(label: "Showing cached data", value: isShowingCachedData ? "Yes" : "No"),
             .init(label: "Server answering", value: serverSilentSince.map { "No, since \(Self.logTime($0))" } ?? "Yes"),

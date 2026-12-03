@@ -126,6 +126,7 @@ func logicPackage() -> Package {
                     "Recap.swift",
                     "RecapStories.swift",
                     "Usage.swift",
+                    "ServerRoute.swift",
                     "EqualizerProfiles.swift",
                     "ListeningShape.swift",
                     "ListeningInsights.swift",

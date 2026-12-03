@@ -35,6 +35,8 @@ struct SonicClient: Sendable {
         let analysing: Bool
         let model: String
         let version: Int
+        /// The machine's other addresses (its Tailscale one), for `ServerRoute`.
+        var alsoAt: [String]?
     }
 
     /// Momentary loudness (BS.1770, 400 ms windows) through the whole track, in LUFS,
@@ -748,7 +750,7 @@ struct SonicClient: Sendable {
     /// Paths and queries, Foundation-only so they are tested.
     func url(_ path: String, _ query: [String: String] = [:]) -> URL? {
         guard var components = URLComponents(
-            url: configuration.baseURL.appendingPathComponent(path),
+            url: ServerRoute.shared.resolve(configuration.baseURL).appendingPathComponent(path),
             resolvingAgainstBaseURL: false
         ) else { return nil }
         if !query.isEmpty {

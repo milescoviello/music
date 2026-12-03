@@ -94,6 +94,12 @@ struct SearchView: View {
                 guard source == .library else { return }
                 await search()
             }
+            // Asked while the server answered nothing: asked again once it answers, at whichever
+            // of its addresses, rather than left saying it can't be reached.
+            .onChange(of: appState.serverReturns) {
+                guard source == .library, !query.isEmpty, failed || outcome?.isOffline == true else { return }
+                Task { await search() }
+            }
             // Fetches the words that put a misspelled search right, if this phone does not
             // have them yet or they are a day old.
             .task { appState.search.prepare() }
