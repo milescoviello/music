@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 import time
@@ -94,7 +95,8 @@ class Matching(unittest.TestCase):
             raise urllib.error.HTTPError(url, 404, "no", None, None)
 
         self.standing = Standing(self.folder, str(db), fetch=fetch)
-        self.twins = twin.Twins(self.folder, str(db), self.standing, fetch=fetch, pause=0)
+        self.pending = []
+        self.twins = twin.Twins(self.folder, str(db), self.standing, fetch=fetch, pause=0, later=self.pending.append)
         self.mine = [{"name": "Northwind Choir", "plays": 50}, {"name": "Mira Vale", "plays": 30}, {"name": "Volt Hour", "plays": 20}]
 
     def test_the_twin_the_party_and_a_song_never_played(self):
@@ -119,6 +121,38 @@ class Matching(unittest.TestCase):
         before = len(self.calls)
         self.twins.answer(year, self.mine)
         self.assertEqual(len(self.calls), before)
+
+    def test_a_kept_answer_comes_at_once_and_is_redone_behind_it(self):
+        year = time.localtime().tm_year
+        first = self.twins.answer(year, self.mine)
+        # Your top artists moved: the last answer, straight away, and one refresh waiting.
+        moved = [self.mine[1], self.mine[0], self.mine[2]]
+        before = len(self.calls)
+        self.assertEqual(self.twins.answer(year, moved), first)
+        self.assertEqual(self.twins.answer(year, moved), first)
+        self.assertEqual((len(self.calls), len(self.pending)), (before, 1))
+        self.pending.pop()()
+        self.assertEqual(self.twins.cache[f"latest:{year}:this_year"]["names"], ["Mira Vale", "Northwind Choir", "Volt Hour"])
+        # Done: the same artists ask for nothing more.
+        self.twins.answer(year, moved)
+        self.assertEqual(self.pending, [])
+
+    def test_a_day_old_answer_is_redone_too(self):
+        year = time.localtime().tm_year
+        self.twins.answer(year, self.mine)
+        self.twins.cache[f"latest:{year}:this_year"]["at"] -= twin.ANSWER_AGE
+        self.twins.answer(year, self.mine)
+        self.assertEqual(len(self.pending), 1)
+
+    def test_answers_kept_under_their_artists_carry_over(self):
+        old = {"answer:this_year:abc": {"at": 1.0, "answer": {"range": "this_year", "twin": None, "party": []}},
+               "answer:this_year:def": {"at": 2.0, "answer": {"range": "this_year", "twin": {"alias": "newer"}, "party": []}}}
+        (self.folder / "twins.json").write_text(json.dumps(old))
+        twins = twin.Twins(self.folder, "", self.standing, fetch=lambda url: None, pause=0, later=self.pending.append)
+        year = time.localtime().tm_year
+        self.assertEqual(twins.answer(year, self.mine)["twin"], {"alias": "newer"})
+        self.assertFalse(any(slot.startswith("answer:") for slot in twins.cache))
+        self.assertEqual(len(self.pending), 1)
 
     def test_no_twin_for_a_year_listenbrainz_has_dropped(self):
         self.assertEqual(self.twins.answer(2019, self.mine), {"range": None, "twin": None, "party": []})
