@@ -48,6 +48,8 @@ class Config:
     host: str = field(default_factory=lambda: os.environ.get("SONIC_HOST", "0.0.0.0"))
     port: int = field(default_factory=lambda: int(os.environ.get("SONIC_PORT", "8650")))
     token: str = field(default_factory=lambda: os.environ.get("SONIC_TOKEN", ""))
+    # The machine's other addresses for the apps (`addresses`); found by themselves when unset.
+    also_at: list[str] = field(default_factory=lambda: [a.strip() for a in os.environ.get("SONIC_ALSO_AT", "").split(",") if a.strip()])
     # The Shows shelf: a Ticketmaster Discovery API key, and where "near" is (latitude,
     # longitude; a set place) and how far, in miles.
     ticketmaster_key: str = field(default_factory=lambda: os.environ.get("SONIC_TICKETMASTER_KEY", ""))
