@@ -118,6 +118,11 @@ struct MainTabView: View {
             selection = .library
             navigator.didSelectLibraryTab()
         }
+        // For Send Logs' counts (`Usage`): which tabs, and how often the player is opened.
+        .onChange(of: selection) { _, tab in appState.usage.note("tab: \(Usage.name(of: tab))") }
+        .onChange(of: navigator.showsPlayer) { _, shows in
+            if shows { appState.usage.note("now playing") }
+        }
     }
 
     /// Added a song to a playlist? Say so. Menus give no feedback of their own, so

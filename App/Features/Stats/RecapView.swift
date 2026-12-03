@@ -78,6 +78,7 @@ struct RecapView: View {
         }
         .onChange(of: page) { sample.stop(appState) }
         .onDisappear { sample.stop(appState) }
+        .countsUse("wrapped")
         .sheet(item: $receipt) { kind in
             if let recap {
                 RecapReceipt(kind: kind, year: recap.year, entries: receiptEntries(kind, recap))

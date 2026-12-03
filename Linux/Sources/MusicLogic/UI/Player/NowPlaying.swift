@@ -542,6 +542,7 @@ final class NowPlaying {
     // MARK: - Modes
 
     private func select(_ target: Mode) {
+        env.app.usage.note("now playing: \(target.rawValue)")
         // Side by side, the lyrics are a tab beside the cover, which stays.
         if target == .lyrics, layout == .sideBySide {
             if !showsQueueColumn { toggleQueueColumn() }

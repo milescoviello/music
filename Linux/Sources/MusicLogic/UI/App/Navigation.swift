@@ -67,6 +67,7 @@ final class Navigation {
 
     /// Opens a page after the one showing, in the same section.
     func push(_ destination: Destination) {
+        app.usage.note(Usage.name(of: destination))
         let page = Pages.make(destination, env: env)
         opened += 1
         let entry = Entry(page: page, name: "page-\(opened)", section: section)
@@ -79,6 +80,7 @@ final class Navigation {
     /// page already, back to the top of it.
     func open(_ section: Shell.Section) {
         guard let root = roots[section] else { return }
+        app.usage.note("section: \(Usage.name(of: section))")
         if current?.name == root.name {
             root.page.scroller?.scrollToTop()
             return
