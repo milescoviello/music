@@ -131,6 +131,7 @@ final class QueuePane {
 
     private func show(_ target: Tab) {
         defer { onTabChanged?() }
+        if tab != target { env.app.usage.note("player tab: \(Usage.name(of: target))") }
         tab = target
         UserDefaults.standard.set(target.rawValue, forKey: Self.tabKey)
         pages.visibleName = "\(target.rawValue)"

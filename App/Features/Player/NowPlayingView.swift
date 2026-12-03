@@ -627,6 +627,10 @@ struct NowPlayingView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: mode)
+        .onChange(of: mode) { _, mode in appState.usage.note("now playing: \(mode.rawValue)") }
+        .onChange(of: showsVideo) { _, shows in
+            if shows { appState.usage.note("now playing: video") }
+        }
     }
 
     // MARK: - Video

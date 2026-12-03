@@ -207,6 +207,8 @@ final class Shell {
         self.sheet = sheet
         sheet.onOpenChanged { [app] open in
             if app.navigator.showsPlayer != open { app.navigator.showsPlayer = open }
+            // For Send Logs' counts (`Usage`), as the phone counts its player opening.
+            if open { app.usage.note("now playing") }
         }
 
         let reference = WeakReference(self)
