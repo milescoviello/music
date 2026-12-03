@@ -35,8 +35,9 @@ enum LyricsLanguage {
 
     /// The lyrics' language. In a song written mostly in kana or hangul, the script
     /// settles it outright -- no other language writes in them, and a recognizer can
-    /// mistake kanji-heavy Japanese for Chinese. Otherwise the recognizer's guess from the
-    /// whole text, then the server's tag, which is often just a tagger's default.
+    /// mistake kanji-heavy Japanese for Chinese. Japanese spelled out in Latin letters is
+    /// told by its syllables (`looksRomanizedJapanese`). Otherwise the recognizer's guess
+    /// from the whole text, then the server's tag, which is often just a tagger's default.
     static func resolve(lines: [String], tag: String?, detected: String?) -> String? {
         let scripts = Scripts(lines)
         if scripts.mostlyOther {
@@ -45,9 +46,65 @@ enum LyricsLanguage {
             // endings that kanji cannot write.
             if scripts.kana > 0, scripts.kana * 5 >= scripts.kana + scripts.han { return "ja" }
             if scripts.hangul * 2 >= scripts.other { return "ko" }
+        } else if looksRomanizedJapanese(lines) {
+            return "ja"
         }
         return detected ?? code(fromTag: tag)
     }
+
+    /// Japanese written out in Latin letters (romaji), as lyrics files often have it. A
+    /// recognizer takes it for some other language spelled in the same letters, and the
+    /// desktop knew no language for it at all. Every word of such a line breaks into the
+    /// syllables kana write, and its particles are everywhere. So: lines like that holding
+    /// two fifths of the words at least (an English chorus between them is common), a
+    /// particle in one word of ten, and consonants a language of open syllables written
+    /// with few letters would not have.
+    static func looksRomanizedJapanese(_ lines: [String]) -> Bool {
+        let split = lines.map { line in line.lowercased().split { !$0.isLetter } }.filter { !$0.isEmpty }
+        let count = split.reduce(0) { $0 + $1.count }
+        guard count >= 20 else { return false }
+        let spelled = split.filter { words in
+            words.allSatisfy(isRomajiSyllables) && (words.count >= 3 || words.contains(where: particles.contains))
+        }.flatMap { $0 }
+        guard !spelled.isEmpty, spelled.count * 5 >= count * 2 else { return false }
+        let particled = spelled.filter(particles.contains).count
+        let hard = spelled.filter { $0.contains(where: "stdgzbjry".contains) }.count
+        return particled * 10 >= spelled.count && hard * 4 >= spelled.count
+    }
+
+    private static let particles: Set<Substring> = [
+        "no", "ga", "wo", "o", "wa", "ni", "de", "to", "mo", "ne", "yo", "ka", "sa", "na",
+        "kara", "made", "dake", "demo",
+    ]
+
+    /// A word made only of the syllables kana write: a consonant (or none) and a vowel, a
+    /// syllable-ending n, or a doubled consonant before the next ("datta", "matcha").
+    static func isRomajiSyllables(_ word: Substring) -> Bool {
+        let letters = Array(word)
+        let vowels: Set<Character> = ["a", "i", "u", "e", "o", "ā", "ī", "ū", "ē", "ō", "â", "î", "û", "ê", "ô"]
+        func isVowel(_ at: Int) -> Bool { at < letters.count && vowels.contains(letters[at]) }
+        var at = 0
+        while at < letters.count {
+            if letters[at] == "n", at + 1 == letters.count || (!isVowel(at + 1) && letters[at + 1] != "y") {
+                at += 1
+                continue
+            }
+            if at + 1 < letters.count, "kstpgdzbfjhc".contains(letters[at]),
+               letters[at + 1] == letters[at] || (letters[at] == "t" && letters[at + 1] == "c") {
+                at += 1
+            }
+            if at + 1 < letters.count, romajiPairs.contains(String(letters[at...at + 1])) {
+                at += 2
+            } else if at < letters.count, "kgsztdnhbpmyrwfjv".contains(letters[at]) {
+                at += 1
+            }
+            guard isVowel(at) else { return false }
+            while isVowel(at) { at += 1 }
+        }
+        return true
+    }
+
+    private static let romajiPairs: Set<String> = ["ch", "sh", "ts", "ky", "gy", "ny", "hy", "by", "py", "my", "ry"]
 
     /// The lyrics' language as both lyrics screens and the downloads' keeping read it: the
     /// system's recognizer over the whole song where there is one (a single line is too

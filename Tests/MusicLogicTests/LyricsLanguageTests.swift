@@ -77,4 +77,50 @@ struct LyricsLanguageTests {
         #expect(LyricsLanguage.guess(["Good morning to the quiet street"]) == nil)
         #expect(LyricsLanguage.guess(["Да"]) == nil)
     }
+
+    private let romaji = [
+        "kimi no koe ga kikoeru yoru ni",
+        "boku wa mada koko de matteiru",
+        "sora wo miagete hoshi wo kazoeta",
+        "ashita mo kitto hashitte yuku",
+        "tooi machi no akari ga yureru",
+        "namida wa kaze ni kiete itta",
+    ]
+
+    @Test func japaneseInLatinLettersIsToldByItsSyllables() {
+        // A recognizer takes it for some other language; the desktop had nothing at all.
+        #expect(LyricsLanguage.resolve(lines: romaji, tag: "xxx", detected: "es") == "ja")
+        #expect(LyricsLanguage.resolve(lines: romaji, tag: nil, detected: nil) == "ja")
+        // An English chorus between the verses still leaves it Japanese.
+        let chorus = ["We walk until the morning comes", "Hold on, hold on"]
+        #expect(LyricsLanguage.looksRomanizedJapanese(romaji + chorus + romaji.prefix(2)))
+    }
+
+    @Test func otherLatinLettersAreNotTakenForIt() {
+        let english = [
+            "We walk until the morning comes", "Hold on to the light inside your eyes",
+            "Every night I call your name", "And the city sleeps without a sound",
+        ]
+        #expect(!LyricsLanguage.looksRomanizedJapanese(english))
+        let spanish = [
+            "Te quiero mucho, mi amor", "Siempre conmigo en la noche oscura",
+            "No me dejes solo aqui", "Bailamos hasta el amanecer, corazon",
+        ]
+        #expect(!LyricsLanguage.looksRomanizedJapanese(spanish))
+        // Open syllables too, but none of the consonants those syllables need.
+        let open = ["e ku mau mau ka makani o ka aina", "ua mau ke ea o ka aina i ka pono",
+                    "he mele no ka lani a me ka moana", "e hoi mai e hoi mai i ka home"]
+        #expect(!LyricsLanguage.looksRomanizedJapanese(open))
+        // Too few words to tell.
+        #expect(!LyricsLanguage.looksRomanizedJapanese(["kimi no koe ga kikoeru"]))
+    }
+
+    @Test func romajiWordsBreakIntoKanaSyllables() {
+        for word in ["kikoeru", "matteiru", "hashitte", "shinjitsu", "konnichiwa", "kyou", "matcha", "fuudo", "n"] {
+            #expect(LyricsLanguage.isRomajiSyllables(Substring(word)), "\(word)")
+        }
+        for word in ["the", "walk", "baby", "strong", "cinta", "lani"] {
+            #expect(!LyricsLanguage.isRomajiSyllables(Substring(word)), "\(word)")
+        }
+    }
 }
