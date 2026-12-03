@@ -170,7 +170,10 @@ final class AppState {
             // Whether this network reaches the server, told in seconds, before anything
             // asks and waits out its whole timeout.
             if network != .offline, credentials != nil {
-                Task { _ = await self.serverAnswersQuickly() }
+                Task {
+                    await self.preferSetUpAddress()
+                    _ = await self.serverAnswersQuickly()
+                }
             }
         }
 
@@ -230,6 +233,9 @@ final class AppState {
         // Whether the server answers, asked at once: screens opened from three seconds on show
         // their saved copies straight away when it doesn't.
         async let answers = serverAnswersQuickly()
+        // Launched on the other address: the one set up again if it answers now, beside the
+        // launch rather than ahead of it.
+        Task { await preferSetUpAddress() }
         // Once a day, and not in the launch's own rush of requests.
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 20 * 1_000_000_000)
@@ -274,6 +280,7 @@ final class AppState {
     func cameBack() {
         guard phase == .ready else { return }
         Task {
+            await preferSetUpAddress()
             guard await serverAnswersQuickly() else { return }
             catchUp()
         }
@@ -307,8 +314,50 @@ final class AppState {
             try await client.ping(timeout: 3)
             return true
         } catch {
+            // Not at this address: at another of the machine's, if one answers.
+            guard await tryOtherAddresses() else { return false }
+            return (try? await client.ping(timeout: 3)) != nil
+        }
+    }
+
+    // MARK: - Which address
+
+    /// Another of the server machine's addresses, when the one in use answers nothing: the
+    /// first of them to answer is used from now on (`ServerRoute`). Away from home the address
+    /// set up reaches the server only through another machine, and not at all on a network
+    /// that uses the same range of addresses; on 11-28 it answered nothing for 25 minutes on
+    /// another Wi-Fi. True when one answered.
+    @discardableResult
+    private func tryOtherAddresses() async -> Bool {
+        if let rerouting { return await rerouting.value }
+        let client = client
+        let task = Task { () -> Bool in
+            let route = ServerRoute.shared
+            let inUse = route.away ?? route.setUp
+            for host in route.hosts where host != inUse {
+                guard await client.answers(at: host, timeout: 3) else { continue }
+                route.use(host)
+                await Diagnostics.shared.record("network", "\(inUse ?? "the server's address") answers nothing; "
+                    + "the server answers at \(host), used from now on")
+                return true
+            }
             return false
         }
+        rerouting = task
+        let found = await task.value
+        rerouting = nil
+        return found
+    }
+
+    @ObservationIgnored private var rerouting: Task<Bool, Never>?
+
+    /// Back to the address set up when it answers again, which needs nothing in between: on a
+    /// new network, and on coming back to the app.
+    private func preferSetUpAddress() async {
+        let route = ServerRoute.shared
+        guard route.away != nil, let home = route.setUp, await client.answers(at: home, timeout: 2) else { return }
+        route.use(nil)
+        await Diagnostics.shared.record("network", "the server answers at \(home) again, used from now on")
     }
 
     /// What `cameBack` and the end of a silence bring up to date.
@@ -499,6 +548,11 @@ final class AppState {
         guard serverSilentSince == nil else { return }
         serverSilentSince = .now
         Task { await Diagnostics.shared.record("network", "the server isn't answering: saved copies first until it does") }
+        // At another of its addresses, perhaps; its answer there ends the silence.
+        Task { [weak self] in
+            guard let self, await self.tryOtherAddresses() else { return }
+            try? await self.client.ping(timeout: 3)
+        }
         probeWhileSilent()
         player.serverWentSilent()
         autoplay.serverChanged()

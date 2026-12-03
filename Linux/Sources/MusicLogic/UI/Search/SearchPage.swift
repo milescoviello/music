@@ -21,8 +21,13 @@ enum SearchPage {
         var generation = 0
         var searchesYouTube = false
         var searchesSoulseek = false
+        // The last library search, and whether the server answered it.
+        var lastText = ""
+        var lastUnanswered = false
         func search(_ text: String) {
             let trimmed = text.trimmingCharacters(in: .whitespaces)
+            lastText = text
+            lastUnanswered = false
             generation += 1
             let current = generation
             if searchesSoulseek {
@@ -52,11 +57,17 @@ enum SearchPage {
                     stack.visibleName = "results"
                 }
                 guard alive.isAlive, current == generation else { return }
+                lastUnanswered = found == nil || found?.isOffline == true
                 results.child = resultsView(env, query: trimmed, outcome: found)
                 stack.visibleName = "results"
             }
         }
         entry.onSearch { search($0) }
+        // Asked while the server answered nothing: asked again once it answers, at whichever of
+        // its addresses, rather than left saying it can't be reached.
+        stack.reloadsWhenServerReturns(app) {
+            if lastUnanswered, !searchesYouTube, !searchesSoulseek { search(lastText) }
+        }
         // The words that put a misspelled search right, if they are missing or a day old.
         app.search.prepare()
         entry.onActivate { app.recentSearches.record(entry.text) }

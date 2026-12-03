@@ -64,10 +64,13 @@ enum SubsonicAuth {
         query: [String: String?],
         // Repeated parameters -- `songId=a&songId=b` -- which a dictionary cannot
         // express and `createPlaylist`/`updatePlaylist` are defined in terms of.
-        repeated: [URLQueryItem] = []
+        repeated: [URLQueryItem] = [],
+        // Through `ServerRoute`, to whichever of the machine's addresses is in use; false for a
+        // URL that names its host on purpose (`answers(at:)`).
+        routed: Bool = true
     ) -> URL? {
         var components = URLComponents(
-            url: baseURL.appendingPathComponent("rest/\(endpoint)"),
+            url: (routed ? ServerRoute.shared.resolve(baseURL) : baseURL).appendingPathComponent("rest/\(endpoint)"),
             resolvingAgainstBaseURL: false
         )
 
@@ -305,7 +308,7 @@ actor SubsonicClient {
         var components = URLComponents()
         components.queryItems = items
         guard let body = components.percentEncodedQuery.map(SubsonicAuth.encodingPlus),
-              let url = URL(string: credentials.baseURL.absoluteString)?
+              let url = URL(string: ServerRoute.shared.resolve(credentials.baseURL).absoluteString)?
                   .appendingPathComponent("rest/\(endpoint)")
         else { throw ClientError.notConfigured }
 
@@ -401,6 +404,23 @@ actor SubsonicClient {
             if !Self.isCancellation(error) { onSilence?(true) }
             throw ClientError.network(error)
         }
+    }
+
+    /// Whether the server answers at `host`, one of its machine's addresses, whichever is in use:
+    /// a Subsonic answer, not just any, since on a stranger's network the address set up can
+    /// belong to something else. Reported to no hook: it is a question about one address.
+    func answers(at host: String, timeout: TimeInterval) async -> Bool {
+        guard let credentials else { return false }
+        let salt = SubsonicAuth.makeSalt()
+        guard let url = SubsonicAuth.buildURL(
+            baseURL: ServerRoute.url(credentials.baseURL, at: host), endpoint: "ping.view",
+            username: credentials.username, token: SubsonicAuth.token(password: credentials.password, salt: salt),
+            salt: salt, query: [:], routed: false
+        ) else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        guard let answer = try? await session.fetch(request) else { return false }
+        return String(decoding: answer.0.prefix(200), as: UTF8.self).contains("subsonic-response")
     }
 
     /// Cached at sign-in so features can gate on advertised extensions instead of
