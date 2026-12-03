@@ -14,7 +14,7 @@ import Translation
 final class LyricTranslation {
     /// A song's lines, as asked for. A result for a song no longer showing is kept for
     /// next time but not shown.
-    struct Job: Equatable, Sendable {
+    struct Job: Hashable, Sendable {
         let songID: String
         let lines: [String]
     }
@@ -49,6 +49,11 @@ final class LyricTranslation {
     /// What the lyrics are in, as `LyricsLanguage.resolve` gave it: "ja", "zh-Hans".
     @ObservationIgnored private var language: String?
     @ObservationIgnored private var lastConfiguration: TranslationSession.Configuration?
+    /// When each song's kept whole-song translation was last found the same as the
+    /// server's. Shown again within the hour, it is not asked about again: every return to
+    /// the lyrics (the mode flipped back, the Duo folded) asked, nine times in four minutes
+    /// for one song on 12-01.
+    private static var matchedServer: [Job: Date] = [:]
 
     /// A note for the top of the lyrics.
     var note: String? {
@@ -92,8 +97,12 @@ final class LyricTranslation {
     /// The server's whole-song translation in place of the one on screen, if it has one and
     /// it isn't the same whole-song translation already.
     private func upgrade(_ job: Job, over shown: LyricTranslationStore.Kept? = nil) async {
+        if shown?.isFinal == true, let at = Self.matchedServer[job], Date.now.timeIntervalSince(at) < 3600 { return }
         guard let made = await fromServer(job), self.job == job else { return }
-        if let shown, shown.isFinal, made.lines == shown.translations, made.notes == shown.notes { return }
+        if let shown, shown.isFinal, made.lines == shown.translations, made.notes == shown.notes {
+            Self.matchedServer[job] = .now
+            return
+        }
         if shown?.isFinal == true { log("\(job.songID): the server's translation changed since it was kept; showing the new one") }
         finish(job, with: made.lines, notes: made.notes, engine: LyricTranslationStore.wholeSong)
     }

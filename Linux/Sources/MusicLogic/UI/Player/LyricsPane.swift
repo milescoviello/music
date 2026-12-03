@@ -416,7 +416,7 @@ final class LyricsPane {
             var romanized: [String?]?
             // Read by the service, as the phone reads it (`LyricsLanguage.readsOnServer`):
             // the letters alone gave the wrong readings. A downloaded song's are kept with it.
-            if LyricsLanguage.readsOnServer(language) {
+            if LyricsLanguage.readsOnServer(language), text.contains(where: Romanizer.needsRomanization) {
                 var tokens = await LyricsStore.shared.readings(songID: keptID, lines: text)
                 if tokens == nil, !silent, let read = try? await sonic.readings(text) {
                     tokens = read
