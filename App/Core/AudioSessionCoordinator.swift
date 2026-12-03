@@ -118,6 +118,14 @@ final class AudioSessionCoordinator {
                 self?.onMediaServicesReset?()
             }
         })
+        // Only said: when it went, against when the tracks failed and when it came back.
+        observers.append(center.addObserver(
+            forName: AVAudioSession.mediaServicesWereLostNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { await Diagnostics.shared.record("audio", "the system's media services stopped") }
+        })
 
         observers.append(center.addObserver(
             forName: AVAudioSession.routeChangeNotification,
