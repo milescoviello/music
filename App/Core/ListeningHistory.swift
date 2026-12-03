@@ -130,8 +130,25 @@ final class ListeningHistory {
     /// Each once, in time order with the rest. Returns how many were new.
     @discardableResult
     func merge(_ incoming: [Play]) -> Int {
+        // A play sent again under an id held here is the server's correction: it takes the
+        // copy's place, keeping a genre this install worked out again for the same song.
+        let revised = PlayMerge.revisions(incoming, among: plays) { mine, theirs in
+            mine.songID != theirs.songID || mine.title != theirs.title || mine.artist != theirs.artist
+                || mine.album != theirs.album || mine.albumID != theirs.albumID
+        }
+        for (index, play) in revised {
+            var play = play
+            if play.songID == plays[index].songID { play.genre = plays[index].genre }
+            plays[index] = play
+        }
+        if !revised.isEmpty {
+            relinked += 1                                   // Home's month chart is built again
+        }
         let fresh = PlayMerge.unseen(incoming, among: plays)
-        guard !fresh.isEmpty else { return 0 }
+        guard !fresh.isEmpty else {
+            if !revised.isEmpty { scheduleSave() }
+            return 0
+        }
         plays = (plays + fresh).sorted { $0.at < $1.at }
         if plays.count > limit {
             plays.removeFirst(plays.count - limit)

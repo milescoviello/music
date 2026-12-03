@@ -29,6 +29,22 @@ struct PlayMergeTests {
         #expect(PlayMerge.unseen([Play(songID: "new", title: "Pale Orchid", at: start)], among: mine).count == 1)
     }
 
+    @Test func aPlaySentAgainWithANewNameReplacesTheCopyHere() {
+        var remix = Play(songID: "r1", title: "Homecoming (Discotech remix)", artist: "Kanye West", at: start)
+        let other = Play(songID: "s2", at: start.addingTimeInterval(600))
+        var fixed = remix
+        fixed.songID = "g1"
+        fixed.title = "Homecoming"
+        let differ: (Play, Play) -> Bool = { $0.songID != $1.songID || $0.title != $1.title }
+        let found = PlayMerge.revisions([fixed, other], among: [other, remix], differ: differ)
+        #expect(found.map(\.index) == [1])
+        #expect(found.first?.play.title == "Homecoming")
+        #expect(PlayMerge.unseen([fixed], among: [remix]).isEmpty)          // never a second play
+        remix.title = "Homecoming"
+        remix.songID = "g1"
+        #expect(PlayMerge.revisions([fixed], among: [remix], differ: differ).isEmpty)
+    }
+
     @Test func theSameIDTwiceIsOnePlay() {
         let play = Play(songID: "s1", at: start)
         #expect(PlayMerge.unseen([play, play], among: []).count == 1)
