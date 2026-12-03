@@ -34,6 +34,7 @@ from .wordsync import WordTimings
 from .store import Store
 from .taste import TasteStore
 from .video import Videos
+from .addresses import also_at
 
 log = logging.getLogger("sonic")
 
@@ -84,6 +85,8 @@ class Service:
             "model": MODEL_NAME,
             "version": ANALYSIS_VERSION,
             "lastSync": self.last_sync,
+            # Where else the apps can reach this machine, and the music server on it.
+            "alsoAt": also_at(self.config.also_at),
         }
 
     def levels(self, track_id: str, points: int) -> dict | None:
