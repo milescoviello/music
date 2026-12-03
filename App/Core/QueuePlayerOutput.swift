@@ -100,6 +100,13 @@ final class QueuePlayerOutput: AudioOutput {
     /// a track that begins unprocessed and then jumps by its ReplayGain is worse than
     /// one that starts a moment later.
     private var readyItems: Set<ObjectIdentifier> = []
+    /// When each item could play, and when its tap went on; the ones started without it.
+    /// For `startReport`.
+    private var itemOpened: [ObjectIdentifier: Date] = [:]
+    private var tapOn: [ObjectIdentifier: Date] = [:]
+    private var startedBare: Set<ObjectIdentifier> = []
+    /// When the active player was last told to play.
+    private var playerStarted: Date?
     private var expectedItem: AVPlayerItem?
     /// The idle player is owed the next track, held back until the current one plays.
     private var idleWaitsForStart = false
@@ -259,6 +266,22 @@ final class QueuePlayerOutput: AudioOutput {
     var holdsCurrent: Bool {
         guard let item = players[active].currentItem else { return false }
         return item.status != .failed
+    }
+
+    var startReport: String? {
+        guard let item = players[active].currentItem, let made = itemMade[ObjectIdentifier(item)] else { return nil }
+        let id = ObjectIdentifier(item)
+        let now = Date.now
+        func ago(_ date: Date) -> String { String(format: "%.2fs ago", now.timeIntervalSince(date)) }
+        var parts = ["made \(ago(made))"]
+        parts.append(itemOpened[id].map { "ready \(ago($0))" } ?? "not ready yet")
+        if startedBare.contains(id) {
+            parts.append("started without its processing after 1.5s" + (tapOn[id].map { ", which came \(ago($0))" } ?? ""))
+        } else if let tap = tapOn[id] {
+            parts.append("processing on \(ago(tap))")
+        }
+        if let playerStarted { parts.append("player started \(ago(playerStarted))") }
+        return "player: " + parts.joined(separator: ", ")
     }
 
     var unopened: (songID: String, since: Date)? {
@@ -502,6 +525,9 @@ final class QueuePlayerOutput: AudioOutput {
         }
         itemToSongID.removeAll()
         itemMade.removeAll()
+        itemOpened.removeAll()
+        tapOn.removeAll()
+        startedBare.removeAll()
         tapContexts.removeAll()
         readyItems.removeAll()
         plannedFade = nil
@@ -537,12 +563,23 @@ final class QueuePlayerOutput: AudioOutput {
         let id = ObjectIdentifier(item)
         itemToSongID[id] = song.id
         itemMade = itemMade.filter { itemToSongID[$0.key] != nil }
+        itemOpened = itemOpened.filter { itemToSongID[$0.key] != nil }
+        tapOn = tapOn.filter { itemToSongID[$0.key] != nil }
+        startedBare = startedBare.filter { itemToSongID[$0] != nil }
         itemMade[id] = .now
         // An item that cannot be opened says so only through its status.
         statusObservations = statusObservations.filter { itemToSongID[$0.key] != nil }
         // `@Sendable`, so it is never taken for main-actor code: KVO may call it from
         // any thread.
         statusObservations[id] = item.observe(\.status) { @Sendable [weak self] item, _ in
+            if item.status == .readyToPlay {
+                let at = Date.now
+                Task { @MainActor in
+                    guard let self, self.itemOpened[id] == nil else { return }
+                    self.itemOpened[id] = at
+                }
+                return
+            }
             guard item.status == .failed else { return }
             let reason = item.error.map(Diagnostics.describe) ?? "no reason given"
             let wasReset = (item.error as? AVError)?.code == .mediaServicesWereReset
@@ -579,6 +616,7 @@ final class QueuePlayerOutput: AudioOutput {
             item.audioMix = made.mix
             tapContexts[id] = made.context
         }
+        tapOn[id] = .now
         readyItems.insert(id)
 
         if players[active].currentItem === item {
@@ -608,6 +646,7 @@ final class QueuePlayerOutput: AudioOutput {
                 startFallback = nil
                 if let item = players[active].currentItem {
                     readyItems.insert(ObjectIdentifier(item))
+                    startedBare.insert(ObjectIdentifier(item))
                 }
                 startIfReady()
             }
@@ -619,6 +658,7 @@ final class QueuePlayerOutput: AudioOutput {
         matchStallPolicy(player)
         player.defaultRate = rate
         player.play()
+        playerStarted = .now
     }
 
     /// A file on the phone -- downloaded, or in the stream cache -- never runs out of data,

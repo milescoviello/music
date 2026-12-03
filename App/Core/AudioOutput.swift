@@ -48,6 +48,9 @@ protocol AudioOutput: AnyObject {
     /// Whether the last `load` found its first song already made and waiting -- the next
     /// track, buffered -- and moved to it rather than building it again. For the log.
     var reusedWaiting: Bool { get }
+    /// How the playing track got to sound, counted back from now: when it was made, ready,
+    /// processed and started. For the log's line on a slow start.
+    var startReport: String? { get }
     /// Replaces the upcoming part of the window without disturbing what is playing.
     func updateUpcoming(_ songs: [Song])
     /// Re-asks every transition: the tracks either side of one were just measured.
@@ -101,4 +104,5 @@ extension AudioOutput {
     var unopened: (songID: String, since: Date)? { nil }
     /// One that always builds afresh never reuses anything.
     var reusedWaiting: Bool { false }
+    var startReport: String? { nil }
 }
