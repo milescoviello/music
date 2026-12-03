@@ -90,17 +90,14 @@ enum StatsPage {
                 figure("\(app.skips.count(in: window))", "skipped")
             }.homogeneous()
             let since = history.plays.first.map { " since \($0.at.formatted(.dateTime.month(.wide).year()))" } ?? ""
-            local.append(RediscoverPage.section("Your Listening, All Time",
-                footer: history.plays.isEmpty ? "Nothing yet. The server's play log comes in when the app next reaches it." : "Every play your server has logged\(since), from any player, with what this app recorded here and on your other devices.",
-                figures))
-
+            // What was In Numbers, under the totals it adds to: the two said the same things twice.
             let numbers = ListeningNumbers.of(history.plays)
+            let rows = ListBox()
             if numbers.plays > 0 {
-                let group = PreferencesGroup("In Numbers")
                 func row(_ title: String, _ value: String, _ detail: String? = nil) {
                     let line = ActionRow(title, subtitle: detail)
                     line.suffix(Label(value, "accent"))
-                    group.add(line)
+                    rows.append(line)
                 }
                 func percent(_ share: Double) -> String {
                     share > 0 && share < 0.01 ? "<1%" : "\(Int((share * 100).rounded()))%"
@@ -120,10 +117,15 @@ enum StatsPage {
                 if let top = numbers.topArtist { row("Your top artist", percent(numbers.topArtistShare), top) }
                 row("From your top 10 artists", percent(numbers.topTenShare))
                 row("On repeat", percent(numbers.repeatShare), "songs played 10 or more times")
-                local.append(group)
             }
+            local.append(RediscoverPage.section("Your Listening, All Time",
+                footer: history.plays.isEmpty ? "Nothing yet. The server's play log comes in when the app next reaches it." : "Every play your server has logged\(since), from any player, with what this app recorded here and on your other devices.",
+                Box.vertical(spacing: 12) {
+                    figures
+                    if numbers.plays > 0 { rows }
+                }))
 
-            // Lately, and the years side by side, worked out together.
+            // Lately, worked out together.
             let insights = StatsInsights.of(history.plays)
             for section in StatsInsightSections.recent(env, insights) { local.append(section) }
 
@@ -160,8 +162,6 @@ enum StatsPage {
                 patterns.append(RediscoverPage.section("Every Day", footer: "Each square is a day, darker the longer you listened: half an hour, an hour, two hours. The newest weeks are at the right. Click a day to see what you played.",
                     Box.vertical(spacing: 8) { grids }))
             }
-            // Each year's top artists and songs, in place of a list of years.
-            if let thenAndNow = StatsInsightSections.thenAndNow(env, insights.eras) { patterns.append(thenAndNow) }
             let skipped = SkipStats.mostSkipped(app.skips.skips, plays: history.plays)
             if !skipped.isEmpty {
                 let group = PreferencesGroup("Most Skipped", description: "Skipped by hand early in a song, from every device that shares the log. A song's plays are counted beside its skips.")
