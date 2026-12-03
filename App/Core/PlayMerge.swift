@@ -18,6 +18,23 @@ protocol TimedPlay {
 enum PlayMerge {
     static let sameStart: TimeInterval = 90
 
+    /// The plays `incoming` carries again under an id `existing` holds, with something changed:
+    /// the index of the copy here and the server's. The server corrects a play by sending it
+    /// again (12-02: imports matched once more, as plays of Graduation's "Homecoming" had been
+    /// filed under a remix tape's), and `unseen` alone passes over a known id.
+    static func revisions<P: TimedPlay>(
+        _ incoming: [P], among existing: [P], differ: (P, P) -> Bool
+    ) -> [(index: Int, play: P)] {
+        var held: [UUID: Int] = [:]
+        for (index, play) in existing.enumerated() where held[play.id] == nil {
+            held[play.id] = index
+        }
+        return incoming.compactMap { play in
+            guard let index = held[play.id], differ(existing[index], play) else { return nil }
+            return (index, play)
+        }
+    }
+
     /// `incoming` less what `existing` already holds: the same id, or the same song (by id,
     /// or by title and artist for one whose id changed since) starting at the same moment.
     static func unseen<P: TimedPlay>(_ incoming: [P], among existing: [P]) -> [P] {

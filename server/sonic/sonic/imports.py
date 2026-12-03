@@ -546,11 +546,53 @@ def key(text: str) -> str:
     return re.sub(r"[\W_]+", "", text)
 
 
+#: What in a title's brackets or " - " tail makes it another recording of the song. `key` sets
+#: every version aside so "Low Tide (2021 remaster)" is "Low Tide"; a remaster, a mono single or an
+#: edit is the same performance, but a remix or a live take is not the song that was played, and
+#: matching one to the other filed plays of Graduation's "Homecoming" as a remix tape's.
+RECORDING = [
+    ("mix", re.compile(r"\bre-?mix|\brework|(?<!mono )(?<!stereo )(?<!single )(?<!album )(?<!original )\bmix(ed)?\b")),
+    ("live", re.compile(r"\blive\b|\bunplugged\b")),
+    ("demo", re.compile(r"\bdemo\b")),
+    ("acoustic", re.compile(r"\bacoustic\b")),
+    ("instrumental", re.compile(r"\binstrumental\b|\boff vocal\b")),
+    ("karaoke", re.compile(r"\bkaraoke\b")),
+    ("snippet", re.compile(r"\bsnippet\b")),
+    ("a cappella", re.compile(r"\ba ?cappella\b")),
+    ("sped up", re.compile(r"\bsped up\b|\bnightcore\b")),
+    ("slowed", re.compile(r"\bslowed\b")),
+]
+
+
+def recording(title: str) -> frozenset[str]:
+    """Which other recording of a song a title names, from its brackets and tail only: "Live
+    Forever" is a song, "Forever (Live)" a live take. Empty for the song as released."""
+    text = fold(title)
+    parts = [a or b for a, b in re.findall(r"\(([^)]*)\)|\[([^\]]*)\]", text)]
+    tail = re.search(r"\s-\s(.*)$", text)
+    if tail:
+        parts.append(tail.group(1))
+    return frozenset(kind for kind, pattern in RECORDING if any(pattern.search(part) for part in parts))
+
+
+#: Artists the library files under two names, each to the one every service uses. The library has
+#: Graduation as "Ye" and the rest of the catalogue as "Kanye West".
+ALIASES = {"ye": "kanyewest"}
+
+
+def who(artist: str) -> str:
+    """An artist's key, the same for every name the library files them under."""
+    found = key(artist)
+    return ALIASES.get(found, found)
+
+
 class Library:
     """The library's songs by artist and title, read once from Navidrome's database."""
 
     def __init__(self, connection: sqlite3.Connection):
-        self.songs: dict[str, dict] = {}
+        # Every version under a key, not the first: one song can be in both music folders, on its
+        # album and a compilation, and as a remix or a live take that `key` reads as the same title.
+        self.songs: dict[str, list[dict]] = {}
         self.titles: dict[str, list[dict]] = {}
         for sid, title, artist, album, album_id, album_artist_id, artist_id, duration, tags in connection.execute(
                 "select id, title, artist, album, album_id, album_artist_id, artist_id, duration, tags from media_file"):
@@ -564,20 +606,35 @@ class Library:
                     "genre": genres[0] if genres else None}
             if not key(title):
                 continue                                    # nothing to match it by
-            self.songs.setdefault(key(artist) + "|" + key(title), song)
+            self.songs.setdefault(who(artist) + "|" + key(title), []).append(song)
             self.titles.setdefault(key(title), []).append(song)
 
-    def find(self, artist: str, title: str) -> dict | None:
+    def find(self, artist: str, title: str, album: str | None = None) -> dict | None:
+        """The library song a play was: the same recording (a remix only for a remix, a live take
+        only for one), by that artist, else on that album under another name, else by the one
+        artist whose name starts the same (a channel spelled differently). None when the library
+        does not have the recording that was played: the play keeps the name it came with."""
         if not key(title):
             return None
-        found = self.songs.get(key(artist) + "|" + key(title))
-        if found:
-            return found
-        # One song of that title whose artist shares the name's start: a channel spelled differently.
-        same = self.titles.get(key(title)) or []
-        wanted = key(artist)
-        near = [s for s in same if wanted and (key(s["artist"]).startswith(wanted[:5]) or wanted.startswith(key(s["artist"])[:5]))]
-        return near[0] if len(near) == 1 else None
+        version = recording(title)
+        same = [s for s in self.titles.get(key(title)) or [] if recording(s["title"]) == version]
+        found = [s for s in self.songs.get(who(artist) + "|" + key(title)) or [] if recording(s["title"]) == version]
+        if not found and album and key(album):
+            found = [s for s in same if key(s["album"] or "") == key(album)]
+        if not found:
+            wanted = who(artist)
+            near = [s for s in same if wanted and (who(s["artist"]).startswith(wanted[:5]) or wanted.startswith(who(s["artist"])[:5]))]
+            if len({who(s["artist"]) for s in near}) == 1:
+                found = near
+        if not found:
+            return None
+        # The record named, then the title as written, then the plainest title; else library order.
+        exact = fold(title).strip()
+        return max(found, key=lambda s: (
+            bool(album) and key(s["album"] or "") == key(album or ""),
+            fold(s["title"]).strip() == exact,
+            not re.search(r"[(\[]|\s-\s", s["title"]),
+        ))
 
 
 def from_video(library: Library | None, play: dict) -> dict | None:
@@ -598,7 +655,7 @@ def events(source: str, plays: list[dict], library: Library | None) -> tuple[lis
             if not song:
                 continue                                    # a video, not a song the library has
         else:
-            song = library.find(play["artist"], play["title"]) if library else None
+            song = library.find(play["artist"], play["title"], play.get("album")) if library else None
             if not song and play.get("musicVideo"):
                 song = from_video(library, play)
         if song:
