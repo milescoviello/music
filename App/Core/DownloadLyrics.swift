@@ -42,7 +42,8 @@ enum DownloadLyrics {
             wants.insert(.translation)
         }
 
-        if readsOnServer, LyricsLanguage.readsOnServer(language),
+        // Not for one already in Latin letters: nothing in it to read.
+        if readsOnServer, LyricsLanguage.readsOnServer(language), text.contains(where: Romanizer.needsRomanization),
            await LyricsStore.shared.readings(songID: songID, lines: text) == nil {
             wants.insert(.readings)
         }
