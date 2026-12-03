@@ -357,11 +357,11 @@ final class PlaybackController {
         }
         // Either can come first, and the output's once for each track in the window.
         session.onMediaServicesReset = { [weak self] in
-            self?.mediaServicesWereReset()
+            self?.mediaServicesWereReset(bySystem: true)
         }
         output.onMediaServicesReset = { [weak self] in
             self?.session.setUpAgain()
-            self?.mediaServicesWereReset()
+            self?.mediaServicesWereReset(bySystem: false)
         }
         output.onTick = { [weak self] elapsed, isMoving in
             self?.tick(elapsed: elapsed, isMoving: isMoving)
@@ -900,14 +900,14 @@ final class PlaybackController {
         // queue still says it is current, and resuming that played silence for as long as
         // it was left. Pressing play is asking for it, so it is loaded again.
         if !output.holdsCurrent {
-            reloadCurrent()
+            reloadOnNewPlayers()
         } else if let stuck = output.unopened, stuck.songID == queue.current?.id,
                   Date.now.timeIntervalSince(stuck.since) > Self.openPatience {
             // Asked for long ago and never opened: on 11-06 a stream started as the phone
             // went to sleep sat that way for twenty minutes, and play then waited on it
             // for twenty seconds more. A new request is made instead.
             noteReopen(queue.current, after: Date.now.timeIntervalSince(stuck.since))
-            reloadCurrent()
+            reloadOnNewPlayers()
         }
         startOutput()
     }
@@ -957,7 +957,7 @@ final class PlaybackController {
                 return
             }
             noteReopen(current, after: Date.now.timeIntervalSince(stuck.since))
-            reloadCurrent()
+            reloadOnNewPlayers()
             startOutput()
         }
     }
@@ -1628,6 +1628,15 @@ final class PlaybackController {
         elapsed = start
     }
 
+    /// `reloadCurrent` on new players, for a track that failed or sat unopened. Loaded
+    /// again on the same ones it can sit the same way: on 12-01 a download never opened on
+    /// players the media server's restart had left dead, nor did the one after it, until
+    /// the app was closed.
+    private func reloadOnNewPlayers() {
+        output.replacePlayers()
+        reloadCurrent()
+    }
+
     /// Asks the mix that is playing for more tracks before the queue runs out.
     ///
     /// Five tracks of headroom: enough that the extension's requests finish long before
@@ -2045,7 +2054,7 @@ final class PlaybackController {
             let line = "“\(current.title)” (\(current.id)) would not open: asking for it once more"
             Task { await Diagnostics.shared.record("playback", line) }
             playTrouble = PlayTrouble(songID: current.id, title: current.title, step: .retrying)
-            reloadCurrent()
+            reloadOnNewPlayers()
             startOutput()
             return
         }
@@ -2095,14 +2104,22 @@ final class PlaybackController {
 
     /// The system's media services restarted, and every player made before is dead: make
     /// new ones and load the current track again where it was, playing if it was.
-    private func mediaServicesWereReset() {
-        if let lastMediaReset, Date.now.timeIntervalSince(lastMediaReset) < 5 { return }
+    ///
+    /// A track's own failure can come while the media server is still starting again, and
+    /// players made then are dead too. On 12-01, the AirPods going, one made new players at
+    /// once, a system notice in the next five seconds would have been taken for the same
+    /// restart, and nothing played until the app was closed. So the system's notice always
+    /// makes new players; only the tracks' failures, one for each in the window, are taken
+    /// once.
+    private func mediaServicesWereReset(bySystem: Bool) {
+        if !bySystem, let lastMediaReset, Date.now.timeIntervalSince(lastMediaReset) < 5 { return }
         lastMediaReset = .now
         let title = queue.current?.title ?? "nothing"
         let playing = isPlaying
+        let told = bySystem ? "the system said so" : "a track failed for it"
         Task {
             await Diagnostics.shared.record(
-                "audio", "the system's media services restarted: new players, “\(title)” loaded again\(playing ? ", playing" : "")"
+                "audio", "the system's media services restarted (\(told)): new players, “\(title)” loaded again\(playing ? ", playing" : "")"
             )
         }
         output.replacePlayers()

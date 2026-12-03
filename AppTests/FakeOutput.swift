@@ -21,6 +21,7 @@ final class FakeOutput: AudioOutput {
     private(set) var pauses = 0
     private(set) var stops = 0
     private(set) var seeks: [Double] = []
+    private(set) var replacements = 0
 
     func load(window: [Song], startAt: Double) {
         loads.append((window.map(\.id), startAt))
@@ -55,5 +56,5 @@ final class FakeOutput: AudioOutput {
     func setSpectrumSink(_ buffer: AudioSampleBuffer?) {}
     var onMediaServicesReset: (() -> Void)?
     var beatMatch: ((Song, Song, Double) -> BeatMatch.Plan?)?
-    func replacePlayers() {}
+    func replacePlayers() { replacements += 1 }
 }
