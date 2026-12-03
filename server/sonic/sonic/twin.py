@@ -14,11 +14,13 @@ artist you know. The next closest make up the party. Names are never handed on: 
 each listener by the artist they play most.
 
 A year is ListenBrainz's `this_year` or `year` (the last one), as far back as it keeps; an older
-Wrapped has no twin. The answer is kept a day, each listener's numbers a week, in `twins.json`.
+Wrapped has no twin. Each listener's numbers are kept a week, in `twins.json`, and the last answer
+for each year with them: it is handed back at once, and worked out again behind it when it is a
+day old or your top artists have moved, for next time. Keyed by the artists themselves, every
+shift in them meant half a minute of waiting on the pages.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import sqlite3
@@ -105,17 +107,31 @@ def favourite_weekday(activity: dict) -> str | None:
 
 
 class Twins:
-    def __init__(self, data_dir: Path, navidrome_db: str, standing: Standing, fetch=fetch_json, pause: float = 0.4):
+    def __init__(self, data_dir: Path, navidrome_db: str, standing: Standing, fetch=fetch_json, pause: float = 0.4,
+                 later=None):
         self.path = Path(data_dir) / "twins.json"
         self.navidrome_db = navidrome_db
         self.standing = standing
         self.fetch = fetch
         self.pause = pause
+        #: Runs an answer's refresh away from the request: on a thread of its own, or as told.
+        self.later = later or (lambda work: threading.Thread(target=work, daemon=True).start())
+        self.refreshing: set[str] = set()
         self.lock = threading.Lock()
+        #: Held while an answer is worked out, which writes the cache; a read never waits on it.
+        self.working = threading.Lock()
         try:
             self.cache = json.loads(self.path.read_text())
         except (OSError, ValueError):
             self.cache = {}
+        # Answers kept under their artists before: the newest of each year's is the one kept now,
+        # to be handed back and redone.
+        this_year = time.localtime().tm_year
+        for slot, kept in sorted(((slot, kept) for slot, kept in self.cache.items() if slot.startswith("answer:")),
+                                 key=lambda item: item[1].get("at", 0)):
+            span = slot.split(":")[1]
+            self.cache[f"latest:{this_year if span == 'this_year' else this_year - 1}:{span}"] = dict(kept, names=None)
+            del self.cache[slot]
 
     def answer(self, year: int, artists, now: float | None = None) -> dict:
         """`artists`: the year's top artists, `[{"name", "plays"}]`, most played first."""
@@ -124,15 +140,47 @@ class Twins:
                 if isinstance(a, dict) and a.get("name")]
         if span is None or not mine:
             return {"range": span, "twin": None, "party": []}
-        slot = f"answer:{span}:" + hashlib.sha1("|".join(name for name, _ in mine[:30]).encode()).hexdigest()[:16]
-        with self.lock:
-            cached = self.cache.get(slot)
-            if cached and time.time() - cached["at"] < ANSWER_AGE:
-                return cached["answer"]
+        slot = f"latest:{year}:{span}"
+        names = [name for name, _ in mine[:30]]
+        cached = self.cache.get(slot)
+        if cached is None:
+            return self._refresh(slot, span, mine, names)
+        if not self._current(cached, names):
+            self._refresh_later(slot, span, mine, names)
+        return cached["answer"]
+
+    @staticmethod
+    def _current(kept: dict, names: list[str]) -> bool:
+        return time.time() - kept["at"] < ANSWER_AGE and kept.get("names") == names
+
+    def _refresh(self, slot: str, span: str, mine: list[tuple[str, int]], names: list[str]) -> dict:
+        with self.working:
+            # Worked out while this one waited its turn.
+            kept = self.cache.get(slot)
+            if kept and self._current(kept, names):
+                return kept["answer"]
             answer = self._work(span, mine)
-            self.cache[slot] = {"at": time.time(), "answer": answer}
+            self.cache[slot] = {"at": time.time(), "names": names, "answer": answer}
             self._save()
             return answer
+
+    def _refresh_later(self, slot: str, span: str, mine: list[tuple[str, int]], names: list[str]):
+        """The answer worked out again for next time, once at a time; the kept one stays if it fails."""
+        with self.lock:
+            if slot in self.refreshing:
+                return
+            self.refreshing.add(slot)
+
+        def work():
+            try:
+                self._refresh(slot, span, mine, names)
+            except Exception:                               # noqa: BLE001 - the kept answer stands
+                pass
+            finally:
+                with self.lock:
+                    self.refreshing.discard(slot)
+
+        self.later(work)
 
     def _work(self, span: str, mine: list[tuple[str, int]]) -> dict:
         pool: dict[str, int] = {}
