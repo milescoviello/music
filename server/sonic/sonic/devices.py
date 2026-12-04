@@ -45,9 +45,11 @@ class Device:
     linked_at: float | None = None
     last_seen: float | None = None
     frames: dict[str, str] = field(default_factory=dict)      # name -> data (JSON text)
+    frame_at: dict[str, float] = field(default_factory=dict)  # name -> when it came
     state: dict | None = None
     state_at: float | None = None
     played_at: float | None = None                              # last time it was playing
+    played_since: float | None = None                           # when it last started playing
 
     def json(self) -> dict:
         state = self.state or {}
@@ -202,6 +204,7 @@ class Hub:
                 continue
             stream = "now" if name == "now" else ("session" if name == "session" else "events")
             device.frames[name] = data
+            device.frame_at[name] = time.time()
             if name == "state":
                 self._read_state(device, data)
             elif name == "session":
@@ -221,6 +224,8 @@ class Hub:
         device.state, device.state_at = state, time.time()
         if state.get("isPlaying"):
             device.played_at = time.time()
+            if not (before or {}).get("isPlaying"):
+                device.played_since = time.time()
         song = state.get("song") or {}
         old_song = (before or {}).get("song") or {}
         summary = {"device": device.id, "deviceName": device.name,
@@ -239,6 +244,12 @@ class Hub:
             self.emit("playback.resumed", summary)
         elif was_playing and not playing:
             self.emit("playback.stopped" if not song else "playback.paused", summary)
+            # Paused because the music went to another device, which started the same song
+            # moments ago: a move, told from this side.
+            taker = self._taken_by(device, song.get("id"))
+            if taker:
+                self.emit("playback.moved", {**summary, "device": taker.id, "deviceName": taker.name,
+                                             "from": device.id, "fromName": device.name})
         elif before and song.get("id") == old_song.get("id") and before_at:
             expected = float(before.get("elapsed") or 0) + (
                 (time.time() - before_at) * float(before.get("speed") or 1) if was_playing else 0)
@@ -253,6 +264,16 @@ class Hub:
             other_song = (other.state.get("song") or {}).get("id")
             if other_song == song_id and not other.state.get("isPlaying") and other.state_at \
                     and time.time() - other.state_at < 30:
+                return other
+        return None
+
+    def _taken_by(self, device: Device, song_id: str | None) -> Device | None:
+        """Another device playing this song, started within the last half minute."""
+        for other in self.devices.values():
+            if other.id == device.id or not other.state or not other.state.get("isPlaying"):
+                continue
+            if (other.state.get("song") or {}).get("id") == song_id and other.played_since \
+                    and time.time() - other.played_since < 30:
                 return other
         return None
 
@@ -342,11 +363,19 @@ class Hub:
         future.set_result((status, body))
         return True
 
-    def now(self, device_id: str) -> dict | None:
+    def now(self, device_id: str, extrapolated: bool = False) -> dict | None:
+        """The device's last `now` frame; with `extrapolated`, its time moved on to this moment
+        if it was playing then."""
         device = self.devices.get(device_id)
         if device is None or "now" not in device.frames:
             return None
-        return json.loads(device.frames["now"])
+        now = json.loads(device.frames["now"])
+        if extrapolated:
+            at = device.frame_at.get("now")
+            state = now.get("state") or {}
+            if at and state.get("isPlaying") and not state.get("isBuffering"):
+                state["elapsed"] = float(state.get("elapsed") or 0) + (time.time() - at) * float(state.get("speed") or 1)
+        return now
 
 
 def _version(session: dict) -> tuple:
