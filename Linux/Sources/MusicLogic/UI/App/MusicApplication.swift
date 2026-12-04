@@ -61,7 +61,7 @@ public enum MusicApplication {
                 ?? Updater.shared.installed.map { String($0.commit.prefix(7)) } ?? BuildInfo.version
             RemoteControlServer.shared.start(app: state, advertiser: Avahi())
             // The log to the server every 15 minutes (`AutoLogs`).
-            AutoLogs.shared.start(app: state, version: SettingsPages.version)
+            AutoLogs.shared.start(app: state, version: ServerLink.shared.version.isEmpty ? SettingsPages.version : ServerLink.shared.version)
             if let command = pendingCommand {
                 pendingCommand = nil
                 run(command)
