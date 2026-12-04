@@ -81,6 +81,8 @@ final class AutoLogs {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "MM-dd HH:mm:ss"
         var text = "\n=== \(formatter.string(from: .now)) · \(reason) · \(version) on \(LogReport.currentSystem) ===\n"
+        // A piece after the first of one send: what the app is doing was said already.
+        guard reason != "continued" else { return text }
         let report = await app.logReport(version: version, note: "")
         if !reportSent {
             // Everything but the log, which follows.

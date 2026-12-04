@@ -737,15 +737,20 @@ struct SonicClient: Sendable {
         try await get("v1/radar", as: Radar.self)
     }
 
-    /// A release's cover image, through the service. Nil when it has none.
+    /// A release's cover image, through the service. Nil when it has none. Kept (`RadarCovers`):
+    /// asked for again on every Home page rebuild, each cover came four times over in a
+    /// desktop launch's first minute (12-04, read off the logs).
     func radarCover(_ item: RadarItem) async -> Data? {
         guard let path = item.coverPath, let url = url(path) else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 30)
         authorise(&request)
-        guard let (data, response) = try? await session.fetch(request),
-              (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty
-        else { return nil }
-        return data
+        let session = session
+        return await RadarCovers.shared.cover(path) { [request] in
+            guard let (data, response) = try? await session.fetch(request) else { return .failed }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 404 { return .absent }
+            return status == 200 && !data.isEmpty ? .data(data) : .failed
+        }
     }
 
     // MARK: - Plumbing
@@ -880,5 +885,57 @@ extension TrackShape {
             outro: LoudnessRamp(levels: Array(levels.suffix(span).reversed()), hop: hop),
             measuredLoudness: LoudnessMeter.integrated(levels)
         )
+    }
+}
+
+
+/// Release Radar covers, fetched once each and kept for the app's life: whoever asks while one
+/// is on its way waits for that fetch rather than starting another. One the service has none
+/// for is not asked for again for ten minutes; one that failed is asked for again next time.
+actor RadarCovers {
+    enum Fetched: Sendable {
+        case data(Data)
+        case absent
+        case failed
+    }
+
+    static let shared = RadarCovers()
+
+    private var kept: [String: Data] = [:]
+    private var keptOrder: [String] = []
+    private var none: [String: Date] = [:]
+    private var coming: [String: Task<Fetched, Never>] = [:]
+    private let most: Int
+
+    init(most: Int = 150) {
+        self.most = most
+    }
+
+    func cover(_ path: String, fetch: @escaping @Sendable () async -> Fetched) async -> Data? {
+        if let data = kept[path] { return data }
+        if let since = none[path], Date.now.timeIntervalSince(since) < 600 { return nil }
+        let task: Task<Fetched, Never>
+        if let already = coming[path] {
+            task = already
+        } else {
+            task = Task { await fetch() }
+            coming[path] = task
+        }
+        let fetched = await task.value
+        coming[path] = nil
+        switch fetched {
+        case let .data(data):
+            if kept[path] == nil {
+                kept[path] = data
+                keptOrder.append(path)
+                if keptOrder.count > most { kept[keptOrder.removeFirst()] = nil }
+            }
+            return data
+        case .absent:
+            none[path] = .now
+            return nil
+        case .failed:
+            return nil
+        }
     }
 }

@@ -255,7 +255,9 @@ struct LibraryItemQuery: EntityStringQuery {
         let names = appState.playlistStore.playlists.prefix(60).map { LibraryItemEntity($0) }
             + artists.map { LibraryItemEntity($0) }
             + albums.map { LibraryItemEntity($0) }
-        MusicIntentBridge.log("names for Siri: \(min(appState.playlistStore.playlists.count, 60)) playlists, \(artists.count) artists, \(albums.count) albums")
+        // iOS asks once for each shortcut that takes a name: one line, then a count.
+        let counted = "\(min(appState.playlistStore.playlists.count, 60)) playlists, \(artists.count) artists, \(albums.count) albums"
+        RequestLog.shared.repeating("siri", key: "names \(counted)", "names for Siri: \(counted)")
         return names
     }
 
