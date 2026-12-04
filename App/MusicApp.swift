@@ -96,6 +96,21 @@ struct MusicApp: App {
                 ) {
                     Button("OK", role: .cancel) { remotePlayers.notice = nil }
                 }
+                // Play pressed here while another device plays (`Handoff.question`). The
+                // buttons clear it themselves, so the binding never does.
+                .alert(
+                    appState.handoff?.question.map { "Playing on \($0.deviceName)" } ?? "",
+                    isPresented: Binding(get: { appState.handoff?.question != nil }, set: { _ in }),
+                    presenting: appState.handoff?.question
+                ) { _ in
+                    Button("Move It Here") { appState.handoff?.answer(moveHere: true) }
+                    Button("Play Here Separately") { appState.handoff?.answer(moveHere: false) }
+                    Button("Cancel", role: .cancel) { appState.handoff?.dismissQuestion() }
+                } message: { question in
+                    let playing = [question.song, question.artist].compactMap { $0 }.joined(separator: " by ")
+                    Text(playing.isEmpty ? "Move it here, or play here and leave it playing there?"
+                         : "\(playing). Move it here, or play here and leave it playing there?")
+                }
                 // Today's mixes, for the Made for You widget, whenever they change.
                 .task(id: appState.mixes.mixes.map(\.id)) {
                     await WidgetPublisher.shared.mixes(appState.mixes.mixes, artwork: appState.artwork)
