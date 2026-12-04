@@ -406,7 +406,7 @@ final class ArtworkStore {
             let data: Data
             let response: URLResponse
             do {
-                (data, response) = try await session.data(from: url)
+                (data, response) = try await session.loggedData(from: url)
             } catch let error as URLError where attempt < 2 && isTransient(error.code) {
                 try? await Task.sleep(for: .seconds(attempt == 0 ? 2 : 6))
                 continue

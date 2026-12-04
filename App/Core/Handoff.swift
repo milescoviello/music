@@ -78,7 +78,13 @@ final class Handoff {
         let startedHere: Bool
     }
 
-    private(set) var question: Question?
+    private(set) var question: Question? {
+        // Asked and answered, in the log.
+        didSet {
+            let line = question.map { "asked: move it here from \($0.deviceName), or play here separately?" } ?? "question gone"
+            Task { await Diagnostics.shared.record("handoff", line) }
+        }
+    }
     @ObservationIgnored private var asked: Answer?
     @ObservationIgnored private var questionExpiry: Task<Void, Never>?
     @ObservationIgnored private var followed: (computer: RemotePlayers.Computer, base: URL)?
@@ -327,6 +333,7 @@ final class Handoff {
     /// plays this device's own queue here and leaves the other playing.
     func answer(moveHere: Bool) {
         guard let question, let answer = asked else { return }
+        Task { await Diagnostics.shared.record("handoff", moveHere ? "answered: move it here" : "answered: play here separately") }
         dismissQuestion()
         if moveHere {
             isMoving = true

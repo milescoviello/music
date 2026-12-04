@@ -19,6 +19,10 @@ import Foundation
 /// entry, as it once did, is a lot of writing once there is more to log, and an append
 /// loses nothing to a crash. The file is cut back to the newest `limit` once it holds
 /// `slack` more than that.
+///
+/// Since 12-04 it logs everything (every request, command, page, Siri request and change of
+/// state: "log everything literally everything"), and `AutoLogs` sends what is new to the
+/// server every 15 minutes, so the limit is days of that, not days of failures.
 actor Diagnostics {
     static let shared = Diagnostics()
 
@@ -29,7 +33,7 @@ actor Diagnostics {
         var message: String
     }
 
-    /// Days of ordinary use, and well under the most Send Logs may send.
+    /// Days of ordinary use. Send Logs sends the newest that fit (`export`).
     private let limit: Int
     private let slack: Int
     /// Newest first.
@@ -45,7 +49,7 @@ actor Diagnostics {
     private var handle: FileHandle?
     private let encoder = JSONEncoder()
 
-    init(directory: URL = Paths.root, limit: Int = 1_000, slack: Int = 250) {
+    init(directory: URL = Paths.root, limit: Int = 10_000, slack: Int = 2_000) {
         url = directory.appendingPathComponent("diagnostics.jsonl")
         legacyURL = directory.appendingPathComponent("diagnostics.json")
         self.limit = limit
@@ -75,13 +79,43 @@ actor Diagnostics {
         try? FileManager.default.removeItem(at: url)
     }
 
-    /// Plain text, oldest first, for sharing or reading aloud.
-    func export() -> String {
+    /// Plain text, oldest first, for sharing or reading aloud: the newest lines that fit in
+    /// `bytes`, which keeps a Send Logs report under what the server takes.
+    func export(bytes: Int = 700_000) -> String {
         load()
+        var budget = bytes
+        var kept: [Line] = []
+        for line in lines {
+            budget -= line.message.utf8.count + line.area.utf8.count + 20
+            if budget < 0 { break }
+            kept.append(line)
+        }
+        return Self.text(kept.reversed())
+    }
+
+    /// Oldest first: every line logged after `date` (all of them without one), as many as
+    /// fit in `bytes`, oldest kept first so that what does not fit goes in the next piece.
+    func lines(after date: Date?, bytes: Int = 600_000) -> [Line] {
+        load()
+        // Newest first in memory: the run of lines newer than `date`, turned oldest first.
+        let newer = Array(lines.prefix { line in date.map { line.at > $0 } ?? true }.reversed())
+        var budget = bytes
+        var kept: [Line] = []
+        for line in newer {
+            budget -= line.message.utf8.count + line.area.utf8.count + 20
+            // At least one, or a single huge line would hold everything after it back.
+            if budget < 0, !kept.isEmpty { break }
+            kept.append(line)
+        }
+        return kept
+    }
+
+    /// "12-04 08:15:02  [area]  message", a line each, in the order given.
+    static func text(_ lines: some Sequence<Line>) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "MM-dd HH:mm:ss"
-        return lines.reversed().map { line in
+        return lines.map { line in
             "\(formatter.string(from: line.at))  [\(line.area)]  \(line.message)"
         }.joined(separator: "\n")
     }

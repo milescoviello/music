@@ -185,7 +185,7 @@ final class RemoteSession: RemotePlayerLink {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONEncoder().encode(command)
         request.timeoutInterval = 10
-        guard let response = try? await connection.data(for: request).1 else { return }
+        guard let response = try? await connection.loggedData(for: request).1 else { return }
         if (response as? HTTPURLResponse)?.statusCode == 401 { onUnauthorized?() }
     }
 }

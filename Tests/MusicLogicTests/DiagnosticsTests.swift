@@ -67,6 +67,32 @@ struct DiagnosticsTests {
         #expect(await Diagnostics(directory: folder).recent().map(\.message) == ["two"])
     }
 
+    @Test func whatIsNewSinceAMark() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = Diagnostics(directory: folder)
+        for index in 1...5 { await log.record("test", "\(index)") }
+        let all = await log.lines(after: nil)
+        #expect(all.map(\.message) == ["1", "2", "3", "4", "5"])
+        #expect(await log.lines(after: all[2].at).map(\.message) == ["4", "5"])
+        #expect(await log.lines(after: all[4].at).isEmpty)
+        // A small piece: the oldest first, the rest for the next one.
+        #expect(await log.lines(after: nil, bytes: 50).map(\.message) == ["1", "2"])
+        // Never nothing while there is something, however small the piece.
+        #expect(await log.lines(after: nil, bytes: 1).map(\.message) == ["1"])
+    }
+
+    @Test func sendLogsTakesTheNewestThatFit() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = Diagnostics(directory: folder)
+        for index in 1...5 { await log.record("test", "\(index)") }
+        let text = await log.export(bytes: 75)
+        #expect(text.hasSuffix("[test]  5"))
+        #expect(!text.contains("[test]  1"))
+        #expect(text.split(separator: "\n").count == 3)
+    }
+
     @Test func noTokenInAURL() async throws {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }

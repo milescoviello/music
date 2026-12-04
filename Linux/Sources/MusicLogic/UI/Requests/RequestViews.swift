@@ -28,7 +28,7 @@ enum CatalogCover {
         } else {
             let alive = picture.liveness
             Task { @MainActor in
-                guard let (data, _) = try? await URLSession.shared.data(from: url) else { return }
+                guard let (data, _) = try? await URLSession.shared.loggedData(from: url) else { return }
                 let texture = await Task.detached { Texture(data: data) }.value
                 guard let texture else { return }
                 if cache.count > 400 { cache.removeAll() }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct MusicApp: App {
@@ -27,6 +28,9 @@ struct MusicApp: App {
         // The watch app's link, at launch: a command from the watch can start the app in
         // the background, before any screen exists.
         WatchBridge.shared.start(appState: appState)
+        // Each album, playlist or artist put on, told to Siri so it learns to send a plain
+        // "play ..." here.
+        PlaybackController.onOrigin = SiriPlayMedia.donate
         // The widgets' buttons, run here (`WidgetControl`).
         WidgetControl.handler = { action in
             guard let appState = await MusicIntentBridge.state() else {
@@ -115,6 +119,12 @@ struct MusicApp: App {
                 .onChange(of: appState.phase == .ready) { _, ready in
                     if ready { MusicShortcuts.refreshNamesIfStale(force: true) }
                 }
+                // How big the library is, for Siri (`SiriPlayMedia.tellSiri`).
+                .onChange(of: appState.sonic.status?.tracks) { _, tracks in
+                    if let tracks, tracks > 0 { SiriPlayMedia.tellSiri(libraryCount: tracks) }
+                }
+                // The log to the server every 15 minutes (`AutoLogs`).
+                .task { AutoLogs.shared.start(app: appState, version: SettingsView.version) }
                 // And again when a playlist is made, renamed or deleted.
                 .onChange(of: appState.playlistStore.playlists.map(\.name)) { _, _ in
                     MusicShortcuts.refreshNamesIfStale(force: true)
@@ -153,13 +163,22 @@ struct MusicApp: App {
                         // Tonight's catching up, on the charger (`OvernightSync`).
                         OvernightSync.schedule()
                         Task { await Diagnostics.shared.record("app", "background") }
+                        // What happened up to now, before iOS can end the app: with the
+                        // time iOS gives to finish it.
+                        let finishing = UIApplication.shared.beginBackgroundTask(withName: "Send the log")
+                        Task {
+                            await AutoLogs.shared.send(because: "going to the background")
+                            UIApplication.shared.endBackgroundTask(finishing)
+                        }
                         // Backgrounding does not kill the app while audio plays, but
                         // termination while paused is common and silent.
                         appState.player.persistNow()
                         appState.history.saveNow()
                         appState.downloads.flushCatalog()
                         appState.screenAwake.release()
-                    default:
+                    case .inactive:
+                        Task { await Diagnostics.shared.record("app", "inactive") }
+                    @unknown default:
                         break
                     }
                 }

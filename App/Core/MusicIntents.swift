@@ -19,13 +19,32 @@ enum MusicIntentBridge {
     /// hand-off point — deliberately the only global in the codebase.
     static weak var appState: AppState?
 
-    /// Waits briefly for the app to finish launching when an intent opened it cold.
+    /// Waits for the app to finish launching when an intent opened it cold: up to eight
+    /// seconds, since the first launch after an update takes longer than three (the old
+    /// wait), and Siri then said "Sorry, something's wrong" (12-04).
     static func state() async -> AppState? {
-        for _ in 0..<20 {
-            if let appState, appState.phase == .ready { return appState }
+        let asked = Date.now
+        for attempt in 0..<54 {
+            if let appState, appState.phase == .ready {
+                if attempt > 0 { log("the app was ready after \(Diagnostics.duration(Date.now.timeIntervalSince(asked)))") }
+                return appState
+            }
             try? await Task.sleep(for: .milliseconds(150))
         }
+        log("the app wasn't ready after \(Diagnostics.duration(Date.now.timeIntervalSince(asked))): \(appState == nil ? "not started" : "still \(appState!.phase)")")
         return appState
+    }
+
+    /// Every Siri and Shortcuts request in the log (`[siri]`): what was asked, what it was
+    /// found to be, and what was said back, so "Siri doesn't work" can be read off the log.
+    nonisolated static func log(_ what: String) {
+        Task { await Diagnostics.shared.record("siri", what) }
+    }
+
+    /// What Siri says back, in the log as well.
+    nonisolated static func answer(_ said: String) -> some IntentResult & ProvidesDialog {
+        log("said: \(said)")
+        return .result(dialog: "\(said)")
     }
 }
 
@@ -48,11 +67,12 @@ struct PlayPlaylistIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Play Playlist: “\(playlist)”\(shuffled ? ", shuffled" : "")")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let said = await appState.playPlaylist(named: playlist, shuffled: shuffled)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -63,11 +83,12 @@ struct ShuffleLibraryIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Shuffle My Library")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let said = await appState.quickPlay(.shuffleLibrary)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -78,11 +99,12 @@ struct PlayFavouritesIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Play Favourites")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let said = await appState.quickPlay(.favourites)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -94,11 +116,12 @@ struct PlayHeavyRotationIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Play Heavy Rotation")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let said = await appState.quickPlay(.heavyRotation)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -113,11 +136,12 @@ struct PlayMadeForYouIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Play Made for You, mix \(mix)")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let said = await appState.quickPlay(.madeForYou, mix: mix)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -129,11 +153,12 @@ struct ShuffleMostPlayedIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Shuffle Most Played")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let said = await appState.quickPlay(.mostPlayed)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -145,11 +170,12 @@ struct ResumeMusicIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Resume")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let said = await appState.quickPlay(.resume)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -226,9 +252,11 @@ struct LibraryItemQuery: EntityStringQuery {
         guard let appState = await MusicIntentBridge.state() else { return [] }
         await appState.playlistStore.loadIfNeeded()
         let (artists, albums) = await appState.mostPlayedArtistsAndAlbums(limit: 40)
-        return appState.playlistStore.playlists.prefix(60).map { LibraryItemEntity($0) }
+        let names = appState.playlistStore.playlists.prefix(60).map { LibraryItemEntity($0) }
             + artists.map { LibraryItemEntity($0) }
             + albums.map { LibraryItemEntity($0) }
+        MusicIntentBridge.log("names for Siri: \(min(appState.playlistStore.playlists.count, 60)) playlists, \(artists.count) artists, \(albums.count) albums")
+        return names
     }
 
     /// A name Siri did not know, said when it asked "Which one?": anything in the library.
@@ -246,7 +274,9 @@ struct LibraryItemQuery: EntityStringQuery {
             + SearchRanking.oneOfEach(found?.albums ?? []).prefix(5).map { LibraryItemEntity($0) }
         // The very name first, whichever kind it is.
         let exact = items.filter { $0.name.compare(string, options: options) == .orderedSame }
-        return exact + items.filter { $0.name.compare(string, options: options) != .orderedSame }
+        let answer = exact + items.filter { $0.name.compare(string, options: options) != .orderedSame }
+        MusicIntentBridge.log("looked for “\(string)”: \(answer.isEmpty ? "nothing" : answer.prefix(5).map { "“\($0.name)” (\($0.id))" }.joined(separator: ", "))")
+        return answer
     }
 
     @MainActor
@@ -292,11 +322,12 @@ struct PlayLibraryItemIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Play: “\(item.name)” (\(item.id))")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let said = await item.play(in: appState, shuffled: false)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -314,11 +345,12 @@ struct ShuffleLibraryItemIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Shuffle: “\(item.name)” (\(item.id))")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let said = await item.play(in: appState, shuffled: true)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -442,41 +474,42 @@ struct SongActionIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("This Song: \(action)\(playlist.map { ", playlist “\($0.name)”" } ?? "")")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         switch action {
         case .radio where !appState.player.isPlaying:
             // Music started from the background with nothing playing fails silently (the
             // top of this file), so a radio waits for something to be playing.
-            return .result(dialog: "Start something playing first, then ask again.")
+            return MusicIntentBridge.answer("Start something playing first, then ask again.")
         case .addToPlaylist:
             var chosen = playlist
             if chosen == nil { chosen = try await $playlist.requestValue("Which playlist?") }
-            guard let chosen else { return .result(dialog: "Which playlist?") }
+            guard let chosen else { return MusicIntentBridge.answer("Which playlist?") }
             await appState.playlistStore.loadIfNeeded()
             guard let target = appState.playlistStore.playlists.first(where: { $0.id == chosen.id }) else {
-                return .result(dialog: "I couldn't find the playlist \(chosen.name).")
+                return MusicIntentBridge.answer("I couldn't find the playlist \(chosen.name).")
             }
             let said = await appState.songAction(.addToPlaylist, playlist: target)
-            return .result(dialog: "\(said)")
+            return MusicIntentBridge.answer("\(said)")
         case .skip:
-            guard appState.player.currentSong != nil else { return .result(dialog: "Nothing is playing.") }
+            guard appState.player.currentSong != nil else { return MusicIntentBridge.answer("Nothing is playing.") }
             appState.player.next()
-            return .result(dialog: "Skipped.")
+            return MusicIntentBridge.answer("Skipped.")
         case .pause:
             appState.player.pause()
-            return .result(dialog: "Paused.")
+            return MusicIntentBridge.answer("Paused.")
         case .rateFive, .rateFour, .rateThree, .rateTwo, .rateOne:
             guard let song = appState.player.currentSong, let stars = action.stars else {
-                return .result(dialog: "Nothing is playing.")
+                return MusicIntentBridge.answer("Nothing is playing.")
             }
             appState.userState.setRating(song, to: stars, current: -1)
-            return .result(dialog: "Rated \(song.title) \(stars) \(stars == 1 ? "star" : "stars").")
+            return MusicIntentBridge.answer("Rated \(song.title) \(stars) \(stars == 1 ? "star" : "stars").")
         default:
-            guard let songAction = action.action else { return .result(dialog: "I can't do that.") }
+            guard let songAction = action.action else { return MusicIntentBridge.answer("I can't do that.") }
             let said = await appState.songAction(songAction)
-            return .result(dialog: "\(said)")
+            return MusicIntentBridge.answer("\(said)")
         }
     }
 }
@@ -548,24 +581,25 @@ struct PlayOnDeviceIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Play On: “\(item.name)” (\(item.id)) on \(device.name)\(shuffle ? ", shuffled" : "")")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
-        guard let players = appState.handoff?.players else { return .result(dialog: "Music isn't ready yet.") }
+        guard let players = appState.handoff?.players else { return MusicIntentBridge.answer("Music isn't ready yet.") }
         if device.id == DeviceEntity.here.id {
             if players.session != nil { await players.playHere(moving: false) }
         } else {
             guard let computer = players.paired.first(where: { $0.id == device.id }) else {
-                return .result(dialog: "I can't find \(device.name).")
+                return MusicIntentBridge.answer("I can't find \(device.name).")
             }
             await players.select(computer)
             guard players.session?.computer.id == computer.id else {
                 let why = players.problem ?? "I couldn't reach \(device.name)."
-                return .result(dialog: "\(why)")
+                return MusicIntentBridge.answer("\(why)")
             }
         }
         let said = await item.play(in: appState, shuffled: shuffle)
-        return .result(dialog: "\(said)")
+        return MusicIntentBridge.answer("\(said)")
     }
 }
 
@@ -606,8 +640,9 @@ struct ControlPlaybackIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Control: \(action)\(device.map { " on \($0.name)" } ?? "")")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let player = appState.player
         guard let device, device.id != DeviceEntity.here.id,
@@ -622,10 +657,10 @@ struct ControlPlaybackIntent: AppIntent {
             case .next: player.next()
             case .previous: player.previous()
             }
-            return .result(dialog: "Done.")
+            return MusicIntentBridge.answer("Done.")
         }
         let done = await players.send(action.command, to: computer)
-        return .result(dialog: done ? "Done on \(computer.name)." : "I couldn't reach \(computer.name).")
+        return MusicIntentBridge.answer(done ? "Done on \(computer.name)." : "I couldn't reach \(computer.name).")
     }
 }
 
@@ -665,8 +700,9 @@ struct AskMusicIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Ask: \(question)")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let history = appState.history
         func names(_ ranked: [ListeningHistory.Ranked]) -> String {
@@ -686,17 +722,17 @@ struct AskMusicIntent: AppIntent {
             if let song = appState.player.currentSong {
                 let artist = song.displayArtist ?? song.artist ?? "someone"
                 let where_ = appState.handoff?.players?.session.map { " on \($0.computer.name)" } ?? ""
-                return .result(dialog: "\(song.title) by \(artist)\(where_).")
+                return MusicIntentBridge.answer("\(song.title) by \(artist)\(where_).")
             }
-            if let following = appState.handoff?.following { return .result(dialog: "Music is playing on \(following).") }
-            return .result(dialog: "Nothing is playing.")
-        case .topArtistsWeek: return .result(dialog: "This week: \(names(history.topArtists(in: .week, limit: 3))).")
-        case .topSongsWeek: return .result(dialog: "This week: \(names(history.topSongs(in: .week, limit: 3))).")
-        case .topArtistsMonth: return .result(dialog: "This month: \(names(history.topArtists(in: .month, limit: 3))).")
-        case .topArtistsYear: return .result(dialog: "This year: \(names(history.topArtists(in: .year, limit: 3))).")
-        case .timeWeek: return .result(dialog: "\(time(history.totalSeconds(in: .week))) this week.")
-        case .timeMonth: return .result(dialog: "\(time(history.totalSeconds(in: .month))) this month.")
-        case .timeYear: return .result(dialog: "\(time(history.totalSeconds(in: .year))) this year.")
+            if let following = appState.handoff?.following { return MusicIntentBridge.answer("Music is playing on \(following).") }
+            return MusicIntentBridge.answer("Nothing is playing.")
+        case .topArtistsWeek: return MusicIntentBridge.answer("This week: \(names(history.topArtists(in: .week, limit: 3))).")
+        case .topSongsWeek: return MusicIntentBridge.answer("This week: \(names(history.topSongs(in: .week, limit: 3))).")
+        case .topArtistsMonth: return MusicIntentBridge.answer("This month: \(names(history.topArtists(in: .month, limit: 3))).")
+        case .topArtistsYear: return MusicIntentBridge.answer("This year: \(names(history.topArtists(in: .year, limit: 3))).")
+        case .timeWeek: return MusicIntentBridge.answer("\(time(history.totalSeconds(in: .week))) this week.")
+        case .timeMonth: return MusicIntentBridge.answer("\(time(history.totalSeconds(in: .month))) this month.")
+        case .timeYear: return MusicIntentBridge.answer("\(time(history.totalSeconds(in: .year))) this year.")
         }
     }
 }
@@ -732,15 +768,16 @@ struct GetMusicIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        MusicIntentBridge.log("Get Music: \(kind) “\(title)” by \(artist)")
         guard let appState = await MusicIntentBridge.state() else {
-            return .result(dialog: "Music isn't signed in yet.")
+            return MusicIntentBridge.answer("Music isn't signed in yet.")
         }
         let ask = SonicClient.GrabAsk(kind: kind == .album ? .album : .song, artist: artist, title: title, library: .myMusic)
         do {
             _ = try await appState.grab.ask(ask)
-            return .result(dialog: "Asked for \(title) by \(artist). It's in Requests.")
+            return MusicIntentBridge.answer("Asked for \(title) by \(artist). It's in Requests.")
         } catch {
-            return .result(dialog: "The server couldn't take the request: \(error.localizedDescription)")
+            return MusicIntentBridge.answer("The server couldn't take the request: \(error.localizedDescription)")
         }
     }
 }
@@ -760,6 +797,7 @@ extension MusicShortcuts {
         guard MusicIntentBridge.appState?.phase == .ready else { return }
         if !force, let namesReadAt, Date.now.timeIntervalSince(namesReadAt) < 3600 { return }
         namesReadAt = .now
+        MusicIntentBridge.log("handing Siri the names\(force ? "" : ", an hour on")")
         updateAppShortcutParameters()
     }
 }
@@ -855,6 +893,9 @@ struct MusicShortcuts: AppShortcutsProvider {
             phrases: [
                 "Shuffle \(\.$item) in \(.applicationName)",
                 "Shuffle \(\.$item) on \(.applicationName)",
+                "Play \(\.$item) on shuffle in \(.applicationName)",
+                "Play \(\.$item) shuffled in \(.applicationName)",
+                "Shuffle play \(\.$item) in \(.applicationName)",
             ],
             shortTitle: "Shuffle",
             systemImageName: "shuffle.circle"
