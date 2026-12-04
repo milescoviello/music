@@ -57,6 +57,20 @@ enum Keychain {
         read(account: "remote-players")
     }
 
+    /// This device's key for the home server's music API (`ServerLink`), with the scopes it
+    /// holds and the sign-in it came from. Nil clears it.
+    static func saveServerLink(_ data: Data?) {
+        if let data {
+            write(data, account: "server-link")
+        } else {
+            delete(account: "server-link")
+        }
+    }
+
+    static func loadServerLink() -> Data? {
+        read(account: "server-link")
+    }
+
     // MARK: - Files
 
     private static func file(_ account: String) -> URL {

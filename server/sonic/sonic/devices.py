@@ -155,6 +155,7 @@ class Hub:
             previous.put_nowait(None)          # a second link replaces the first
         self._down[device_id] = outbox
         self.emit("device.online", {"device": device_id, "name": device.name, "kind": device.kind})
+        self._tell_devices(but=device_id)
         try:
             yield f"event: linked\ndata: {json.dumps({'devices': self.listing(), 'session': self.session})}\n\n"
             while True:
@@ -165,6 +166,9 @@ class Hub:
                     continue
                 if message is None:
                     return
+                if isinstance(message, tuple):          # (event name, data): news, not an rpc
+                    yield f"event: {message[0]}\ndata: {json.dumps(message[1], separators=(',', ':'))}\n\n"
+                    continue
                 yield f"event: rpc\ndata: {json.dumps(message, separators=(',', ':'))}\n\n"
         finally:
             if self._down.get(device_id) is outbox:
@@ -173,10 +177,18 @@ class Hub:
                 device.last_seen = time.time()
                 self._save()
                 self.emit("device.offline", {"device": device_id, "name": device.name})
+                self._tell_devices()
                 # A device gone is not playing any more, as far as anyone here can tell.
                 for stream in ("events", "now"):
                     for inbox in self._followers.get((device_id, stream), set()):
                         inbox.put_nowait(None)
+
+    def _tell_devices(self, but: str | None = None) -> None:
+        """Every linked device hears that the list changed: who is linked now, and where."""
+        listing = {"devices": self.listing()}
+        for device_id, outbox in list(self._down.items()):
+            if device_id != but:
+                outbox.put_nowait(("devices", listing))
 
     def frames(self, device_id: str, frames: list[dict]) -> None:
         """What a device posted: kept, passed on, and read for playback events."""
@@ -260,6 +272,9 @@ class Hub:
         partial = self.session_path.with_suffix(".part")
         partial.write_text(data)
         partial.replace(self.session_path)
+        for other_id, outbox in list(self._down.items()):
+            if other_id != device.id:
+                outbox.put_nowait(("session", session))
         text = f"event: session\ndata: {data}\n\n"
         for followed in self.devices:
             for inbox in list(self._followers.get((followed, "session"), set())):

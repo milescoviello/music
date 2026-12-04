@@ -547,6 +547,8 @@ final class AppState {
     private func serverWentSilent() {
         guard serverSilentSince == nil else { return }
         serverSilentSince = .now
+        // Songs this device hasn't got may be on another one: asked now, not at the next track.
+        PeerMedia.shared.refresh()
         Task { await Diagnostics.shared.record("network", "the server isn't answering: saved copies first until it does") }
         // At another of its addresses, perhaps; its answer there ends the silence.
         Task { [weak self] in
