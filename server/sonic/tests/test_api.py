@@ -331,6 +331,18 @@ class Moves(unittest.TestCase):
         self.assertEqual(len(moved), 1)
         self.assertEqual((moved[0]["fromName"], moved[0]["deviceName"]), ("desk", "phone"))
 
+    def test_buffering_is_not_a_seek(self):
+        self.state("desk", True, 0)
+        self.hub.devices["desk"].played_since -= 60
+        self.hub.frames("desk", [{"name": "state", "data": json.dumps(
+            {"song": {"id": "s1"}, "isPlaying": True, "isBuffering": True, "elapsed": 0, "speed": 1})}])
+        self.hub.devices["desk"].state_at -= 20
+        self.state("desk", True, 0.5)
+        self.assertNotIn("playback.seeked", [kind for kind, _ in self.events])
+        self.hub.devices["desk"].state_at -= 1
+        self.state("desk", True, 120)            # a real jump
+        self.assertIn("playback.seeked", [kind for kind, _ in self.events])
+
     def test_the_last_now_moves_on_with_the_clock(self):
         frame = {"id": "desk", "state": {"isPlaying": True, "elapsed": 100.0, "speed": 1}}
         self.hub.frames("desk", [{"name": "now", "data": json.dumps(frame)}])
