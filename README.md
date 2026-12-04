@@ -43,10 +43,13 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
   library you have heard, and a Wrapped-style story of the year with a card to share. History from Spotify (its
   data export), YouTube and YouTube Music (Google Takeout) or Apple Music (Apple's data
   export) can be imported into the same log through `server/sonic`, and counts everywhere.
-- **Siri and Shortcuts** on the phone: play a playlist, play favourites, shuffle the
-  library.
-- **Play on the computer from the phone** (see below), the way one Plexamp plays to
-  another.
+- **Siri and Shortcuts** on the phone ("... in Navidrome", since "in Music" is heard as
+  Apple Music): play a playlist, artist or album, the mixes, favourites; act on the song
+  playing (love, rate, skip, pause, radio, add to a playlist); ask what's playing, your top
+  artists and songs and how much you've listened; and in Shortcuts, play on any of your
+  devices, control one, and get an album or song from Soulseek.
+- **Your devices together** (see below): press play on any of them to carry on from the
+  other, play on another from any of them, with or without the home server.
 - **Music videos**, YouTube Music's way: a Song | Video switch in the player plays the
   song's official video in place of its track -- with the video's own sound, which is
   lossy, while the Song side stays the library's file -- and stays on from song to song.
@@ -71,7 +74,8 @@ The Linux app is GTK 4 and libadwaita over the same core.
 |---|---|
 | `App/` | The iPhone app. `App/Core` is shared with Linux. |
 | `Linux/` | The Linux app: GTK screens, the audio engine and the desktop services |
-| `server/sonic/` | The optional companion service: sonic analysis and lyric search ([README](server/sonic/README.md)) |
+| `server/sonic/` | The companion service and music API: sonic analysis, lyric search, keys, devices, history, events, MCP ([README](server/sonic/README.md)) |
+| `server/homeassistant/` | The Home Assistant integration ([README](server/homeassistant/README.md)) |
 | `Tests/` | Logic tests, which run with `swift test` on Linux and macOS |
 | `tools/` | The iPhone install-on-plug-in helper, and a one-off Plex to Navidrome import |
 | `docs/` | How Plexamp's features work, and how they are matched here |
@@ -141,46 +145,61 @@ For development, `swift build` and `swift run music` work as usual. Linux
 only adds the `#if os(Linux)` targets in `Package.swift`; the iOS logic tests
 still build and run the same way on macOS.
 
-## Playing on the computer from the phone
+## Your devices, together
 
-The phone can play to the Linux app the way one Plexamp plays to another. In
-the phone's player, the computer button beside AirPlay opens **Play On**, which
-lists this iPhone and every computer on the Wi-Fi with Music open. Choose one
-and the whole app drives it: albums and playlists started on the phone play
-there, and the player, the queue, lyrics and the mini player show what it is
-playing. The volume row moves the computer's volume, and says where the music
-is. Choosing it while music plays on the phone asks whether to move that music
-over, at the same second. Choosing This iPhone again asks whether to bring the
-music back. The phone always starts out playing to itself after a launch.
+The iPhone and the computers signed in to the same account work as one system
+(the design is [docs/CONNECT.md](docs/CONNECT.md)):
 
-The first time, the computer shows a six-digit code, in its window and as a
-notification, to type in on the phone. After that the phone keeps the token in
-its Keychain. On the computer, **Settings → Remote Control** turns this on or
-off (it starts on), renames the computer as phones see it, shows its address,
-and lists the paired phones with Forget.
+- **Nothing to pair.** Every app signed in to the same Navidrome account is one
+  of its owner's devices and can reach the others, using a token each one works
+  out from the account's sign-in (`App/Core/AccountTrust.swift`). A computer
+  signed in as someone else still pairs with a six-digit code, as before.
+- **Press play anywhere** and it carries on from the device that was playing, at
+  the same second. If another device is still playing, it asks first: **Move It
+  Here**, or **Play Here Separately**. Paused everywhere, it carries on from the
+  newest of the devices, the home server's shared queue and Navidrome's saved one.
+- **Play On**, in the player, plays on any of your devices and shows it here:
+  albums and playlists started here play there, and the player, queue, lyrics
+  and mini player show what it plays.
+- **Found every way at once**: on the local network (mDNS), over Tailscale, and
+  through the home server, which relays to a device on any network that can
+  reach home. The fastest working path is used.
+- **No server needed.** All of the above works device to device with the home
+  server down or out of reach. With the music server itself out of reach, a song
+  one device lacks streams from another that has it downloaded.
 
-Both apps must be signed in to the same Navidrome server, since the phone sends
-songs by their ids. The computer advertises itself over mDNS through Avahi as
-`_music-remote._tcp` and listens on TCP port 47823 (any free port if that one is
-taken). It answers only loopback, private, link-local and Tailscale addresses.
-Where mDNS doesn't cross the network, or Avahi isn't running, use **Add by
-Address** on the phone with the address the computer's settings show. On a
-network that keeps devices apart (a campus or hotel Wi-Fi), use the computer's
-Tailscale address (100.x) with Tailscale on in both. A firewall that blocks
-incoming connections needs 47823/tcp opened, plus mDNS (5353/udp) for the
-computer to be found. Traffic is plain HTTP on the LAN, like the server's own.
+Each device listens on TCP 47823 (any free port if taken) for its own devices,
+answering only loopback, private, link-local and Tailscale addresses. The
+protocol is written down at the top of `App/Core/RemoteControl.swift`, and the
+home server presents every linked device at `/v2/devices/<id>/` with the same
+paths.
 
-The protocol is written down at the top of `App/Core/RemoteControl.swift`. It
-is plain enough to drive from a terminal, which pairs the way the phone does:
+## The music API
+
+`server/sonic` is the server's front door: one address (port 8650) for the apps,
+integrations, Claude and Home Assistant, on the home network and Tailscale only.
+Everything takes a key with only the powers it needs (read, play, library, get,
+admin), made in **Settings → Server API** in either app or on the server's
+`/admin` page. It covers the library (every Subsonic call passed through, and
+plain endpoints for search, playlists, likes, streams and covers), playback on
+any device, the whole listening history and its stats, Soulseek requests, and
+events (playback, likes, playlists, new albums, requests, recaps, milestones) as
+a live stream and as signed webhooks. The reference is the server's `/docs`
+page; [server/sonic/README.md](server/sonic/README.md) has the details.
+
+**Claude and other agents** use it as an MCP server at `/mcp`, with a key:
 
 ```sh
-curl -X POST -d '{"device": "Terminal"}' http://desktop:47823/v1/pair/request
-curl -X POST -d '{"device": "Terminal", "code": "123456"}' http://desktop:47823/v1/pair/confirm
-TOKEN=...   # from the reply
-curl -X POST -H "Authorization: Bearer $TOKEN" \
-     -d '{"action": "seek", "seconds": 42}' http://desktop:47823/v1/command
-curl -N -H "Authorization: Bearer $TOKEN" http://desktop:47823/v1/events
+claude mcp add --scope user --transport http music http://192.0.2.10:8650/mcp \
+    --header "Authorization: Bearer smk_..."
 ```
+
+Anything that deletes refuses until it is called again with `confirm=true`, and
+says to ask first.
+
+**Home Assistant** gets a media player per device, the events on its bus and
+listening-time sensors from `server/homeassistant`
+([README](server/homeassistant/README.md)).
 
 ## Layout
 
@@ -190,7 +209,8 @@ App/Features    One directory per screen
 Linux/Sources   The Linux app: GTK bindings, audio engine, desktop services, screens,
                 and the remote-player server (Linux/Sources/MusicLogic/Remote)
 Linux/Modules   C module maps for GTK, epoxy, FFmpeg, PulseAudio, Rubber Band
-server/sonic    The companion service (Python, Essentia), run with Docker Compose
+server/sonic    The companion service and music API (Python: Essentia, FastAPI, MCP), Docker Compose
+server/homeassistant  The Home Assistant integration (custom_components/music_server)
 Tests           Logic tests for the Foundation-only parts of App/Core
 tools           phone-refresh (installs on plug-in), plex-to-navidrome (import)
 ```
