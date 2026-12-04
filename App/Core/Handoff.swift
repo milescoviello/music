@@ -279,6 +279,25 @@ final class Handoff {
         serverLookedAt.map { Date.now.timeIntervalSince($0) > seconds } ?? true
     }
 
+    // MARK: - Edits from here
+
+    /// An edit to the queue made here while this device follows one that plays it (the
+    /// queue shown here is that device's): sent there too, so the shared queue has it and
+    /// nothing is lost when the music moves (docs/CONNECT.md, "Edits from anywhere"). Made
+    /// here as well, so the screen shows it at once; the places line up, since this queue
+    /// is a copy of that one.
+    func forward(_ command: RemoteCommand) {
+        guard let players, let followed, followedState?.state.isPlaying == true,
+              let player = app?.player, !player.isPlaying, player.remote == nil,
+              followedList == player.queue.listID
+        else { return }
+        let computer = followed.computer
+        Task {
+            let sent = await players.send(command, to: computer)
+            await record("\(command.action.rawValue) made here, \(sent ? "sent to" : "could not reach") \(computer.name)")
+        }
+    }
+
     // MARK: - Asking
 
     private func ask(about answer: Answer, startedHere: Bool) {
