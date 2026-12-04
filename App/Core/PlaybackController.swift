@@ -839,6 +839,7 @@ final class PlaybackController {
     func playNext(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
         if let remote { remote.send(.songs(.playNext, songs)); return }
+        appState?.handoff?.forward(.songs(.playNext, songs))
         if queue.isEmpty {
             play(songs: songs, startingAt: 0, source: "Queue")
             return
@@ -852,6 +853,7 @@ final class PlaybackController {
     func append(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
         if let remote { remote.send(.songs(.append, songs)); return }
+        appState?.handoff?.forward(.songs(.append, songs))
         if queue.isEmpty {
             play(songs: songs, startingAt: 0, source: "Queue")
             return
@@ -866,6 +868,7 @@ final class PlaybackController {
     func addToUpNext(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
         if let remote { remote.send(.songs(.addToUpNext, songs)); return }
+        appState?.handoff?.forward(.songs(.addToUpNext, songs))
         if queue.isEmpty {
             play(songs: songs, startingAt: 0, source: "Queue")
             return
@@ -1281,6 +1284,7 @@ final class PlaybackController {
 
     func removeFromQueue(orderIndex index: Int) {
         if let remote { remote.send(.at(.remove, index)); return }
+        appState?.handoff?.forward(.at(.remove, index))
         let wasCurrent = index == queue.position
         queue.remove(atOrderIndex: index)
 
@@ -1294,6 +1298,7 @@ final class PlaybackController {
 
     func moveInQueue(from source: Int, to destination: Int) {
         if let remote { remote.send(.at(.move, source, to: destination)); return }
+        appState?.handoff?.forward(.at(.move, source, to: destination))
         queue.move(fromOrderIndex: source, toOrderIndex: destination)
         refillWindow()
         persist()
@@ -1305,6 +1310,7 @@ final class PlaybackController {
     /// destination sent here to its own end.
     func moveToEnd(fromOrderIndex index: Int) {
         if let remote { remote.send(.at(.move, index, to: Int(Int32.max))); return }
+        appState?.handoff?.forward(.at(.move, index, to: Int(Int32.max)))
         queue.move(fromOrderIndex: index, toOrderIndex: queue.order.count)
         refillWindow()
         persist()
