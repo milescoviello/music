@@ -261,7 +261,7 @@ enum ArtistPage {
                 shuffle.isSensitive = true
                 play.onClicked { env.play(popular, source: artist.name) }
                 shuffle.onClicked { env.play(popular, source: artist.name, shuffled: true) }
-                showPopular(env, popular, artist: artist, in: popularBox, visible: popularStep)
+                showPopular(env, popular, artist: artist, in: popularBox)
             }
 
             async let artistInfo = try? client.artistInfo(id: id, similarCount: 15)
@@ -295,24 +295,53 @@ enum ArtistPage {
     }
 
     /// Popular songs, five at a time; a row plays the whole list from there.
-    private static func showPopular(_ env: Env, _ songs: [Song], artist: ArtistRef, in box: Box, visible: Int) {
+    ///
+    /// Show More adds rows under the ones there and Show Less takes them off; the list and
+    /// the button stay. It used to empty the section and build it again on every press,
+    /// which threw away the very button that had focus, and the page jumped back to its
+    /// top (his, 12-03: "scrolls up to top and i have to scroll back down"). Show Less
+    /// moves the page up by what it took away, so the button stays under the pointer
+    /// rather than the page landing on the shelves below.
+    private static func showPopular(_ env: Env, _ songs: [Song], artist: ArtistRef, in box: Box) {
         box.removeAll()
         box.append(Label("Top Songs", "shelf-title").xalign(0))
         let list = ListBox(boxed: false)
         list.css("track-list")
-        for (index, song) in songs.prefix(visible).enumerated() {
-            let row = SongRowView(env, style: .artwork, showsNavigation: false)
-            row.bind(song)
-            list.append(row.root) { env.play(songs, from: index, source: artist.name) }
-        }
         box.append(list)
-        if songs.count > popularStep {
-            let hidden = songs.count - visible
-            let title = hidden <= 0 ? "Show Less" : "Show \(min(popularStep, hidden)) More"
-            box.append(Button(title, "flat") {
-                showPopular(env, songs, artist: artist, in: box, visible: hidden <= 0 ? popularStep : visible + popularStep)
-            }.halign(GTK_ALIGN_START))
+        var shown = 0
+        func show(_ count: Int) {
+            let count = min(count, songs.count)
+            if count < shown { list.removeRows(from: count) }
+            for index in shown..<max(shown, count) {
+                let row = SongRowView(env, style: .artwork, showsNavigation: false)
+                row.bind(songs[index])
+                list.append(row.root) { env.play(songs, from: index, source: artist.name) }
+            }
+            shown = count
         }
+        show(popularStep)
+        guard songs.count > popularStep else { return }
+        let more = Button("", "flat").halign(GTK_ALIGN_START)
+        func relabel() {
+            let hidden = songs.count - shown
+            more.label = hidden <= 0 ? "Show Less" : "Show \(min(popularStep, hidden)) More"
+        }
+        relabel()
+        more.onClicked {
+            if shown >= songs.count {
+                let removed = list.height(ofRowsFrom: popularStep)
+                show(popularStep)
+                if removed > 0, let parent = gtk_widget_get_parent(list.widget),
+                   let page = gtk_widget_get_ancestor(parent, gtk_scrolled_window_get_type()) {
+                    let adjustment = gtk_scrolled_window_get_vadjustment(page.cast())!
+                    gtk_adjustment_set_value(adjustment, max(gtk_adjustment_get_value(adjustment) - removed, 0))
+                }
+            } else {
+                show(shown + popularStep)
+            }
+            relabel()
+        }
+        box.append(more)
     }
 
     private static func albumShelf(_ env: Env, _ title: String, artist: String, _ albums: [Album]) -> Widget {
