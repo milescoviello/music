@@ -461,6 +461,23 @@ final class RemotePlayers {
         return await Race.first(of: jobs, within: timeout + 0.3)
     }
 
+    /// One command to a device, without playing to it: Shortcuts' "pause on the Legion". To the
+    /// way that answers first, so a command is sent once, never to two addresses at once.
+    func send(_ command: RemoteCommand, to computer: Computer) async -> Bool {
+        guard let reached = await ask(computer, "v1/now", as: RemoteNow.self, within: 2),
+              let token = token(for: computer, at: reached.base),
+              let body = try? JSONEncoder().encode(command)
+        else { return false }
+        var request = URLRequest(url: reached.base.appendingPathComponent("v1/command"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 5
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.httpBody = body
+        guard let (_, response) = try? await requests.data(for: request) else { return false }
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0) / 100 == 2
+    }
+
     /// Tells a paired device to pause because the music has moved here.
     func release(_ computer: Computer, at base: URL) async {
         guard let token = token(for: computer, at: base) else { return }

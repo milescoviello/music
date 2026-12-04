@@ -86,7 +86,12 @@ struct SettingsView: View {
                         LabeledContent("Offline & Library", value: offlineSummary)
                     }
                     NavigationLink(value: Destination.remoteControl) {
-                        LabeledContent("Remote Players", value: remoteSummary)
+                        LabeledContent("Devices", value: remoteSummary)
+                    }
+                    NavigationLink {
+                        ServerApiView()
+                    } label: {
+                        LabeledContent("Server API", value: ServerApiView.summary)
                     }
                 }
 
@@ -135,8 +140,9 @@ struct SettingsView: View {
 
     private var remoteSummary: String {
         if let session = remotePlayers.session { return session.computer.name }
-        let paired = remotePlayers.computers.filter(\.isPaired).count
-        return paired == 0 ? "None" : paired == 1 ? "1 computer" : "\(paired) computers"
+        let paired = remotePlayers.paired.count
+        if ServerLink.shared.status == .linked, paired == 0 { return "Linked" }
+        return paired == 0 ? "None" : paired == 1 ? "1 device" : "\(paired) devices"
     }
 
     private var offlineSummary: String {

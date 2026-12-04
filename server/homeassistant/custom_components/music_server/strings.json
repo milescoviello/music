@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Music Server",
+        "description": "The music API's address and a key made for Home Assistant (Settings, then Server API in the Music app, or the server's /admin page). It needs Play.",
+        "data": { "url": "Address", "key": "Key" }
+      }
+    },
+    "error": {
+      "cannot_connect": "Couldn't reach the server with that key.",
+      "needs_play": "That key can't control playback: give it the Play scope."
+    },
+    "abort": { "already_configured": "This server is set up already." }
+  }
+}
