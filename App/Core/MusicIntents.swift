@@ -750,9 +750,15 @@ extension MusicShortcuts {
 
     /// Has Siri read the names it knows again (`LibraryItemQuery.suggestedEntities`): a
     /// playlist made since is then one it knows. At most hourly, as the app comes forward.
+    ///
+    /// Only once the app is signed in and ready (12-04): asked during a cold launch, the names
+    /// came back empty (`MusicIntentBridge.state()` gives up after 3 s), and for the next hour
+    /// Siri knew no playlist by name, so "play <playlist> in Navidrome" matched nothing.
+    /// `MusicApp` asks again the moment the app is ready.
     @MainActor
-    static func refreshNamesIfStale() {
-        if let namesReadAt, Date.now.timeIntervalSince(namesReadAt) < 3600 { return }
+    static func refreshNamesIfStale(force: Bool = false) {
+        guard MusicIntentBridge.appState?.phase == .ready else { return }
+        if !force, let namesReadAt, Date.now.timeIntervalSince(namesReadAt) < 3600 { return }
         namesReadAt = .now
         updateAppShortcutParameters()
     }

@@ -111,6 +111,14 @@ struct MusicApp: App {
                     Text(playing.isEmpty ? "Move it here, or play here and leave it playing there?"
                          : "\(playing). Move it here, or play here and leave it playing there?")
                 }
+                // Siri's names for playlists, artists and albums, as soon as there are any.
+                .onChange(of: appState.phase == .ready) { _, ready in
+                    if ready { MusicShortcuts.refreshNamesIfStale(force: true) }
+                }
+                // And again when a playlist is made, renamed or deleted.
+                .onChange(of: appState.playlistStore.playlists.map(\.name)) { _, _ in
+                    MusicShortcuts.refreshNamesIfStale(force: true)
+                }
                 // Today's mixes, for the Made for You widget, whenever they change.
                 .task(id: appState.mixes.mixes.map(\.id)) {
                     await WidgetPublisher.shared.mixes(appState.mixes.mixes, artwork: appState.artwork)
