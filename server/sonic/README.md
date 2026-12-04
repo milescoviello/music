@@ -168,6 +168,39 @@ about 100 MB whoever sends to it. The newest report is the last name in sort ord
 ls ~/sonic/data/logs | tail -1
 ```
 
+## The music API (`/v2`) and the MCP server (`/mcp`)
+
+Since 12-04 the service is the music server's front door, on the same port: the
+standard-library server in `http.py` still answers `/v1` exactly as before (on the loopback,
+`SONIC_LEGACY_PORT`, 8649), and a FastAPI server (`app.py`) passes it through and adds:
+
+- **Keys** (`keys.py`): each integration its own, with scopes `read`, `play`, `library`,
+  `get`, `admin`. Made on `/admin`, in either app's Settings → Server API, by
+  `python -m sonic keys create --name ... --scopes read,play`, or by an app linking with its
+  music-server sign-in (`POST /v2/auth/app`, which also gives the service the sign-in it uses
+  to act for its user, kept in `data/navidrome-auth.json`, readable by the service only).
+  `Authorization: Bearer smk_...`, `X-Music-Key`, or `?key=` for addresses a player fetches.
+- **The library** (`navidrome.py`): search, artists, albums, songs, lyrics, streams and covers
+  (byte ranges), likes, ratings, playlists, scans; every Subsonic method at
+  `/v2/subsonic/<method>` by scope; Navidrome's own API at `/v2/navidrome/<path>` (admin).
+- **Devices** (`devices.py`): the apps link with `GET /v2/link` (an event stream, rpc down,
+  frames and replies posted back), and each linked device is relayed at `/v2/devices/<id>/`
+  with the paths it serves itself. `POST /v2/play`, `/v2/control`, `/v2/queue` act where
+  music is playing now, else on the device used last.
+- **History and stats** (`history.py`): every play, the apps' log and Navidrome's merged with
+  the apps' 90-second rule; totals and top artists, albums and songs by period.
+- **Events** (`events.py`): playback, likes, ratings, playlists, plays, albums added, scans,
+  Soulseek requests, daily and weekly recaps, milestones. `GET /v2/events/stream` (server-sent
+  events, `Last-Event-ID` resumes), `/v2/events/ws`, and webhooks signed with HMAC-SHA256
+  (`X-Music-Signature`); `style: hermes` adds what Hermes's webhook adapter reads.
+- **Soulseek** (`/v2/requests`), and everything `/v1` does under a key at `/v2/sonic/<path>`.
+- **MCP** (`mcp_server.py`): 28 tools at `/mcp` (streamable HTTP, stateless), each a `/v2`
+  call made with the caller's key. Anything that deletes refuses until called again with
+  `confirm=true`, and says to ask the user first.
+
+The reference is `/docs` (and `/openapi.json`); keys, webhooks and devices are on `/admin`.
+It listens on the home network and Tailscale only: no tunnel points here.
+
 ## Running it
 
 On the 148 host, from a copy of this directory at `~/sonic`:
