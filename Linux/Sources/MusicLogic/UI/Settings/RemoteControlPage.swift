@@ -20,18 +20,19 @@ enum RemoteControlPage {
         let connected = ActionRow("Connected Now")
         let connectedValue = Label("", "dim")
         connected.suffix(connectedValue)
-        page.add(PreferencesGroup("Remote Control", description: """
-        The Music app on your iPhone, or on another computer, can play to this one, the way \
-        Plexamp plays to another Plexamp: in its player, choose Play On and this name. The \
-        first time, this computer shows a code to type in there. Paired devices also hand \
-        the music to each other: press play on one and it carries on from the other, at \
-        the same second. Only devices on this network or your tailnet can reach it.
+        page.add(PreferencesGroup("Devices", description: """
+        Your iPhone and computers signed in to this account work as one: press play on any of \
+        them to carry on from the one that was playing (it asks first if one still is), or \
+        choose Play On in the player to play on another. Nothing to pair. They find each other \
+        on this network, over Tailscale, or through the home server when it answers, and \
+        without it too.
         """) {
             enabled
             name
             address
             connected
         })
+        page.add(linkGroup(env))
         address.observe {
             name.isSensitive = remote.isEnabled
             guard let port = remote.port else {
@@ -48,7 +49,7 @@ enum RemoteControlPage {
 
         page.add(qrGroup(remote))
 
-        let paired = PreferencesGroup("Paired Phones", description: "A phone forgotten here has to pair again before it can control this computer.")
+        let paired = PreferencesGroup("Paired Devices", description: "Devices paired with a code, from before, or signed in as someone else. A device forgotten here has to pair again.")
         let list = ListBox()
         paired.add(list)
         page.add(paired)
@@ -56,7 +57,7 @@ enum RemoteControlPage {
             // A row rather than the list's placeholder, which `removeAll` takes away too.
             list.removeAll()
             if remote.devices.isEmpty {
-                list.append(ActionRow("None yet", subtitle: "Pair from the phone: in its player, tap the computer button."))
+                list.append(ActionRow("None", subtitle: "Your own devices need no pairing."))
             }
             for device in remote.devices {
                 let row = ActionRow(device.name, subtitle: subtitle(for: device))
@@ -96,9 +97,9 @@ enum RemoteControlPage {
         }
         area.halign(GTK_ALIGN_CENTER).margin(vertical: 12)
         let caption = Label("", "dim", "caption").xalign(0.5).wrap()
-        let group = PreferencesGroup("Pair an iPhone", description: """
-        Point the iPhone's camera at this code and tap the link it shows. That pairs them \
-        both ways at once: nothing to type.
+        let group = PreferencesGroup("Pair Someone Else's iPhone", description: """
+        Only for an iPhone signed in to another account: point its camera at this code and tap \
+        the link it shows. That pairs them both ways at once.
         """) {
             area
             caption
@@ -116,6 +117,45 @@ enum RemoteControlPage {
         return group
     }
 
+    /// The home server: whether this computer is linked to it, and every device it knows.
+    private static func linkGroup(_ env: Env) -> PreferencesGroup {
+        let link = ServerLink.shared
+        let status = ActionRow("Home Server")
+        let statusValue = Label("", "dim")
+        status.suffix(statusValue)
+        let list = ListBox()
+        let group = PreferencesGroup("Through the Home Server", description: """
+        Linked to the music server's companion service, this computer can be reached from any \
+        network that reaches home, and integrations (Home Assistant, Shortcuts, Claude) can see \
+        and control what plays here.
+        """) {
+            status
+            list
+        }
+        status.observe {
+            switch link.status {
+            case .off: statusValue.text = "Off"
+            case .linking: statusValue.text = "Linking…"
+            case .linked: statusValue.text = "Linked"
+            case .unavailable(let why): statusValue.text = why
+            }
+        }
+        list.observe {
+            list.removeAll()
+            let devices = link.devices
+            if devices.isEmpty {
+                list.append(ActionRow("No other devices yet", subtitle: "Each one appears once its app has linked."))
+            }
+            for device in devices {
+                var bits = [device.online ? "linked now" : "not linked"]
+                if device.playing == true { bits.append("playing") }
+                if let kind = device.kind { bits.insert(kind == "ios" ? "iPhone" : kind == "linux" ? "computer" : kind, at: 0) }
+                list.append(ActionRow(device.name, subtitle: bits.joined(separator: " · ")))
+            }
+        }
+        return group
+    }
+
     private static func subtitle(for device: RemoteControlServer.Device) -> String {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
@@ -128,6 +168,8 @@ enum RemoteControlPage {
     static var summary: String {
         let remote = RemoteControlServer.shared
         guard remote.isEnabled else { return "Off" }
+        let others = ServerLink.shared.devices.filter(\.online).count
+        if ServerLink.shared.status == .linked { return others == 1 ? "Linked · 1 other device" : "Linked · \(others) other devices" }
         if remote.listenerCount > 0 { return remote.listenerCount == 1 ? "1 phone connected" : "\(remote.listenerCount) phones connected" }
         let count = remote.devices.count
         return count == 0 ? "On" : count == 1 ? "1 phone paired" : "\(count) phones paired"

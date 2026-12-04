@@ -56,6 +56,7 @@ public enum MusicApplication {
             // After the window, which a pairing code is shown over.
             RemotePairingPrompt.install()
             RemoteControlServer.shared.volume = ({ OutputVolume.shared.level }, { OutputVolume.shared.level = $0 })
+            ServerLink.shared.version = ProcessInfo.processInfo.environment["MUSIC_VERSION"] ?? BuildInfo.version
             RemoteControlServer.shared.start(app: state, advertiser: Avahi())
             if let command = pendingCommand {
                 pendingCommand = nil

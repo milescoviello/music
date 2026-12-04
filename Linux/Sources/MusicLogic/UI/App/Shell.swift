@@ -102,6 +102,35 @@ final class Shell {
             return shell.carryOnInBackground()
         }
         installKeys()
+        // Play pressed here while another device plays: move it here, or play separately (`Handoff`).
+        var shownQuestion: UUID?
+        window.observe {
+            guard let handoff = reference.value?.app.handoff else { return }
+            guard let question = handoff.question else {
+                shownQuestion = nil
+                return
+            }
+            guard shownQuestion != question.id else { return }
+            shownQuestion = question.id
+            let playing = [question.song, question.artist].compactMap { $0 }.joined(separator: " by ")
+            Dialogs.alert(
+                "Playing on \(question.deviceName)",
+                body: playing.isEmpty ? "Move it here, or play here and leave it playing there?"
+                    : "\(playing). Move it here, or play here and leave it playing there?",
+                responses: [
+                    ("cancel", "Cancel", ADW_RESPONSE_DEFAULT),
+                    ("separate", "Play Here Separately", ADW_RESPONSE_DEFAULT),
+                    ("move", "Move It Here", ADW_RESPONSE_SUGGESTED),
+                ],
+                defaultResponse: "move"
+            ) { response in
+                switch response {
+                case "move": handoff.answer(moveHere: true)
+                case "separate": handoff.answer(moveHere: false)
+                default: handoff.dismissQuestion()
+                }
+            }
+        }
     }
 
     func present() {
