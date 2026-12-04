@@ -150,11 +150,15 @@ async function testHook(id) { await api("POST", `/v2/webhooks/${id}/test`); refr
 async function toggleHook(id, enabled) { await api("PATCH", "/v2/webhooks/" + id, { enabled }); refresh(); }
 async function removeHook(id, name) { if (confirm(`Remove the webhook "${name}"?`)) { await api("DELETE", "/v2/webhooks/" + id); refresh(); } }
 
-function follow() {
+async function follow() {
   stream?.close();
-  stream = new EventSource("/v2/events/stream?since=" + Math.max(0, 0) + "&key=" + encodeURIComponent(key));
   const list = document.getElementById("events");
-  const show = message => {
+  // The last few first, then everything after them as it happens.
+  const recent = (await api("GET", "/v2/events?limit=25")).items;
+  const last = recent.length ? recent[recent.length - 1].id : 0;
+  for (const event of recent) show({ data: JSON.stringify(event) }, true);
+  stream = new EventSource("/v2/events/stream?since=" + last + "&key=" + encodeURIComponent(key));
+  function show(message, quiet) {
     const event = JSON.parse(message.data);
     const row = document.createElement("tr");
     const d = event.data || {};
@@ -162,8 +166,8 @@ function follow() {
     row.innerHTML = `<td class="dim">${new Date(event.at * 1000).toLocaleTimeString()}</td><td>${esc(event.type)}</td><td>${esc(what)}${d.deviceName ? " <span class='dim'>on " + esc(d.deviceName) + "</span>" : ""}</td>`;
     list.prepend(row);
     while (list.children.length > 200) list.lastChild.remove();
-    if (event.type.startsWith("device.") || event.type.startsWith("playback.")) refresh();
-  };
+    if (!quiet && (event.type.startsWith("device.") || event.type.startsWith("playback."))) refresh();
+  }
   stream.onmessage = show;
   for (const type of ["playback.started","playback.paused","playback.resumed","playback.stopped","playback.seeked","playback.moved","queue.changed","device.online","device.offline","listen.recorded","library.starred","library.unstarred","library.rated","playlist.created","playlist.changed","playlist.deleted","library.album_added","library.scan_finished","request.done","request.failed","request.changed","recap.daily","recap.weekly","milestone.reached","lyrics.saved","key.created","key.revoked"]) stream.addEventListener(type, show);
 }
