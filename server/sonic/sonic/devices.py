@@ -250,10 +250,14 @@ class Hub:
             if taker:
                 self.emit("playback.moved", {**summary, "device": taker.id, "deviceName": taker.name,
                                              "from": device.id, "fromName": device.name})
-        elif before and song.get("id") == old_song.get("id") and before_at:
+        elif before and song.get("id") == old_song.get("id") and before_at \
+                and not state.get("isBuffering") and not before.get("isBuffering"):
+            # Time passes only while it sounds: a device "playing" while still opening the
+            # track stands still, which is not a seek.
+            moving = was_playing and not before.get("isBuffering")
             expected = float(before.get("elapsed") or 0) + (
-                (time.time() - before_at) * float(before.get("speed") or 1) if was_playing else 0)
-            if abs(float(state.get("elapsed") or 0) - expected) > 3:
+                (time.time() - before_at) * float(before.get("speed") or 1) if moving else 0)
+            if abs(float(state.get("elapsed") or 0) - expected) > 5 and time.time() - (device.played_since or 0) > 5:
                 self.emit("playback.seeked", {**summary, "from": round(expected, 1)})
 
     def _moved_from(self, device: Device, song_id: str | None) -> Device | None:
