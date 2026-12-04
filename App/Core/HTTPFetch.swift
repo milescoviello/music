@@ -112,7 +112,7 @@ final class RequestLog: @unchecked Sendable {
         } else {
             answer = "\((response as? HTTPURLResponse)?.statusCode ?? 0)"
         }
-        note(area: "http", key: "\(method) \(place) \(error.map { ($0 as NSError).code } ?? 0) \(answer.prefix(3))",
+        note(area: "http", key: "\(method) \(Self.kind(of: place)) \(error.map { ($0 as NSError).code } ?? 0) \(answer.prefix(3))",
              line: "\(method) \(place) \(answer), \(Self.size(bytes)) in \(Diagnostics.duration(took))",
              took: took, bytes: bytes)
     }
@@ -120,7 +120,7 @@ final class RequestLog: @unchecked Sendable {
     /// A request another device made of this one's remote control.
     func served(_ method: String, _ path: String, status: Int, to peer: String, took: TimeInterval) {
         let place = Self.place(path: path)
-        note(area: "served", key: "\(method) \(place) \(status) \(peer)",
+        note(area: "served", key: "\(method) \(Self.kind(of: place)) \(status) \(peer)",
              line: "\(method) \(place) \(status) to \(peer) in \(Diagnostics.duration(took))",
              took: took, bytes: 0)
     }
@@ -168,7 +168,7 @@ final class RequestLog: @unchecked Sendable {
             let what = key.split(separator: " ").prefix(2).joined(separator: " ")
             let each = Diagnostics.duration(count.seconds / Double(max(count.times, 1)))
             let data = count.bytes > 0 ? ", \(Self.size(count.bytes)) in all" : ""
-            return "\(what) \(count.times) more times like that in the last minute, \(each) each\(data)"
+            return "\(what) \(count.times) more \(count.times == 1 ? "time" : "times") like that in the last minute, \(each) each\(data)"
         }
         counted = [:]
         written = written.filter { Date.now.timeIntervalSince($0.value) < 60 }
@@ -199,6 +199,16 @@ final class RequestLog: @unchecked Sendable {
         }
         let joined = parts.joined(separator: "/")
         return joined.count > 160 ? String(joined.prefix(160)) + "…" : joined
+    }
+
+    /// A place with its ids as ":id", so a request for each of a hundred covers counts as one
+    /// kind ("GET host/v1/radar/:id/cover"): the first is written as it was, the rest counted.
+    static func kind(of place: String) -> String {
+        place.split(separator: "/", omittingEmptySubsequences: false).map { part in
+            let isID = part.count >= 16 && part.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+                && part.contains(where: \.isNumber)
+            return isID ? ":id" : String(part)
+        }.joined(separator: "/")
     }
 
     /// "312 B", "4.1 KB", "2.3 MB".
