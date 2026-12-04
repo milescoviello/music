@@ -64,7 +64,7 @@ enum PlayOn {
         }.halign(GTK_ALIGN_START)
         let body = Box.vertical(spacing: 12) {
             rows
-            Label("Computers on this network with Music open and Remote Control on appear here. The first time, the computer shows a code to type in.", "caption", "dim").wrap().xalign(0)
+            Label("Your devices signed in to this account appear here, on this network, over Tailscale or through the home server, with nothing to pair. A computer signed in as someone else shows a code to type in.", "caption", "dim").wrap().xalign(0)
             problem
             add
         }.margin(horizontal: 18, vertical: 18)
@@ -132,14 +132,22 @@ enum PlayOn {
             case .unreachable: return "Can't be reached"
             }
         }
-        if !computer.isPaired { return "Not paired: choose it to pair" }
+        guard let players else { return nil }
+        let linked = players.linkedThroughServer.contains(computer.id)
+        if computer.viaAccount == true || linked {
+            if nearby { return "Your device, on this network" }
+            if linked { return "Your device, through the home server" }
+            return "Your device, not seen lately"
+        }
+        if !computer.isPaired { return nearby ? "On this network: choose it to connect" : "Choose it to connect" }
         return nearby || computer.host != nil ? "Paired" : "Paired, not seen on this network"
     }
 
     /// With music playing here, the phone's question: move it there, or just control it.
     private static func choose(_ env: Env, _ computer: RemotePlayers.Computer) {
         guard let players else { return }
-        guard computer.isPaired, players.session == nil, env.player.hasQueue else {
+        let reachable = computer.isPaired || players.paired.contains(where: { $0.id == computer.id })
+        guard reachable, players.session == nil, env.player.hasQueue else {
             Task { await players.select(computer) }
             return
         }
