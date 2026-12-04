@@ -172,6 +172,28 @@ final class ListBox: Widget {
         activations.removeAll()
     }
 
+    /// How tall the rows from `index` on stand, gaps included; 0 before they are laid out.
+    func height(ofRowsFrom index: Int) -> Double {
+        guard index >= 0, index < activations.count,
+              let first = gtk_list_box_get_row_at_index(widget.cast(), Int32(index)),
+              let last = gtk_list_box_get_row_at_index(widget.cast(), Int32(activations.count - 1))
+        else { return 0 }
+        var top = graphene_rect_t(), bottom = graphene_rect_t()
+        guard gtk_widget_compute_bounds(first.cast(), widget, &top) != 0,
+              gtk_widget_compute_bounds(last.cast(), widget, &bottom) != 0
+        else { return 0 }
+        return Double(bottom.origin.y + bottom.size.height - top.origin.y)
+    }
+
+    /// Drops the rows from `index` on, and what activating them did; the rest stay put.
+    func removeRows(from index: Int) {
+        while activations.count > max(index, 0),
+              let row = gtk_list_box_get_row_at_index(widget.cast(), Int32(activations.count - 1)) {
+            gtk_list_box_remove(widget.cast(), row.cast())
+            activations.removeLast()
+        }
+    }
+
     /// Moves a row, and what activating it does, which is kept by position.
     func move(from source: Int, to destination: Int) {
         guard source != destination, activations.indices.contains(source), activations.indices.contains(destination),
