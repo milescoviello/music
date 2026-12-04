@@ -430,8 +430,16 @@ def make_router(music) -> APIRouter:
         return StreamingResponse(music.hub.follow(device_id, "now"), media_type="text/event-stream", headers=SSE_HEADERS)
 
     @router.get("/devices/{device_id}/v1/now", tags=["link"], include_in_schema=False)
-    def relay_now(device_id: str, key: Key = play):
-        answer = music.hub.now(device_id)
+    async def relay_now(device_id: str, key: Key = play):
+        # Asked of the device itself, so the time into the song is its time now: a handoff
+        # starts from it. The last frame, moved on by the time since, only when it can't answer.
+        try:
+            status_code, answer = await music.hub.ask(device_id, "http", timeout=3, method="GET", path="/v1/now")
+            if status_code == 200 and answer is not None:
+                return answer
+        except Unreachable:
+            pass
+        answer = music.hub.now(device_id, extrapolated=True)
         if answer is None:
             raise HTTPException(404, "nothing known of it")
         return answer

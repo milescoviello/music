@@ -286,6 +286,40 @@ class Api(unittest.TestCase):
         self.assertIn("403", json.dumps(answer))
 
 
+class Moves(unittest.TestCase):
+    """Playback events read from the devices' state frames."""
+
+    def setUp(self):
+        if httpx is None:
+            raise unittest.SkipTest("fastapi/uvicorn/mcp not installed")
+        from sonic.devices import Device, Hub
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.events = []
+        self.hub = Hub(Path(self.folder.name), lambda kind, data: self.events.append((kind, data)))
+        for name in ("phone", "desk"):
+            self.hub.devices[name] = Device(id=name, name=name, linked=True)
+
+    def state(self, device, playing, elapsed=10.0, song="s1"):
+        self.hub.frames(device, [{"name": "state", "data": json.dumps(
+            {"song": {"id": song, "title": "T"}, "isPlaying": playing, "elapsed": elapsed, "speed": 1, "duration": 300})}])
+
+    def test_a_move_is_told_once_the_old_device_pauses(self):
+        self.state("desk", True, 180)
+        self.state("phone", True, 181)          # the phone starts while the desk still plays
+        self.state("desk", False, 182)          # then the desk is told to pause
+        moved = [data for kind, data in self.events if kind == "playback.moved"]
+        self.assertEqual(len(moved), 1)
+        self.assertEqual((moved[0]["fromName"], moved[0]["deviceName"]), ("desk", "phone"))
+
+    def test_the_last_now_moves_on_with_the_clock(self):
+        frame = {"id": "desk", "state": {"isPlaying": True, "elapsed": 100.0, "speed": 1}}
+        self.hub.frames("desk", [{"name": "now", "data": json.dumps(frame)}])
+        self.hub.devices["desk"].frame_at["now"] -= 30
+        self.assertAlmostEqual(self.hub.now("desk", extrapolated=True)["state"]["elapsed"], 130, delta=1)
+        self.assertEqual(self.hub.now("desk")["state"]["elapsed"], 100.0)
+
+
 class Merge(unittest.TestCase):
     def setUp(self):
         if httpx is None:
