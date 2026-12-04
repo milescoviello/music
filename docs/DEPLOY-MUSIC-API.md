@@ -18,8 +18,9 @@ rsync -a --exclude data ~/sonic/ ~/sonic.bak-$(date +%Y%m%d)/   # the code only;
 From the laptop, the code (never `data/`):
 
 ```sh
-cd ~/navidrome-ios && git fetch && git checkout main && git pull
-rsync -a --delete --exclude data --exclude __pycache__ --exclude .env server/sonic/ 192.0.2.10:sonic/
+cd ~/navidrome-ios && git fetch origin && git worktree add /tmp/music-api origin/music-api
+rsync -a --delete --exclude data --exclude __pycache__ --exclude .env --exclude reresolve-imports.py --exclude '*.bak*' \
+    /tmp/music-api/server/sonic/ 192.0.2.10:sonic/      # keeps the server's own reresolve-imports.py and backups
 ssh 192.0.2.10 'cd ~/sonic && docker compose up -d --build && docker logs --tail 20 sonic'
 ```
 
@@ -38,18 +39,21 @@ Then open the Music app on the phone or a laptop: it links by itself (Settings �
 ssh 192.0.2.10 'cd ~/sonic && docker compose exec sonic python -m sonic keys create --name "Admin" --scopes admin --kind admin'
 ```
 
-**Rollback:** `rsync -a --delete --exclude data ~/sonic.bak-<date>/ ~/sonic/ && cd ~/sonic && docker compose up -d --build`.
+**Rollback:** `rsync -a --delete --exclude data --exclude reresolve-imports.py ~/sonic.bak-<date>/ ~/sonic/ && cd ~/sonic && docker compose up -d --build`.
 The apps keep working without the API (Settings → Devices then says the server has no music API).
 
 ## 2. The apps
 
 ```sh
-cd ~/navidrome-ios
-git checkout development && git merge --ff-only music-api   # or rebase music-api onto origin/main first
-git push origin development development:main                 # iOS CI builds and publishes to Feather
+cd ~/navidrome-ios && git fetch origin
+git merge-base --is-ancestor origin/main origin/music-api && echo fast-forward   # else rebase music-api on origin/main
+git push origin origin/music-api:refs/heads/development origin/music-api:refs/heads/main   # iOS CI builds, publishes to Feather
 ssh 192.0.2.10 ~/music-dev/release-linux                  # the desktop build, then on each laptop:
 music-update                                                 # and reopen Music
 ```
+
+(Pushed from the remote branch, not a local one: the local `development` here carries an
+unrelated duo-look commit.)
 
 Check: the phone and each laptop show each other in Play On as "Your device", and Settings →
 Devices lists them under Through the Home Server.
