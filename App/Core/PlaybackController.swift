@@ -549,6 +549,13 @@ final class PlaybackController {
             return located(song, from: "the cache", MediaLocation(url: cached, mimeType: nil, isLocal: true))
         }
 
+        // The music server out of reach: another of the account's devices may have it
+        // downloaded (`PeerMedia`), on this network or Tailscale.
+        if network != .offline, appState.isServerSilent, download == nil, let peer = PeerMedia.shared.url(for: song) {
+            return located(song, from: "a download on another device",
+                           MediaLocation(url: peer, mimeType: song.contentType ?? Self.mimeType(for: song.suffix), isLocal: false))
+        }
+
         // No network: whatever copy is here, at whatever quality, beats silence.
         if network == .offline,
            let local = download ?? appState.streamCache.anyFile(for: song.id) {

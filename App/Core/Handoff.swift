@@ -66,6 +66,21 @@ final class Handoff {
 
     /// The device being followed, by name, while this one is idle.
     private(set) var following: String?
+
+    /// Play was pressed here while another device was playing: move the music here, or play
+    /// here separately? His choice (12-03: "Ask"). The player screens show it.
+    struct Question: Identifiable, Equatable, Sendable {
+        let id: UUID
+        let deviceName: String
+        let song: String?
+        let artist: String?
+        /// Something already started here (the press went ahead before the other answered).
+        let startedHere: Bool
+    }
+
+    private(set) var question: Question?
+    @ObservationIgnored private var asked: Answer?
+    @ObservationIgnored private var questionExpiry: Task<Void, Never>?
     @ObservationIgnored private var followed: (computer: RemotePlayers.Computer, base: URL)?
     /// What it last said, and when it read it by this device's clock.
     @ObservationIgnored private var followedState: (state: RemoteState, readAt: Date)?
@@ -156,6 +171,10 @@ final class Handoff {
             switch choice {
             case .takeOver(let id), .continueFrom(let id):
                 guard let answer = answers.first(where: { $0.now.id == id }) else { return }
+                if answer.now.state.isPlaying {
+                    ask(about: answer, startedHere: true)
+                    return
+                }
                 isMoving = true
                 await bring(from: answer, play: true)
                 isMoving = false
@@ -248,11 +267,58 @@ final class Handoff {
 
     private func serverQueue(asking: Bool, within timeout: TimeInterval) async -> QueueSync.Remote? {
         guard asking, let app else { return nil }
-        return await app.queueSync.newest(within: timeout)
+        let saved = await app.queueSync.newest(within: timeout)
+        // The shared queue the home server holds, if it is newer: told the moment it changed,
+        // where the music server's copy is saved every twenty seconds.
+        guard let shared = ServerLink.shared.sessionQueue else { return saved }
+        guard let saved else { return shared }
+        return shared.changedAt > saved.changedAt ? shared : saved
     }
 
     private func serverIsStale(within seconds: TimeInterval) -> Bool {
         serverLookedAt.map { Date.now.timeIntervalSince($0) > seconds } ?? true
+    }
+
+    // MARK: - Asking
+
+    private func ask(about answer: Answer, startedHere: Bool) {
+        let song = answer.now.state.song
+        asked = answer
+        question = Question(id: UUID(), deviceName: answer.now.name, song: song?.title,
+                            artist: song?.displayArtist ?? song?.artist, startedHere: startedHere)
+        questionExpiry?.cancel()
+        questionExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(45))
+            guard !Task.isCancelled else { return }
+            self?.dismissQuestion()
+        }
+        Task { await record("asked: \(answer.now.name) is playing, move it here or play separately?") }
+    }
+
+    /// The answer to `question`: true moves the music here and pauses the other device; false
+    /// plays this device's own queue here and leaves the other playing.
+    func answer(moveHere: Bool) {
+        guard let question, let answer = asked else { return }
+        dismissQuestion()
+        if moveHere {
+            isMoving = true
+            Task {
+                await bring(from: answer, play: true)
+                isMoving = false
+                await record("moved it here from \(answer.now.name)")
+            }
+        } else {
+            if !question.startedHere { app?.player.play(handingOff: false) }
+            Task { await record("played here separately; \(answer.now.name) plays on") }
+        }
+    }
+
+    /// Neither: the question goes, nothing changes.
+    func dismissQuestion() {
+        questionExpiry?.cancel()
+        questionExpiry = nil
+        question = nil
+        asked = nil
     }
 
     // MARK: - Moving
@@ -310,6 +376,11 @@ final class Handoff {
         switch choice {
         case .takeOver(let id), .continueFrom(let id):
             guard let answer = answers.first(where: { $0.now.id == id }) else { break }
+            if play, answer.now.state.isPlaying {
+                // Another device is playing: asked, never taken from it unasked.
+                ask(about: answer, startedHere: false)
+                return
+            }
             await bring(from: answer, play: play)
             if !play, answer.now.state.isPlaying { follow(answer) }
             return
@@ -523,7 +594,7 @@ final class Handoff {
     /// Listens to `computer`'s news until the stream ends. False when it has no such
     /// stream, being an older build.
     private func listen(to computer: RemotePlayers.Computer, at base: URL) async -> Bool {
-        guard let token = computer.token else { return true }
+        guard let token = players?.token(for: computer, at: base) else { return true }
         var request = URLRequest(url: base.appendingPathComponent("v1/now/events"))
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = RemoteControl.silence

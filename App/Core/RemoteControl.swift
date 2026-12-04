@@ -659,3 +659,61 @@ enum EventStream {
         }
     }
 }
+
+/// The shared queue (docs/CONNECT.md, "One session"), as the device playing it tells the home
+/// server: the whole queue with where it is, and a version, the newer winning. `listID`,
+/// `count` and `source` are repeated at the top for the server, which reads only those.
+struct SharedSession: Codable, Equatable, Sendable {
+    struct Version: Codable, Equatable, Sendable {
+        var counter: Int64
+        var device: String
+    }
+
+    var version: Version
+    var device: String
+    var deviceName: String
+    var listID: String
+    var count: Int
+    var source: String
+    var queue: RemoteHandoffQueue
+    var isPlaying: Bool
+    /// Into the song at `at` (seconds since 1970).
+    var elapsed: Double
+    var at: Double
+}
+
+/// `GET /v1/media/index`: the songs downloaded on a device, which it serves to the others.
+struct RemoteMediaIndex: Codable, Equatable, Sendable {
+    var ids: [String]
+}
+
+enum RemoteMedia {
+    /// `bytes=a-b` or `bytes=a-` (or `bytes=-n`, the last n), within a file of `total`
+    /// bytes, at most `limit` at a time; nil for no range at all.
+    static func range(_ header: String?, total: Int, limit: Int = 16 << 20) -> Range<Int>? {
+        guard let header, header.hasPrefix("bytes=") else { return nil }
+        let spec = header.dropFirst(6).split(separator: ",").first.map(String.init) ?? ""
+        let ends = spec.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard ends.count == 2 else { return nil }
+        if ends[0].isEmpty, let tail = Int(ends[1]) {
+            let start = max(0, total - tail)
+            return start..<total
+        }
+        guard let start = Int(ends[0]) else { return nil }
+        let wanted = Int(ends[1]).map { $0 + 1 } ?? total
+        let end = min(wanted, total, start + limit)
+        return start..<max(start, end)
+    }
+
+    static func contentType(for suffix: String) -> String {
+        switch suffix.lowercased() {
+        case "flac": "audio/flac"
+        case "mp3": "audio/mpeg"
+        case "m4a", "alac", "aac": "audio/mp4"
+        case "ogg", "oga": "audio/ogg"
+        case "opus": "audio/ogg"
+        case "wav": "audio/wav"
+        default: "application/octet-stream"
+        }
+    }
+}

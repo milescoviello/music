@@ -101,6 +101,26 @@ final class RemoteControlServer {
     @ObservationIgnored private var sentState: (state: RemoteState, at: Date)?
     @ObservationIgnored private var sentWindow: (list: UUID, range: Range<Int>)?
     @ObservationIgnored private var sentNow: (now: RemoteNow, at: Date)?
+    /// The shared queue last published (`SharedSession`), by what makes it news.
+    @ObservationIgnored private var sentSession: (list: UUID, count: Int, position: Int, playing: Bool)?
+
+    /// The home server, following like any other device would (`ServerLink`): every frame the
+    /// streams carry goes to it too, and the shared queue (`session`). Set while linked.
+    @ObservationIgnored var uplink: (@MainActor (_ name: String, _ data: String) -> Void)? {
+        didSet {
+            guard (uplink == nil) != (oldValue == nil) else { return }
+            if let uplink {
+                uplink("hello", json(RemoteHello(id: id, name: name, server: app?.credentials?.baseURL.absoluteString)))
+                sentWindow = nil
+                sentState = nil
+                sentNow = nil
+                sentSession = nil
+                track()
+            } else if streams.isEmpty, watchers.isEmpty {
+                stopFollowing()
+            }
+        }
+    }
 
     private enum Keys {
         static let enabled = "remote.enabled"
@@ -174,6 +194,7 @@ final class RemoteControlServer {
         self.app = app
         self.advertiser = advertiser
         if isEnabled { listen() }
+        ServerLink.shared.start(app: app)
     }
 
     /// Back in front on the phone: iOS may have closed the listening socket while the app
@@ -182,6 +203,8 @@ final class RemoteControlServer {
         guard isEnabled, app != nil else { return }
         stopListening()
         listen()
+        ServerLink.shared.appBecameActive()
+        if uplink != nil { track() }
     }
 
     private func listen() {
@@ -252,12 +275,32 @@ final class RemoteControlServer {
 
     private func device(for request: HTTPServer.Request) -> Device? {
         guard let header = request.headers["authorization"], header.hasPrefix("Bearer ") else { return nil }
-        let token = Array(header.dropFirst(7).utf8)
-        guard let index = devices.firstIndex(where: { Self.equal(Array($0.token.utf8), token) }) else { return nil }
-        // Kept for the settings page; written with the next change rather than on every
-        // request.
-        devices[index].lastSeenAt = .now
-        return devices[index]
+        return device(forToken: String(header.dropFirst(7)))
+    }
+
+    /// The paired device a token is; or, for the account's own token (`AccountTrust`), one of
+    /// its owner's devices, which needs no pairing.
+    private func device(forToken given: String) -> Device? {
+        let token = Array(given.utf8)
+        if let index = devices.firstIndex(where: { Self.equal(Array($0.token.utf8), token) }) {
+            // Kept for the settings page; written with the next change rather than on every
+            // request.
+            devices[index].lastSeenAt = .now
+            return devices[index]
+        }
+        if let credentials = app?.credentials,
+           Self.equal(Array(AccountTrust.token(for: credentials).utf8), token) {
+            return Device(id: Self.accountDevice, name: "One of your devices", token: given, pairedAt: .distantPast)
+        }
+        return nil
+    }
+
+    /// The id every device of the account is known by here: none of them is kept.
+    private static let accountDevice = UUID(uuidString: "00000000-0000-4000-8000-0000000acc07")!
+
+    /// This account's own token, for `RemotePlayers` to reach the other devices with.
+    var accountToken: String? {
+        app?.credentials.map(AccountTrust.token(for:))
     }
 
     /// Compared in full whatever the first difference, so the time taken says nothing.
@@ -323,8 +366,84 @@ final class RemoteControlServer {
             guard device(for: request) != nil else { return connection.respond(401) }
             guard carProvider != nil else { return connection.respond(404) }
             followSpectrum(on: connection)
+        case ("GET", "/v1/media/index"):
+            guard device(for: request) != nil else { return connection.respond(401) }
+            let ids = app?.downloads.catalog.entries.keys.sorted() ?? []
+            connection.respond(200, json: encode(RemoteMediaIndex(ids: ids)))
         default:
+            if mediaRoute(request, on: connection) { return }
             if !carRoute(request, on: connection) { connection.respond(404) }
+        }
+    }
+
+    /// `GET /v1/media/<token>/<song id>[.<suffix>]`: a song downloaded here, for a device of
+    /// the account that cannot reach the music server (`PeerMedia`). The token goes in the
+    /// path because a player fetching the address cannot add a header; byte ranges as any
+    /// player asks for them.
+    private func mediaRoute(_ request: HTTPServer.Request, on connection: HTTPConnection) -> Bool {
+        let parts = request.path.split(separator: "/").map(String.init)
+        guard request.method == "GET", parts.count == 4, parts[0] == "v1", parts[1] == "media" else { return false }
+        guard device(forToken: parts[2]) != nil else {
+            connection.respond(401)
+            return true
+        }
+        let songID = parts[3].split(separator: ".").first.map(String.init) ?? parts[3]
+        guard let file = app?.downloads.localURL(for: songID),
+              let handle = try? FileHandle(forReadingFrom: file)
+        else {
+            connection.respond(404)
+            return true
+        }
+        defer { try? handle.close() }
+        let total = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+        let type = RemoteMedia.contentType(for: file.pathExtension)
+        guard let range = RemoteMedia.range(request.headers["range"], total: total) else {
+            // The whole file, mapped rather than read.
+            let data = (try? Data(contentsOf: file, options: .mappedIfSafe)) ?? Data()
+            connection.respond(200, body: data, contentType: type, headers: ["Accept-Ranges": "bytes"])
+            return true
+        }
+        guard range.lowerBound < total else {
+            connection.respond(416, body: Data(), contentType: type, headers: ["Content-Range": "bytes */\(total)"])
+            return true
+        }
+        try? handle.seek(toOffset: UInt64(range.lowerBound))
+        let data = (try? handle.read(upToCount: range.count)) ?? Data()
+        connection.respond(206, body: data, contentType: type, headers: [
+            "Accept-Ranges": "bytes",
+            "Content-Range": "bytes \(range.lowerBound)-\(range.lowerBound + data.count - 1)/\(total)",
+        ])
+        return true
+    }
+
+    // MARK: - Through the home server
+
+    /// What a device reached through the home server is asked (`ServerLink`): the routes a
+    /// remote and a handoff use, answered without a socket. The streams the server replays
+    /// from the frames `uplink` sends it.
+    func relayed(method: String, path: String, body: Data?) -> (status: Int, body: Data?) {
+        switch (method, path) {
+        case ("GET", "/v1/info"):
+            return (200, encode(RemoteInfo(id: id, name: name, addresses: HTTPServer.localAddresses())))
+        case ("GET", "/v1/now"):
+            return (200, encode(now()))
+        case ("GET", "/v1/queue"):
+            guard let queue = handoffQueue() else { return (404, nil) }
+            return (200, encode(queue))
+        case ("POST", "/v1/release"):
+            let release = body.flatMap { try? JSONDecoder().decode(RemoteRelease.self, from: $0) }
+            app?.player.release(to: release?.to)
+            return (204, nil)
+        case ("POST", "/v1/command"):
+            guard let body, let command = try? JSONDecoder().decode(RemoteCommand.self, from: body) else { return (400, nil) }
+            return (perform(command) ? 204 : 409, nil)
+        case ("POST", "/v1/peer"):
+            // The server already knows every device and where: nothing to keep.
+            return (204, nil)
+        case ("GET", "/v1/clock"):
+            return (200, encode(RemoteClock(uptime: ProcessInfo.processInfo.systemUptime)))
+        default:
+            return (404, nil)
         }
     }
 
@@ -669,7 +788,7 @@ final class RemoteControlServer {
         streams[key] = nil
         watchers[key] = nil
         listenerCount = streams.count
-        if streams.isEmpty, watchers.isEmpty {
+        if streams.isEmpty, watchers.isEmpty, uplink == nil {
             stopFollowing()
             pinger?.cancel()
             pinger = nil
@@ -688,13 +807,16 @@ final class RemoteControlServer {
     /// four times a second; says something only when that is news.
     private func publish() {
         guard let player = app?.player else { return }
-        if !watchers.isEmpty { publishNow() }
-        guard !streams.isEmpty else { return }
+        if !watchers.isEmpty || uplink != nil { publishNow() }
+        if uplink != nil { publishSession(player) }
+        guard !streams.isEmpty || uplink != nil else { return }
         let queue = player.queue
         let range = RemoteQueue.range(around: queue.position, count: queue.order.count)
         if sentWindow?.list != queue.listID || sentWindow?.range != range {
             sentWindow = (queue.listID, range)
-            broadcast(EventStream.frame("queue", json(RemoteQueue(queue))))
+            let window = json(RemoteQueue(queue))
+            broadcast(EventStream.frame("queue", window))
+            uplink?("queue", window)
         }
 
         let state = RemoteState(
@@ -712,7 +834,24 @@ final class RemoteControlServer {
         let now = Date.now
         if let sent = sentState, !state.differs(from: sent.state, after: now.timeIntervalSince(sent.at)) { return }
         sentState = (state, now)
-        broadcast(EventStream.frame("state", json(timed(state, player))))
+        let timedState = json(timed(state, player))
+        broadcast(EventStream.frame("state", timedState))
+        uplink?("state", timedState)
+    }
+
+    /// The shared queue, to the home server, when it is this device's to say: playing here,
+    /// not to another device. News is a new list, a new place in it, or play and pause.
+    private func publishSession(_ player: PlaybackController) {
+        guard player.remote == nil, !player.queue.isEmpty, let queue = handoffQueue() else { return }
+        let mark = (player.queue.listID, player.queue.order.count, player.queue.position, player.isPlaying)
+        if let sent = sentSession, sent == mark { return }
+        sentSession = mark
+        let session = SharedSession(
+            version: .init(counter: Int64(Date.now.timeIntervalSince1970 * 1000), device: id),
+            device: id, deviceName: name, listID: queue.listID, count: queue.songs.count, source: queue.source,
+            queue: queue, isPlaying: player.isPlaying, elapsed: player.elapsedNow, at: Date.now.timeIntervalSince1970
+        )
+        uplink?("session", json(session))
     }
 
     /// `state` as sent, with the car's timing: the song position leaving the speakers now
@@ -789,8 +928,10 @@ final class RemoteControlServer {
             return
         }
         sentNow = (now, at)
-        let frame = EventStream.frame("now", json(now))
+        let text = json(now)
+        let frame = EventStream.frame("now", text)
         for connection in watchers.values { connection.send(frame) }
+        uplink?("now", text)
     }
 
     private func broadcast(_ text: String) {
