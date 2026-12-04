@@ -19,3 +19,5 @@ ytmusicapi
 # Lyrics fixed in the app, written into the song's tags. yt-dlp[default] brings it too;
 # named here because the lyrics depend on it.
 mutagen>=1.47
+# The music API (12-03): the web server, the MCP server, and the client that passes /v1 through.
+# Installed in a layer of their own (Dockerfile), so Essentia's pinned packages above don't move.
