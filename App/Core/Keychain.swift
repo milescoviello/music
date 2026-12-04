@@ -65,6 +65,20 @@ enum Keychain {
         read(account: remoteAccount)
     }
 
+    /// This device's key for the home server's music API (`ServerLink`), with the scopes it
+    /// holds and the sign-in it came from. Nil clears it.
+    static func saveServerLink(_ data: Data?) {
+        if let data {
+            write(data, account: "server-link")
+        } else {
+            delete(account: "server-link")
+        }
+    }
+
+    static func loadServerLink() -> Data? {
+        read(account: "server-link")
+    }
+
     /// The devices paired to control this phone, with their tokens: the desktop's item.
     static func saveRemoteDevices(_ devices: [RemoteControlServer.Device]) {
         guard let data = try? JSONEncoder().encode(devices) else { return }
