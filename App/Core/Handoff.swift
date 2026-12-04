@@ -293,6 +293,15 @@ final class Handoff {
             self?.dismissQuestion()
         }
         Task { await record("asked: \(answer.now.name) is playing, move it here or play separately?") }
+        #if targetEnvironment(simulator)
+        // The look checks' hook: the simulator here can't draw an alert's buttons to tap.
+        if let reply = ProcessInfo.processInfo.environment["MUSIC_ANSWER"], reply == "move" || reply == "separate" {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                self?.answer(moveHere: reply == "move")
+            }
+        }
+        #endif
     }
 
     /// The answer to `question`: true moves the music here and pauses the other device; false

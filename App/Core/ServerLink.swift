@@ -207,11 +207,17 @@ final class ServerLink {
             case .lasted:
                 failures = 0
                 status = .linking
+                await Diagnostics.shared.record("link", "the link ended: linking again")
                 try? await Task.sleep(for: .seconds(1))
             case .failed(let why):
                 failures += 1
                 status = .unavailable(why)
-                try? await Task.sleep(for: .seconds(min(Double(failures) * 3, 60)))
+                let wait = min(Double(failures) * 3, 60)
+                // The first failure, and then one in ten: a server down for hours says so once an hour or so.
+                if failures == 1 || failures % 10 == 0 {
+                    await Diagnostics.shared.record("link", "couldn't link (\(why)), \(failures) in a row: again in \(Int(wait)) s")
+                }
+                try? await Task.sleep(for: .seconds(wait))
             }
         }
     }
