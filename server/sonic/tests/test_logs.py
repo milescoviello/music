@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from sonic.http import make_handler
-from sonic.logs import LIMIT, LogBox, source_name
+from sonic.logs import LIMIT, AutoLogs, LogBox, source_name
 
 
 class Naming(unittest.TestCase):
@@ -42,6 +42,40 @@ class Keeping(unittest.TestCase):
         start = datetime(2026, 11, 2, 18, 0, tzinfo=timezone.utc)
         names = [box.save(f"report {i}", "ios", now=start + timedelta(minutes=i)) for i in range(5)]
         self.assertEqual(sorted(path.name for path in self.directory.iterdir()), names[2:])
+
+
+class AutoKeeping(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.directory = Path(self.folder.name) / "auto"
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_pieces_of_a_day_go_in_one_file(self):
+        box = AutoLogs(self.directory)
+        day = datetime(2026, 12, 4, 9, 0).astimezone()
+        self.assertEqual(box.append("one", "ios", now=day), "ios/2026-12-04.log")
+        box.append("two\n", "ios", now=day + timedelta(minutes=15))
+        box.append("other", "linux-gentoo", now=day)
+        self.assertEqual((self.directory / "ios" / "2026-12-04.log").read_text(), "one\ntwo\n")
+        self.assertEqual((self.directory / "linux-gentoo" / "2026-12-04.log").read_text(), "other\n")
+
+    def test_old_days_go(self):
+        box = AutoLogs(self.directory, days=2)
+        start = datetime(2026, 12, 1, 9, 0).astimezone()
+        for i in range(4):
+            box.append(f"day {i}", "ios", now=start + timedelta(days=i))
+        self.assertEqual(sorted(path.name for path in (self.directory / "ios").iterdir()),
+                         ["2026-12-03.log", "2026-12-04.log"])
+
+    def test_bounded_in_size(self):
+        box = AutoLogs(self.directory, most=250)
+        start = datetime(2026, 12, 1, 9, 0).astimezone()
+        for i in range(4):
+            box.append("x" * 99, "ios", now=start + timedelta(days=i))
+        self.assertEqual(sorted(path.name for path in (self.directory / "ios").iterdir()),
+                         ["2026-12-03.log", "2026-12-04.log"])
 
 
 class Receiving(unittest.TestCase):
@@ -77,6 +111,15 @@ class Receiving(unittest.TestCase):
         self.assertEqual(path.name, body["name"])
         self.assertIn("-ios-", path.name)
         self.assertEqual(path.read_text(), "Music logs\nüñí")
+
+    def test_auto_logs_are_appended(self):
+        self.start()
+        self.assertEqual(self.post("/v1/logs/auto", b"first", {"X-Log-Source": "iOS"})[0], 201)
+        status, body = self.post("/v1/logs/auto", b"second", {"X-Log-Source": "iOS"})
+        self.assertEqual(status, 201)
+        path = Path(self.folder.name) / "logs" / "auto" / body["name"]
+        self.assertEqual(path.read_text(), "first\nsecond\n")
+        self.assertEqual(self.saved(), [])
 
     def test_too_big_is_turned_down(self):
         self.start()

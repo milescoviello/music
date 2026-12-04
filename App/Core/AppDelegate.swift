@@ -42,7 +42,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Siri's "play <something>" (`SiriPlayMedia`), handled in the app rather than in an
     /// extension: the player is here.
     func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
-        intent is INPlayMediaIntent ? SiriPlayMedia() : nil
+        MusicIntentBridge.log("SiriKit: \(type(of: intent))\(intent is INPlayMediaIntent ? "" : ", which this app doesn't take")")
+        return intent is INPlayMediaIntent ? SiriPlayMedia() : nil
     }
 
     /// The second half: Siri found it and answered "in the app", and the system has woken
@@ -53,12 +54,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         completionHandler: @escaping (INIntentResponse) -> Void
     ) {
         guard let request = intent as? INPlayMediaIntent, let identifier = request.mediaItems?.first?.identifier else {
+            MusicIntentBridge.log("SiriKit: woken to play, but with nothing to play")
             completionHandler(INPlayMediaIntentResponse(code: .failure, userActivity: nil))
             return
         }
         let shuffled = request.playShuffled == true
         Task { @MainActor in
             let played = await SiriPlayMedia.play(identifier, shuffled: shuffled)
+            MusicIntentBridge.log("SiriKit: \(identifier)\(shuffled ? " shuffled" : "") \(played ? "is playing" : "didn't play")")
             completionHandler(INPlayMediaIntentResponse(code: played ? .success : .failure, userActivity: nil))
         }
     }

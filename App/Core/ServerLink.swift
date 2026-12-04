@@ -234,7 +234,7 @@ final class ServerLink {
             "u": credentials.username, "p": credentials.password,
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, response) = try? await requests.data(for: request),
+        guard let (data, response) = try? await requests.loggedData(for: request),
               let code = (response as? HTTPURLResponse)?.statusCode
         else { return .failed("The server isn't answering") }
         if code == 404 || code == 405 { return .noApi }
@@ -294,7 +294,13 @@ final class ServerLink {
         let data = Data(event.data.utf8)
         switch event.name {
         case "session":
-            if let session = try? JSONDecoder().decode(SharedSession.self, from: data) { take(session) }
+            if let session = try? JSONDecoder().decode(SharedSession.self, from: data) {
+                let song = session.queue.songs.indices.contains(session.queue.position)
+                    ? "“\(session.queue.songs[session.queue.position].title)”" : "nothing"
+                RequestLog.shared.repeating("link", key: "session \(session.device) \(song) \(session.isPlaying)",
+                    "shared queue from \(session.deviceName): \(song), \(session.isPlaying ? "playing" : "paused"), \(session.queue.songs.count) songs")
+                take(session)
+            }
         case "linked", "devices":
             if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let raw = object["session"], !(raw is NSNull),
@@ -309,12 +315,15 @@ final class ServerLink {
             else { return }
             let me = RemoteControlServer.shared.serverID
             devices = decoded.filter { $0.id != me }
+            let listed = devices.map { "\($0.name) (\($0.online ? "linked" : "away"))" }.joined(separator: ", ")
+            RequestLog.shared.repeating("link", key: "devices \(listed)", "devices: \(listed.isEmpty ? "none" : listed)")
             onDevices?(devices)
         case "rpc":
             guard let rpc = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let rid = rpc["rid"] as? String
             else { return }
             let answer: (status: Int, body: Data?)
+            let started = Date.now
             switch rpc["op"] as? String {
             case "command":
                 let command = rpc["command"].flatMap { try? JSONSerialization.data(withJSONObject: $0) }
@@ -326,6 +335,10 @@ final class ServerLink {
             default:
                 answer = (404, nil)
             }
+            let op = rpc["op"] as? String ?? "?"
+            RequestLog.shared.served(op == "command" ? "POST" : rpc["method"] as? String ?? "GET",
+                                     op == "command" ? "/v1/command" : rpc["path"] as? String ?? "?",
+                                     status: answer.status, to: "the server relay", took: Date.now.timeIntervalSince(started))
             reply(rid, answer, base: base, key: key)
         default:
             return
@@ -364,7 +377,7 @@ final class ServerLink {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.httpBody = Data(text.utf8)
         let requests = requests
-        Task.detached { _ = try? await requests.data(for: request) }
+        Task.detached { _ = try? await requests.loggedData(for: request) }
     }
 
     // MARK: - Frames up
@@ -402,7 +415,7 @@ final class ServerLink {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.httpBody = body
-        _ = try? await requests.data(for: request)
+        _ = try? await requests.loggedData(for: request)
     }
 
     // MARK: - Keys (Settings' Server API page)
@@ -444,7 +457,7 @@ final class ServerLink {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await requests.data(for: request)
+        let (data, response) = try await requests.loggedData(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw Failure(message: Self.error(data) ?? "The server said \(code)") }
         return data

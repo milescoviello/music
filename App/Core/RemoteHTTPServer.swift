@@ -221,6 +221,8 @@ final class HTTPConnection: @unchecked Sendable {
     private(set) var isStreaming = false
     /// Called once, on whichever thread finds the connection gone.
     var onClose: (@Sendable () -> Void)?
+    /// What was asked and when, for the line in the log (`RequestLog.served`).
+    private var asked: (method: String, path: String, at: Date)?
 
     init(fd: Int32, peer: String) {
         self.fd = fd
@@ -278,6 +280,9 @@ final class HTTPConnection: @unchecked Sendable {
             body.append(contentsOf: chunk[0..<count])
         }
         let path = requestLine[1].split(separator: "?", maxSplits: 1).first.map(String.init) ?? "/"
+        lock.lock()
+        asked = (String(requestLine[0]), path, .now)
+        lock.unlock()
         return HTTPServer.Request(
             method: String(requestLine[0]),
             path: path,
@@ -297,8 +302,20 @@ final class HTTPConnection: @unchecked Sendable {
 
     // MARK: - Writing
 
+    /// The answer in the log, once: every request served is (`RequestLog`).
+    private func logServed(_ status: Int, streaming: Bool = false) {
+        lock.lock()
+        let asked = asked
+        self.asked = nil
+        lock.unlock()
+        guard let asked else { return }
+        let path = streaming ? asked.path + " (stream)" : asked.path
+        RequestLog.shared.served(asked.method, path, status: status, to: peer, took: Date.now.timeIntervalSince(asked.at))
+    }
+
     /// Answers and closes.
     func respond(_ status: Int, json: Data? = nil) {
+        logServed(status)
         var head = "HTTP/1.1 \(status) \(Self.reason(status))\r\nConnection: close\r\nContent-Length: \(json?.count ?? 0)\r\n"
         if json != nil { head += "Content-Type: application/json\r\n" }
         head += "\r\n"
@@ -311,6 +328,7 @@ final class HTTPConnection: @unchecked Sendable {
 
     /// Answers with a body that isn't JSON -- a cover's pixels for the car -- and closes.
     func respond(_ status: Int, body: Data, contentType: String, headers: [String: String] = [:]) {
+        logServed(status)
         var head = "HTTP/1.1 \(status) \(Self.reason(status))\r\nConnection: close\r\nContent-Length: \(body.count)\r\n"
         head += "Content-Type: \(contentType)\r\n"
         for (name, value) in headers.sorted(by: { $0.key < $1.key }) { head += "\(name): \(value)\r\n" }
@@ -324,6 +342,7 @@ final class HTTPConnection: @unchecked Sendable {
 
     /// Begins an event stream: the headers, and then whatever `send` is given.
     func startEvents() {
+        logServed(200, streaming: true)
         isStreaming = true
         send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n")
     }
