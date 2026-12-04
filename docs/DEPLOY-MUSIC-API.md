@@ -3,6 +3,9 @@
 The server first, then the apps. Every step is a plain command; each says how to check it.
 Nothing here opens anything to the internet: home network and Tailscale only.
 
+**Deployed 12-04**, all of it but the Framework (offline then): on it, `music-update`, then
+step 3 with its own key. The steps stay here for a rebuild or a new machine.
+
 Built and tested on branch `music-api` (12-04): the server beside the real one on .148 (port
 8652, a copy of the data, music mounted read-only), a desktop test copy on the Legion, the
 iPhone Duo simulator on the Mac VM, Home Assistant on .195, and Claude Code over MCP.
