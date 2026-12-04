@@ -204,6 +204,25 @@ class Api(unittest.TestCase):
                     break
         self.assertIn("event: hello", lines)
 
+        # A frame posted now is relayed at once, not at the next ping.
+        heard = []
+        def follow():
+            with httpx.stream("GET", self.base + "/v2/devices/dev-b/v1/events",
+                              headers={"Authorization": f"Bearer {self.admin}"}, timeout=10) as relayed:
+                for line in relayed.iter_lines():
+                    if '"elapsed": 77' in line or '"elapsed":77' in line:
+                        heard.append(time.monotonic())
+                        return
+        follower = threading.Thread(target=follow, daemon=True)
+        follower.start()
+        time.sleep(0.5)
+        sent = time.monotonic()
+        httpx.post(self.base + "/v2/link/frames?device=dev-b", headers=headers,
+                   json=[{"name": "state", "data": json.dumps({**state, "elapsed": 77})}])
+        follower.join(timeout=5)
+        self.assertTrue(heard, "the new frame never came through")
+        self.assertLess(heard[0] - sent, 1.0)
+
         answer = self.post("/v2/control", {"action": "pause"}, self.admin)
         self.assertEqual(answer.status_code, 200, answer.text)
         self.assertEqual(answer.json()["deviceName"], "Desk")

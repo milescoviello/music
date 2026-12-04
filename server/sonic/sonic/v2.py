@@ -468,8 +468,10 @@ def make_router(music) -> APIRouter:
             music.hub.link(device, name, kind, version, [a for a in addresses.split(",") if a], port),
             media_type="text/event-stream", headers=SSE_HEADERS)
 
+    # On the event loop, never a worker thread: these wake the relays' queues and the rpc
+    # futures, which belong to the loop.
     @router.post("/link/frames", tags=["link"], summary="What a device tells its followers, posted up")
-    def link_frames(device: str, frames: list[dict] = Body(...), key: Key = play):
+    async def link_frames(device: str, frames: list[dict] = Body(...), key: Key = play):
         try:
             music.hub.frames(device, frames)
         except KeyError as error:
@@ -477,7 +479,7 @@ def make_router(music) -> APIRouter:
         return Response(status_code=204)
 
     @router.post("/link/reply", tags=["link"], summary="A device's answer to an rpc")
-    def link_reply(body: dict = Body(...), key: Key = play):
+    async def link_reply(body: dict = Body(...), key: Key = play):
         if not music.hub.reply(str(body.get("rid")), int(body.get("status") or 200), body.get("body")):
             raise HTTPException(410, "nobody is waiting for that answer any more")
         return Response(status_code=204)
