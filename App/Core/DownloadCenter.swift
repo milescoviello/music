@@ -254,6 +254,8 @@ final class DownloadCenter {
         }
 
         let wanted = songs.filter { status(for: $0.id) == .none }
+        let what = groupName.map { "“\($0)”" } ?? "\(songs.count) songs"
+        Task { await Diagnostics.shared.record("download", "asked for \(what): \(wanted.count) to download, \(present.count) already here or on the way, \(quality)") }
         guard !wanted.isEmpty, let signer = appState?.signer else {
             if !joining.isEmpty {
                 Task { catalog = await store.join(songIDs: joining, membership) }
@@ -607,6 +609,8 @@ final class DownloadCenter {
     /// file the instant the delegate method returns, which presents as downloads that
     /// complete with no file.
     func taskFinished(songID: String, byteCount: Int64) {
+        let title = catalog.pending[songID]?.song.title ?? songID
+        Task { await Diagnostics.shared.record("download", "“\(title)” (\(songID)) downloaded, \(RequestLog.size(Int(byteCount)))") }
         progress.removeValue(forKey: songID)
         askedAt[songID] = nil
         lastBytes[songID] = nil

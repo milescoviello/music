@@ -60,6 +60,8 @@ public enum MusicApplication {
             ServerLink.shared.version = ProcessInfo.processInfo.environment["MUSIC_VERSION"]
                 ?? Updater.shared.installed.map { String($0.commit.prefix(7)) } ?? BuildInfo.version
             RemoteControlServer.shared.start(app: state, advertiser: Avahi())
+            // The log to the server every 15 minutes (`AutoLogs`).
+            AutoLogs.shared.start(app: state, version: SettingsPages.version)
             if let command = pendingCommand {
                 pendingCommand = nil
                 run(command)
@@ -176,6 +178,7 @@ public enum MusicApplication {
 
     @MainActor
     private static func run(_ command: QuickCommand) {
+        Task { await Diagnostics.shared.record("command", "from the launcher or a shortcut: \(command)\(state == nil ? ", once the app is ready" : "")") }
         guard let state else {
             pendingCommand = command
             return

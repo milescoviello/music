@@ -307,7 +307,7 @@ struct SonicClient: Sendable {
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         request.setValue(file.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
                          forHTTPHeaderField: "X-File-Name")
-        let (data, response) = try await session.upload(for: request, fromFile: file)
+        let (data, response) = try await session.loggedUpload(for: request, fromFile: file)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(status) else {
             let said = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
@@ -327,8 +327,17 @@ struct SonicClient: Sendable {
         return (try? JSONDecoder().decode(Kept.self, from: data))?.name ?? ""
     }
 
-    func logsRequest(_ text: String, source: String) -> URLRequest? {
-        guard let url = url("v1/logs") else { return nil }
+    /// What the app sends by itself every 15 minutes (`AutoLogs`), added to the day's file
+    /// for this device on the server.
+    func sendAutoLogs(_ text: String, source: String) async throws {
+        guard let request = logsRequest(text, source: source, to: "v1/logs/auto") else { throw SonicError.badURL }
+        let (_, response) = try await session.fetch(request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200...299).contains(status) else { throw SonicError.status(status) }
+    }
+
+    func logsRequest(_ text: String, source: String, to path: String = "v1/logs") -> URLRequest? {
+        guard let url = url(path) else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.httpBody = Data(text.utf8)

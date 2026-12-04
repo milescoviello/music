@@ -655,6 +655,18 @@ final class RemoteControlServer {
 
     /// False for a command that cannot apply: a place no longer in the queue.
     private func perform(_ command: RemoteCommand) -> Bool {
+        // What another device asked for, in its words (the command's own line follows).
+        var parts = ["from another device: \(command.action.rawValue)"]
+        if let seconds = command.seconds { parts.append("\(seconds) s") }
+        if let value = command.value { parts.append("value \(value)") }
+        if let index = command.index { parts.append("number \(index + 1)") }
+        if let to = command.to { parts.append("to \(to + 1)") }
+        if let songs = command.songs { parts.append("\(songs.count) songs") }
+        if let source = command.source { parts.append("from \(source)") }
+        if command.shuffled == true { parts.append("shuffled") }
+        if let kind = command.kind { parts.append("\(kind) \(command.id ?? "")") }
+        let line = parts.joined(separator: ", ")
+        Task { await Diagnostics.shared.record("remote", line) }
         guard let player = app?.player else { return false }
         let count = player.queue.order.count
         func valid(_ index: Int?) -> Int? {

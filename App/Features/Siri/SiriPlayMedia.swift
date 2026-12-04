@@ -28,13 +28,21 @@ final class SiriPlayMedia: NSObject, INPlayMediaIntentHandling {
             name: search?.mediaName, artist: search?.artistName, album: search?.albumName,
             type: search?.mediaType ?? .unknown, current: search?.reference == .currentlyPlaying
         )
-        guard let found = await Self.find(query) else { return [.unsupported()] }
+        let heard = [query.name.map { "“\($0)”" }, query.artist.map { "artist “\($0)”" }, query.album.map { "album “\($0)”" }]
+            .compactMap { $0 }.joined(separator: ", ")
+        MusicIntentBridge.log("SiriKit asked to play \(heard.isEmpty ? "something" : heard)\(Self.kind(query.type).map { " (\($0))" } ?? "")\(intent.playShuffled == true ? ", shuffled" : "")")
+        guard let found = await Self.find(query) else {
+            MusicIntentBridge.log("SiriKit: found nothing by that name")
+            return [.unsupported()]
+        }
+        MusicIntentBridge.log("SiriKit: found “\(found.title)” (\(found.identifier))")
         let item = INMediaItem(identifier: found.identifier, title: found.title, type: found.type, artwork: nil)
         return INPlayMediaMediaItemResolutionResult.successes(with: [item])
     }
 
     func handle(intent: INPlayMediaIntent) async -> INPlayMediaIntentResponse {
-        INPlayMediaIntentResponse(code: .handleInApp, userActivity: nil)
+        MusicIntentBridge.log("SiriKit: playing it in the app")
+        return INPlayMediaIntentResponse(code: .handleInApp, userActivity: nil)
     }
 
     struct Query: Sendable {
@@ -122,7 +130,77 @@ final class SiriPlayMedia: NSObject, INPlayMediaIntentHandling {
     /// Asked once: without it Siri does not offer the app its media requests.
     @MainActor
     static func askForSiriIfNeeded() {
-        guard isSigned, INPreferences.siriAuthorizationStatus() == .notDetermined else { return }
-        INPreferences.requestSiriAuthorization { _ in }
+        guard isSigned else {
+            MusicIntentBridge.log("this build isn't signed with Siri: only \"… in Navidrome\" works")
+            return
+        }
+        let status = INPreferences.siriAuthorizationStatus()
+        MusicIntentBridge.log("Siri for this app: \(Self.name(of: status))")
+        guard status == .notDetermined else { return }
+        INPreferences.requestSiriAuthorization { answer in
+            MusicIntentBridge.log("asked for Siri: \(Self.name(of: answer))")
+        }
+    }
+
+    nonisolated private static func kind(_ type: INMediaItemType) -> String? {
+        switch type {
+        case .song: "a song"
+        case .album: "an album"
+        case .artist: "an artist"
+        case .playlist: "a playlist"
+        case .music: "music"
+        case .genre: "a genre"
+        case .station: "a station"
+        default: nil
+        }
+    }
+
+    nonisolated private static func name(of status: INSiriAuthorizationStatus) -> String {
+        switch status {
+        case .authorized: "allowed"
+        case .denied: "turned off in Settings"
+        case .restricted: "restricted"
+        case .notDetermined: "not asked yet"
+        @unknown default: "unknown"
+        }
+    }
+
+    /// What Siri needs to send a plain "play <something>" here, not only one that ends "in
+    /// Navidrome" (12-04: without it, it went to another app): that this app has a library,
+    /// and how big (`INMediaUserContext`); and, each time an album, a playlist or an artist is
+    /// put on, that this app played it (an `INPlayMediaIntent` donated), which is what Siri
+    /// learns which app to use from. Siri still decides; this is what it decides with.
+    @MainActor
+    static func tellSiri(libraryCount: Int) {
+        guard isSigned else { return }
+        let context = INMediaUserContext()
+        context.subscriptionStatus = .subscribed
+        context.numberOfLibraryItems = libraryCount
+        context.becomeCurrent()
+        MusicIntentBridge.log("told Siri the library: \(libraryCount) songs")
+    }
+
+    @MainActor
+    static func donate(_ origin: PlayOrigin) {
+        guard isSigned else { return }
+        let item: INMediaItem
+        switch origin {
+        case let .playlist(id, name, _):
+            item = INMediaItem(identifier: "playlist:\(id)", title: name, type: .playlist, artwork: nil)
+        case let .album(id, name, artist, _):
+            item = INMediaItem(identifier: "album:\(id)", title: name, type: .album, artwork: nil, artist: artist)
+        case let .artist(id, name, _):
+            item = INMediaItem(identifier: "artist:\(id)", title: name, type: .artist, artwork: nil)
+        case .station:
+            return
+        }
+        let intent = INPlayMediaIntent(mediaItems: [item], mediaContainer: item, playShuffled: nil,
+                                       playbackRepeatMode: .unknown, resumePlayback: false)
+        let interaction = INInteraction(intent: intent, response: INPlayMediaIntentResponse(code: .success, userActivity: nil))
+        let title = item.title ?? ""
+        interaction.donate { error in
+            MusicIntentBridge.log(error.map { "couldn't tell Siri “\(title)” was played: \(Diagnostics.describe($0))" }
+                ?? "told Siri “\(title)” was played here")
+        }
     }
 }

@@ -24,6 +24,8 @@ final class Usage {
     }
 
     func note(_ what: String) {
+        // In the log as well as counted: what was open when something went wrong.
+        Task { await Diagnostics.shared.record("opened", what) }
         counts[what, default: 0] += 1
         saveTask?.cancel()
         let stored = Stored(since: since, counts: counts)

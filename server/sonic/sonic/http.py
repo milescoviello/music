@@ -18,7 +18,7 @@ import zipfile
 from . import imports
 from .config import TAGS
 from .links import history_links
-from .logs import LIMIT, LogBox
+from .logs import LIMIT, AutoLogs, LogBox
 
 #: The largest history export taken (an Apple data export with its media lists is a few hundred MB).
 IMPORT_LIMIT = 768 * 1024 * 1024
@@ -71,6 +71,7 @@ def make_handler(service):
         return f"?token={quote(token)}" if token else ""
 
     logs = LogBox(service.config.data_dir / "logs")
+    auto_logs = AutoLogs(service.config.data_dir / "logs" / "auto")
     routes = [
         (re.compile(r"^/v1/status$"), lambda match, q: service.status()),
         (re.compile(r"^/v1/tracks/([^/]+)/levels$"),
@@ -331,7 +332,7 @@ def make_handler(service):
                 return self._flag_about()
             if path.startswith("/v1/grab/"):
                 return self._grab(path[len("/v1/grab/"):])
-            if path != "/v1/logs":
+            if path not in ("/v1/logs", "/v1/logs/auto"):
                 return self._send(404, {"error": "no such endpoint"})
             try:
                 length = int(self.headers.get("Content-Length", ""))
@@ -352,6 +353,9 @@ def make_handler(service):
                 return self._send(413, {"error": f"at most {LIMIT} bytes"})
             text = self.rfile.read(length).decode("utf-8", errors="replace")
             try:
+                if path == "/v1/logs/auto":
+                    # Every 15 minutes from every app: not worth a line in this log each time.
+                    return self._send(201, {"name": auto_logs.append(text, self.headers.get("X-Log-Source"))})
                 name = logs.save(text, self.headers.get("X-Log-Source"))
             except OSError as error:
                 log.exception("could not keep the logs")

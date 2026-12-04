@@ -265,10 +265,10 @@ final class StreamCache {
 
         let size = (try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber)?
             .int64Value ?? 0
-        // A slow one that worked is the warning before one that doesn't.
-        if Date.now.timeIntervalSince(started) > 60 {
-            await note("cached, \(size / 1_000_000) MB, slowly")
-        }
+        // Every one that worked too, since 12-04 (everything is logged); a slow one is the
+        // warning before one that doesn't.
+        let mb = String(format: "%.1f", Double(size) / 1_000_000)
+        await note(Date.now.timeIntervalSince(started) > 60 ? "cached, \(mb) MB, slowly" : "cached, \(mb) MB")
         let previous = withMutation(keyPath: \.index) {
             storage.insert(StreamCacheIndex.Entry(
                 songID: songID,

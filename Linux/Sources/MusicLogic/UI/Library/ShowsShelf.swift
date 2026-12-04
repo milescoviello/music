@@ -19,7 +19,7 @@ enum ShowsShelf {
         let artwork = ArtworkView(env.app, size: .card, side: side, shape: .card)
         artwork.showRemote(fallback: show.artist) {
             guard let image = show.image, let url = URL(string: image) else { return nil }
-            return try? await URLSession.shared.data(from: url).0
+            return try? await URLSession.shared.loggedData(from: url).0
         }
         let box = Box.vertical(spacing: 6) {
             artwork.root

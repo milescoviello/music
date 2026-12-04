@@ -58,7 +58,10 @@ final class PlaybackController {
     private(set) var unreachableSongID: String?
     /// A song that would not play though the server answered, and what was done about it
     /// (`handleCouldNotOpen`). Drives the player's "Couldn't play" strip.
-    private(set) var playTrouble: PlayTrouble?
+    private(set) var playTrouble: PlayTrouble? {
+        // What was shown, in the log.
+        didSet { if let playTrouble { Task { await Diagnostics.shared.record("playback", "shown: wouldn't play \(playTrouble.songID), \(playTrouble.step)") } } }
+    }
 
     struct PlayTrouble: Equatable, Sendable {
         enum Step: Equatable, Sendable {
@@ -85,6 +88,14 @@ final class PlaybackController {
     }
 
     /// The strip has been read: a skip's notice goes after a few seconds.
+    /// Every command in the log (`[controls]`), from the screen, the lock screen, a remote,
+    /// Siri or a shortcut alike: "log everything" (12-04). What comes of it (a track
+    /// starting, a skip, a seek) has its own lines.
+    private func logCommand(_ what: String) {
+        let remote = remote == nil ? "" : " (to the device being controlled)"
+        Task { await Diagnostics.shared.record("controls", what + remote) }
+    }
+
     func dismissTrouble(_ trouble: PlayTrouble) {
         if playTrouble == trouble { playTrouble = nil }
     }
@@ -773,6 +784,7 @@ final class PlaybackController {
         startAt seconds: Double = 0,
         station: Station? = nil
     ) {
+        logCommand("play \(songs.count) songs from \(source), from number \(index + 1)\(shuffled ? ", shuffled" : "")\(seconds > 0 ? ", at \(LogReport.clock(seconds))" : "")\(station.map { ", station \(Usage.name(of: $0))" } ?? "")")
         guard !songs.isEmpty else { return }
         // One copy of each recording, whatever list this came from.
         let (songs, index) = PlaybackQueue.oneCopyEach(songs, startingAt: index)
@@ -815,11 +827,17 @@ final class PlaybackController {
         showPlayerIfAsked()
     }
 
+    /// Each album, playlist or artist put on, for Siri to learn from: on the phone,
+    /// `SiriPlayMedia.donate`, which tells Siri this app plays it.
+    static var onOrigin: (@MainActor (PlayOrigin) -> Void)?
+
     private func recordStart(of songs: [Song], source: String, station: Station?) {
         guard let appState else { return }
-        appState.recentPlays.record(PlayOrigin.infer(
+        let origin = PlayOrigin.infer(
             songs: songs, source: source, station: station, playlists: appState.playlistStore.playlists
-        ))
+        )
+        appState.recentPlays.record(origin)
+        if let origin { Self.onOrigin?(origin) }
     }
 
     private func showPlayerIfAsked() {
@@ -830,6 +848,7 @@ final class PlaybackController {
 
     /// Discards the resume position and starts the current track again.
     func startOver() {
+        logCommand("start over")
         if let remote { remote.send(RemoteCommand(.startOver)); return }
         if let song = queue.current { appState?.resume.clear(songID: song.id) }
         resumeNotice = nil
@@ -837,6 +856,7 @@ final class PlaybackController {
     }
 
     func playNext(_ songs: [Song]) {
+        logCommand("play next: \(songs.count) songs")
         guard !songs.isEmpty else { return }
         if let remote { remote.send(.songs(.playNext, songs)); return }
         appState?.handoff?.forward(.songs(.playNext, songs))
@@ -851,6 +871,7 @@ final class PlaybackController {
 
     /// Plexamp's Add to Queue: the very end.
     func append(_ songs: [Song]) {
+        logCommand("add to the queue: \(songs.count) songs")
         guard !songs.isEmpty else { return }
         if let remote { remote.send(.songs(.append, songs)); return }
         appState?.handoff?.forward(.songs(.append, songs))
@@ -866,6 +887,7 @@ final class PlaybackController {
     /// Plexamp's Add to Up Next: after whatever was added last, so additions play in the
     /// order they were made. Offered only once something has been added.
     func addToUpNext(_ songs: [Song]) {
+        logCommand("add to up next: \(songs.count) songs")
         guard !songs.isEmpty else { return }
         if let remote { remote.send(.songs(.addToUpNext, songs)); return }
         appState?.handoff?.forward(.songs(.addToUpNext, songs))
@@ -880,6 +902,7 @@ final class PlaybackController {
 
     /// Plexamp's Clear Play Queue: everything but the track playing, which plays on.
     func clearQueue() {
+        logCommand("clear the queue")
         if let remote { remote.send(RemoteCommand(.clearQueue)); return }
         queue.clearAllButCurrent()
         refillWindow()
@@ -893,6 +916,7 @@ final class PlaybackController {
     /// (`Handoff`); false for a resume this device makes itself -- an interruption over, a
     /// retry -- or another device's command.
     func play(handingOff: Bool = true) {
+        logCommand("play\(handingOff ? "" : ", without handing off")")
         if let remote { remote.send(RemoteCommand(.play)); return }
         if let video { video.play(); return }
         // The handoff's own play goes on with the press that started it.
@@ -984,6 +1008,7 @@ final class PlaybackController {
     }
 
     func pause() {
+        logCommand("pause")
         if let remote { remote.send(RemoteCommand(.pause)); return }
         if let video { video.pause(); return }
         if let press {
@@ -1015,6 +1040,7 @@ final class PlaybackController {
     /// Another device has taken the music over (`Handoff`): pause here, and leave the
     /// server's queue to it.
     func release(to device: String?) {
+        logCommand("let go of the music, to \(device ?? "nobody")")
         guard remote == nil else { return }
         appState?.queueSync.holdUploads(for: 30)
         if isPlaying { pause() }
@@ -1097,6 +1123,7 @@ final class PlaybackController {
     /// Used by the sleep timer. Restores the volume afterwards, so the next manual
     /// play is not silent -- the single most likely bug in a fade implementation.
     func fadeOutAndPause(over duration: Double = 6) {
+        logCommand("fade out and pause over \(Int(duration)) s")
         guard isPlaying else { return }
         // The other device's volume is its own; it simply pauses.
         if remote != nil {
@@ -1231,6 +1258,7 @@ final class PlaybackController {
     static let speedRange: ClosedRange<Float> = 0.5...2
 
     func setSpeed(_ value: Float) {
+        logCommand("speed \(value)x")
         if let remote { remote.send(.speed(value)); return }
         let stepped = (min(max(value, Self.speedRange.lowerBound), Self.speedRange.upperBound) * 10).rounded() / 10
         speed = stepped
@@ -1240,6 +1268,7 @@ final class PlaybackController {
 
     /// Plexamp's quick skip: a relative seek within the track, clamped to it.
     func skip(by seconds: Double) {
+        logCommand("skip \(Int(seconds)) s")
         if let remote { remote.send(.skip(by: seconds)); return }
         let target = elapsed + seconds
         if duration > 0, target >= duration - 1 {
@@ -1271,6 +1300,7 @@ final class PlaybackController {
     }
 
     func jump(toOrderIndex index: Int) {
+        logCommand("jump to number \(index + 1) in the queue")
         if let remote { remote.send(.at(.jump, index)); return }
         pressed("jump")
         if index != queue.position {
@@ -1283,6 +1313,7 @@ final class PlaybackController {
     }
 
     func removeFromQueue(orderIndex index: Int) {
+        logCommand("remove number \(index + 1) from the queue")
         if let remote { remote.send(.at(.remove, index)); return }
         appState?.handoff?.forward(.at(.remove, index))
         let wasCurrent = index == queue.position
@@ -1297,6 +1328,7 @@ final class PlaybackController {
     }
 
     func moveInQueue(from source: Int, to destination: Int) {
+        logCommand("move number \(source + 1) to \(destination + 1) in the queue")
         if let remote { remote.send(.at(.move, source, to: destination)); return }
         appState?.handoff?.forward(.at(.move, source, to: destination))
         queue.move(fromOrderIndex: source, toOrderIndex: destination)
@@ -1309,6 +1341,7 @@ final class PlaybackController {
     /// the end of the window is not the end of the queue. The computer clamps the far
     /// destination sent here to its own end.
     func moveToEnd(fromOrderIndex index: Int) {
+        logCommand("move number \(index + 1) to the end of the queue")
         if let remote { remote.send(.at(.move, index, to: Int(Int32.max))); return }
         appState?.handoff?.forward(.at(.move, index, to: Int(Int32.max)))
         queue.move(fromOrderIndex: index, toOrderIndex: queue.order.count)
@@ -1317,6 +1350,7 @@ final class PlaybackController {
     }
 
     func toggleShuffle() {
+        logCommand(queue.isShuffled ? "shuffle off" : "shuffle on")
         if let remote { remote.send(.shuffle(!queue.isShuffled)); return }
         if queue.isShuffled {
             queue.unshuffle()
@@ -1376,6 +1410,7 @@ final class PlaybackController {
     }
 
     func cycleRepeat() {
+        logCommand("repeat, was \(queue.repeatMode.rawValue)")
         if let remote { remote.send(.repeat(queue.repeatMode.next)); return }
         queue.repeatMode = queue.repeatMode.next
         // Repeat-one changes the window itself -- see `currentWindow`.
@@ -1388,6 +1423,7 @@ final class PlaybackController {
     /// Plays to `link` from now on. Whatever was playing here is paused and saved, to come
     /// back to with `controlLocally`.
     func control(_ link: any RemotePlayerLink) {
+        logCommand("control another device (\(type(of: link)))")
         if video != nil {
             video = nil
             appState?.video.playerWentRemote()
@@ -1410,6 +1446,7 @@ final class PlaybackController {
 
     /// Plays here again, from this device's own queue as it was saved, paused.
     func controlLocally() async {
+        logCommand("control this device again")
         guard remote != nil else { return }
         remote = nil
         queue = PlaybackQueue()
@@ -1699,6 +1736,7 @@ final class PlaybackController {
 
     /// A Guest DJ's picks, where it says. Not additions for Add to Up Next.
     func insertPicks(_ songs: [Song], afterOrderIndex index: Int) {
+        logCommand("add \(songs.count) picks after number \(index + 1)")
         guard !songs.isEmpty, remote == nil else { return }
         queue.insertPicks(songs, afterOrderIndex: index)
         refillWindow()
@@ -1706,6 +1744,7 @@ final class PlaybackController {
     }
 
     func removeUpcoming(ids: Set<String>) {
+        logCommand("remove \(ids.count) upcoming songs")
         guard !ids.isEmpty, remote == nil else { return }
         queue.removeUpcoming(ids: ids)
         refillWindow()

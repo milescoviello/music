@@ -80,7 +80,10 @@ final class RemotePlayers {
     /// The last thing that went wrong, for the picker to say.
     var problem: String?
     /// A pairing made from a scanned code, or why it failed: said over whatever is open.
-    var notice: String?
+    var notice: String? {
+        // What was shown, in the log.
+        didSet { if let notice { Task { await Diagnostics.shared.record("remote", "shown: \(notice)") } } }
+    }
     /// What moves playback between this device and the paired ones.
     let handoff: Handoff
 
@@ -228,7 +231,7 @@ final class RemotePlayers {
             return
         }
         do {
-            let (data, response) = try await requests.data(for: URLRequest(url: url))
+            let (data, response) = try await requests.loggedData(for: URLRequest(url: url))
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             let info = try JSONDecoder().decode(RemoteInfo.self, from: data)
             if let index = computers.firstIndex(where: { $0.id == info.id }) {
@@ -307,7 +310,7 @@ final class RemotePlayers {
             var request = URLRequest(url: base.appendingPathComponent("v1/pair"))
             request.httpMethod = "DELETE"
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            _ = try? await requests.data(for: request)
+            _ = try? await requests.loggedData(for: request)
         }
         if nearby.contains(computer.id), let index = computers.firstIndex(where: { $0.id == computer.id }) {
             computers[index].token = nil
@@ -447,7 +450,7 @@ final class RemotePlayers {
                 request.timeoutInterval = timeout
                 request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 let sent = Date.now
-                guard let (data, response) = try? await session.data(for: request),
+                guard let (data, response) = try? await session.loggedData(for: request),
                       let status = (response as? HTTPURLResponse)?.statusCode
                 else { return nil }
                 // Refused: a roundTrip below zero says so. Never a relay's: the server's
@@ -474,7 +477,7 @@ final class RemotePlayers {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.httpBody = body
-        guard let (_, response) = try? await requests.data(for: request) else { return false }
+        guard let (_, response) = try? await requests.loggedData(for: request) else { return false }
         return ((response as? HTTPURLResponse)?.statusCode ?? 0) / 100 == 2
     }
 
@@ -487,7 +490,7 @@ final class RemotePlayers {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.httpBody = try? JSONEncoder().encode(RemoteRelease(to: RemoteControlServer.shared.name))
-        _ = try? await quick.data(for: request)
+        _ = try? await quick.loggedData(for: request)
     }
 
     private func noteAnswered(_ computer: Computer, at base: URL) {
@@ -522,7 +525,7 @@ final class RemotePlayers {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.httpBody = try? JSONEncoder().encode(peer)
-            _ = try? await requests.data(for: request)
+            _ = try? await requests.loggedData(for: request)
         }
     }
 
@@ -628,7 +631,7 @@ final class RemotePlayers {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
-        let (data, response) = try await requests.data(for: request)
+        let (data, response) = try await requests.loggedData(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 

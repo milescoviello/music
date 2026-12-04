@@ -63,6 +63,7 @@ final class WatchBridge: NSObject {
     // MARK: - Commands
 
     func handle(_ command: WatchLink.Command) async {
+        await Diagnostics.shared.record("watch", "from the watch: \(command)")
         guard let appState else { return }
         let player = appState.player
         switch command {
@@ -140,7 +141,7 @@ final class WatchBridge: NSObject {
 extension WatchBridge {
     /// A converted song, to a file of its own; nil when the server could not be reached.
     nonisolated static func fetch(_ url: URL) async -> (URL, URLResponse)? {
-        try? await URLSession.shared.download(from: url)
+        try? await URLSession.shared.loggedDownload(from: url)
     }
 }
 
