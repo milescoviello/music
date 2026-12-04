@@ -3,15 +3,18 @@ name: Build iOS app
 # Produces an UNSIGNED .ipa. It is re-signed on-device by xtool with a free
 # Apple developer certificate, which is why nothing here needs secrets.
 #
-# Every job runs on GitHub's xcode-27 image (his call, 11-29: "use gh runner for now ...
-# not the vm"). The app builds with Xcode 27.2 and the iOS 27 SDK: built with Xcode 26's
-# it opens letterboxed on the iPhone Duo's 7.6" inner screen, and it uses iOS 27 API.
-# The macOS build VM (Proxmox VM 134, self-hosted runner `music-vm`) ran every job from
-# 11-28 (commit 84f5aff has that version of this file); it went offline when the VM
-# restarted, and nothing here asks for it now.
+# Every job runs on his macOS build VM (Proxmox VM 134 `macos27-build`, self-hosted
+# runner `music-vm`), never on GitHub's hosted runners (his order, 12-04: "all builds
+# should be on my vm nothing on fucking github runners"). GitHub only says when to start
+# and keeps the release the phone's Feather source reads. The VM boots macOS 27 on Intel
+# (Liberator), and the phone build uses the iOS 27 SDK: built with Xcode 26's the app
+# opens letterboxed on the iPhone Duo's 7.6" inner screen. Xcode 27 itself is Apple
+# silicon only, so ~/src/build/xb27 on the VM drives Xcode 26.5's xcodebuild with Xcode
+# 27.2's SDKs and the Swift 6.4.2 toolchain (that script says how it is put together).
 # Safe on a public repo because nothing here runs for pull requests: only pushes to
 # main/development and manual runs (and the repo requires approval for outside
-# contributors' workflows on top of that).
+# contributors' workflows on top of that). Never add a pull_request trigger to a job
+# that runs on this runner.
 
 on:
     workflow_dispatch:
@@ -32,76 +35,57 @@ jobs:
     # simulator, so it does not depend on Xcode project state. `app-tests` covers what
     # needs iOS frameworks.
     test:
-        runs-on: xcode-27
+        runs-on: [self-hosted, music-vm]
         timeout-minutes: 15
 
         steps:
             - uses: actions/checkout@v5
 
             - name: Test the pure logic
-              run: |
-                  sudo xcode-select -s /Applications/Xcode_27.2.app
-                  swift test --disable-sandbox
+              run: swift test --disable-sandbox
 
     # The app's own tests (AppTests/, the `MusicTests` target): PlaybackController and
-    # whatever else needs iOS frameworks, hosted in the app in a simulator.
+    # whatever else needs iOS frameworks, hosted in the app in the VM's simulator. They
+    # share the iPhone 17 Pro with hand-driven testing: the VM's 8 GB cannot boot a second
+    # simulator alongside it (tried 11-17), so the tests' saved queue can show up there.
     app-tests:
-        runs-on: xcode-27
-        timeout-minutes: 30
+        runs-on: [self-hosted, music-vm]
+        timeout-minutes: 20
 
         steps:
             - uses: actions/checkout@v5
 
-            # An iPhone on the newest iOS runtime the image has, by id: the device names
-            # change from one iOS to the next (the iOS 27 runtime has no iPhone 17 Pro), so
-            # none is named here. Made if the runtime has no iPhone yet. Booted and settled
-            # first: a simulator's first boot runs a data migration, and a test runner
-            # launched into that fails with "Mach error -308 (server died)".
-            - name: Pick and boot the test simulator
-              run: |
-                  sudo xcode-select -s /Applications/Xcode_27.2.app
-                  UDID="$(xcrun simctl list -j | python3 -c '
-                  import json, sys, subprocess
-                  data = json.load(sys.stdin)
-                  runtimes = [r for r in data["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
-                  runtimes.sort(key=lambda r: [int(x) for x in r["version"].split(".")])
-                  runtime = runtimes[-1]
-                  phones = [d for d in data["devices"].get(runtime["identifier"], []) if d["name"].startswith("iPhone") and d.get("isAvailable")]
-                  pros = [d for d in phones if "Pro" in d["name"] and "Max" not in d["name"]]
-                  if pros or phones:
-                      print((pros or phones)[0]["udid"])
-                  else:
-                      kind = [t for t in runtime.get("supportedDeviceTypes", []) if t["name"].startswith("iPhone")][-1]
-                      print(subprocess.check_output(["xcrun", "simctl", "create", "Test iPhone", kind["identifier"], runtime["identifier"]], text=True).strip())
-                  ')"
-                  echo "test simulator: $UDID"
-                  xcrun simctl list devices | grep "$UDID"
-                  echo "UDID=$UDID" >> "$GITHUB_ENV"
-                  xcrun simctl bootstatus "$UDID" -b
+            # Booted and settled first: a simulator's first boot runs a data migration, and a
+            # test runner launched into that fails with "Mach error -308 (server died)".
+            - name: Boot the test simulator
+              run: xcrun simctl bootstatus 'iPhone 17 Pro' -b
 
+            # Built the way the phone build is (~/src/build/xb27: the iOS 27.2 SDK, whose
+            # simulator SDK still has x86_64, with the Swift 6.4.2 toolchain), and run on the
+            # VM's iOS 26.5 simulator: the app uses iOS 27 API, which the iOS 26.5 SDK does
+            # not have. The OS is named: without it the destination means the newest runtime
+            # installed, and an iOS 27 one (no iPhone 17 Pro there) failed the job on 11-28.
             - name: Test the app in the simulator
               run: |
-                  xcodebuild test \
+                  ~/src/build/xb27 test \
                     -project Music.xcodeproj \
                     -scheme Music \
-                    -destination "id=$UDID" \
+                    -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
                     CODE_SIGN_STYLE=Manual \
                     CODE_SIGN_IDENTITY="-" \
                     DEVELOPMENT_TEAM=""
 
-    # The phone build. Music only: the watch app has not been built since 11-28.
+    # The phone build, on the VM with the iOS 27 SDK (see the top of this file). Music only:
+    # the watch app is no longer built (11-28).
     build:
-        runs-on: xcode-27
-        timeout-minutes: 30
+        runs-on: [self-hosted, music-vm]
+        timeout-minutes: 40
 
         steps:
             - uses: actions/checkout@v5
 
             - name: Show toolchain
-              run: |
-                  sudo xcode-select -s /Applications/Xcode_27.2.app
-                  xcodebuild -version
-                  swift --version
+              run: ~/src/build/xb27 -version
 
             # Written into the plist rather than passed as a build setting: with
             # GENERATE_INFOPLIST_FILE=NO the plist is copied largely as-is, so an
@@ -122,19 +106,26 @@ jobs:
                   plutil -replace CFBundleShortVersionString -string "$BASE.$BUILD" Widgets/Info.plist
                   plutil -replace CFBundleVersion -string "$BUILD" Widgets/Info.plist
 
-            - name: Archive (ad-hoc signed)
+            # What an archive does, as the target's `install` rather than a scheme's `archive`:
+            # a scheme build resolves a destination, and Xcode 26.5 on the VM finds "Any iOS
+            # Device" usable only some of the time ("iOS 26.5 is not installed"). A target build
+            # with -sdk has no destination. The widgets come in as a dependency. The build and
+            # object folders are kept between runs, so an unchanged file is not compiled again.
+            - name: Build the app (ad-hoc signed)
               run: |
                   # Ad-hoc rather than unsigned: a binary with no
                   # LC_CODE_SIGNATURE at all cannot be reliably re-signed later,
                   # and iOS then refuses to launch it ("Bootstrap failed").
-                  xcodebuild \
+                  rm -rf "$RUNNER_TEMP/dst"
+                  ~/src/build/xb27 \
                     -project Music.xcodeproj \
-                    -scheme Music \
+                    -target Music \
                     -configuration Release \
-                    -sdk iphoneos \
-                    -destination 'generic/platform=iOS' \
-                    -archivePath "$RUNNER_TEMP/Music.xcarchive" \
-                    archive \
+                    -sdk iphoneos27.2 \
+                    SYMROOT="$HOME/src/build/ci-build" \
+                    OBJROOT="$HOME/src/build/ci-obj" \
+                    DSTROOT="$RUNNER_TEMP/dst" \
+                    install \
                     CODE_SIGNING_ALLOWED=YES \
                     AD_HOC_CODE_SIGNING_ALLOWED=YES \
                     CODE_SIGNING_REQUIRED=NO \
@@ -144,9 +135,8 @@ jobs:
 
             - name: Package .ipa
               run: |
-                  APP="$RUNNER_TEMP/Music.xcarchive/Products/Applications/Music.app"
+                  APP="$RUNNER_TEMP/dst/Applications/Music.app"
                   test -d "$APP" || { echo "no .app produced"; exit 1; }
-                  plutil -p "$APP/Info.plist" | grep -E "DTXcode|DTPlatform|DTSDK"
                   cd "$RUNNER_TEMP"
                   rm -rf Payload Music.ipa
                   mkdir Payload
