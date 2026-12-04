@@ -372,6 +372,9 @@ enum SongActionChoice: String, AppEnum {
     case love
     case radio
     case addToPlaylist
+    case skip
+    case pause
+    case rateFive, rateFour, rateThree, rateTwo, rateOne
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Song Action"
     static let caseDisplayRepresentations: [SongActionChoice: DisplayRepresentation] = [
@@ -387,13 +390,33 @@ enum SongActionChoice: String, AppEnum {
             title: "Add this song to a playlist",
             synonyms: ["Add this to a playlist", "Save this song to a playlist"]
         ),
+        .skip: DisplayRepresentation(title: "Skip this song", synonyms: ["Next song", "Skip it", "Play the next song"]),
+        .pause: DisplayRepresentation(title: "Pause the music", synonyms: ["Pause", "Stop the music", "Pause this song"]),
+        .rateFive: DisplayRepresentation(title: "Rate this song five stars", synonyms: ["Give this song five stars"]),
+        .rateFour: DisplayRepresentation(title: "Rate this song four stars", synonyms: ["Give this song four stars"]),
+        .rateThree: DisplayRepresentation(title: "Rate this song three stars", synonyms: ["Give this song three stars"]),
+        .rateTwo: DisplayRepresentation(title: "Rate this song two stars", synonyms: ["Give this song two stars"]),
+        .rateOne: DisplayRepresentation(title: "Rate this song one star", synonyms: ["Give this song one star"]),
     ]
 
-    var action: SongAction {
+    /// The app's own action, for the three it has; nil for the ones done here.
+    var action: SongAction? {
         switch self {
         case .love: return .love
         case .radio: return .radio
         case .addToPlaylist: return .addToPlaylist
+        default: return nil
+        }
+    }
+
+    var stars: Int? {
+        switch self {
+        case .rateFive: 5
+        case .rateFour: 4
+        case .rateThree: 3
+        case .rateTwo: 2
+        case .rateOne: 1
+        default: nil
         }
     }
 }
@@ -437,9 +460,287 @@ struct SongActionIntent: AppIntent {
             }
             let said = await appState.songAction(.addToPlaylist, playlist: target)
             return .result(dialog: "\(said)")
+        case .skip:
+            guard appState.player.currentSong != nil else { return .result(dialog: "Nothing is playing.") }
+            appState.player.next()
+            return .result(dialog: "Skipped.")
+        case .pause:
+            appState.player.pause()
+            return .result(dialog: "Paused.")
+        case .rateFive, .rateFour, .rateThree, .rateTwo, .rateOne:
+            guard let song = appState.player.currentSong, let stars = action.stars else {
+                return .result(dialog: "Nothing is playing.")
+            }
+            appState.userState.setRating(song, to: stars, current: -1)
+            return .result(dialog: "Rated \(song.title) \(stars) \(stars == 1 ? "star" : "stars").")
         default:
-            let said = await appState.songAction(action.action)
+            guard let songAction = action.action else { return .result(dialog: "I can't do that.") }
+            let said = await appState.songAction(songAction)
             return .result(dialog: "\(said)")
+        }
+    }
+}
+
+// MARK: - Devices
+
+/// One of the account's devices to play on, or this iPhone.
+struct DeviceEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Device"
+    static let defaultQuery = DeviceQuery()
+
+    /// "here", or the device's id (`RemoteControlServer.serverID`).
+    let id: String
+    let name: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)")
+    }
+
+    static let here = DeviceEntity(id: "here", name: "This iPhone")
+}
+
+struct DeviceQuery: EntityStringQuery {
+    @MainActor
+    private func devices() async -> [DeviceEntity] {
+        guard let appState = await MusicIntentBridge.state() else { return [.here] }
+        let others = appState.handoff?.players?.paired.map { DeviceEntity(id: $0.id, name: $0.name) } ?? []
+        return [.here] + others
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [DeviceEntity] {
+        await devices()
+    }
+
+    @MainActor
+    func entities(matching string: String) async throws -> [DeviceEntity] {
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return await devices().filter { $0.name.range(of: string, options: options) != nil }
+    }
+
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [DeviceEntity] {
+        await devices().filter { identifiers.contains($0.id) }
+    }
+}
+
+/// Plays a playlist, artist or album on any of the account's devices: the way Play On in the
+/// player does, so the device plays it and this iPhone shows it.
+struct PlayOnDeviceIntent: AppIntent {
+    static let title: LocalizedStringResource = "Play on a Device"
+    static let description = IntentDescription("Plays a playlist, an artist or an album on this iPhone or one of your computers.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Music")
+    var item: LibraryItemEntity
+
+    @Parameter(title: "Device")
+    var device: DeviceEntity
+
+    @Parameter(title: "Shuffle", default: false)
+    var shuffle: Bool
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Play \(\.$item) on \(\.$device)") {
+            \.$shuffle
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let appState = await MusicIntentBridge.state() else {
+            return .result(dialog: "Music isn't signed in yet.")
+        }
+        guard let players = appState.handoff?.players else { return .result(dialog: "Music isn't ready yet.") }
+        if device.id == DeviceEntity.here.id {
+            if players.session != nil { await players.playHere(moving: false) }
+        } else {
+            guard let computer = players.paired.first(where: { $0.id == device.id }) else {
+                return .result(dialog: "I can't find \(device.name).")
+            }
+            await players.select(computer)
+            guard players.session?.computer.id == computer.id else {
+                let why = players.problem ?? "I couldn't reach \(device.name)."
+                return .result(dialog: "\(why)")
+            }
+        }
+        let said = await item.play(in: appState, shuffled: shuffle)
+        return .result(dialog: "\(said)")
+    }
+}
+
+enum PlaybackActionChoice: String, AppEnum {
+    case play, pause, toggle, next, previous
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Playback"
+    static let caseDisplayRepresentations: [PlaybackActionChoice: DisplayRepresentation] = [
+        .play: "Play", .pause: "Pause", .toggle: "Play or Pause", .next: "Next Song", .previous: "Previous Song",
+    ]
+
+    var command: RemoteCommand {
+        switch self {
+        case .play: RemoteCommand(.play)
+        case .pause: RemoteCommand(.pause)
+        case .toggle: RemoteCommand(.toggle)
+        case .next: RemoteCommand(.next)
+        case .previous: RemoteCommand(.previous)
+        }
+    }
+}
+
+/// Play, pause or skip here or on another device, without moving anything.
+struct ControlPlaybackIntent: AppIntent {
+    static let title: LocalizedStringResource = "Control Playback"
+    static let description = IntentDescription("Plays, pauses or skips on this iPhone or on one of your computers.")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "Action")
+    var action: PlaybackActionChoice
+
+    @Parameter(title: "Device", description: "Leave empty for wherever the music is.")
+    var device: DeviceEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("\(\.$action) on \(\.$device)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let appState = await MusicIntentBridge.state() else {
+            return .result(dialog: "Music isn't signed in yet.")
+        }
+        let player = appState.player
+        guard let device, device.id != DeviceEntity.here.id,
+              let players = appState.handoff?.players,
+              let computer = players.paired.first(where: { $0.id == device.id })
+        else {
+            // Here, or wherever this iPhone is playing to: the player sends it there itself.
+            switch action {
+            case .play: player.play(handingOff: false)
+            case .pause: player.pause()
+            case .toggle: player.togglePlayPause()
+            case .next: player.next()
+            case .previous: player.previous()
+            }
+            return .result(dialog: "Done.")
+        }
+        let done = await players.send(action.command, to: computer)
+        return .result(dialog: done ? "Done on \(computer.name)." : "I couldn't reach \(computer.name).")
+    }
+}
+
+// MARK: - Asking about the music
+
+enum MusicQuestionChoice: String, AppEnum {
+    case whatsPlaying
+    case topArtistsWeek, topSongsWeek, topArtistsMonth, topArtistsYear
+    case timeWeek, timeMonth, timeYear
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Question"
+    static let caseDisplayRepresentations: [MusicQuestionChoice: DisplayRepresentation] = [
+        .whatsPlaying: DisplayRepresentation(title: "What's playing", synonyms: ["What song is this", "What is playing", "What's this song"]),
+        .topArtistsWeek: DisplayRepresentation(title: "My top artists this week", synonyms: ["Who did I listen to most this week"]),
+        .topSongsWeek: DisplayRepresentation(title: "My top songs this week", synonyms: ["What did I play most this week"]),
+        .topArtistsMonth: DisplayRepresentation(title: "My top artists this month", synonyms: ["Who did I listen to most this month"]),
+        .topArtistsYear: DisplayRepresentation(title: "My top artists this year", synonyms: ["Who did I listen to most this year"]),
+        .timeWeek: DisplayRepresentation(title: "How much did I listen this week", synonyms: ["How much music did I play this week"]),
+        .timeMonth: DisplayRepresentation(title: "How much did I listen this month", synonyms: ["How much music did I play this month"]),
+        .timeYear: DisplayRepresentation(title: "How much did I listen this year", synonyms: ["How much music did I play this year"]),
+    ]
+}
+
+/// What's playing, and the listening history, read out: from this iPhone's own copy of
+/// every play, so it answers offline too.
+struct AskMusicIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ask About My Music"
+    static let description = IntentDescription("What's playing, your top artists and songs, and how much you've listened.")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "Question")
+    var question: MusicQuestionChoice
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("\(\.$question)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let appState = await MusicIntentBridge.state() else {
+            return .result(dialog: "Music isn't signed in yet.")
+        }
+        let history = appState.history
+        func names(_ ranked: [ListeningHistory.Ranked]) -> String {
+            let top = ranked.prefix(3).map { "\($0.name) (\($0.count))" }
+            switch top.count {
+            case 0: return "nothing yet"
+            case 1: return top[0]
+            default: return top.dropLast().joined(separator: ", ") + " and " + top.last!
+            }
+        }
+        func time(_ seconds: Int) -> String {
+            let hours = Double(seconds) / 3600
+            return hours >= 1 ? String(format: "%.1f hours", hours) : "\(seconds / 60) minutes"
+        }
+        switch question {
+        case .whatsPlaying:
+            if let song = appState.player.currentSong {
+                let artist = song.displayArtist ?? song.artist ?? "someone"
+                let where_ = appState.handoff?.players?.session.map { " on \($0.computer.name)" } ?? ""
+                return .result(dialog: "\(song.title) by \(artist)\(where_).")
+            }
+            if let following = appState.handoff?.following { return .result(dialog: "Music is playing on \(following).") }
+            return .result(dialog: "Nothing is playing.")
+        case .topArtistsWeek: return .result(dialog: "This week: \(names(history.topArtists(in: .week, limit: 3))).")
+        case .topSongsWeek: return .result(dialog: "This week: \(names(history.topSongs(in: .week, limit: 3))).")
+        case .topArtistsMonth: return .result(dialog: "This month: \(names(history.topArtists(in: .month, limit: 3))).")
+        case .topArtistsYear: return .result(dialog: "This year: \(names(history.topArtists(in: .year, limit: 3))).")
+        case .timeWeek: return .result(dialog: "\(time(history.totalSeconds(in: .week))) this week.")
+        case .timeMonth: return .result(dialog: "\(time(history.totalSeconds(in: .month))) this month.")
+        case .timeYear: return .result(dialog: "\(time(history.totalSeconds(in: .year))) this year.")
+        }
+    }
+}
+
+// MARK: - Getting music
+
+enum GrabKindChoice: String, AppEnum {
+    case album, song
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Kind"
+    static let caseDisplayRepresentations: [GrabKindChoice: DisplayRepresentation] = [.album: "Album", .song: "Song"]
+}
+
+/// Asks the server to get an album or a song from Soulseek (lossless, checked, added), the way
+/// Search's Soulseek side does.
+struct GetMusicIntent: AppIntent {
+    static let title: LocalizedStringResource = "Get Music"
+    static let description = IntentDescription("Asks the server to find an album or a song on Soulseek and add it to your library.")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "Artist")
+    var artist: String
+
+    @Parameter(title: "Title")
+    var title: String
+
+    @Parameter(title: "Kind", default: .album)
+    var kind: GrabKindChoice
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Get the \(\.$kind) \(\.$title) by \(\.$artist)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let appState = await MusicIntentBridge.state() else {
+            return .result(dialog: "Music isn't signed in yet.")
+        }
+        let ask = SonicClient.GrabAsk(kind: kind == .album ? .album : .song, artist: artist, title: title, library: .myMusic)
+        do {
+            _ = try await appState.grab.ask(ask)
+            return .result(dialog: "Asked for \(title) by \(artist). It's in Requests.")
+        } catch {
+            return .result(dialog: "The server couldn't take the request: \(error.localizedDescription)")
         }
     }
 }
@@ -469,7 +770,7 @@ extension MusicShortcuts {
 /// in the SiriKit media domain, which needs the Siri capability, which needs a paid team.
 /// Plexamp has one, which is exactly why Siri prefers it.
 ///
-/// Ten is the most an app may have, and these are ten: which is why playlists, artists and
+/// Ten is the most an app may have, and these are ten (Ask came 12-04): which is why playlists, artists and
 /// albums share one entity, and the song actions one enum. `PlayPlaylistIntent` is still
 /// there for Shortcuts that use it, without phrases of its own; Play <name> has them.
 /// The names Siri knows are read again when the app comes forward
@@ -551,6 +852,15 @@ struct MusicShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Shuffle",
             systemImageName: "shuffle.circle"
+        )
+        AppShortcut(
+            intent: AskMusicIntent(),
+            phrases: [
+                "\(\.$question) in \(.applicationName)",
+                "\(\.$question) on \(.applicationName)",
+            ],
+            shortTitle: "Ask",
+            systemImageName: "questionmark.bubble"
         )
         AppShortcut(
             intent: SongActionIntent(),

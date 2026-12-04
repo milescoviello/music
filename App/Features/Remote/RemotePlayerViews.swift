@@ -106,7 +106,7 @@ struct RemotePlayerList: View {
                     computerRow(computer)
                 }
             } footer: {
-                Text("Computers on this Wi-Fi with Music open and Remote Control on appear here. The first time, the computer shows a code to type in.")
+                Text("Your computers signed in to this account appear here, on this Wi-Fi, over Tailscale or through the home server, with nothing to pair. A computer signed in as someone else shows a code to type in.")
             }
 
             Section {
@@ -192,7 +192,8 @@ struct RemotePlayerList: View {
         let isCurrent = remotes.session?.computer.id == computer.id
         return Button {
             guard !isCurrent else { return }
-            if computer.isPaired, remotes.session == nil, appState.player.hasQueue {
+            let reachable = computer.isPaired || remotes.paired.contains(where: { $0.id == computer.id })
+            if reachable, remotes.session == nil, appState.player.hasQueue {
                 moving = computer
             } else {
                 Task { await remotes.select(computer) }
@@ -219,8 +220,15 @@ struct RemotePlayerList: View {
             case .unreachable: return "Can’t reach it right now"
             }
         }
-        if !computer.isPaired { return "Tap to pair" }
-        return remotes.nearby.contains(computer.id) ? "Paired" : "Paired · not seen on this network"
+        let nearby = remotes.nearby.contains(computer.id)
+        let linked = remotes.linkedThroughServer.contains(computer.id)
+        if computer.viaAccount == true || linked {
+            if nearby { return "Your device · on this network" }
+            if linked { return "Your device · through the home server" }
+            return "Your device · not seen lately"
+        }
+        if !computer.isPaired { return nearby ? "On this network · tap to connect" : "Tap to connect" }
+        return nearby ? "Paired" : "Paired · not seen on this network"
     }
 
     private func row(icon: String, title: String, detail: String?, isCurrent: Bool) -> some View {
@@ -252,7 +260,8 @@ struct RemotePlayerList: View {
 struct RemotePlayersSettingsView: View {
     var body: some View {
         RemotePlayerList()
-            .navigationTitle("Remote Players")
+            .safeAreaInset(edge: .bottom) { ServerLinkSummary() }
+            .navigationTitle("Devices")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
