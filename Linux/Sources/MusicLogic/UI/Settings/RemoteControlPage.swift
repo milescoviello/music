@@ -68,7 +68,7 @@ enum RemoteControlPage {
             }
         }
 
-        return SettingsPages.preferencesPage("Remote Control", page)
+        return SettingsPages.preferencesPage("Devices", page)
     }
 
     /// The pairing link as a QR code, for the iPhone's camera: scanning it pairs the two
