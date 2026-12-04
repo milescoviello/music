@@ -28,6 +28,8 @@ enum Destination: Hashable {
     case soulseek
     case offlineSettings
     case remoteControl
+    /// The home server's music API: keys, and how Claude and Hermes connect (`ServerApiPage`).
+    case serverAPI
     case diagnostics
     case stats
     /// One artist, album or song in the play log (`ListeningSubject`), and one day of it.

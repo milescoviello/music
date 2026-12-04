@@ -83,6 +83,8 @@ enum Pages {
             return SettingsPages.offline(env)
         case .remoteControl:
             return RemoteControlPage.make(env)
+        case .serverAPI:
+            return ServerApiPage.make(env)
         case .diagnostics:
             return SettingsPages.diagnostics(env)
         case .requests:
