@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music server</title>
+<style>
+  :root { color-scheme: light dark; --bg: #111214; --panel: #1b1c20; --line: #2c2e34; --text: #e8e8ea; --dim: #9a9ba3; --accent: #e0503c; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f4f4f6; --panel: #fff; --line: #dedfe4; --text: #18191c; --dim: #63646c; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  p.lead { color: var(--dim); margin: 0 0 24px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  input, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.quiet { padding: 3px 9px; font-size: 13px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .dim { color: var(--dim); }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; word-break: break-all; }
+  .token { background: var(--bg); border: 1px dashed var(--accent); border-radius: 8px; padding: 10px; margin-top: 12px; }
+  .scopes label { margin-right: 10px; white-space: nowrap; }
+  .on { color: #3aa564; } .off { color: var(--dim); }
+  #events { max-height: 320px; overflow: auto; }
+  #signin { max-width: 520px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Music server</h1>
+  <p class="lead">Keys, webhooks and devices. The API reference is at <a href="/docs">/docs</a>; Claude and Hermes connect at <span class="mono">/mcp</span>.</p>
+
+  <section id="signin">
+    <h2>Sign in</h2>
+    <p class="dim">An admin key (the Music app's own key works: Settings, then Server API). It stays in this browser.</p>
+    <div class="row"><input id="key" type="password" placeholder="smk_..." size="40"><button class="primary" onclick="signIn()">Sign in</button></div>
+    <p id="signin-error" class="dim"></p>
+  </section>
+
+  <div id="app" class="hidden">
+    <section>
+      <h2>Devices</h2>
+      <table><thead><tr><th>Device</th><th>Status</th><th>Playing</th><th>Addresses</th></tr></thead><tbody id="devices"></tbody></table>
+    </section>
+
+    <section>
+      <h2>Keys</h2>
+      <table><thead><tr><th>Name</th><th>Scopes</th><th>Kind</th><th>Last used</th><th></th></tr></thead><tbody id="keys"></tbody></table>
+      <div class="row">
+        <input id="key-name" placeholder="What it's for (e.g. Home Assistant)" size="34">
+        <span class="scopes" id="scope-boxes"></span>
+        <button class="primary" onclick="makeKey()">Make key</button>
+      </div>
+      <div id="new-key" class="token hidden"></div>
+    </section>
+
+    <section>
+      <h2>Webhooks</h2>
+      <table><thead><tr><th>Name</th><th>Events</th><th>Last delivery</th><th></th></tr></thead><tbody id="hooks"></tbody></table>
+      <div class="row">
+        <input id="hook-url" placeholder="https://..." size="34">
+        <input id="hook-types" placeholder="types, e.g. playback,request.done (blank = all)" size="34">
+        <select id="hook-style"><option value="plain">plain</option><option value="hermes">Hermes</option></select>
+        <button class="primary" onclick="addHook()">Add</button>
+      </div>
+      <div id="new-hook" class="token hidden"></div>
+    </section>
+
+    <section>
+      <h2>Events, live</h2>
+      <table><tbody id="events"></tbody></table>
+    </section>
+
+    <div class="row"><button onclick="signOut()">Sign out</button></div>
+  </div>
+</main>
+<script>
+const SCOPES = ["read", "play", "library", "get", "admin"];
+let key = localStorage.getItem("music-key") || "";
+let stream = null;
+
+async function api(method, path, body) {
+  const response = await fetch(path, { method, headers: { "Authorization": "Bearer " + key, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(answer.error || answer.detail || response.status);
+  return answer;
+}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const when = t => t ? new Date(t * 1000).toLocaleString() : "never";
+
+async function signIn() {
+  key = document.getElementById("key").value.trim() || key;
+  try {
+    const me = await api("GET", "/v2/me");
+    if (!me.scopes.includes("admin")) throw new Error("that key is not an admin key");
+    localStorage.setItem("music-key", key);
+    document.getElementById("signin").classList.add("hidden");
+    document.getElementById("app").classList.remove("hidden");
+    document.getElementById("scope-boxes").innerHTML = SCOPES.map(s => `<label><input type="checkbox" value="${s}" ${s === "read" ? "checked" : ""}> ${s}</label>`).join("");
+    refresh(); follow();
+  } catch (error) { document.getElementById("signin-error").textContent = "Couldn't sign in: " + error.message; }
+}
+function signOut() { localStorage.removeItem("music-key"); location.reload(); }
+
+async function refresh() {
+  const [devices, keys, hooks] = await Promise.all([api("GET", "/v2/devices"), api("GET", "/v2/keys"), api("GET", "/v2/webhooks")]);
+  document.getElementById("devices").innerHTML = devices.items.map(d => `<tr><td>${esc(d.name)}<div class="dim">${esc(d.kind)} ${esc(d.version)}</div></td>
+    <td class="${d.online ? "on" : "off"}">${d.online ? "linked" : "last seen " + when(d.lastSeen)}${devices.active === d.id ? "<div class='dim'>active</div>" : ""}</td>
+    <td>${d.song ? esc(d.song.title) + "<div class='dim'>" + esc(d.song.artist) + (d.playing ? "" : ", paused") + "</div>" : "<span class='dim'>nothing</span>"}</td>
+    <td class="mono">${esc((d.addresses || []).join(", "))}</td></tr>`).join("") || "<tr><td class='dim'>No devices yet: open the Music app.</td></tr>";
+  document.getElementById("keys").innerHTML = keys.items.map(k => `<tr><td>${esc(k.name)}</td><td>${k.scopes.join(", ")}</td><td>${esc(k.kind)}</td>
+    <td>${when(k.lastUsed)}</td><td><button class="quiet" onclick="revoke('${k.id}', '${esc(k.name)}')">Revoke</button></td></tr>`).join("");
+  document.getElementById("hooks").innerHTML = hooks.items.map(h => `<tr><td>${esc(h.name)}<div class="mono dim">${esc(h.url)}</div></td>
+    <td>${esc(h.types.join(", "))}${h.style === "hermes" ? "<div class='dim'>Hermes</div>" : ""}</td>
+    <td>${h.lastAt ? esc(h.lastStatus) + " at " + when(h.lastAt) : "none yet"}${h.enabled ? "" : "<div class='off'>off: " + esc(h.disabledWhy || "") + "</div>"}</td>
+    <td><button class="quiet" onclick="testHook('${h.id}')">Test</button> <button class="quiet" onclick="toggleHook('${h.id}', ${!h.enabled})">${h.enabled ? "Turn off" : "Turn on"}</button> <button class="quiet" onclick="removeHook('${h.id}', '${esc(h.name)}')">Remove</button></td></tr>`).join("") || "<tr><td class='dim'>None.</td></tr>";
+}
+
+async function makeKey() {
+  const name = document.getElementById("key-name").value.trim();
+  const scopes = [...document.querySelectorAll("#scope-boxes input:checked")].map(b => b.value);
+  try {
+    const made = await api("POST", "/v2/keys", { name, scopes });
+    const box = document.getElementById("new-key");
+    box.innerHTML = `New key for <b>${esc(made.name)}</b>, shown once: <div class="mono">${esc(made.key)}</div>`;
+    box.classList.remove("hidden");
+    refresh();
+  } catch (error) { alert(error.message); }
+}
+async function revoke(id, name) { if (confirm(`Revoke the key "${name}"? Anything using it stops working.`)) { await api("DELETE", "/v2/keys/" + id); refresh(); } }
+async function addHook() {
+  const types = document.getElementById("hook-types").value.split(",").map(t => t.trim()).filter(Boolean);
+  try {
+    const made = await api("POST", "/v2/webhooks", { url: document.getElementById("hook-url").value.trim(), types: types.length ? types : ["*"], style: document.getElementById("hook-style").value });
+    const box = document.getElementById("new-hook");
+    box.innerHTML = `Signing secret (HMAC-SHA256 of the body, in X-Music-Signature), shown once: <div class="mono">${esc(made.secret)}</div>`;
+    box.classList.remove("hidden");
+    refresh();
+  } catch (error) { alert(error.message); }
+}
+async function testHook(id) { await api("POST", `/v2/webhooks/${id}/test`); refresh(); }
+async function toggleHook(id, enabled) { await api("PATCH", "/v2/webhooks/" + id, { enabled }); refresh(); }
+async function removeHook(id, name) { if (confirm(`Remove the webhook "${name}"?`)) { await api("DELETE", "/v2/webhooks/" + id); refresh(); } }
+
+function follow() {
+  stream?.close();
+  stream = new EventSource("/v2/events/stream?since=" + Math.max(0, 0) + "&key=" + encodeURIComponent(key));
+  const list = document.getElementById("events");
+  const show = message => {
+    const event = JSON.parse(message.data);
+    const row = document.createElement("tr");
+    const d = event.data || {};
+    const what = d.song ? `${d.song.title} by ${d.song.artist}` : (d.title || d.name || d.deviceName || "");
+    row.innerHTML = `<td class="dim">${new Date(event.at * 1000).toLocaleTimeString()}</td><td>${esc(event.type)}</td><td>${esc(what)}${d.deviceName ? " <span class='dim'>on " + esc(d.deviceName) + "</span>" : ""}</td>`;
+    list.prepend(row);
+    while (list.children.length > 200) list.lastChild.remove();
+    if (event.type.startsWith("device.") || event.type.startsWith("playback.")) refresh();
+  };
+  stream.onmessage = show;
+  for (const type of ["playback.started","playback.paused","playback.resumed","playback.stopped","playback.seeked","playback.moved","queue.changed","device.online","device.offline","listen.recorded","library.starred","library.unstarred","library.rated","playlist.created","playlist.changed","playlist.deleted","library.album_added","library.scan_finished","request.done","request.failed","request.changed","recap.daily","recap.weekly","milestone.reached","lyrics.saved","key.created","key.revoked"]) stream.addEventListener(type, show);
+}
+
+if (key) { document.getElementById("key").value = key; signIn(); }
+document.getElementById("key").addEventListener("keydown", e => { if (e.key === "Enter") signIn(); });
+</script>
+</body>
+</html>

@@ -1,7 +1,8 @@
 """`python -m sonic serve` runs the service; `python -m sonic compare-plex` checks it;
 `python -m sonic requeue-unreadable-levels` queues tracks whose loudness was mismeasured;
 `python -m sonic fill-lyrics` finds lyrics on LRCLIB for every song with none (`fill`);
-`python -m sonic scan-damage` reads every file for stretches of zeros (`damage`)."""
+`python -m sonic scan-damage` reads every file for stretches of zeros (`damage`);
+`python -m sonic keys create|list|revoke` manages the music API's keys (`keys`)."""
 
 from __future__ import annotations
 
@@ -30,18 +31,44 @@ def main() -> None:
     fill.add_argument("--limit", type=int, help="ask about at most this many recordings")
     fill.add_argument("--delay", type=float, default=1.0, help="seconds between LRCLIB requests")
     commands.add_parser("scan-damage", help="read every file for a megabyte or more of zeros in its audio")
+    keys = commands.add_parser("keys", help="the music API's keys")
+    keys.add_argument("action", choices=["create", "list", "revoke"])
+    keys.add_argument("--name", help="what the key is for (create)")
+    keys.add_argument("--scopes", default="read", help="comma-separated: read, play, library, get, admin")
+    keys.add_argument("--kind", default="integration", help="integration, mcp or admin")
+    keys.add_argument("--id", help="the key to revoke")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     config = Config()
 
+    if args.command == "keys":
+        from .keys import KeyStore
+
+        store = KeyStore(config.data_dir / "keys.db")
+        if args.action == "create":
+            key, token = store.create(args.name or "", args.scopes, kind=args.kind)
+            print(f"{key.id}  {key.name}  [{', '.join(sorted(key.scopes))}]\n{token}")
+        elif args.action == "list":
+            for key in store.all():
+                print(f"{key.id}  {key.name}  [{', '.join(sorted(key.scopes))}]  {key.kind}")
+        else:
+            print("revoked" if store.revoke(args.id or "") else "no such key")
+        return
     if args.command == "serve":
-        from .http import serve
+        from .app import serve
         from .service import Service
 
+        import os
+
         service = Service(config)
-        threading.Thread(target=service.run_forever, name="analysis", daemon=True).start()
-        serve(service)
+        if os.environ.get("SONIC_ANALYSE", "1") == "0":
+            # A second copy beside the real one (a trial on another port): reads the library,
+            # analyses nothing.
+            threading.Thread(target=service.sync, name="sync", daemon=True).start()
+        else:
+            threading.Thread(target=service.run_forever, name="analysis", daemon=True).start()
+        serve(service, config)
     elif args.command == "compare-plex":
         from .plexcheck import report
 
