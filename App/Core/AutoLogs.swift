@@ -55,9 +55,13 @@ final class AutoLogs {
 
         let client = SonicClient(configuration: app.sonic.configuration)
         var since = UserDefaults.standard.object(forKey: Self.markKey) as? Double
+        // Only what was logged before this send began. Each piece sent logs its own request,
+        // which made the next piece: nine more of one line each, every send.
+        let through = Date.now
         // At most ten pieces at a time: days offline go over the next few sends.
         for piece in 0..<10 {
             let lines = await Diagnostics.shared.lines(after: since.map { Date(timeIntervalSince1970: $0) })
+                .filter { $0.at <= through }
             if piece > 0, lines.isEmpty { break }
             var text = await header(piece == 0 ? reason : "continued", app: app)
             text += lines.isEmpty ? "  (nothing new)\n" : Diagnostics.text(lines) + "\n"
