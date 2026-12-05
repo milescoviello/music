@@ -31,9 +31,14 @@ extension URLSession {
         try await fetch(URLRequest(url: url))
     }
 
-    /// `data(for:)` itself on every platform, logged: for the requests that must not go
-    /// through libcurl's own path (the device links, the remote control).
+    /// `data(for:)`, logged: the device links and the remote control. On the desktop these
+    /// go through libcurl as well (`fetch`): Foundation's URLSession kept each connection it
+    /// had used watched on libdispatch's event thread, which, with the server link open,
+    /// woke hundreds of thousands of times a second.
     func loggedData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        #if os(Linux) && canImport(CCurl)
+        return try await fetch(request)
+        #else
         let started = Date.now
         do {
             let answer = try await data(for: request)
@@ -43,6 +48,7 @@ extension URLSession {
             RequestLog.shared.record(request, nil, bytes: 0, since: started, error: error)
             throw error
         }
+        #endif
     }
 
     func loggedData(from url: URL) async throws -> (Data, URLResponse) {
@@ -157,7 +163,8 @@ final class RequestLog: @unchecked Sendable {
         if now.timeIntervalSince(flushedAt) >= 60 { summaries = takeCounts() }
         lock.unlock()
         if let write { self.write([write], area: area) }
-        self.write(summaries, area: area)
+        // The minute's counts are requests, whichever line happened to bring them out.
+        self.write(summaries, area: "http")
     }
 
     /// With the lock held.

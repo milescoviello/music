@@ -15,6 +15,11 @@ enum RemoteLines {
         _ request: URLRequest,
         configuration: URLSessionConfiguration
     ) async throws -> (status: Int, lines: AsyncThrowingStream<String, any Error>) {
+        #if os(Linux) && canImport(CCurl)
+        // libcurl itself on the desktop (`CurlLines`): Foundation's URLSession there kept
+        // libdispatch's event thread waking hundreds of thousands of times a second.
+        return try await CurlLines.open(request, silence: min(request.timeoutInterval, configuration.timeoutIntervalForRequest))
+        #else
         let reader = Reader()
         let session = URLSession(configuration: configuration, delegate: reader, delegateQueue: nil)
         let (lines, continuation) = AsyncThrowingStream<String, any Error>.makeStream()
@@ -37,6 +42,7 @@ enum RemoteLines {
             DispatchQueue.global().async { task.cancel() }
         }
         return (status, lines)
+        #endif
     }
 
     private final class Reader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
