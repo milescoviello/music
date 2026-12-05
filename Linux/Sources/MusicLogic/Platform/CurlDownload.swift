@@ -149,14 +149,21 @@ enum CurlDownload {
 enum CurlFetch {
     private static let pool = HandlePool()
 
+    /// Each idle handle with when it was given back. One left idle longer than `idleLimit`
+    /// is closed instead of kept: its connections were closed at the other end long since
+    /// (sonic lets an idle one go after five seconds), and kept, each sat open on this side
+    /// for as long as the app ran.
     private final class HandlePool: @unchecked Sendable {
         private let lock = NSLock()
-        private var idle: [OpaquePointer] = []
+        private var idle: [(handle: OpaquePointer, since: Date)] = []
+        static let idleLimit: TimeInterval = 30
 
         func take() -> OpaquePointer? {
             lock.lock()
-            let handle = idle.popLast()
+            let stale = takeStale()
+            let handle = idle.popLast()?.handle
             lock.unlock()
+            close(stale)
             if let handle {
                 curl_easy_reset(UnsafeMutableRawPointer(handle))
                 return handle
@@ -166,8 +173,22 @@ enum CurlFetch {
 
         func give(_ handle: OpaquePointer) {
             lock.lock()
-            defer { lock.unlock() }
-            if idle.count < 8 { idle.append(handle) } else { curl_easy_cleanup(UnsafeMutableRawPointer(handle)) }
+            var stale = takeStale()
+            if idle.count < 8 { idle.append((handle, .now)) } else { stale.append(handle) }
+            lock.unlock()
+            close(stale)
+        }
+
+        /// With the lock held.
+        private func takeStale() -> [OpaquePointer] {
+            let now = Date.now
+            let stale = idle.filter { now.timeIntervalSince($0.since) > Self.idleLimit }.map(\.handle)
+            if !stale.isEmpty { idle.removeAll { now.timeIntervalSince($0.since) > Self.idleLimit } }
+            return stale
+        }
+
+        private func close(_ handles: [OpaquePointer]) {
+            for handle in handles { curl_easy_cleanup(UnsafeMutableRawPointer(handle)) }
         }
     }
 
@@ -219,7 +240,8 @@ enum CurlFetch {
         _ = ccurl_setopt_string(curl, CURLOPT_URL, url.absoluteString)
         _ = ccurl_setopt_long(curl, CURLOPT_FOLLOWLOCATION, 1)
         _ = ccurl_setopt_long(curl, CURLOPT_NOSIGNAL, 1)
-        _ = ccurl_setopt_long(curl, CURLOPT_CONNECTTIMEOUT, min(seconds, 15))
+        // To the millisecond: a paired device is asked within half a second.
+        _ = ccurl_setopt_long(curl, CURLOPT_CONNECTTIMEOUT_MS, max(100, Int(min(timeout, 15) * 1000)))
         // URLSession's timeoutIntervalForRequest is the longest wait for the next bytes.
         _ = ccurl_setopt_long(curl, CURLOPT_LOW_SPEED_LIMIT, 1)
         _ = ccurl_setopt_long(curl, CURLOPT_LOW_SPEED_TIME, seconds)
@@ -292,5 +314,202 @@ enum CurlFetch {
         var effective: UnsafeMutablePointer<CChar>?
         _ = ccurl_getinfo_string(curl, CURLINFO_EFFECTIVE_URL, &effective)
         return (status, effective.flatMap { URL(string: String(cString: $0)) } ?? url)
+    }
+}
+
+/// A response read a line at a time as it arrives, by libcurl on a thread of its own: the
+/// desktop's `RemoteLines`, for the server link and the paired devices' event streams.
+///
+/// These went through Foundation's URLSession, which on Linux watches each socket with a
+/// dispatch source on libdispatch's event thread. With the link open, that thread and three
+/// of Swift's woke some 200,000 times a second in turn, from the launch on, about a whole
+/// core with nothing playing. Here the stream is one blocking transfer on one thread, which
+/// libcurl wakes about once a second while nothing comes, and nothing of it is left behind
+/// for the event thread to watch once it ends.
+///
+/// GET only, which is all the streams are.
+enum CurlLines {
+    private final class Stream: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        private var silent = false
+        private var headers: CheckedContinuation<Int, any Error>?
+        private var buffer = Data()
+        private var heardAt = Date.now
+        private var redirecting = false
+        let lines: AsyncThrowingStream<String, any Error>.Continuation
+        let silence: TimeInterval
+        /// The transfer's own handle, read only on its thread.
+        var curl: UnsafeMutableRawPointer?
+
+        init(lines: AsyncThrowingStream<String, any Error>.Continuation, silence: TimeInterval) {
+            self.lines = lines
+            self.silence = silence
+        }
+
+        func waitForHeaders(_ continuation: CheckedContinuation<Int, any Error>) {
+            lock.lock()
+            headers = continuation
+            lock.unlock()
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            lock.unlock()
+        }
+
+        /// From the progress callback, about once a second: true to end the transfer, when
+        /// it was cancelled or nothing has come for `silence` (a ping comes every fifteen).
+        var shouldStop: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if !cancelled, Date.now.timeIntervalSince(heardAt) > silence { silent = true }
+            return cancelled || silent
+        }
+
+        func resolveHeaders(_ result: Result<Int, any Error>) {
+            lock.lock()
+            let waiting = headers
+            headers = nil
+            lock.unlock()
+            waiting?.resume(with: result)
+        }
+
+        /// One header line. The status is known at the blank line that ends the final
+        /// response's headers: not an interim one (100), nor a redirect libcurl follows.
+        func header(_ line: String) {
+            lock.lock()
+            heardAt = .now
+            lock.unlock()
+            if line.hasPrefix("HTTP/") {
+                redirecting = false
+            } else if line.lowercased().hasPrefix("location:") {
+                redirecting = true
+            } else if line.isEmpty {
+                let code = responseCode
+                if code >= 200, !(redirecting && (300..<400).contains(code)) { resolveHeaders(.success(code)) }
+            }
+        }
+
+        /// A piece of the body. False to end the transfer.
+        func received(_ data: UnsafeRawBufferPointer) -> Bool {
+            // Should the headers' end not have been seen, the first data says they came.
+            resolveHeaders(.success(responseCode))
+            lock.lock()
+            if cancelled {
+                lock.unlock()
+                return false
+            }
+            heardAt = .now
+            buffer.append(contentsOf: data)
+            var found: [String] = []
+            while let end = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+                var line = buffer[buffer.startIndex..<end]
+                if line.last == UInt8(ascii: "\r") { line = line.dropLast() }
+                found.append(String(decoding: line, as: UTF8.self))
+                buffer.removeSubrange(buffer.startIndex...end)
+            }
+            lock.unlock()
+            for line in found { lines.yield(line) }
+            return true
+        }
+
+        func finish(_ code: CURLcode) {
+            lock.lock()
+            let wasCancelled = cancelled
+            let wasSilent = silent
+            lock.unlock()
+            if code == CURLE_OK {
+                resolveHeaders(.success(responseCode))
+                lines.finish()
+                return
+            }
+            let error: any Error = wasCancelled ? CancellationError()
+                : URLError(wasSilent ? .timedOut : CurlDownload.error(for: code))
+            resolveHeaders(.failure(error))
+            lines.finish(throwing: error)
+        }
+
+        private var responseCode: Int {
+            guard let curl else { return 0 }
+            var status = 0
+            _ = ccurl_getinfo_long(curl, CURLINFO_RESPONSE_CODE, &status)
+            return status
+        }
+    }
+
+    /// The status code once the headers arrive, and the lines after them. `silence` is the
+    /// longest wait for anything at all before the stream counts as gone, as URLSession's
+    /// `timeoutIntervalForRequest` was.
+    static func open(
+        _ request: URLRequest,
+        silence: TimeInterval
+    ) async throws -> (status: Int, lines: AsyncThrowingStream<String, any Error>) {
+        guard let url = request.url else { throw URLError(.badURL) }
+        _ = CurlDownload.ensureInitialised
+        let (lines, continuation) = AsyncThrowingStream<String, any Error>.makeStream()
+        let stream = Stream(lines: continuation, silence: max(1, silence))
+        continuation.onTermination = { _ in stream.cancel() }
+        let status = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (headers: CheckedContinuation<Int, any Error>) in
+                stream.waitForHeaders(headers)
+                let thread = Thread { perform(request, url: url, into: stream) }
+                thread.name = "music-stream"
+                thread.start()
+            }
+        } onCancel: {
+            stream.cancel()
+        }
+        return (status, lines)
+    }
+
+    private static func perform(_ request: URLRequest, url: URL, into stream: Stream) {
+        guard let curl = curl_easy_init() else {
+            stream.finish(CURLE_FAILED_INIT)
+            return
+        }
+        stream.curl = curl
+        let context = Unmanaged.passUnretained(stream).toOpaque()
+        var headers: UnsafeMutablePointer<curl_slist>?
+        defer {
+            curl_slist_free_all(headers)
+            stream.curl = nil
+            curl_easy_cleanup(curl)
+        }
+
+        _ = ccurl_setopt_string(curl, CURLOPT_URL, url.absoluteString)
+        _ = ccurl_setopt_long(curl, CURLOPT_FOLLOWLOCATION, 1)
+        _ = ccurl_setopt_long(curl, CURLOPT_NOSIGNAL, 1)
+        _ = ccurl_setopt_long(curl, CURLOPT_CONNECTTIMEOUT_MS, max(100, Int(min(stream.silence, 15) * 1000)))
+        for (name, value) in request.allHTTPHeaderFields ?? [:] {
+            headers = curl_slist_append(headers, "\(name): \(value)")
+        }
+        _ = ccurl_setopt_pointer(curl, CURLOPT_HTTPHEADER, UnsafeMutableRawPointer(headers))
+
+        _ = ccurl_setopt_pointer(curl, CURLOPT_WRITEDATA, context)
+        _ = ccurl_setopt_write_function(curl) { data, size, count, context in
+            guard let data, let context else { return 0 }
+            let total = size * count
+            let stream = Unmanaged<Stream>.fromOpaque(context).takeUnretainedValue()
+            return stream.received(UnsafeRawBufferPointer(start: data, count: total)) ? total : 0
+        }
+        _ = ccurl_setopt_pointer(curl, CURLOPT_HEADERDATA, context)
+        _ = ccurl_setopt_header_function(curl) { data, size, count, context in
+            guard let data, let context else { return 0 }
+            let total = size * count
+            let line = String(decoding: UnsafeRawBufferPointer(start: data, count: total), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            Unmanaged<Stream>.fromOpaque(context).takeUnretainedValue().header(line)
+            return total
+        }
+        _ = ccurl_setopt_long(curl, CURLOPT_NOPROGRESS, 0)
+        _ = ccurl_setopt_pointer(curl, CURLOPT_XFERINFODATA, context)
+        _ = ccurl_setopt_progress_function(curl) { context, _, _, _, _ in
+            guard let context else { return 0 }
+            return Unmanaged<Stream>.fromOpaque(context).takeUnretainedValue().shouldStop ? 1 : 0
+        }
+
+        stream.finish(curl_easy_perform(curl))
     }
 }
