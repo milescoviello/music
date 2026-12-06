@@ -190,6 +190,7 @@ final class AppState {
         streamCache.onSongCached = { [weak self] song in self?.downloadExtras.keepCached(song) }
         // Queue uploads wait while the server answers nothing; `catchUp` sends the queue.
         queueSync.isHeld = { [weak self] in self?.isServerSilent ?? false }
+        queueSync.isPlaceShared = { ServerLink.shared.status == .linked }
 
         // Any answer after saved copies went up means the server is there again.
         let client = client

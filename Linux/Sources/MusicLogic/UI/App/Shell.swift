@@ -95,7 +95,10 @@ final class Shell {
             // A notify signal's handler takes the property too: the `pointer:` form.
             Signal.connect(surface, "notify::state", pointer: { _ in reference.value?.updateFollowing() })
         }
-        window.onUnmap { reference.value?.app.handoff?.setActive(false) }
+        window.onUnmap {
+            reference.value?.app.handoff?.setActive(false)
+            reference.value?.app.grab.setInFront(false)
+        }
         Signal.connectHandled(window.widget, "close-request") {
             guard let shell = reference.value else { return false }
             shell.saveSize()
@@ -456,6 +459,8 @@ final class Shell {
             seen = state & hidden == 0
         }
         app.handoff?.setActive(seen)
+        // Requests under way are looked at only while the window can show what a look finds.
+        app.grab.setInFront(seen)
     }
 
     /// The phone's return to the foreground: the most likely moment to have a network

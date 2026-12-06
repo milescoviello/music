@@ -93,6 +93,10 @@ final class QueueSync {
     /// True while the server answers nothing: an upload would only wait out its timeout. The
     /// queue as it is then goes up once it answers (`AppState.catchUp`).
     @ObservationIgnored var isHeld: () -> Bool = { false }
+    /// True while the home server has the place already: linked (`ServerLink`), where the shared
+    /// queue goes up at every change of track, play and pause, and jump in the song
+    /// (`RemoteControlServer.publishSession`), and the other devices pick up from it.
+    @ObservationIgnored var isPlaceShared: () -> Bool = { false }
 
     func push(queue: PlaybackQueue, elapsed: Double) {
         guard client != nil, !queue.isEmpty, !TestCopy.isOn, holdUntil < .now, !isHeld() else { return }
@@ -112,13 +116,13 @@ final class QueueSync {
     }
 
     /// While playing: the place now and then, for a device that cannot ask this one
-    /// directly. Once a minute, on Wi-Fi only, and not for a queue so long that each upload
-    /// is a large request (a smart playlist of the whole library). Every twenty seconds,
-    /// on cellular too, it woke the phone's radio for each; a paired device asks this one
-    /// for the exact place anyway, and every pause, change of track and trip to the
-    /// background still saves it.
+    /// directly. Once a minute on any network, and not for a queue so long that each upload
+    /// is a large request (a smart playlist of the whole library). Not while linked to the
+    /// home server, which has the place already: there each upload only woke the phone's
+    /// radio once a minute (12-05). Every pause, change of track and trip to the background
+    /// still saves it.
     func pushPlace(queue: PlaybackQueue, elapsed: Double, network: NetworkKind) {
-        guard network != .offline, queue.order.count <= 2_000,
+        guard network != .offline, !isPlaceShared(), queue.order.count <= 2_000,
               Date.now.timeIntervalSince(lastPushedAt ?? .distantPast) >= 60
         else { return }
         pushNow(queue: queue, elapsed: elapsed)

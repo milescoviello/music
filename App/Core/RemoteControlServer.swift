@@ -103,6 +103,8 @@ final class RemoteControlServer {
     @ObservationIgnored private var sentNow: (now: RemoteNow, at: Date)?
     /// The shared queue last published (`SharedSession`), by what makes it news.
     @ObservationIgnored private var sentSession: (list: UUID, count: Int, position: Int, playing: Bool)?
+    /// Where that session put the song, and when: a jump from there is news too.
+    @ObservationIgnored private var sentSessionPlace: SharedSession.Place?
 
     /// The home server, following like any other device would (`ServerLink`): every frame the
     /// streams carry goes to it too, and the shared queue (`session`). Set while linked.
@@ -115,6 +117,7 @@ final class RemoteControlServer {
                 sentState = nil
                 sentNow = nil
                 sentSession = nil
+                sentSessionPlace = nil
                 track()
             } else if streams.isEmpty, watchers.isEmpty {
                 stopFollowing()
@@ -852,16 +855,27 @@ final class RemoteControlServer {
     }
 
     /// The shared queue, to the home server, when it is this device's to say: playing here,
-    /// not to another device. News is a new list, a new place in it, or play and pause.
+    /// not to another device. News is a new list, a new place in it, play and pause, or the
+    /// song more than five seconds from where the last one said it would be (a seek, a
+    /// stall): the server's copy is the place other devices pick up from, and the phone no
+    /// longer sends it to the music server every minute while linked (`QueueSync.pushPlace`).
     private func publishSession(_ player: PlaybackController) {
-        guard player.remote == nil, !player.queue.isEmpty, let queue = handoffQueue() else { return }
+        guard player.remote == nil, !player.queue.isEmpty else { return }
         let mark = (player.queue.listID, player.queue.order.count, player.queue.position, player.isPlaying)
-        if let sent = sentSession, sent == mark { return }
+        let now = Date.now
+        let jumped = sentSessionPlace?.isOff(from: player.elapsedNow, playing: player.isPlaying,
+                                             speed: Double(player.speed), at: now) ?? false
+        // Before the queue is gathered: this runs at every tick while linked, and gathering
+        // it is a pass over the whole queue (a smart playlist of the library, four times a
+        // second, for a session that had not changed).
+        if let sent = sentSession, sent == mark, !jumped { return }
+        guard let queue = handoffQueue() else { return }
         sentSession = mark
+        sentSessionPlace = SharedSession.Place(elapsed: player.elapsedNow, at: now)
         let session = SharedSession(
-            version: .init(counter: Int64(Date.now.timeIntervalSince1970 * 1000), device: id),
+            version: .init(counter: Int64(now.timeIntervalSince1970 * 1000), device: id),
             device: id, deviceName: name, listID: queue.listID, count: queue.songs.count, source: queue.source,
-            queue: queue, isPlaying: player.isPlaying, elapsed: player.elapsedNow, at: Date.now.timeIntervalSince1970
+            queue: queue, isPlaying: player.isPlaying, elapsed: player.elapsedNow, at: now.timeIntervalSince1970
         )
         uplink?("session", json(session))
     }

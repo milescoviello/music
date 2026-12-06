@@ -26,6 +26,8 @@ final class CarNavigation: NSObject, RemoteCarNavigator {
     private(set) var problem: String?
 
     @ObservationIgnored private let location = CLLocationManager()
+    /// This screen asked for where the phone is, and "while using" was not answered yet.
+    @ObservationIgnored private var wantsFix = false
     @ObservationIgnored private static let recentsKey = "carNavigation.recents"
 
     override init() {
@@ -65,10 +67,27 @@ final class CarNavigation: NSObject, RemoteCarNavigator {
 
     // MARK: Here
 
-    /// Asks once for "while using" location: Maps needs to know where the drive starts.
+    /// Asks once for "while using" location, and for one rough fix: Maps works out where the
+    /// drive starts by itself (`forCurrentLocation`), and a search only needs the area. This
+    /// used to keep the GPS running at full accuracy from the first time the screen opened
+    /// until a route ended, its fixes read by nothing (12-05).
     func prepare() {
-        if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
-        location.startUpdatingLocation()
+        location.desiredAccuracy = kCLLocationAccuracyKilometer
+        if location.authorizationStatus == .notDetermined {
+            wantsFix = true
+            location.requestWhenInUseAuthorization()
+        } else {
+            location.requestLocation()
+        }
+    }
+
+    /// "While using" answered: the fix `prepare` waited for. Not on the call iOS makes when the
+    /// manager is created, or every launch would wake the GPS.
+    private func authorizationChanged() {
+        let status = location.authorizationStatus
+        guard wantsFix, status == .authorizedWhenInUse || status == .authorizedAlways else { return }
+        wantsFix = false
+        location.requestLocation()
     }
 
     func search(_ text: String) async -> [Hit] {
@@ -160,4 +179,8 @@ final class CarNavigation: NSObject, RemoteCarNavigator {
 extension CarNavigation: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {}
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+    // On the main thread, where the manager was made.
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        MainActor.assumeIsolated { authorizationChanged() }
+    }
 }
