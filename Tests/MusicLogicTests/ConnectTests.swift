@@ -39,4 +39,23 @@ struct ConnectTests {
         #expect(version["device"] as? String == "D")
         #expect(try JSONDecoder().decode(SharedSession.self, from: JSONEncoder().encode(session)) == session)
     }
+
+    /// The shared queue goes up again when the song is somewhere the last one did not say:
+    /// the phone no longer sends its place to the music server every minute while linked.
+    @Test func aSeekIsNewsForTheSharedQueueAndTimePassingIsNot() {
+        let sent = Date(timeIntervalSince1970: 1_700_000_000)
+        let place = SharedSession.Place(elapsed: 42, at: sent)
+        let later = sent.addingTimeInterval(60)
+        // Playing on: a minute later it is a minute further.
+        #expect(!place.isOff(from: 102, playing: true, speed: 1, at: later))
+        #expect(!place.isOff(from: 104, playing: true, speed: 1, at: later))
+        // At double speed, two minutes further.
+        #expect(!place.isOff(from: 162, playing: true, speed: 2, at: later))
+        // A seek back, or forward, is news.
+        #expect(place.isOff(from: 30, playing: true, speed: 1, at: later))
+        #expect(place.isOff(from: 200, playing: true, speed: 1, at: later))
+        // Paused, it stays where it was until it is moved.
+        #expect(!place.isOff(from: 42, playing: false, speed: 1, at: later))
+        #expect(place.isOff(from: 90, playing: false, speed: 1, at: later))
+    }
 }

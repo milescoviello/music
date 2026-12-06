@@ -73,4 +73,18 @@ struct GrabTests {
         song.suffix = "flac"
         #expect(!song.isLossy)
     }
+
+    @Test func aRequestThatNeverMovesIsAskedAboutLessAndLessOften() {
+        var pace = SonicClient.GrabWatchPace()
+        #expect(pace.wait == 30)
+        var waits: [TimeInterval] = []
+        for _ in 0..<7 {
+            pace.looked(changed: false)
+            waits.append(pace.wait)
+        }
+        #expect(waits == [60, 120, 240, 480, 600, 600, 600])
+        // Something moved: half a minute again.
+        pace.looked(changed: true)
+        #expect(pace.wait == 30)
+    }
 }

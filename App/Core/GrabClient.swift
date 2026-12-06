@@ -136,6 +136,23 @@ extension SonicClient {
         }
     }
 
+    /// How long the app waits between looks at requests under way while no screen of them is
+    /// open (`GrabService`): half a minute while something moves, then twice as long after
+    /// each look that found nothing new, up to ten minutes. Getting music takes minutes to
+    /// hours; a request the server never finished (12-05: seven left "importing" for days) was
+    /// asked about every 30 s for as long as the app ran, the radio woken for each.
+    struct GrabWatchPace: Equatable, Sendable {
+        static let first: TimeInterval = 30
+        static let longest: TimeInterval = 600
+
+        private(set) var wait: TimeInterval = Self.first
+
+        /// After a look: back to the first wait if anything changed, twice as long if not.
+        mutating func looked(changed: Bool) {
+            wait = changed ? Self.first : min(wait * 2, Self.longest)
+        }
+    }
+
     struct GrabTarget: Decodable, Equatable, Sendable, Identifiable {
         let key: String
         let kind: String

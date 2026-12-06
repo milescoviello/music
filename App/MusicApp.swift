@@ -158,8 +158,12 @@ struct MusicApp: App {
                         MusicShortcuts.refreshNamesIfStale()
                         SiriPlayMedia.askForSiriIfNeeded()
                         appState.handoff?.setActive(true)
+                        appState.grab.setInFront(true)
                     case .background:
                         appState.handoff?.setActive(false)
+                        // No looks at requests under way while nothing shows them, the
+                        // Requests screen left open included.
+                        appState.grab.setInFront(false)
                         // Tonight's catching up, on the charger (`OvernightSync`).
                         OvernightSync.schedule()
                         Task { await Diagnostics.shared.record("app", "background") }

@@ -680,6 +680,21 @@ struct SharedSession: Codable, Equatable, Sendable {
     /// Into the song at `at` (seconds since 1970).
     var elapsed: Double
     var at: Double
+
+    /// Where a session sent put the song, kept by the device that sent it: a song more than
+    /// five seconds from where that says it should be by now (a seek, a stall) is news, since
+    /// the server's copy is where the other devices pick the music up.
+    struct Place: Equatable, Sendable {
+        var elapsed: Double
+        var at: Date
+
+        static let slack: TimeInterval = 5
+
+        func isOff(from elapsedNow: Double, playing: Bool, speed: Double, at now: Date) -> Bool {
+            let expected = elapsed + (playing ? now.timeIntervalSince(at) * speed : 0)
+            return abs(elapsedNow - expected) > Self.slack
+        }
+    }
 }
 
 /// `GET /v1/media/index`: the songs downloaded on a device, which it serves to the others.

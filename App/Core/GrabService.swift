@@ -5,7 +5,9 @@ import Observation
 /// has failed, and picked a copy for when that was wanted.
 ///
 /// Watched closely -- every few seconds -- while the Requests screen or a copy picker is
-/// open, and every half minute while anything is still under way; not at all otherwise.
+/// open; while anything is still under way, every half minute at first and less often the
+/// longer nothing changes (`GrabWatchPace`); not at all otherwise, and never while the app
+/// is in the background, where nothing shows what a look finds.
 @MainActor
 @Observable
 final class GrabService {
@@ -47,6 +49,13 @@ final class GrabService {
     @ObservationIgnored private var monitorWatchers = 0
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var lastCheck: Date?
+    @ObservationIgnored private var pace = SonicClient.GrabWatchPace()
+    /// On screen (the phone in front, the desktop window shown): the only time anything is watched.
+    @ObservationIgnored private var isInFront = true
+    /// Which watch and monitor loops are current, so one cancelled while asleep cannot clear
+    /// the one that replaced it as it ends.
+    @ObservationIgnored private var watchGeneration = 0
+    @ObservationIgnored private var monitorGeneration = 0
     /// Requests already known to be over, so a landing is noticed once.
     @ObservationIgnored private var over: Set<String> = []
 
@@ -74,6 +83,7 @@ final class GrabService {
 
     func refresh() async {
         guard let fresh = try? await client.grabRequests() else { return }
+        pace.looked(changed: fresh != requests)
         let firstLook = requests.isEmpty && over.isEmpty
         for request in fresh where !request.state.isActive && request.state != .choosing {
             guard over.insert(request.id).inserted, !firstLook else { continue }
@@ -95,6 +105,7 @@ final class GrabService {
         let request = try await client.ask(ask)
         if ask.replace == nil { lastLibrary = ask.library }
         requests.insert(request, at: 0)
+        pace = SonicClient.GrabWatchPace()
         await Diagnostics.shared.record("requests", "asked for the \(ask.kind.rawValue) “\(ask.title)” by \(ask.artist)"
             + (ask.albumToo ? ", then its album" : "") + (ask.replace != nil ? ", lossless in place" : "")
             + " into \(ask.library == .music ? "Music" : "My Music")" + (ask.choose ? ", to pick the copy" : ""))
@@ -106,6 +117,7 @@ final class GrabService {
     func choose(_ request: SonicClient.GrabRequest, target: String, copy: Int) async throws -> SonicClient.GrabRequest {
         let fresh = try await client.choose(request: request.id, target: target, copy: copy)
         replace(fresh)
+        pace = SonicClient.GrabWatchPace()
         keepWatching()
         return fresh
     }
@@ -113,6 +125,7 @@ final class GrabService {
     func retry(_ request: SonicClient.GrabRequest) async throws {
         replace(try await client.retry(request: request.id))
         over.remove(request.id)
+        pace = SonicClient.GrabWatchPace()
         keepWatching()
     }
 
@@ -138,13 +151,37 @@ final class GrabService {
     /// The Soulseek monitor and the summary on Requests watch slskd while they are open.
     func beginMonitoring() {
         monitorWatchers += 1
-        guard monitorTask == nil else { return }
+        keepMonitoring()
+    }
+
+    private func keepMonitoring() {
+        guard monitorTask == nil, isInFront, monitorWatchers > 0 else { return }
+        monitorGeneration += 1
+        let generation = monitorGeneration
         monitorTask = Task { [weak self] in
-            while let self, self.monitorWatchers > 0, !Task.isCancelled {
+            while let self, self.isInFront, self.monitorWatchers > 0, !Task.isCancelled {
                 await self.refreshMonitor()
                 try? await Task.sleep(for: .seconds(4))
             }
-            self?.monitorTask = nil
+            if self?.monitorGeneration == generation { self?.monitorTask = nil }
+        }
+    }
+
+    /// The phone going to the background or coming back, the desktop window hidden or shown.
+    /// A screen of requests left open stays open in the background, and its few-second looks
+    /// went on under a locked screen; now every look stops there and starts again on return,
+    /// where `AppState.cameBack` looks once at once.
+    func setInFront(_ front: Bool) {
+        guard front != isInFront else { return }
+        isInFront = front
+        if front {
+            keepWatching()
+            keepMonitoring()
+        } else {
+            watcher?.cancel()
+            watcher = nil
+            monitorTask?.cancel()
+            monitorTask = nil
         }
     }
 
@@ -193,15 +230,18 @@ final class GrabService {
 
     private func keepWatching() {
         let busy = requests.contains { $0.state.isActive }
-        guard watcher == nil, busy || closeWatchers > 0 else { return }
+        guard watcher == nil, isInFront, busy || closeWatchers > 0 else { return }
+        watchGeneration += 1
+        let generation = watchGeneration
         watcher = Task { [weak self] in
-            while let self, !Task.isCancelled {
+            while let self, self.isInFront, !Task.isCancelled {
                 let close = self.closeWatchers > 0
                 guard close || self.requests.contains(where: { $0.state.isActive }) else { break }
-                try? await Task.sleep(for: .seconds(close ? 3 : 30))
+                try? await Task.sleep(for: .seconds(close ? 3 : self.pace.wait))
+                guard !Task.isCancelled else { break }
                 await self.refresh()
             }
-            self?.watcher = nil
+            if self?.watchGeneration == generation { self?.watcher = nil }
         }
     }
 }
