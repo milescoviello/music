@@ -29,7 +29,7 @@ enum OpinionViews {
     }
 
     static func spoken(_ score: Opinions.Score) -> String {
-        "\(score.text) out of 10" + (score.basis == .yours ? "" : score.basis == .picks ? ", from picks" : ", from old stars")
+        "\(score.text) out of 10" + (score.basis == .yours ? "" : score.basis == .picks ? ", from picks" : ", a guess")
     }
 
     static func basis(_ score: Opinions.Score?, entry: Opinions.Ranking.Entry?, placed: Int) -> String {
@@ -37,6 +37,7 @@ enum OpinionViews {
         switch score?.basis {
         case .yours?: parts.append("Your score")
         case .picks?: parts.append("Where your picks put it")
+        case .guess?: parts.append("A guess from your listening and old stars")
         case .stars?: parts.append("A guess from its old stars")
         case nil: parts.append("No score yet")
         }
@@ -74,7 +75,7 @@ enum OpinionViews {
             value.text = score?.text ?? "No score yet"
             value.setCSS("accent", score?.basis == .yours)
             value.setCSS("dim-label", score?.basis != .yours)
-            note.text = words ?? (score?.basis == .stars ? "A guess from its old stars." : "")
+            note.text = words ?? (score?.basis == .guess || score?.basis == .stars ? "A guess, until you rate it or picks place it." : "")
             note.isVisible = !note.text.isEmpty
         }
         return panel
@@ -136,7 +137,7 @@ enum OpinionViews {
                     opinions.setScore(nil, for: item)
                     opinions.setNote(note.text, for: item)
                     if let dialog { Dialogs.close(dialog) }
-                }.tooltip("Picks or its old stars give it a score again")
+                }.tooltip("Picks, or a guess from your listening and old stars, give it a score again")
             }
             Spacer()
             Button("Cancel") { if let dialog { Dialogs.close(dialog) } }
@@ -193,15 +194,15 @@ enum OpinionViews {
     private static func groups(_ env: Env, _ summary: Opinions.Summary) -> [Widget] {
         let app = env.app
         var groups: [Widget] = []
-        let scored = summary.yours + summary.fromPicks + summary.fromStars
-        let main = PreferencesGroup("Your Scores", description: "Scores run from 0 to 10 in tenths. A song's is yours if you gave it one; else where your picks put it, once it has \(Opinions.Ranking.placedAt); else a guess from its old stars (five stars is 9.0).")
+        let scored = summary.yours + summary.fromPicks + summary.guessed
+        let main = PreferencesGroup("Your Scores", description: "Scores run from 0 to 10 in tenths. A song's is yours if you gave it one; else where your picks put it, once it has \(Opinions.Ranking.placedAt); else a guess from what you have played and skipped this past month or two, its old stars and any picks it has.")
         let rank = ActionRow("Rank Songs", subtitle: "Two songs side by side: pick the better one", icon: "view-sort-descending-symbolic") {
             env.open(.rank(.all))
         }
         rank.chevron()
         main.add(rank)
         let counts = ActionRow("\(scored) songs with a score",
-                               subtitle: "\(summary.yours) yours · \(summary.fromPicks) from picks · \(summary.fromStars) from old stars")
+                               subtitle: "\(summary.yours) yours · \(summary.fromPicks) from picks · \(summary.guessed) guessed")
         if let average = summary.average { counts.suffix(Label("average \(Opinions.text(average))", "dim-label", "numeric")) }
         main.add(counts)
         main.add(ActionRow("\(summary.picks) picks, \(summary.lastWeek) this week",
@@ -427,7 +428,8 @@ enum ComparePage {
                 // Each prefix goes in front of the last: the cover, then the place before it.
                 row.prefix(artwork.root)
                 row.prefix(Label(place.map { "\($0)" } ?? "–", "song-number"))
-                var text = opinions.score(of: item)?.text ?? ""
+                // A placed song shows where its picks put it, even one he gave a score himself.
+                var text = entry?.score.map(Opinions.text) ?? opinions.score(of: item)?.text ?? ""
                 if let entry, entry.games > 0 { text += "  \(OpinionViews.wins(entry.wins)) of \(entry.games)" }
                 row.suffix(Label(text, "dim-label", "numeric"))
                 row.suffix(MenuButton(icon: "view-more-symbolic", "flat") { Menus.song(env, song) }.valign(GTK_ALIGN_CENTER))

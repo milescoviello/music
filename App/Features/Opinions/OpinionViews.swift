@@ -22,7 +22,7 @@ struct ScoreText: View {
 
 enum ScoreWords {
     static func spoken(_ score: Opinions.Score) -> String {
-        "\(score.text) out of 10" + (score.basis == .yours ? "" : score.basis == .picks ? ", from picks" : ", from old stars")
+        "\(score.text) out of 10" + (score.basis == .yours ? "" : score.basis == .picks ? ", from picks" : ", a guess")
     }
 
     /// Where a score comes from, said under it.
@@ -31,6 +31,7 @@ enum ScoreWords {
         switch score?.basis {
         case .yours?: parts.append("Your score")
         case .picks?: parts.append("Where your picks put it")
+        case .guess?: parts.append("A guess from your listening and old stars")
         case .stars?: parts.append("A guess from its old stars")
         case nil: parts.append("No score yet")
         }
@@ -101,7 +102,7 @@ struct OpinionRow: View {
                             ScoreText(score: score).font(.headline)
                         }
                     }
-                    Text(note ?? (score?.basis == .stars ? "A guess from its old stars: tap to rate" : "Add your thoughts"))
+                    Text(note ?? (score?.basis == .guess || score?.basis == .stars ? "A guess: tap to rate" : "Add your thoughts"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -199,7 +200,7 @@ struct OpinionSheet: View {
                             dismiss()
                         }
                     } footer: {
-                        Text("Picks or its old stars give it a score again.")
+                        Text("Picks, or a guess from your listening and old stars, give it a score again.")
                     }
                 }
             }

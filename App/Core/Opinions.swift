@@ -11,9 +11,11 @@ import Foundation
 /// late changes nothing.
 ///
 /// Picks make a ranking of their own (`Ranking`): a Bradley-Terry fit, each song a strength,
-/// the chance one beats another their ratio. A song's score is the one he gave it; without
-/// one, once picks have placed it, the one its strength puts it at; without that, a guess
-/// from its old stars. His call (12-07): picks set a score, and old stars are only a guess.
+/// the chance one beats another their ratio, each starting from where his listening lately
+/// and its old stars put it. A song's score is the one he gave it; without one, once picks
+/// have placed it, the one its strength puts it at; without that, a guess from where it
+/// starts and any picks it has. His calls (12-07): picks set a score, and old stars and
+/// listening are only a guess.
 enum Opinions {
     enum About: String, Codable, Sendable, CaseIterable {
         case song, album, artist
@@ -156,7 +158,10 @@ enum Opinions {
         case yours
         /// Where picks put it.
         case picks
-        /// A guess from old stars (`guess(stars:)`).
+        /// A guess from his listening, old stars and a pick or two (`Ranking.Entry.guess`).
+        case guess
+        /// A guess from old stars alone (`guess(stars:)`), before there are picks enough to
+        /// learn what listening says.
         case stars
     }
 
@@ -167,12 +172,30 @@ enum Opinions {
         var text: String { Opinions.text(value) }
     }
 
-    /// A thing's score: his, else picks', else its old stars'.
+    /// A thing's score: his, else picks', else a guess.
     static func score(of subject: Subject, ledger: Ledger, ranking: Ranking, stars: Int) -> Score? {
         if let given = ledger.scores[subject] { return Score(value: given.value, basis: .yours) }
         if let placed = ranking.score(of: subject) { return Score(value: placed, basis: .picks) }
+        if let guess = ranking.entry(subject)?.guess { return Score(value: guess, basis: .guess) }
         if let guess = guess(stars: stars) { return Score(value: guess, basis: .stars) }
         return nil
+    }
+
+    /// What his listening says of a song lately, for where it starts before picks.
+    struct Listening: Sendable, Equatable {
+        /// Plays, each fading with the mixes' half-life (`MixEngine.halfLifeDays`): one today
+        /// is 1, one a month ago 0.5.
+        var plays: Double = 0
+        /// Skips by hand, fading the same way.
+        var skips: Double = 0
+
+        /// About one play this past month, or two in the last two: enough to guess from.
+        static let heardLately = 0.5
+
+        /// What one play or skip at `date` counts for now.
+        static func weight(of date: Date, now: Date) -> Double {
+            pow(0.5, max(0, now.timeIntervalSince(date)) / 86_400 / MixEngine.halfLifeDays)
+        }
     }
 
     // MARK: - The log, folded up
@@ -247,6 +270,8 @@ enum Opinions {
         /// Picks (ties included, can't-says not) before a song's place is trusted enough to
         /// give it a score.
         static let placedAt = 4
+        /// Placed songs needed to learn where listening and old stars put a song before picks.
+        static let learnsFrom = 20
 
         struct Entry: Sendable, Equatable {
             /// Log strength: a song one point above another beats it e:1, about 73% of the time.
@@ -258,6 +283,14 @@ enum Opinions {
             var rank: Int?
             /// What its strength comes to on his scale, once placed.
             var score: Double?
+            /// Where his listening and its old stars put it before any pick, once there are
+            /// songs enough placed to learn that from.
+            var start: Double?
+            /// Its strength from picks alone, for how far they and the start disagree.
+            var picksAlone: Double?
+            /// A guess on his scale for a song picks have not placed: from where it starts and
+            /// the few picks it has.
+            var guess: Double?
         }
 
         private(set) var entries: [Subject: Entry] = [:]
@@ -267,8 +300,8 @@ enum Opinions {
         static let empty = Ranking(picks: [], anchors: [:])
 
         /// `anchors` are scores he gave and old stars' guesses, each with a weight: what puts
-        /// strengths on his scale.
-        init(picks: [Pick], anchors: [Subject: (score: Double, weight: Double)]) {
+        /// strengths on his scale. With `listening`, they also say where each song starts.
+        init(picks: [Pick], anchors: [Subject: (score: Double, weight: Double)], listening: [Subject: Listening] = [:]) {
             var index: [Subject: Int] = [:]
             var subjects: [Subject] = []
             func number(_ subject: Subject) -> Int {
@@ -279,10 +312,10 @@ enum Opinions {
             }
             var wins: [Double] = []
             var games: [Int] = []
-            var pairs: [Int: [Int: Double]] = [:]
+            var met: [[Int: Double]] = []
             for pick in picks where pick.result != .skip {
                 let a = number(pick.a), b = number(pick.b)
-                while wins.count < subjects.count { wins.append(0); games.append(0) }
+                while wins.count < subjects.count { wins.append(0); games.append(0); met.append([:]) }
                 switch pick.result {
                 case .a: wins[a] += 1
                 case .b: wins[b] += 1
@@ -290,11 +323,46 @@ enum Opinions {
                 }
                 games[a] += 1
                 games[b] += 1
-                pairs[a, default: [:]][b, default: 0] += 1
-                pairs[b, default: [:]][a, default: 0] += 1
+                met[a][b, default: 0] += 1
+                met[b][a, default: 0] += 1
             }
+            let pairs = met.map { Array($0) }
+            let picked = subjects.count
+            let alone = Self.fit(wins: wins, pairs: pairs, starts: nil)
+
+            // Where each song starts: a line, learnt from the placed songs, from what his
+            // listening and their old stars said to where picks alone put them. Picks then move
+            // a song from there, so a few picks nudge it and many decide it.
+            func features(_ subject: Subject) -> [Double] {
+                let heard = listening[subject] ?? Listening()
+                var x = [1, log1p(heard.plays), heard.skips / (heard.skips + heard.plays + 1), 0, 0]
+                if let anchor = anchors[subject] {
+                    let p = min(0.97, max(0.03, anchor.score / 10))
+                    x[3] = log(p / (1 - p))
+                    x[4] = 1
+                }
+                return x
+            }
+            let placedSongs = (0..<picked).filter { games[$0] >= Self.placedAt }
+            var starts: [Double]?
+            if placedSongs.count >= Self.learnsFrom {
+                let weights = Self.leastSquares(placedSongs.map { features(subjects[$0]) }, placedSongs.map { alone[$0] })
+                // Songs with something to guess from and no pick yet start there and stay.
+                for (subject, heard) in listening where subject.about == .song && heard.plays >= Listening.heardLately {
+                    _ = number(subject)
+                }
+                for subject in anchors.keys where subject.about == .song { _ = number(subject) }
+                starts = subjects.map { subject in
+                    min(4, max(-4, zip(weights, features(subject)).reduce(0) { $0 + $1.0 * $1.1 }))
+                }
+            }
+            while wins.count < subjects.count { wins.append(0); games.append(0) }
             guard !subjects.isEmpty else { return }
-            let strengths = Self.fit(wins: wins, pairs: pairs, count: subjects.count)
+            var strengths = alone
+            if let starts {
+                strengths = Self.fit(wins: Array(wins.prefix(picked)), pairs: pairs, starts: Array(starts.prefix(picked)))
+                strengths += starts.dropFirst(picked)
+            }
 
             // Placed songs onto his scale. Scores 0..10 as odds, logit(score / 10), against
             // strength: a line through the anchored songs, its slope the ratio of their
@@ -309,11 +377,16 @@ enum Opinions {
                 ws.append(anchor.weight)
             }
             let line = Self.line(xs: xs, ys: ys, weights: ws)
+            func onScale(_ strength: Double) -> Double { Opinions.tenth(10 / (1 + exp(-(line.a + line.b * strength)))) }
 
             for (i, subject) in subjects.enumerated() {
                 let placed = games[i] >= Self.placedAt
-                let score = placed ? Opinions.tenth(10 / (1 + exp(-(line.a + line.b * strengths[i])))) : nil
-                entries[subject] = Entry(strength: strengths[i], games: games[i], wins: wins[i], rank: nil, score: score)
+                entries[subject] = Entry(
+                    strength: strengths[i], games: games[i], wins: wins[i], rank: nil,
+                    score: placed ? onScale(strengths[i]) : nil,
+                    start: starts?[i], picksAlone: i < picked ? alone[i] : nil,
+                    guess: !placed && starts != nil ? onScale(strengths[i]) : nil
+                )
             }
             order = subjects.filter { entries[$0]?.score != nil }
                 .sorted { (entries[$0]?.strength ?? 0, $0.key) > (entries[$1]?.strength ?? 0, $1.key) }
@@ -326,16 +399,19 @@ enum Opinions {
         func games(of subject: Subject) -> Int { entries[subject]?.games ?? 0 }
 
         /// Hunter's MM iteration for Bradley-Terry, each song also given one win and one
-        /// loss against a song of strength 1: a weak prior, so a song that won every pick
-        /// stays finite, and the scale is pinned without normalising.
-        static func fit(wins: [Double], pairs: [Int: [Int: Double]], count: Int) -> [Double] {
-            var power = [Double](repeating: 1, count: count)
+        /// loss against a song of its starting strength (strength 1 without `starts`): a weak
+        /// prior, so a song that won every pick stays finite, a song with few picks stays
+        /// near where it started, and the scale is pinned without normalising.
+        static func fit(wins: [Double], pairs: [[(key: Int, value: Double)]], starts: [Double]?) -> [Double] {
+            let count = wins.count
+            let anchor = starts.map { $0.map(exp) } ?? [Double](repeating: 1, count: count)
+            var power = anchor
             for _ in 0..<500 {
                 var next = power
                 var moved = 0.0
                 for i in 0..<count {
-                    var denominator = 2 / (power[i] + 1)
-                    for (j, n) in pairs[i] ?? [:] { denominator += n / (power[i] + power[j]) }
+                    var denominator = 2 / (power[i] + anchor[i])
+                    for (j, n) in pairs[i] { denominator += n / (power[i] + power[j]) }
                     next[i] = (wins[i] + 1) / denominator
                     moved = max(moved, abs(log(next[i] / power[i])))
                 }
@@ -343,6 +419,41 @@ enum Opinions {
                 if moved < 1e-7 { break }
             }
             return power.map { log($0) }
+        }
+
+        /// Least squares, columns that do not vary among the rows left out (a weight of 0). A
+        /// ridge of one on all but the first, so a column only a song or two have cannot be
+        /// fitted to them exactly, and two columns that move together cannot run away; against
+        /// a couple of hundred songs it is barely felt.
+        static func leastSquares(_ rows: [[Double]], _ targets: [Double], ridge: Double = 1) -> [Double] {
+            guard let width = rows.first?.count else { return [] }
+            let used = (0..<width).filter { j in
+                j == 0 || Set(rows.map { $0[j] }).count > 1
+            }
+            let m = used.count
+            var a = [[Double]](repeating: [Double](repeating: 0, count: m + 1), count: m)
+            for (row, target) in zip(rows, targets) {
+                for (p, j) in used.enumerated() {
+                    for (q, k) in used.enumerated() { a[p][q] += row[j] * row[k] }
+                    a[p][m] += row[j] * target
+                }
+            }
+            for p in 1..<max(1, m) { a[p][p] += ridge }
+            // Gauss-Jordan with partial pivoting.
+            for col in 0..<m {
+                let pivot = (col..<m).max { abs(a[$0][col]) < abs(a[$1][col]) } ?? col
+                a.swapAt(col, pivot)
+                let lead = a[col][col]
+                guard abs(lead) > 1e-12 else { continue }
+                for k in col...m { a[col][k] /= lead }
+                for r in 0..<m where r != col {
+                    let factor = a[r][col]
+                    if factor != 0 { for k in col...m { a[r][k] -= factor * a[col][k] } }
+                }
+            }
+            var weights = [Double](repeating: 0, count: width)
+            for (p, j) in used.enumerated() { weights[j] = a[p][m] }
+            return weights
         }
 
         /// Through the weighted means, slope the ratio of the weighted spreads where the two
@@ -369,10 +480,12 @@ enum Opinions {
     // MARK: - Choosing a pair
 
     /// The next two songs to choose between, from `pool` (`first`, when given, is one of
-    /// them: the song playing, for the queue). The first is one of the least-picked; the
-    /// second the nearest to it in strength (or in score, for songs not yet picked) among
-    /// those little picked, and not one it was put against lately. The two come in either
-    /// order, so neither side is the incumbent.
+    /// them: the song playing, for the queue). The first is the one whose place a pick says
+    /// most about: the least picked, and among the little picked, those where picks so far
+    /// and where his listening started them disagree most. The second is the nearest to it
+    /// in strength (or in score, for songs with neither) among those little picked, and not
+    /// one it was put against lately. The two come in either order, so neither side is the
+    /// incumbent.
     static func pair<G: RandomNumberGenerator>(
         from pool: [Item],
         first fixed: Item? = nil,
@@ -387,6 +500,9 @@ enum Opinions {
 
         var met: [Subject: [Subject: Int]] = [:]
         let lately = Set(picks.suffix(30).map { Self.pairKey($0.a, $0.b) })
+        // The songs of the last two picks wait their turn: one pick can make a new song look
+        // the most worth asking about, and the same song twice running is a chore.
+        let justAsked = Set(picks.suffix(2).flatMap { [$0.a, $0.b] })
         for pick in picks {
             met[pick.a, default: [:]][pick.b, default: 0] += 1
             met[pick.b, default: [:]][pick.a, default: 0] += 1
@@ -395,9 +511,24 @@ enum Opinions {
         if let fixed {
             first = fixed
         } else {
-            let fewest = songs.map { ranking.games(of: $0.subject) }.min() ?? 0
-            let least = songs.filter { ranking.games(of: $0.subject) <= fewest + 1 }
-            first = least.randomElement(using: &generator) ?? songs[0]
+            // Up to three times as wanted for a disagreement, which counts for less with each
+            // pick and for nothing at twice what places a song: one whose picks and listening
+            // keep disagreeing gets a few picks more, not all of them. A little chance among
+            // those alike.
+            var best: (Item, Double)?
+            for song in songs {
+                let entry = ranking.entry(song.subject)
+                let games = entry?.games ?? 0
+                var disagree = 0.0
+                if games > 0, let alone = entry?.picksAlone, let start = entry?.start {
+                    disagree = min(2, abs(alone - start)) * max(0, 1 - Double(games) / Double(2 * Ranking.placedAt))
+                }
+                let want = (1 + disagree) / Double(games + 1).squareRoot()
+                    + Double.random(in: 0..<0.15, using: &generator)
+                    - (justAsked.contains(song.subject) ? 10 : 0)
+                if best == nil || want > best!.1 { best = (song, want) }
+            }
+            first = best?.0 ?? songs[0]
         }
         let a = first.subject
         func distance(_ b: Subject) -> Double {
@@ -411,6 +542,7 @@ enum Opinions {
             var cost = distance(b) + 0.25 * Double(ranking.games(of: b))
             cost += 2 * Double(met[a]?[b] ?? 0)
             if lately.contains(pairKey(a, b)) { cost += 10 }
+            if justAsked.contains(b) { cost += 3 }
             cost += Double.random(in: 0..<0.4, using: &generator)
             if best == nil || cost < best!.1 { best = (song, cost) }
         }
@@ -432,7 +564,8 @@ enum Opinions {
         /// Songs by where their score comes from.
         var yours = 0
         var fromPicks = 0
-        var fromStars = 0
+        /// From listening and old stars, or old stars alone.
+        var guessed = 0
         /// Songs scored 0 up to 1, 1 up to 2, ... 9 to 10 (10 counts in the last).
         var spread = [Int](repeating: 0, count: 10)
         var average: Double?
@@ -468,9 +601,11 @@ enum Opinions {
         var songs: Int
     }
 
-    /// `stars` are the old stars of songs, by subject, with what they look like.
+    /// `stars` are the old stars of songs, by subject, with what they look like; `heard`, what
+    /// songs played lately look like, for the ones with a guess and nothing else.
     static func summary(
-        ledger: Ledger, ranking: Ranking, stars: [Subject: (stars: Int, item: Item)], now: Date = .now, top count: Int = 25
+        ledger: Ledger, ranking: Ranking, stars: [Subject: (stars: Int, item: Item)], heard: [Subject: Item] = [:],
+        now: Date = .now, top count: Int = 25
     ) -> Summary {
         var summary = Summary()
         summary.picks = ledger.picks.filter { $0.result != .skip }.count
@@ -483,18 +618,19 @@ enum Opinions {
         var songs = Set(ledger.scores.keys.filter { $0.about == .song })
         songs.formUnion(ranking.order)
         songs.formUnion(stars.keys.filter { $0.about == .song })
+        songs.formUnion(ranking.entries.compactMap { $0.value.guess != nil && $0.key.about == .song ? $0.key : nil })
         var albums: [String: (title: String, artist: String?, id: String?, total: Double, count: Int)] = [:]
         var artists: [String: (title: String, id: String?, total: Double, count: Int)] = [:]
         var total = 0.0
         var counted = 0
         for subject in songs {
             guard let score = score(of: subject, ledger: ledger, ranking: ranking, stars: stars[subject]?.stars ?? 0),
-                  let item = ledger.items[subject] ?? stars[subject]?.item
+                  let item = ledger.items[subject] ?? stars[subject]?.item ?? heard[subject]
             else { continue }
             switch score.basis {
             case .yours: summary.yours += 1
             case .picks: summary.fromPicks += 1
-            case .stars: summary.fromStars += 1
+            case .guess, .stars: summary.guessed += 1
             }
             summary.spread[min(9, Int(score.value))] += 1
             total += score.value

@@ -34,7 +34,7 @@ struct RatingSections: View {
             } header: {
                 Text("Your Scores")
             } footer: {
-                Text("Scores run from 0 to 10 in tenths. A song's is yours if you gave it one; else where your picks put it, once it has \(Opinions.Ranking.placedAt); else a guess from its old stars (five stars is 9.0).")
+                Text("Scores run from 0 to 10 in tenths. A song's is yours if you gave it one; else where your picks put it, once it has \(Opinions.Ranking.placedAt); else a guess from what you have played and skipped this past month or two, its old stars and any picks it has.")
             }
 
             if let value = summary?.value {
@@ -85,7 +85,7 @@ struct RatingSections: View {
     }
 
     private func numbers(_ value: Opinions.Summary) -> some View {
-        let scored = value.yours + value.fromPicks + value.fromStars
+        let scored = value.yours + value.fromPicks + value.guessed
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text("\(scored)").font(.title2.weight(.bold).monospacedDigit())
@@ -95,7 +95,7 @@ struct RatingSections: View {
                     Text("average \(Opinions.text(average))").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
-            Text("\(value.yours) yours · \(value.fromPicks) from picks · \(value.fromStars) from old stars")
+            Text("\(value.yours) yours · \(value.fromPicks) from picks · \(value.guessed) guessed")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text("\(value.picks) picks, \(value.lastWeek) this week · \(value.placed) songs placed\(value.notes > 0 ? " · \(value.notes) note\(value.notes == 1 ? "" : "s")" : "")")

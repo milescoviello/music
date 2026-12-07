@@ -7,7 +7,8 @@ import Observation
 /// Every opinion is an event, saved here at once and sent when the server answers, so one
 /// made offline is not lost; the others' come in by a sequence number. A score also sets the
 /// stars it rounds to in Navidrome (`UserStateStore`), for everything else that reads them.
-/// What already had stars is read from the server too, as the starting guess at a score.
+/// What already had stars is read from the server too, and with the plays and skips of the
+/// last months says where each song starts before picks (`Opinions.Ranking`).
 ///
 /// Small, so read at launch and written whole a few seconds after a change.
 @MainActor
@@ -38,6 +39,13 @@ final class OpinionStore {
     @ObservationIgnored private var rated: [SonicClient.RatedItem] = []
     @ObservationIgnored private var ratedAt: Date?
     @ObservationIgnored private var isSyncing = false
+    /// Something new to send came while a sync was under way.
+    @ObservationIgnored private var syncsAgain = false
+    /// Plays and skips lately, by song, and what each song heard lately looks like.
+    @ObservationIgnored private var listening: [Opinions.Subject: Opinions.Listening] = [:]
+    @ObservationIgnored private var heard: [Opinions.Subject: Opinions.Item] = [:]
+    @ObservationIgnored private var listenedAt: Date?
+    @ObservationIgnored private var listenedFrom = (plays: -1, skips: -1)
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private let url = Paths.root.appendingPathComponent("opinions.json")
@@ -79,7 +87,7 @@ final class OpinionStore {
 
     // MARK: - Reading
 
-    /// A song's score: his, else picks', else its old stars'.
+    /// A song's score: his, else picks', else a guess.
     func score(of song: Song) -> Opinions.Score? {
         let item = Opinions.Item(song: song)
         return score(of: item, serverStars: song.userRating ?? 0)
@@ -106,7 +114,7 @@ final class OpinionStore {
     }
 
     func summary() -> Opinions.Summary {
-        Opinions.summary(ledger: ledger, ranking: ranking, stars: stars)
+        Opinions.summary(ledger: ledger, ranking: ranking, stars: stars, heard: heard)
     }
 
     /// Everything placed by picks, best first, with what it looks like.
@@ -170,6 +178,7 @@ final class OpinionStore {
         case .close:
             var items = Array(ledger.items.values.filter { $0.about == .song })
             items += stars.values.map(\.item).filter { $0.about == .song }
+            items += heard.values
             return items
         case .played:
             return mostPlayed(limit: 300)
@@ -212,17 +221,30 @@ final class OpinionStore {
         syncTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard !Task.isCancelled else { return }
-            await self?.sync()
+            // A task of its own, so the next pick cancels only this wait, never the requests
+            // of a sync already under way: they were cancelled mid-send, a pick at a time.
+            Task { await self?.sync() }
         }
     }
 
     /// Sends what was said here, reads what was said elsewhere, and, every half hour at most
     /// (`readRated` for now), what has stars.
     func sync(readRated: Bool = false) async {
-        guard let appState, isLoaded, !isSyncing, appState.reachability.network != .offline,
+        await readListening()
+        guard let appState, isLoaded, appState.reachability.network != .offline,
               appState.credentials != nil else { return }
+        guard !isSyncing else {
+            syncsAgain = true
+            return
+        }
         isSyncing = true
-        defer { isSyncing = false }
+        defer {
+            isSyncing = false
+            if syncsAgain {
+                syncsAgain = false
+                syncSoon()
+            }
+        }
         let client = SonicClient(configuration: appState.sonic.configuration)
         let device = appState.taste.device
 
@@ -293,8 +315,48 @@ final class OpinionStore {
         for (subject, given) in ledger.scores where subject.about == .song {
             anchors[subject] = (given.value, 3)
         }
-        ranking = Opinions.Ranking(picks: ledger.picks, anchors: anchors)
+        ranking = Opinions.Ranking(picks: ledger.picks, anchors: anchors, listening: listening)
         generation += 1
+    }
+
+    /// The plays and skips of the last year, faded (`Opinions.Listening`), read again when
+    /// either log has grown or a quarter of an hour has passed. Worked out off the main
+    /// thread: the history can be a hundred thousand plays.
+    private func readListening() async {
+        guard let appState, isLoaded else { return }
+        let plays = appState.history.plays
+        let skips = appState.skips.skips
+        let from = (plays: plays.count, skips: skips.count)
+        if from == listenedFrom, let listenedAt, Date.now.timeIntervalSince(listenedAt) < 900 { return }
+        listenedFrom = from
+        listenedAt = .now
+        let now = Date.now
+        let cutoff = now.addingTimeInterval(-365 * 86_400)
+        let recentPlays = plays.filter { $0.at > cutoff }
+        let recentSkips = skips.filter { $0.at > cutoff }
+        let (heardLately, items) = await Task.detached(priority: .utility) {
+            var heard: [Opinions.Subject: Opinions.Listening] = [:]
+            var latest: [Opinions.Subject: ListeningHistory.Play] = [:]
+            for play in recentPlays {
+                let subject = Opinions.Subject(about: .song, key: MixEngine.identity(title: play.title, artist: play.artist))
+                heard[subject, default: .init()].plays += Opinions.Listening.weight(of: play.at, now: now)
+                if !play.songID.isEmpty, play.at > (latest[subject]?.at ?? .distantPast) { latest[subject] = play }
+            }
+            for skip in recentSkips {
+                let subject = Opinions.Subject(about: .song, key: MixEngine.identity(title: skip.title, artist: skip.artist))
+                heard[subject, default: .init()].skips += Opinions.Listening.weight(of: skip.at, now: now)
+            }
+            var items: [Opinions.Subject: Opinions.Item] = [:]
+            for (subject, play) in latest where (heard[subject]?.plays ?? 0) >= Opinions.Listening.heardLately {
+                items[subject] = Opinions.Item(about: .song, id: play.songID, title: play.title, artist: play.artist,
+                                               album: play.album, albumID: play.albumID, artistID: play.artistID,
+                                               coverArt: play.coverArt, duration: play.duration > 0 ? play.duration : nil)
+            }
+            return (heard, items)
+        }.value
+        listening = heardLately
+        heard = items
+        rebuild()
     }
 
     private func scheduleSave() {
