@@ -1,8 +1,10 @@
 # music-cli
 
-The Music app in a terminal: a command line (`music now`, `music play ...`) and a full-screen app (`music tui`) for the
+The Music app in a terminal: a command line (`mcli now`, `mcli play ...`) and a full-screen app (`mcli tui`) for the
 Music server (sonic's `/v2` API, the same one the iPhone and desktop apps use). It can also play music itself and show
 up as a device the other apps can control.
+
+The command is `mcli` (`music` is the desktop app's).
 
 ## Layout and who owns what
 
@@ -25,10 +27,10 @@ Built by four agents at once, one area each. Edit only your own files; for a cha
 cd cli
 uv venv .venv && uv pip install -p .venv/bin/python -e '.[test]'
 .venv/bin/pytest            # every test; none reach the real server
-.venv/bin/music --help
+.venv/bin/mcli --help
 ```
 
-Configure once with `music config --server http://<host>:8650 --key smk_...` (written to `~/.config/music-cli/config.toml`, mode 0600).
+Configure once with `mcli config --server http://<host>:8650 --key smk_...` (written to `~/.config/music-cli/config.toml`, mode 0600).
 
 ## Rules for tests
 

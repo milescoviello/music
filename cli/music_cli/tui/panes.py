@@ -1,4 +1,4 @@
-"""The panes of `music tui`: the library and search trees, the queue table, lyrics, devices, the player bar.
+"""The panes of `mcli tui`: the library and search trees, the queue table, lyrics, devices, the player bar.
 
 OWNER: the TUI agent (qwen/cli-tui). Everything here talks to the server through the app's workers
 (`MusicApp` in app.py) and reacts to the messages they post; nothing here blocks Textual's loop.
@@ -358,7 +358,7 @@ class HelpScreen(Screen):
     def compose(self):
         yield Static(
             Text.assemble(
-                ("music tui\n\n", "bold"),
+                ("mcli tui\n\n", "bold"),
                 ("space", "bold"), " play / pause       ", ("n", "bold"), " / ", ("p", "bold"), "  next / previous\n",
                 ("left", "bold"), "/", ("right", "bold"), " seek -/+ 10 s   ", ("+ ", "bold"), "/ ", ("-", "bold"), " volume\n",
                 ("/", "bold"), " search                 ", ("l", "bold"), " lyrics pane\n",
