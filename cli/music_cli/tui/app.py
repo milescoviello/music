@@ -52,7 +52,8 @@ class MusicApp(App[None]):
     #np-row { height: 1; }
     #np-state { width: 2; content-align: center middle; }
     #np-title { width: 1fr; text-style: bold; overflow: hidden; }
-    #np-time { width: 13; text-align: right; }
+    #np-time { width: 12; text-align: right; }
+    #np-progress { width: 10; height: 1; }
     #np-device { width: 1fr; text-align: right; color: $text-muted; }
     #status-line { height: 1; color: $error; }
     #search-input { dock: top; }
