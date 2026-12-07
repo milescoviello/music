@@ -12,7 +12,7 @@ from textual.actions import SkipAction
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
-from textual.widgets import DataTable, Input, ListItem, ListView, Static, Tree
+from textual.widgets import DataTable, Input, ListItem, ListView, ProgressBar, Static, Tree
 from textual.widgets._tree import TreeNode
 
 from ..api import SonicError
@@ -309,6 +309,7 @@ class PlayerBar(Vertical):
             yield Static("⏹", id="np-state")
             yield Static("", id="np-title")
             yield Static("", id="np-time")
+            yield ProgressBar(total=None, show_percentage=False, show_eta=False, id="np-progress")
             yield Static("", id="np-device")
         yield Static("", id="status-line", classes="muted")
 
@@ -330,6 +331,12 @@ class PlayerBar(Vertical):
         self.query_one("#np-title", Static).update(Text(self.title_text))
         self.query_one("#np-time", Static).update(Text(self.time_text))
         self.query_one("#np-device", Static).update(Text(self.device_text))
+        bar = self.query_one("#np-progress", ProgressBar)
+        if song is not None and song.duration:
+            bar.display = True
+            bar.update(total=float(song.duration), progress=min(elapsed, float(song.duration)))
+        else:
+            bar.display = False
 
     def set_status(self, text: str) -> None:
         self.status_text = text

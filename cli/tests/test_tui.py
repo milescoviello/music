@@ -22,7 +22,7 @@ from music_cli.models import (
 )
 from music_cli.tui.app import MusicApp
 from music_cli.tui.panes import LibraryTree, LyricsPane, PlayerBar, QueuePane, fmt
-from textual.widgets import Tree
+from textual.widgets import ProgressBar, Tree
 
 
 def song(sid: str = "s1", title: str = "Test Song", duration: int = 200) -> Song:
@@ -142,6 +142,8 @@ async def test_bar_shows_what_plays():
         assert bar.time_text == "0:30 / 3:20"
         assert bar.device_text == "@ Phone"
         assert app.volume == 80  # taken from the device that reports it
+        progress = app.query_one("#np-progress", ProgressBar)
+        await _wait_for(lambda: progress.total == 200 and progress.progress == 30)
 
 
 async def test_time_moves_between_polls():
