@@ -102,17 +102,21 @@ class Queue:
         self.is_shuffled = False
 
     def shuffle(self, on: bool) -> None:
-        """Scramble the play order (the current song stays put, first), or put it back."""
+        """Scramble the play order (the song on stays, first), or put it back (the song on
+        stays where the plain order has it)."""
         if on == self.is_shuffled or not self._order:
             return
+        playing = self._order[self.position]
         if on:
-            playing = self._order[self.position]
             rest = [i for i in self._order if i != playing]
             random.shuffle(rest)
             self._order = [playing, *rest]
-            self.position = 0
         else:
             self._order = sorted(self._order)
+            self.position = self._order.index(playing)
+            self.is_shuffled = on
+            return
+        self.position = 0
         self.is_shuffled = on
 
     # MARK: - repeat

@@ -59,12 +59,13 @@ def test_replace_keeps_position_and_shuffle_keeps_current():
     q.replace(songs(10), position=0, shuffle=True)
     assert q.is_shuffled and q.current().id == "s0"
     assert sorted(s.id for s in q.songs) == sorted(s.id for s in songs(10))
+    q.shuffle(False)
     q.jump(3)
     playing = q.current().id
     q.shuffle(True)
     assert q.current().id == playing and q.position == 0
     q.shuffle(False)
-    assert q.current().id == playing
+    assert q.current().id == playing and q.position == 3
 
 
 def test_shuffle_unshuffle_restores_order():
