@@ -258,6 +258,22 @@ async def test_liked_lists_starred_songs():
         assert liked.children[0].data == ("song", client.starred_list[0])
 
 
+async def test_a_adds_the_song_under_the_cursor():
+    client = FakeClient()
+    client.starred_list = [song("s2", "Starred One")]
+    app = MusicApp(client)
+    async with app.run_test() as pilot:
+        tree = app.query_one("#library-tree", LibraryTree)
+        liked = tree._folders["liked"]
+        liked.toggle()
+        await _wait_for(lambda: len(liked.children) == 1 and liked.children[0].data[0] == "song")
+        song_node = liked.children[0]
+        line = next(i for i, l in enumerate(tree._tree_lines) if l.path[-1] is song_node)
+        tree.move_cursor_to_line(line)
+        await pilot.press("a")
+        await _wait_for(lambda: client.enqueue_calls == [(["s2"], None)])
+
+
 async def test_lyrics_follow_the_music():
     client = _playing_client(elapsed=10.0)
     client.lyrics_result = Lyrics(
