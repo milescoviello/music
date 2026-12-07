@@ -111,8 +111,11 @@ def play(ctx: typer.Context, query: str = typer.Argument(None, help="What to pla
         if not results.songs:
             fail(f"nothing found for {query!r}")
         song = results.songs[0]
-        _client_call(client.play, "song", id=song.id, device=dev, shuffle=shuffle)
-        _console().print(f"playing [bold]{song.title}[/bold] — {song.artist or '?'}")
+        answer = _client_call(client.play, "song", id=song.id, device=dev, shuffle=shuffle)
+        if wants_json(ctx):
+            echo_json(answer)
+        else:
+            _console().print(f"playing [bold]{song.title}[/bold] — {song.artist or '?'}")
         return
     kind, ref = kinds[0][0].lstrip("-"), kinds[0][1]
     if kind not in ("album", "artist", "playlist"):  # cannot happen; belt and braces
@@ -123,8 +126,11 @@ def play(ctx: typer.Context, query: str = typer.Argument(None, help="What to pla
         ref = match_name([(a.id, a.name) for a in _client_call(client.artists)], ref, "artist")
     else:
         ref = _playlist_id(client, ref)
-    _client_call(client.play, kind, id=ref, device=dev, shuffle=shuffle)
-    _console().print(f"playing {kind} {ref}")
+    answer = _client_call(client.play, kind, id=ref, device=dev, shuffle=shuffle)
+    if wants_json(ctx):
+        echo_json(answer)
+    else:
+        _console().print(f"playing {kind} {ref}")
 
 
 def _album_id(client: SonicClient, ref: str) -> str:
@@ -152,51 +158,60 @@ def radio(ctx: typer.Context, query: str = typer.Argument(..., help="Seed for th
     """Play a radio seeded by a search."""
     client = get_client()
     dev = resolve_device(client, device)
-    _client_call(client.play, "radio", query=query, device=dev)
-    _console().print(f"radio for {query!r} is on{f' {dev}' if dev else ''}")
+    answer = _client_call(client.play, "radio", query=query, device=dev)
+    if wants_json(ctx):
+        echo_json(answer)
+    else:
+        _console().print(f"radio for {query!r} is on{f' {dev}' if dev else ''}")
 
 
 def liked(ctx: typer.Context, device: str = typer.Option(None, "--device")) -> None:
     """Play the liked songs."""
     client = get_client()
     dev = resolve_device(client, device)
-    _client_call(client.play, "liked", device=dev)
-    _console().print("playing liked songs")
+    answer = _client_call(client.play, "liked", device=dev)
+    if wants_json(ctx):
+        echo_json(answer)
+    else:
+        _console().print("playing liked songs")
 
 
 # --- transport buttons ---------------------------------------------------------
 
-def _control(action: str, device: str | None, value: float | None = None, said: str = "") -> None:
+def _control(ctx: typer.Context, action: str, device: str | None, value: float | None = None,
+             said: str = "") -> None:
     client = get_client()
     dev = resolve_device(client, device)
-    _client_call(client.control, action, device=dev, value=value)
-    if said:
+    answer = _client_call(client.control, action, device=dev, value=value)
+    if wants_json(ctx):
+        echo_json(answer)
+    elif said:
         _console().print(said)
 
 
 def pause(ctx: typer.Context, device: str = typer.Option(None, "--device")) -> None:
     """Pause."""
-    _control("pause", device, said="paused")
+    _control(ctx, "pause", device, said="paused")
 
 
 def resume(ctx: typer.Context, device: str = typer.Option(None, "--device")) -> None:
     """Resume playing."""
-    _control("play", device, said="resumed")
+    _control(ctx, "play", device, said="resumed")
 
 
 def toggle(ctx: typer.Context, device: str = typer.Option(None, "--device")) -> None:
     """Pause or resume."""
-    _control("toggle", device, said="toggled")
+    _control(ctx, "toggle", device, said="toggled")
 
 
 def next_(ctx: typer.Context, device: str = typer.Option(None, "--device")) -> None:
     """Skip to the next song."""
-    _control("next", device, said="next")
+    _control(ctx, "next", device, said="next")
 
 
 def prev(ctx: typer.Context, device: str = typer.Option(None, "--device")) -> None:
     """Go back to the previous song."""
-    _control("previous", device, said="previous")
+    _control(ctx, "previous", device, said="previous")
 
 
 def seek(ctx: typer.Context, when: str = typer.Argument(..., help="+10, -10 or 1:23"),
@@ -207,7 +222,7 @@ def seek(ctx: typer.Context, when: str = typer.Argument(..., help="+10, -10 or 1
     except ValueError:
         fail(f"cannot read the time {when!r}: use +10, -10 or 1:23")
         return
-    _control("seek", device, value=value, said=f"seeked to {value:+g}s")
+    _control(ctx, "seek", device, value=value, said=f"seeked to {value:+g}s")
 
 
 def volume(ctx: typer.Context, level: str = typer.Argument(..., help="0-100, or +5 / -5"),
@@ -231,11 +246,11 @@ def volume(ctx: typer.Context, level: str = typer.Argument(..., help="0-100, or 
             fail(f"cannot see the volume of {dev!r}")
             return
         amount = max(0.0, min(100.0, current + amount))
-        _control("volume", dev, value=amount, said=f"volume {amount:g}")
+        _control(ctx, "volume", dev, value=amount, said=f"volume {amount:g}")
         return
     amount = max(0.0, min(100.0, amount))
     dev = resolve_device(client, device)
-    _control("volume", dev, value=amount, said=f"volume {amount:g}")
+    _control(ctx, "volume", dev, value=amount, said=f"volume {amount:g}")
 
 
 def _active_device(client: SonicClient) -> str | None:
@@ -289,8 +304,11 @@ def queue_group() -> typer.Typer:
         if not results.songs:
             fail(f"nothing found for {query!r}")
         song = results.songs[0]
-        _client_call(client.enqueue, [song.id], next=next)
-        _console().print(f"added {song.title} — {song.artist or '?'}{ ' (next)' if next else ''}")
+        answer = _client_call(client.enqueue, [song.id], next=next)
+        if wants_json(ctx):
+            echo_json(answer)
+        else:
+            _console().print(f"added {song.title} — {song.artist or '?'}{ ' (next)' if next else ''}")
 
     return group
 
