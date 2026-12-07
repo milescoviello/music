@@ -305,7 +305,8 @@ struct CompareView: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 2) {
-                    if let score = opinions.score(of: item) {
+                    // A placed song shows where its picks put it, even one he gave a score himself.
+                    if let score = entry?.score.map({ Opinions.Score(value: $0, basis: .picks) }) ?? opinions.score(of: item) {
                         ScoreText(score: score).font(.callout.weight(.semibold))
                     }
                     if let entry, entry.games > 0 {
