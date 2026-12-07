@@ -1,4 +1,4 @@
-"""The player's commands: query resolution against a mocked client, and `music here` status."""
+"""The player's commands: query resolution against a mocked client, and `mcli here` status."""
 
 from __future__ import annotations
 

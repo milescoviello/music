@@ -1,4 +1,4 @@
-"""Tests for `music tui`: a fake SonicClient (made-up data, recorded calls) driven through Textual's pilot.
+"""Tests for `mcli tui`: a fake SonicClient (made-up data, recorded calls) driven through Textual's pilot.
 
 Nothing here reaches the real server; play/control/enqueue are only ever seen by the fake.
 """

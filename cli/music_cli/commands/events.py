@@ -1,4 +1,4 @@
-"""`music events`: the live stream, one line each.  OWNER: the CLI agent (qwen/cli-commands)."""
+"""`mcli events`: the live stream, one line each.  OWNER: the CLI agent (qwen/cli-commands)."""
 
 from __future__ import annotations
 

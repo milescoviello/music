@@ -267,12 +267,12 @@ def _active_device(client: SonicClient) -> str | None:
 # --- queue ---------------------------------------------------------------------
 
 def queue_group() -> typer.Typer:
-    """The `music queue` group: bare `music queue` shows, `music queue add` appends."""
+    """The `mcli queue` group: bare `mcli queue` shows, `mcli queue add` appends."""
     group = typer.Typer(name="queue", help="The queue.", invoke_without_command=True, no_args_is_help=False)
 
     @group.callback(invoke_without_command=True)
     def show(ctx: typer.Context, device: str = typer.Option(None, "--device")) -> None:
-        """Show the queue (or `music queue add <query>`)."""
+        """Show the queue (or `mcli queue add <query>`)."""
         if ctx.invoked_subcommand is not None:
             return
         client = get_client()

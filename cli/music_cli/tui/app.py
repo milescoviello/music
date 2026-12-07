@@ -1,4 +1,4 @@
-"""`music tui` — the full-screen Music client.  OWNER: the TUI agent (qwen/cli-tui).
+"""`mcli tui` — the full-screen Music client.  OWNER: the TUI agent (qwen/cli-tui).
 
 Every server call happens in a thread worker; the Textual loop only ever sees the messages the
 workers post. A dropped server shows in the status line and the app keeps polling and reconnecting.

@@ -1,4 +1,4 @@
-"""`music config`: show or set the server, key and device name.  OWNER: the CLI agent (qwen/cli-commands)."""
+"""`mcli config`: show or set the server, key and device name.  OWNER: the CLI agent (qwen/cli-commands)."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def config(ctx: typer.Context, server: str = typer.Option(None, "--server", help
     typer.echo(f"device-name: {cfg.device_name or '(not set)'}")
     typer.echo(f"file:        {_config.CONFIG_PATH}")
     if not cfg.server or not cfg.key:
-        typer.echo("\nrun `music config --server http://host:8650 --key smk_...` to set up")
+        typer.echo("\nrun `mcli config --server http://host:8650 --key smk_...` to set up")
 
 
 def register(app: typer.Typer) -> None:

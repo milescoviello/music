@@ -1,4 +1,4 @@
-"""The `music` command: a Typer app.  OWNER: the CLI agent (qwen/cli-commands).
+"""The `mcli` command: a Typer app.  OWNER: the CLI agent (qwen/cli-commands).
 
 The TUI agent provides `music_cli.tui.app.run(client)` and the player agent `music_cli.player.cli.register(app)`;
 this file wires them in (below) and must keep doing so.
@@ -14,7 +14,7 @@ app = typer.Typer(help="The Music app in a terminal.", no_args_is_help=True)
 @app.callback()
 def _root(ctx: typer.Context,
           json_out: bool = typer.Option(False, "--json", help="Print JSON for scripts instead of the friendly view.")) -> None:
-    """The Music app in a terminal: `music now`, `music play ...`, `music tui`."""
+    """The Music app in a terminal: `mcli now`, `mcli play ...`, `mcli tui`."""
     ctx.obj = {"json": json_out}
 
 

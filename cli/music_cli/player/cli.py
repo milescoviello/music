@@ -1,7 +1,7 @@
-"""The player's commands: `music here [play ...]` (status, and playing in this terminal with
-a one-line live status) and `music daemon` (the player + the device link, in the background).
+"""The player's commands: `mcli here [play ...]` (status, and playing in this terminal with
+a one-line live status) and `mcli daemon` (the player + the device link, in the background).
 
-OWNER: the player agent (qwen/cli-player). `music here play` resolves the query through the
+OWNER: the player agent (qwen/cli-player). `mcli here play` resolves the query through the
 contract (search / album / playlist / starred), puts the list on, and watches the keys while it
 sounds: space pauses, n and p move, q stops.
 """
@@ -31,7 +31,7 @@ STATE_STALE = 120.0
 
 def register(app: typer.Typer) -> None:
     """Add the player's commands to the root app (called by music_cli/cli.py)."""
-    app.add_typer(here_app, name="here", help="Play in this terminal; `music here` shows what plays.")
+    app.add_typer(here_app, name="here", help="Play in this terminal; `mcli here` shows what plays.")
     app.command("daemon", help="Play as a device: the player plus the link the other apps use.")(daemon)
 
 
@@ -73,7 +73,7 @@ def here_play(query: str = typer.Argument("", help="what to play"),
 
 
 def songs_for(client, query: str, album: str = "", playlist: str = "", liked: bool = False) -> list[Song]:
-    """The list `music here play` should play, from the contract's reading methods."""
+    """The list `mcli here play` should play, from the contract's reading methods."""
     if liked:
         return client.starred()
     if album:
@@ -142,7 +142,7 @@ def _clock(seconds: float) -> str:
 
 
 def _write_state(playback: Playback) -> None:
-    """The `music here` status: what the player last said, with the time it said it."""
+    """The `mcli here` status: what the player last said, with the time it said it."""
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     state = playback.state()
     state["at"] = time.time()

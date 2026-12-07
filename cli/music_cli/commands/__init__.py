@@ -24,7 +24,7 @@ def client_from_config() -> SonicClient:
     """A SonicClient from config.load(); exits with a clear message when the server or key is not set."""
     cfg = _config.load()
     if not cfg.server or not cfg.key:
-        fail("not configured: run `music config --server http://host:8650 --key smk_...`")
+        fail("not configured: run `mcli config --server http://host:8650 --key smk_...`")
     return SonicClient(cfg.server, cfg.key)
 
 
@@ -74,12 +74,12 @@ def resolve_device(client: SonicClient, name: str | None) -> str | None:
     for d in client.devices():
         if name.lower() in (d.name.lower(), d.id.lower()):
             return d.id
-    fail(f"no device matching {name!r} (see `music devices`)")
+    fail(f"no device matching {name!r} (see `mcli devices`)")
     return None
 
 
 def current_song(client: SonicClient) -> Song:
-    """The song `music like`, `music rate` and friends act on: what is playing right now."""
+    """The song `mcli like`, `mcli rate` and friends act on: what is playing right now."""
     np = client.now()
     if 0 <= np.position < len(np.queue):
         return np.queue[np.position]
@@ -117,7 +117,7 @@ def _no_raw(d: dict) -> dict:
 
 
 def wants_json(ctx: typer.Context) -> bool:
-    """True when the person ran `music --json ...` (the root option)."""
+    """True when the person ran `mcli --json ...` (the root option)."""
     return bool((getattr(ctx, "obj", None) or {}).get("json"))
 
 

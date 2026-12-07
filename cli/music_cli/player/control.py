@@ -1,6 +1,6 @@
 """One place that owns playback: the queue plus an mpv, and the state anyone may look at.
 
-OWNER: the player agent (qwen/cli-player). The terminal's `music here play` and `music daemon` both drive a
+OWNER: the player agent (qwen/cli-player). The terminal's `mcli here play` and `mcli daemon` both drive a
 `Playback`; the device link publishes `state()` as its frames. `mpv` may be any object with the same handful of
 methods (the tests pass a fake); nothing here knows about the server.
 """

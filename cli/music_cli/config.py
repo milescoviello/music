@@ -1,7 +1,7 @@
 """Where the client finds its server and key.  OWNER: the core agent (qwen/cli-core).
 
 ~/.config/music-cli/config.toml (created with mode 0600):  server = "http://host:8650", key = "smk_...",
-device_name = "<hostname> terminal".  Environment overrides: MUSIC_SERVER, MUSIC_KEY.  `music config` (the CLI agent)
+device_name = "<hostname> terminal".  Environment overrides: MUSIC_SERVER, MUSIC_KEY.  `mcli config` (the CLI agent)
 calls `save`.
 """
 
@@ -29,7 +29,7 @@ def _quoted(value: str) -> str:
 
 
 def load(path: Path = CONFIG_PATH) -> Config:
-    """The file, then the environment over it.  Missing file: an empty Config (the CLI tells the person to run `music config`)."""
+    """The file, then the environment over it.  Missing file: an empty Config (the CLI tells the person to run `mcli config`)."""
     cfg = Config()
     try:
         with open(path, "rb") as handle:

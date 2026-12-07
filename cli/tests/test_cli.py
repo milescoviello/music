@@ -51,7 +51,7 @@ def test_config_unconfigured_hint(monkeypatch):
     monkeypatch.setattr(cfg_mod, "load", lambda: cfg_mod.Config())
     res = r.invoke(app, ["config"])
     assert res.exit_code == 0
-    assert "run `music config --server" in res.output
+    assert "run `mcli config --server" in res.output
 
 
 # --- now -----------------------------------------------------------------------
@@ -101,7 +101,7 @@ def test_unconfigured_message(monkeypatch):
     monkeypatch.setattr(cfg_mod, "load", lambda: cfg_mod.Config())
     res = r.invoke(app, ["now"])
     assert res.exit_code == 1
-    assert "music config" in res.output + res.stderr
+    assert "mcli config" in res.output + res.stderr
 
 
 # --- devices ---------------------------------------------------------------------
