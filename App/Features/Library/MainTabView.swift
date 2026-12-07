@@ -161,20 +161,33 @@ struct MainTabView: View {
 
     #if targetEnvironment(simulator)
     /// Simulator only (the Duo look check on GitHub): `SIMCTL_CHILD_MUSIC_SHOW=stats` or `=wrapped`
+    /// (also `player`, `album`, `search`, `rank`, `rate`, and `scores` for Stats' Your Scores)
     /// opens Stats once the tabs are up, and Stats then opens its Wrapped story, so a screenshot
     /// can show them with nothing tapping. None of this exists in a device build.
     private func openFromLaunchEnvironment() async {
         guard let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"],
-              ["stats", "wrapped", "player", "album", "search"].contains(show) else { return }
+              ["stats", "wrapped", "player", "album", "search", "rank", "rate", "scores"].contains(show) else { return }
         try? await Task.sleep(for: .seconds(3))
         // A song playing, so the player bar is there as it is in use. Not for Stats, whose
         // pictures are of the stand-in's plays alone.
-        if ["player", "album", "search"].contains(show) {
+        if ["player", "album", "search", "rate"].contains(show) {
             var song = Song(id: "look-1", title: "Glass Harbor")
             song.artist = "The Lanterns"
             song.album = "Low Tide"
             song.duration = 214
             appState.player.play(songs: [song], startingAt: 0, source: "Duo look")
+            if show == "rate" {
+                // The score and note sheet for it (`OpinionSheet`).
+                appState.opinions.edit(Opinions.Item(song: song), host: "root")
+                return
+            }
+        }
+        if show == "rank" {
+            // Two songs side by side (`CompareView`): the stand-in's made-up picks, read first.
+            await appState.opinions.sync(readRated: true)
+            selection = .library
+            navigator.open(.rank(.all))
+            return
         }
         if show == "album" {
             // The stand-in's one album with tracks, for the wide album page.
@@ -197,6 +210,7 @@ struct MainTabView: View {
         // The stand-in server answers every request with an empty success, which the launch's own
         // catch-up does not get past; the plays come in through the taste log, so ask for it here.
         await appState.taste.sync()
+        await appState.opinions.sync(readRated: true)
         selection = .library
         navigator.open(.stats)
     }

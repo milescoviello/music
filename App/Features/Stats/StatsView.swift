@@ -75,7 +75,7 @@ struct StatsView: View {
                 }
                 // In the same order on Linux (StatsPage): the whole picture; what is playing lately;
                 // the tops, all time or by period; when you listen, over the day, the week and every
-                // day; what you pass over and what of the library you reach; then what is live, the
+                // day; what you pass over, your scores and picks, and what of the library you reach; then what is live, the
                 // server and this phone, and your data.
                 listeningSection
                 if let insights = insights?.value { RecentInsightSections(insights: insights) }
@@ -85,6 +85,7 @@ struct StatsView: View {
                 shapeSection.id("shape")
                 calendarSection
                 skippedSection
+                RatingSections().id("scores")
                 if let libraryInsights = libraryInsights?.value { LibraryInsightSections(insights: libraryInsights) }
                 nowPlayingSection
                 librarySection.id("library")
@@ -132,6 +133,11 @@ struct StatsView: View {
                 if let top = Charts.topArtists(history.plays.map(\.chartPlay), in: all, limit: 1).first {
                     tourSubject = .artist(top.title, id: top.artistID, coverArt: top.coverArt)
                 }
+            }
+            if show == "scores" {
+                // Your Scores and stay there (`RatingSections`), for its pictures.
+                try? await Task.sleep(for: .seconds(15))
+                withAnimation { proxy.scrollTo("scores", anchor: .top) }
             }
             guard show == "wrapped" else { return }
             // Long enough for the first sync to bring the stand-in's plays in, and for a picture of Stats.

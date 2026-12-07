@@ -203,7 +203,11 @@ enum ArtistPage {
             }
         })
         // How much the artist was played, a way into its listening page; shown once known to be played.
-        body.append(ListeningPanel.make(env) { .artist(artist.name, id: artist.id, coverArt: artist.coverArt) }.halign(GTK_ALIGN_START))
+        // Beside it, his score out of ten and his note (`OpinionViews`), and a way to rank their songs.
+        body.append(Box.horizontal(spacing: 12) {
+            ListeningPanel.make(env) { .artist(artist.name, id: artist.id, coverArt: artist.coverArt) }.valign(GTK_ALIGN_START)
+            OpinionViews.panel(env, Opinions.Item(artist: artist), rank: .artist(artist)).valign(GTK_ALIGN_START)
+        }.halign(GTK_ALIGN_START))
 
         let popularBox = Box.vertical(spacing: 8)
         let shelves = Box.vertical(spacing: 28)

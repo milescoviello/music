@@ -54,6 +54,8 @@ enum Pages {
             return SonicAdventure.make(env, start: song)
         case .stats:
             return StatsPage.make(env)
+        case let .rank(scope):
+            return ComparePage.make(env, scope: scope)
         case let .listening(subject):
             return ListeningPage.make(env, subject: subject)
         case let .listeningDay(date):

@@ -475,9 +475,8 @@ struct NowPlayingView: View {
     private var moreMenu: some View {
         if let song = player.currentSong {
             Menu {
-                // No rating rows here: the five stars are already on screen a few
-                // points below, and a heart is what marks a favourite now — one
-                // meaning per glyph.
+                // No Rate and Note here: the score is already on screen a few points
+                // below, and a heart is what marks a favourite now — one meaning per glyph.
                 // `showsNavigation: false` because the menu's own Go to Album/Artist
                 // are `NavigationLink`s, which push *inside* the player — the dead end
                 // this screen's own jumps avoid. Replaced below with jumps.
@@ -510,6 +509,10 @@ struct NowPlayingView: View {
                 }
                 Button("Sonic Adventure…", systemImage: Station.adventure(fromID: "", toID: "").symbol) {
                     appState.navigator.open(.sonicAdventure(song))
+                }
+                // This song against the rest of the queue, two at a time (`CompareView`).
+                Button("Rank Against the Queue", systemImage: "rectangle.on.rectangle") {
+                    appState.navigator.open(.rank(.queue))
                 }
                 if videos.isAvailable {
                     Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
@@ -1158,7 +1161,7 @@ private struct PlayerDetailLine: View {
 
     private var player: PlaybackController { appState.player }
 
-    /// The Linux player's codec line: the format, the track's stars and the heart, then
+    /// The Linux player's codec line: the format, the track's score and the heart, then
     /// the rest of what is worth knowing -- the rate, downloaded, plays, where in the
     /// queue, the Guest DJ, the speed, a sleep timer.
     var body: some View {
@@ -1166,7 +1169,7 @@ private struct PlayerDetailLine: View {
         HStack(spacing: 6) {
             Spacer(minLength: 0)
             Text(parts.first ?? "")
-            RatingStars(song: song, compact: true)
+            ScoreButton(song: song)
             FavoriteButton(id: song.id, kind: .song, serverValue: song.isFavorite)
                 .font(.footnote)
                 .frame(width: 24, height: 28)

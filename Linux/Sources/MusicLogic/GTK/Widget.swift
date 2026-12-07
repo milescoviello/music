@@ -904,6 +904,33 @@ final class Entry: Widget {
     }
 }
 
+/// Several lines of text, wrapped at words: a note.
+final class TextView: Widget {
+    init(text: String = "") {
+        super.init(gtk_text_view_new()!)
+        gtk_text_view_set_wrap_mode(widget.cast(), GTK_WRAP_WORD_CHAR)
+        gtk_text_view_set_top_margin(widget.cast(), 8)
+        gtk_text_view_set_bottom_margin(widget.cast(), 8)
+        gtk_text_view_set_left_margin(widget.cast(), 10)
+        gtk_text_view_set_right_margin(widget.cast(), 10)
+        self.text = text
+    }
+
+    private var buffer: UnsafeMutablePointer<GtkTextBuffer> { gtk_text_view_get_buffer(widget.cast())! }
+
+    var text: String {
+        get {
+            var start = GtkTextIter()
+            var end = GtkTextIter()
+            gtk_text_buffer_get_bounds(buffer, &start, &end)
+            guard let raw = gtk_text_buffer_get_text(buffer, &start, &end, 0) else { return "" }
+            defer { g_free(raw) }
+            return String(cString: raw)
+        }
+        set { gtk_text_buffer_set_text(buffer, newValue, -1) }
+    }
+}
+
 final class SearchEntry: Widget {
     init(placeholder: String? = nil) {
         super.init(gtk_search_entry_new()!)

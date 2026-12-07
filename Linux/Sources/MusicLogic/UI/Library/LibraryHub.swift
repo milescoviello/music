@@ -89,6 +89,7 @@ enum LibraryHub {
             row("Favourites", "music-heart-symbolic", .favorites)
             downloads
             row("Stats", "x-office-spreadsheet-symbolic", .stats)
+            row("Rank Songs", "view-sort-descending-symbolic", .rank(.all))
         }
 
         let recent = FlowBox(spacing: 12).columns(min: 2, max: 6).homogeneous()

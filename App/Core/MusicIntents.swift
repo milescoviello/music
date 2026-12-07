@@ -506,8 +506,9 @@ struct SongActionIntent: AppIntent {
             guard let song = appState.player.currentSong, let stars = action.stars else {
                 return MusicIntentBridge.answer("Nothing is playing.")
             }
-            appState.userState.setRating(song, to: stars, current: -1)
-            return MusicIntentBridge.answer("Rated \(song.title) \(stars) \(stars == 1 ? "star" : "stars").")
+            // Stars said aloud, as a score out of ten (`Opinions`): five stars is a 10.
+            appState.opinions.setScore(Double(stars * 2), for: Opinions.Item(song: song))
+            return MusicIntentBridge.answer("Rated \(song.title) \(stars * 2) out of 10.")
         default:
             guard let songAction = action.action else { return MusicIntentBridge.answer("I can't do that.") }
             let said = await appState.songAction(songAction)

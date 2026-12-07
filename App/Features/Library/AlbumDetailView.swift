@@ -71,6 +71,9 @@ struct AlbumDetailView: View {
                     }
                     AddToPlaylistButton(songs: songs, suggestedName: album.name)
                     Divider()
+                    NavigationLink(value: Destination.rank(.album(album))) {
+                        Label("Rank Its Songs", systemImage: "rectangle.on.rectangle")
+                    }
                     Button("Select Tracks", systemImage: "checkmark.circle") {
                         selection.begin()
                     }
@@ -116,6 +119,11 @@ struct AlbumDetailView: View {
                     Section {
                         YourListeningRow(subject: listeningSubject, focus: listening)
                     }
+                }
+
+                // His score out of ten and his note (`OpinionSheet`), one quiet row.
+                Section {
+                    OpinionRow(item: Opinions.Item(album: album), serverStars: detail?.userRating ?? 0)
                 }
 
                 if let error {

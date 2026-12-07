@@ -74,8 +74,11 @@ final class WatchBridge: NSObject {
             if let song = player.currentSong { appState.userState.toggleStar(song) }
         case let .rate(value):
             if let song = player.currentSong {
+                // The watch's stars as a score, twice each (`Opinions`); the one showing again
+                // takes it back, as before.
                 let current = appState.userState.rating(id: song.id, serverValue: song.userRating)
-                appState.userState.setRating(song, to: value, current: current)
+                let item = Opinions.Item(song: song)
+                appState.opinions.setScore(value == current || value <= 0 ? nil : Double(value * 2), for: item)
             }
         case let .play(item):
             await play(item, on: appState)

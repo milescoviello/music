@@ -1,5 +1,6 @@
 """The HTTP side: small, JSON, and read-only apart from the logs the app sends for
-fixing a bug, the plays and skips it shares between devices, which music video a song
+fixing a bug, the plays and skips it shares between devices, his scores, picks and notes
+(`opinions`), which music video a song
 gets, lyrics fixed by hand, which go back into the file they came from (`lyricsfile`), and
 lyrics found on LRCLIB for a song with none (`lrclib`). Standard library only, so the service has nothing to install beyond Essentia, NumPy
 and, for the videos, yt-dlp."""
@@ -104,6 +105,10 @@ def make_handler(service):
         (re.compile(r"^/v1/taste$"),
          lambda match, q: service.taste.since(_int(q, "since", 0, 0, 2**62), q.get("device", [""])[0],
                                               _int(q, "limit", 5000, 1, 5000))),
+        (re.compile(r"^/v1/opinions$"),
+         lambda match, q: service.opinions.since(_int(q, "since", 0, 0, 2**62), q.get("device", [""])[0],
+                                                 _int(q, "limit", 5000, 1, 5000))),
+        (re.compile(r"^/v1/opinions/rated$"), lambda match, q: service.rated(_text(q, "user"))),
         (re.compile(r"^/v1/radar$"), lambda match, q: service.radar.answer()),
         (re.compile(r"^/v1/shows$"), lambda match, q: service.shows.answer()),
         (re.compile(r"^/v1/library/duplicates$"), lambda match, q: service.duplicate_albums()),
@@ -314,6 +319,8 @@ def make_handler(service):
             path = unquote(urlparse(self.path).path)
             if path == "/v1/taste":
                 return self._taste()
+            if path == "/v1/opinions":
+                return self._taste(service.opinions)
             if path == "/v1/history/import":
                 return self._import_history()
             if path == "/v1/standing":
@@ -386,8 +393,9 @@ def make_handler(service):
                         body.setdefault("album", found.get("title"))
             return self._send(*service.grab.forward("POST", rest, body))
 
-        def _taste(self):
-            """A device's new plays and skips: `{"device": id, "events": [...]}`."""
+        def _taste(self, store=None):
+            """A device's new plays and skips, or its scores, picks and notes (`opinions`):
+            `{"device": id, "events": [...]}`."""
             try:
                 length = int(self.headers.get("Content-Length", ""))
             except ValueError:
@@ -396,7 +404,7 @@ def make_handler(service):
                 return self._send(413 if length > 0 else 400, {"error": "between 1 byte and 4 MB"})
             try:
                 body = json.loads(self.rfile.read(length))
-                result = service.taste.add(body.get("device"), body.get("events"))
+                result = (store or service.taste).add(body.get("device"), body.get("events"))
             except (ValueError, AttributeError) as error:
                 return self._send(400, {"error": str(error)})
             return self._send(200, result)

@@ -168,6 +168,7 @@ struct LibraryRow: LayoutItem {
     static let favourites = LibraryRow("favourites")
     static let downloads = LibraryRow("downloads")
     static let stats = LibraryRow("stats")
+    static let rank = LibraryRow("rank")
     static let settings = LibraryRow("settings")
 
     private static func facet(_ facet: LibraryFacet) -> LibraryRow { LibraryRow("facet.\(facet.rawValue)") }
@@ -183,7 +184,7 @@ struct LibraryRow: LayoutItem {
     static var allCases: [LibraryRow] {
         [.playlists, .artists, .albums, .tracks, .genres, .favourites, .downloads, .stations]
             + LibraryFacet.allCases.map(facet)
-            + [.folders, .stats, .settings]
+            + [.folders, .stats, .rank, .settings]
     }
 
     /// Under More until pinned: all but the ways in used every day.
@@ -204,6 +205,7 @@ struct LibraryRow: LayoutItem {
         case .favourites: return "Favourites"
         case .downloads: return "Downloads"
         case .stats: return "Stats"
+        case .rank: return "Rank Songs"
         default: return "Settings"
         }
     }
@@ -221,6 +223,7 @@ struct LibraryRow: LayoutItem {
         case .favourites: return "heart"
         case .downloads: return "arrow.down.circle"
         case .stats: return "chart.bar.xaxis"
+        case .rank: return "rectangle.on.rectangle"
         default: return "gearshape"
         }
     }
@@ -238,6 +241,7 @@ struct LibraryRow: LayoutItem {
         case .favourites: return .favorites
         case .downloads: return .downloads
         case .stats: return .stats
+        case .rank: return .rank(.all)
         default: return .settings
         }
     }

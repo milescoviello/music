@@ -51,6 +51,10 @@ struct ArtistDetailView: View {
                         .padding(.horizontal, Metrics.gutter)
                 }
 
+                // His score out of ten and his note (`OpinionSheet`), one quiet row.
+                OpinionRow(item: Opinions.Item(artist: artist), boxed: true)
+                    .padding(.horizontal, Metrics.gutter)
+
                 if !popular.isEmpty {
                     VStack(alignment: .leading, spacing: Metrics.headerToContent) {
                         // The Linux artist page's name for it (his, 11-12).
@@ -194,6 +198,12 @@ struct ArtistDetailView: View {
                 }
                 .disabled(isGatheringDiscography)
                 .accessibilityLabel("Start artist radio")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: Destination.rank(.artist(artist))) {
+                    Image(systemName: "rectangle.on.rectangle")
+                }
+                .accessibilityLabel("Rank their songs")
             }
         }
         .task { await load() }

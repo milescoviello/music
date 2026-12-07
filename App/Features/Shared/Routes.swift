@@ -31,6 +31,8 @@ enum Destination: Hashable {
     case remoteControl
     case diagnostics
     case stats
+    /// Two songs side by side, and the ranking picks make (`CompareView`).
+    case rank(RankScope)
     /// One artist, album or song in the play log (`ListeningSubject`), and one day of it.
     case listening(ListeningSubject)
     case listeningDay(Date)
@@ -134,6 +136,8 @@ private struct DestinationPage: View {
             DiagnosticsView()
         case .stats:
             StatsView()
+        case let .rank(scope):
+            CompareView(scope: scope)
         case let .listening(subject):
             ListeningDetailView(subject: subject)
         case let .listeningDay(date):
