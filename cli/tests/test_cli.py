@@ -537,3 +537,28 @@ def test_friendly_scope():
 
 def test_friendly_not_found():
     assert C.friendly(SonicError(404, "no such song")) == "not found: no such song"
+
+def test_play_json_prints_the_answer(monkeypatch):
+    client = patched(monkeypatch, mock_client())
+    client.search.return_value = results(songs=[song()])
+    client.play.return_value = {"ok": True, "song": "s1"}
+    res = r.invoke(app, ["--json", "play", "fake"])
+    assert res.exit_code == 0
+    assert json.loads(res.output) == {"ok": True, "song": "s1"}
+
+
+def test_pause_json_prints_the_answer(monkeypatch):
+    client = patched(monkeypatch, mock_client())
+    client.control.return_value = {"playing": False}
+    res = r.invoke(app, ["--json", "pause"])
+    assert res.exit_code == 0
+    assert json.loads(res.output) == {"playing": False}
+
+
+def test_queue_add_json(monkeypatch):
+    client = patched(monkeypatch, mock_client())
+    client.search.return_value = results(songs=[song()])
+    client.enqueue.return_value = {"count": 2}
+    res = r.invoke(app, ["--json", "queue", "add", "fake"])
+    assert res.exit_code == 0
+    assert json.loads(res.output) == {"count": 2}
