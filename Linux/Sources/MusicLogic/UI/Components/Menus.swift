@@ -79,14 +79,8 @@ enum Menus {
             .action(starred ? "Remove Favourite" : "Favourite") { user.toggleStar(song) },
         ]
         if showsRating {
-            let current = user.rating(song)
-            personal.append(.choice(
-                "Rate",
-                options: (1...5).reversed().map { ("\($0)", "\($0) Star\($0 == 1 ? "" : "s")") },
-                selected: current > 0 ? "\(current)" : nil
-            ) { value in
-                user.setRating(song, to: Int(value) ?? 0, current: user.rating(song))
-            })
+            // A score from 0 to 10 and a note, in a dialog: a menu cannot hold a slider.
+            personal.append(.action("Rate and Note…") { OpinionViews.present(app, Opinions.Item(song: song)) })
         }
         sections.append(personal)
 

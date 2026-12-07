@@ -15,7 +15,7 @@ from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
 
-from . import duplicates, imports, library, lrclib, lyricsfile, serverplays, smooth, taste as taste_store
+from . import duplicates, imports, library, lrclib, lyricsfile, opinions, serverplays, smooth, taste as taste_store
 from .standing import Standing
 from .twin import Twins
 from . import lyrics as lyric_files
@@ -44,6 +44,8 @@ class Service:
         self.config = config
         self.store = Store(config.database)
         self.taste = TasteStore(config.data_dir / "taste.db")
+        # Scores, picks and notes: the same kind of log, apart from the plays (`opinions`).
+        self.opinions = TasteStore(config.data_dir / "opinions.db", opinions.KINDS, opinions.EVENT_BYTES)
         self.radar = Radar(config.navidrome_db, config.data_dir / "radar.json")
         self.shows = Shows(config.ticketmaster_key, config.shows_place, config.shows_radius,
                            self.radar.artists, config.data_dir / "shows.json")
@@ -194,6 +196,14 @@ class Service:
         connection = sqlite3.connect(f"file:{self.config.navidrome_db}?mode=ro", uri=True)
         try:
             return serverplays.page(connection, after, user, limit)
+        finally:
+            connection.close()
+
+    def rated(self, user: str) -> dict:
+        """Everything with stars in Navidrome (`opinions.rated`), read-only from the live database."""
+        connection = sqlite3.connect(f"file:{self.config.navidrome_db}?mode=ro", uri=True)
+        try:
+            return {"items": opinions.rated(connection, user)}
         finally:
             connection.close()
 

@@ -163,6 +163,8 @@ func logicPackage() -> Package {
                     "RecordingMatch.swift",
                     "VideoClient.swift",
                     "GrabClient.swift",
+                    "Opinions.swift",
+                    "OpinionClient.swift",
                     "GrabItems.swift",
                     "SlskdMonitor.swift",
                 ]

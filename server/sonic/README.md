@@ -23,8 +23,8 @@ runtime.
   tracks at a time, so a file that crashes its worker is found and marked ("crashed the
   decoder") instead of failing the pass for every track beside it.
 - Answers on port 8650. Nearly every endpoint is a GET returning JSON; a track not
-  analysed yet is a 404. The writes are the app's Send Logs, shared taste, which video a
-  song gets, and lyrics fixed or found in the apps (below).
+  analysed yet is a 404. The writes are the app's Send Logs, shared taste, scores, picks
+  and notes, which video a song gets, and lyrics fixed or found in the apps (below).
 
 | Endpoint | Answers |
 |---|---|
@@ -153,6 +153,22 @@ and padded out looks like, which no decoder reports. Run at night at the lowest 
 |---|---|
 | `GET /v1/library/duplicates` | albums in both libraries, copies weakest first: `{items: [{name, artist, alike, copies: [{albumId, library, format, tracks, plays, size, folder, …}]}]}` (`duplicates.py`). Read-only. |
 | `GET /v1/shows` | concerts coming up near `SONIC_SHOWS_PLACE` (default Oakland) within `SONIC_SHOWS_RADIUS` miles by the radar's artists, from Ticketmaster's Discovery API, kept a day (`shows.py`). 404 without `SONIC_TICKETMASTER_KEY`, which goes in `.env` beside `compose.yaml`, never in git. |
+
+### Scores, picks and notes
+
+His own word on the music, shared by the apps the way the plays and skips are
+(`opinions.py`, the apps' `Opinions` and `OpinionStore`): a score from 0 to 10 in tenths for
+a song, an album or an artist, a pick of the better of two songs, a note. Kept as a log in
+`data/opinions.db`, each event as the app sent it under its own id, so sending one twice is
+harmless; the apps fold it up themselves (the latest word on each thing wins; a pick taken
+back counts for nothing). Navidrome keeps whole stars only: the stars a score rounds to are
+the app's to set there.
+
+| Endpoint | Answers |
+|---|---|
+| `POST /v1/opinions` `{device, events: [{id, kind, at, ...}]}` | `{added, seq}`. Kinds: `score` `{item, score?}`, `note` `{item, text}`, `pick` `{a, b, result: a\|b\|tie\|skip, from?}`, `unpick` `{pick}`; an item is `{about: song\|album\|artist, id, title, artist?, album?, albumID?, artistID?, coverArt?, duration?}`. An event is at most 32 KB |
+| `GET /v1/opinions?since=&device=&limit=` | the other devices' events after `since`, oldest first: `{events, seq}` |
+| `GET /v1/opinions/rated?user=` | everything with stars in Navidrome, for the apps to start from: `{items: [{about, id, stars, title, artist?, album?, albumID?, artistID?, coverArt?, duration?}]}` |
 
 `POST /v1/about/flag` `{kind: "song"|"album"|"artist", id, note?, title?, artist?, clear?}` is the apps'
 "Flag for a fix" on an About summary, kept in `data/about-flags.json`; `clear` takes it back. A flag closes by

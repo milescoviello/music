@@ -141,19 +141,20 @@ final class QueuePane {
 
     // MARK: - Rows
 
-    /// Plexamp's queue row: the cover, the title, the artist with the track's stars, and
+    /// Plexamp's queue row: the cover, the title, the artist with the track's score, and
     /// a menu at the end.
     private func row(_ song: Song, actions: [Menu.Item], marked: Bool) -> Widget {
         let artwork = ArtworkView(env.app, size: .thumb, side: 37, shape: .thumb)
         artwork.show(song.coverArt, fallback: song.album ?? song.title)
-        // The stars follow the rating from the row's own observer. Read while the queue
-        // was built, every rating anywhere rebuilt the whole queue.
+        // The score follows from the row's own observer. Read while the queue was built,
+        // every rating anywhere rebuilt the whole queue.
         let stars = Label("", "queue-stars")
-        let user = env.app.userState
+        let opinions = env.app.opinions
         stars.observe {
-            let rating = min(max(user.rating(song), 0), 5)
-            stars.text = String(repeating: "★", count: rating) + String(repeating: "☆", count: 5 - rating)
-            stars.isVisible = rating > 0
+            _ = opinions.generation
+            let score = opinions.score(of: song)
+            stars.text = score.map(OpinionViews.glyph) ?? ""
+            stars.isVisible = score != nil
         }
         let subtitle = Box.horizontal(spacing: 6) {
             Label(song.artist ?? "", "queue-artist").ellipsize()
@@ -163,7 +164,6 @@ final class QueuePane {
         let menu = MenuButton(icon: "view-more-symbolic", "flat", "circular", "queue-more") {
             var sections = Menus.song(env, song, showsNavigation: false, showsQueueItems: false).sections
             if !actions.isEmpty { sections.insert(actions, at: 0) }
-            sections.append(Menus.navigationItems(env, song, jumps: true))
             return Menu(sections)
         }
         menu.valign(GTK_ALIGN_CENTER)
@@ -183,7 +183,6 @@ final class QueuePane {
         line.contextMenu { [env] in
             var sections = Menus.song(env, song, showsNavigation: false, showsQueueItems: false).sections
             if !actions.isEmpty { sections.insert(actions, at: 0) }
-            sections.append(Menus.navigationItems(env, song, jumps: true))
             return Menu(sections)
         }
         return line

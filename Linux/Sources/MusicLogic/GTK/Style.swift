@@ -224,6 +224,12 @@ enum Style {
     .now-playing .np-codec { font-size: 10.5px; font-weight: 300; color: alpha(#ffffff, 0.6); }
     .now-playing .np-star { font-size: 11px; min-width: 0; min-height: 0; padding: 0 1px; color: alpha(#ffffff, 0.6); }
     .now-playing .np-star.filled { color: var(--accent-color); }
+    .now-playing .np-score { font-size: 11px; min-width: 0; min-height: 0; padding: 0 4px; color: alpha(#ffffff, 0.6); }
+    .now-playing .np-score.filled { color: var(--accent-color); }
+    .score-number { font-size: 44px; font-weight: 800; }
+    .score-bar { background: var(--accent-bg-color); border-radius: 3px; min-height: 3px; }
+    .score-bar.empty { opacity: 0.2; }
+    .note-box textview, .note-box textview text { background: transparent; }
     .now-playing .np-heart { min-width: 0; min-height: 0; padding: 0 2px; -gtk-icon-size: 12px; color: alpha(#ffffff, 0.6); }
     .now-playing .np-heart.filled { color: var(--accent-color); }
     .now-playing .np-source-heading { font-size: 9.5px; font-weight: 600; color: alpha(#ffffff, 0.5); }

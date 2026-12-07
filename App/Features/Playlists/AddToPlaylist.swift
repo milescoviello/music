@@ -49,6 +49,13 @@ struct PlaylistPickerHost: ViewModifier {
             )) { pick in
                 AddToPlaylistSheet(pick: pick)
             }
+            // Rate and Note, from a menu or the player, the same way.
+            .sheet(item: Binding(
+                get: { appState.opinions.editing?.host == name ? appState.opinions.editing : nil },
+                set: { if $0 == nil, appState.opinions.editing?.host == name { appState.opinions.editing = nil } }
+            )) { editing in
+                OpinionSheet(editing: editing)
+            }
             // A song menu's Get the Full Album and Get It Lossless, the same way.
             .addMusic(Binding(
                 get: { appState.grab.adding?.host == name ? appState.grab.adding?.item : nil },

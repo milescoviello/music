@@ -15,8 +15,8 @@ struct SongMenu: View {
     /// Present only where "go to album/artist" would navigate somewhere you already
     /// are.
     var showsNavigation = true
-    /// Set false where a rating control is already on screen — the player. Two ways to
-    /// set the same 0–5 value, a foot apart, reads as a bug rather than a convenience.
+    /// Set false where a score is already on screen — the player. Two ways to set the
+    /// same score, a foot apart, reads as a bug rather than a convenience.
     var showsRating = true
     /// Set false in the queue, which has its own: there Play Next means *move* this song,
     /// and these would add a second copy of a song already queued.
@@ -104,22 +104,9 @@ struct SongMenu: View {
         }
 
         if showsRating {
-            Menu("Rate", systemImage: "star.leadinghalf.filled") {
-                // Highest first, so the list reads top-down like the stars do
-                // left-to-right.
-                ForEach((1...5).reversed(), id: \.self) { value in
-                    Button {
-                        userState.setRating(
-                            id: song.id, to: value, current: userState.rating(song)
-                        )
-                    } label: {
-                        if value == userState.rating(song) {
-                            Label("\(value) Stars", systemImage: "checkmark")
-                        } else {
-                            Text("\(value) Star\(value == 1 ? "" : "s")")
-                        }
-                    }
-                }
+            // A score from 0 to 10 and a note, in a sheet: a menu cannot hold a slider.
+            Button("Rate and Note…", systemImage: "star.leadinghalf.filled") {
+                appState.opinions.edit(Opinions.Item(song: song), host: host)
             }
         }
 
@@ -170,48 +157,6 @@ struct SongJumpItems: View {
         if let artistId = song.artistId, let artist = song.artist {
             Button("Go to Artist", systemImage: "music.mic") {
                 appState.navigator.open(.artist(ArtistRef(id: artistId, name: artist)))
-            }
-        }
-    }
-}
-
-/// Five taps, no gesture recognisers: a drag-across-the-stars control is a nice
-/// flourish that fights `List` scrolling on a phone.
-struct RatingStars: View {
-    @Environment(UserStateStore.self) private var userState
-
-    let song: Song
-    /// Small, in a line of text, as the Linux player's codec line has them.
-    var compact = false
-
-    var body: some View {
-        let current = userState.rating(id: song.id, serverValue: song.userRating)
-
-        HStack(spacing: compact ? 0 : 10) {
-            ForEach(1...5, id: \.self) { value in
-                Button {
-                    userState.setRating(song, to: value, current: current)
-                } label: {
-                    Image(systemName: value <= current ? "star.fill" : "star")
-                        .font(.system(size: compact ? 11 : 18))
-                        .foregroundStyle(value <= current ? Color.appTint : .secondary)
-                        .contentShape(Rectangle())
-                        .frame(width: compact ? 16 : 28, height: compact ? 28 : 32)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .animation(.snappy(duration: 0.15), value: current)
-        // One control, swiped up or down: five unlabelled buttons were read as the star
-        // symbol's own name, "Favorite", five times over, beside the heart that is one.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Rating")
-        .accessibilityValue(current == 0 ? "None" : "\(current) of 5 stars")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment where current < 5: userState.setRating(song, to: current + 1, current: current)
-            case .decrement where current > 0: userState.setRating(song, to: current - 1, current: current)
-            default: break
             }
         }
     }

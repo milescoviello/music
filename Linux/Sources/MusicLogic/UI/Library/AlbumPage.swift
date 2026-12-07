@@ -23,6 +23,10 @@ enum AlbumPage {
                     .action("Start Radio") { startRadio(app, album: album, songs: songs) },
                     Menus.playlistItem(env, songs, suggestedName: album.name),
                 ],
+                [
+                    .action("Rate and Note…") { OpinionViews.present(app, Opinions.Item(album: album)) },
+                    .action("Rank Its Songs") { env.open(.rank(.album(album))) },
+                ],
             ])
         }
         let page = Page.make(album.name, content: loader.bin, heading: false) { bar in
@@ -147,6 +151,8 @@ enum AlbumPage {
         side.append(ListeningPanel.make(env) {
             .album(album.name, artist: detail.artist ?? album.artist, id: album.id, artistID: detail.artistId, coverArt: album.coverArt)
         })
+        // His score out of ten and his note (`OpinionViews`), and a way to rank its songs.
+        side.append(OpinionViews.panel(env, Opinions.Item(album: album), rank: .album(album)) { detail.userRating ?? 0 })
         let copies = Box.vertical(spacing: 6).css("glass", "side-panel").visible(false)
         let similarPanel = Box.vertical(spacing: 4).css("glass", "side-panel").visible(false)
         side.append(copies)

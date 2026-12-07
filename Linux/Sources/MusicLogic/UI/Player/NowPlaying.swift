@@ -741,10 +741,13 @@ final class NowPlaying {
         let app = app
         // No queue items: this song is already playing, so they would only queue a copy.
         var sections = Menus.song(env, song, showsNavigation: false, showsRating: true, showsQueueItems: false).sections
-        var jumps = Menus.navigationItems(env, song, jumps: true)
+        // Go to Album and Go to Artist are the song menu's own already (as jumps, with no navigation).
+        var jumps: [Menu.Item] = []
         jumps.append(.action("About This Song") { SongAboutPage.present(app, song: song) })
         jumps.append(.action("Show Similar Tracks") { [env] in SimilarTracks.present(env, song: song) })
         jumps.append(.action("Sonic Adventure…") { app.navigator.open(.sonicAdventure(song)) })
+        // This song against the rest of the queue, two at a time (`ComparePage`).
+        jumps.append(.action("Rank Against the Queue") { app.navigator.open(.rank(.queue)) })
         if app.video.isAvailable {
             jumps.append(.action("Change Video…") { [env] in ChangeVideo.present(app, song: song, toast: env.toast) })
         }
@@ -858,14 +861,15 @@ final class NowPlaying {
         return box
     }
 
-    /// Plexamp's codec line: the format on the left of the track's stars, the rate and depth
+    /// Plexamp's codec line: the format on the left of the track's score, the rate and depth
     /// (or bitrate) on the right. What else is worth knowing — downloaded, the speed, a
     /// sleep timer, the Guest DJ — follows the rate when it applies.
     private static func codecRow(_ app: AppState) -> Widget {
         let player = app.player
         let format = Label("", "np-codec").xalign(1).hexpand()
         let detail = Label("", "np-codec").xalign(0).hexpand().ellipsize()
-        let stars = Box.horizontal(spacing: 0)
+        // The score out of ten (`Opinions`), which opens Rate and Note.
+        let stars = OpinionViews.scoreButton(app) { player.currentSong }
         // The phone's heart beside the title: one click, not a trip through the menu.
         let heart = Button(icon: "music-heart-symbolic", "flat", "np-heart")
         heart.onClicked {
@@ -896,17 +900,6 @@ final class NowPlaying {
             let starred = app.userState.isStarred(song)
             heart.setCSS("filled", starred)
             heart.tooltip(starred ? "Remove Favourite" : "Favourite")
-
-            let user = app.userState
-            let rating = user.rating(id: song.id, serverValue: song.userRating)
-            stars.removeAll()
-            for value in 1...5 {
-                let star = Button(value <= rating ? "★" : "☆", "flat", "np-star")
-                star.setCSS("filled", value <= rating)
-                star.tooltip("\(value) Star\(value == 1 ? "" : "s")")
-                star.onClicked { user.setRating(song, to: value, current: rating) }
-                stars.append(star)
-            }
         }
         return row
     }

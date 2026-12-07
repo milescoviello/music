@@ -70,6 +70,8 @@ final class AppState {
     let usage = Usage()
     let mostPlayed = MostPlayedDownloads()
     let taste = TasteSync()
+    /// His scores, picks and notes (`Opinions`).
+    let opinions = OpinionStore()
     let radar = ReleaseRadar()
     let shows = NearbyShows()
     let wordTimings = WordTimingCache()
@@ -125,6 +127,7 @@ final class AppState {
         downloads.attach(appState: self)
         mostPlayed.attach(self)
         taste.attach(self)
+        opinions.attach(self)
         radar.attach(self)
         shows.attach(self)
         downloadFolders.configure(downloads: downloads, cache: cache)
@@ -471,6 +474,7 @@ final class AppState {
         }
         await flushUnsentLogs()
         await taste.sync()
+        await opinions.sync()
         // After the sync, which may bring in other devices' plays under old ids too.
         await HistoryRepair.runIfDue(self)
     }

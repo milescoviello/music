@@ -5,7 +5,10 @@ Each app keeps its own play log and its own skips, and the mixes, radio and stat
 them; a skip on the desktop said nothing to the phone. Here every device posts what it
 recorded and reads what the others did, by a sequence number that only grows. An event
 is the app's own record, kept as it came, under the app's own id, so sending one twice
-is harmless."""
+is harmless.
+
+The same log, with kinds of its own, keeps his opinions (`opinions`): scores, picks between
+two songs, and notes."""
 
 from __future__ import annotations
 
@@ -21,7 +24,9 @@ EVENT_BYTES = 4096
 
 
 class TasteStore:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, kinds: tuple[str, ...] = KINDS, event_bytes: int = EVENT_BYTES):
+        self.kinds = kinds
+        self.event_bytes = event_bytes
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(path), check_same_thread=False)
@@ -53,11 +58,11 @@ class TasteStore:
             if not isinstance(event, dict):
                 raise ValueError("each event must be an object")
             kind, ident, at = event.get("kind"), event.get("id"), event.get("at")
-            if kind not in KINDS or not isinstance(ident, str) or not 0 < len(ident) <= 64 \
+            if kind not in self.kinds or not isinstance(ident, str) or not 0 < len(ident) <= 64 \
                     or not isinstance(at, (int, float)):
-                raise ValueError("each event needs a kind (play or skip), an id and a time")
+                raise ValueError(f"each event needs a kind ({' or '.join(self.kinds)}), an id and a time")
             body = json.dumps(event, separators=(",", ":"), ensure_ascii=False)
-            if len(body.encode()) > EVENT_BYTES:
+            if len(body.encode()) > self.event_bytes:
                 raise ValueError("an event is too big")
             rows.append((ident, device, kind, float(at), body))
         with self._lock:

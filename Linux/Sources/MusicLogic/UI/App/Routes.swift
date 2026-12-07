@@ -32,6 +32,8 @@ enum Destination: Hashable {
     case serverAPI
     case diagnostics
     case stats
+    /// Two songs side by side, and the ranking picks make (`ComparePage`).
+    case rank(RankScope)
     /// One artist, album or song in the play log (`ListeningSubject`), and one day of it.
     case listening(ListeningSubject)
     case listeningDay(Date)

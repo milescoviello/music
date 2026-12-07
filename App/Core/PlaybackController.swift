@@ -1215,10 +1215,14 @@ final class PlaybackController {
 
     /// A skip the mixes learn from: by hand, early, and of a track that was playing. One
     /// stuck waiting for data is skipped because of the network, not the song.
+    /// Set while two songs are being compared (`Opinions`): moving from one to the other to
+    /// hear them is listening, not a verdict on either, so no skip counts.
+    @ObservationIgnored var isComparing = false
+
     private func noteSkip() {
         // Not past a track that would not play: that is the app failing, not a verdict on
         // the song (one counted as skipped after the media server restarted).
-        guard let song = currentSong, isPlaying, !isBuffering, output.holdsCurrent,
+        guard !isComparing, let song = currentSong, isPlaying, !isBuffering, output.holdsCurrent,
               SkipMemory.isEarly(position: elapsed, duration: currentLength)
         else { return }
         // On the way past it: skipping to the end of a queue on 11-06 went through

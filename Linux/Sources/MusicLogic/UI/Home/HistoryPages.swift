@@ -27,7 +27,7 @@ enum StatsPage {
         // All time, always: no window to pick.
         let window = ListeningHistory.Window.all
         // In the phone's order (StatsView): the whole picture and what is playing lately, the
-        // charts, when you listen and what you pass over, what of the library you reach, then
+        // charts, when you listen and what you pass over, your scores and picks, what of the library you reach, then
         // what is live, the server and this computer, and your data. Boxes, so `fill` can
         // empty and refill its own parts around the charts, which keep their state.
         let local = Box.vertical(spacing: 24)
@@ -189,6 +189,8 @@ enum StatsPage {
             local
             ChartsPage.section(env)
             patterns
+            // Scores and picks: refilled by their own observer, so not in `patterns`.
+            OpinionViews.statsBox(env)
             // The decades and the library explored, once the library's album list is in. Beside
             // the others, not in them: `fill` empties those, and a box taken out of the tree is gone.
             libraryInsights

@@ -6,7 +6,6 @@ struct QueueView: View {
     @Environment(AppState.self) private var appState
     @Environment(AutoplayService.self) private var autoplay
     @Environment(GuestDJService.self) private var guestDJ
-    @Environment(UserStateStore.self) private var userState
 
     @State private var tab: Tab = .upNext
     @State private var isSavingAsPlaylist = false
@@ -310,13 +309,10 @@ struct QueueView: View {
         } label: {
             HStack(spacing: 6) {
                 SongRow(song: entry.song, style: .withArtwork)
-                // The desktop's queue shows each track's stars; a rated one shows here too.
-                let rating = userState.rating(entry.song)
-                if rating > 0 {
-                    Text(String(repeating: "★", count: rating) + String(repeating: "☆", count: 5 - rating))
+                // The desktop's queue shows each track's score; a scored one shows here too.
+                if let score = appState.opinions.score(of: entry.song) {
+                    ScoreText(score: score)
                         .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.5))
-                        .accessibilityLabel("\(rating) star\(rating == 1 ? "" : "s")")
                 }
                 if guestDJ.isPick(entry.song) {
                     // Plexamp marks the DJ's picks, so you can tell its taste from yours.
