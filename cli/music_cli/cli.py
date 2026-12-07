@@ -12,8 +12,10 @@ app = typer.Typer(help="The Music app in a terminal.", no_args_is_help=True)
 
 
 @app.callback()
-def _root() -> None:
+def _root(ctx: typer.Context,
+          json_out: bool = typer.Option(False, "--json", help="Print JSON for scripts instead of the friendly view.")) -> None:
     """The Music app in a terminal: `music now`, `music play ...`, `music tui`."""
+    ctx.obj = {"json": json_out}
 
 
 @app.command()
@@ -30,6 +32,10 @@ def _register_player() -> None:
 
 
 _register_player()
+
+from . import commands  # noqa: E402  (after the player hook so both sets of commands coexist)
+
+commands.register(app)
 
 
 def main() -> None:
