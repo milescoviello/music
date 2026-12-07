@@ -47,6 +47,8 @@ class NavTree(Tree):
             self.app.play_song(data[1])
         elif data[0] == "album":
             self.app.play_kind("album", data[1])
+        elif data[0] == "playlist":
+            self.app.play_kind("playlist", data[1])
         elif data[0] == "artist":
             self.app.play_kind("artist", data[1])
 
