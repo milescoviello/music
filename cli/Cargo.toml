@@ -1,0 +1,23 @@
+[package]
+name = "mcli"
+version = "0.2.0"
+edition = "2021"
+description = "The Music app in a terminal: the desktop engine's second face"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "mcli"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+libc = "0.2"
+unicode-width = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

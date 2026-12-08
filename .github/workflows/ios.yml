@@ -44,6 +44,21 @@ jobs:
             - name: Test the pure logic
               run: swift test --disable-sandbox
 
+    # mcli, the terminal face (cli/, Rust): its unit tests, on the same VM. The workflows
+    # against a live engine (cli/tests/e2e.py, tui.sh) need the Linux engine and a music
+    # server, so they run on the server, not here. The build directory is kept between runs.
+    cli:
+        runs-on: [self-hosted, music-vm]
+        timeout-minutes: 15
+
+        steps:
+            - uses: actions/checkout@v5
+
+            - name: Test mcli
+              env:
+                  CARGO_TARGET_DIR: /Users/milescoviello/src/build/cli-target
+              run: ~/.cargo/bin/cargo test --release --manifest-path cli/Cargo.toml
+
     # The app's own tests (AppTests/, the `MusicTests` target): PlaybackController and
     # whatever else needs iOS frameworks, hosted in the app in the VM's simulator. They
     # share the iPhone 17 Pro with hand-driven testing: the VM's 8 GB cannot boot a second
