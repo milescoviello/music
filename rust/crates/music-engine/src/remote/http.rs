@@ -61,9 +61,113 @@ pub fn system_uptime() -> f64 {
 /// it took it.
 pub type LocalRoute = Arc<dyn Fn(&str, &str, Option<&[u8]>) -> Option<Response> + Send + Sync>;
 
+/// The engine's own local route (Swift: `LocalAPI.handle`'s `page`, `menu` and `do`):
+/// the requests pages and the actions over them, the row menus (`local_menus`), then
+/// the playback surface (`local_play`), answered off the engine's models. The pages,
+/// menus and actions are async and the hook is not, so each is driven to its answer
+/// here -- the runtime is the app's own, multi-threaded, and `block_in_place` keeps a
+/// worker free for the rest while one page is made.
+pub fn local_route(app: Arc<crate::app::App>) -> LocalRoute {
+    Arc::new(move |method, path, body| {
+        let rest = path.strip_prefix("/v1/local/")?;
+        let mut parts = rest.split('/');
+        match (method, parts.next().unwrap_or("")) {
+            ("POST", "page") => {
+                let body = body?;
+                let ask: serde_json::Value = serde_json::from_slice(body).ok()?;
+                let route = ask["route"].as_str().unwrap_or("home").to_string();
+                let handle = app.runtime.handle().clone();
+                let page = tokio::task::block_in_place(|| handle.block_on(crate::local::page_for(&app, &route)))?;
+                Some(json(StatusCode::OK, &page))
+            }
+            ("POST", "menu") => {
+                let body = body?;
+                let ask: serde_json::Value = serde_json::from_slice(body).ok()?;
+                // The downloads' folders follow the catalog only once something shows
+                // them (Swift: `downloadFolders.activate()`).
+                app.folders();
+                let handle = app.runtime.handle().clone();
+                let menu = tokio::task::block_in_place(|| handle.block_on(crate::local_menus::menu(&app, &ask)));
+                let menu = serde_json::to_value(menu).unwrap_or_default();
+                Some(json(StatusCode::OK, &menu))
+            }
+            ("POST", "do") => {
+                let body = body?;
+                let ask: serde_json::Value = serde_json::from_slice(body).ok()?;
+                let handle = app.runtime.handle().clone();
+                // The requests route first, then the playback surface; neither knows
+                // every name, so one tries the other before the 404.
+                let done = tokio::task::block_in_place(|| {
+                    let answered = handle.block_on(crate::local::perform(&app, &ask));
+                    let answered = answered.or_else(|| handle.block_on(crate::local_play::perform(&app, &ask)));
+                    let answered = answered.or_else(|| handle.block_on(crate::local_more::perform(&app, &ask)));
+                    // Swift's answer for a name nobody knows.
+                    Some(answered.unwrap_or_else(|| {
+                        crate::local::failed(&format!("No such action: {}", ask["do"].as_str().unwrap_or("")))
+                    }))
+                })?;
+                let ok = done["ok"].as_bool().unwrap_or(false);
+                Some(json(if ok { StatusCode::OK } else { StatusCode::CONFLICT }, &done))
+            }
+            ("GET", "art") => {
+                // The cover as RGB pixels: `art/<cover>/<size>`, the size 8...600.
+                let (Some(cover), Some(size_text)) = (parts.next(), parts.next()) else {
+                    return Some(bad_request());
+                };
+                let Ok(size) = size_text.parse::<usize>() else {
+                    return Some(bad_request());
+                };
+                if !(8..=600).contains(&size) {
+                    return Some(bad_request());
+                }
+                let app2 = app.clone();
+                let cover = cover.to_string();
+                let handle = app.runtime.handle().clone();
+                let pixels =
+                    tokio::task::block_in_place(|| handle.block_on(crate::local_art::pixels(&app2, &cover, size)))?;
+                Some(
+                    Response::builder()
+                        .header(header::CONTENT_TYPE, "application/x-rgb24")
+                        .header("X-Width", size.to_string())
+                        .header("X-Height", size.to_string())
+                        .body(Body::from(pixels))
+                        .unwrap(),
+                )
+            }
+            ("GET", "spectrum") => {
+                // The live levels, twenty a second, until the terminal's connection
+                // drops: the send fails and the task ends with it.
+                let (tx, rx) = mpsc::unbounded_channel();
+                let app2 = app.clone();
+                tokio::spawn(crate::local_spectrum::follow(app2, tx));
+                Some(
+                    Response::builder()
+                        .header(header::CONTENT_TYPE, "text/event-stream")
+                        .header(header::CACHE_CONTROL, "no-store")
+                        .header(header::CONNECTION, "keep-alive")
+                        .body(Body::from_stream(LevelStream { rx }))
+                        .unwrap(),
+                )
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Who an event stream is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A phone's player screens (`/v1/events`).
+    Phone,
+    /// The engine's local client, the terminal (`/v1/events` with the local token).
+    Local,
+    /// A paired device following what plays here for a handoff (`/v1/now/events`).
+    Watcher,
+}
+
 /// One open event stream.
 struct Stream {
-    local: bool,
+    kind: Kind,
     tx: mpsc::UnboundedSender<String>,
 }
 
@@ -73,6 +177,9 @@ struct Stream {
 pub struct Registry {
     streams: Mutex<Vec<(u64, Stream)>>,
     next: AtomicU64,
+    /// Bumped by each new follower and watcher: everyone is told the whole picture again.
+    joined: AtomicU64,
+    watched: AtomicU64,
 }
 
 impl Registry {
@@ -82,21 +189,53 @@ impl Registry {
 
     /// Opens a stream and hands back its end. The connection ends when the receiver
     /// drops.
-    pub fn open(&self, local: bool) -> (u64, mpsc::UnboundedReceiver<String>) {
+    pub fn open(&self, kind: Kind) -> (u64, mpsc::UnboundedReceiver<String>) {
         let (tx, rx) = mpsc::unbounded_channel();
         let id = self.next.fetch_add(1, Ordering::SeqCst);
-        self.streams.lock().unwrap().push((id, Stream { local, tx }));
+        self.streams.lock().unwrap().push((id, Stream { kind, tx }));
+        match kind {
+            Kind::Watcher => self.watched.fetch_add(1, Ordering::SeqCst),
+            _ => self.joined.fetch_add(1, Ordering::SeqCst),
+        };
         (id, rx)
+    }
+
+    /// How many followers and watchers have joined so far: a change says someone new
+    /// needs the whole picture.
+    pub fn generations(&self) -> (u64, u64) {
+        (self.joined.load(Ordering::SeqCst), self.watched.load(Ordering::SeqCst))
+    }
+
+    /// One frame to every device following what plays here for a handoff.
+    pub fn send_watchers(&self, frame: String) {
+        for (_, stream) in self.streams.lock().unwrap().iter() {
+            if stream.kind == Kind::Watcher {
+                let _ = stream.tx.send(frame.clone());
+            }
+        }
+    }
+
+    /// The keep-alive, to every stream.
+    pub fn ping(&self) {
+        for (_, stream) in self.streams.lock().unwrap().iter() {
+            let _ = stream.tx.send(super::events::PING.to_string());
+        }
+    }
+
+    pub fn watcher_count(&self) -> usize {
+        self.streams.lock().unwrap().iter().filter(|(_, s)| s.kind == Kind::Watcher).count()
     }
 
     pub fn close(&self, id: u64) {
         self.streams.lock().unwrap().retain(|(kept, _)| *kept != id);
     }
 
-    /// One frame to every open stream.
+    /// One frame to every phone and local client following along.
     pub fn send(&self, frame: String) {
         for (_, stream) in self.streams.lock().unwrap().iter() {
-            let _ = stream.tx.send(frame.clone());
+            if stream.kind != Kind::Watcher {
+                let _ = stream.tx.send(frame.clone());
+            }
         }
     }
 
@@ -104,18 +243,30 @@ impl Registry {
     /// screen is asked for again (PORT.md rule 8).
     pub fn send_local(&self, frame: String) {
         for (_, stream) in self.streams.lock().unwrap().iter() {
-            if stream.local {
+            if stream.kind == Kind::Local {
                 let _ = stream.tx.send(frame.clone());
             }
         }
     }
 
+    /// How many follow along right now: phones and local clients, as Swift's
+    /// `listenerCount` counts them (watchers aside).
     pub fn count(&self) -> usize {
-        self.streams.lock().unwrap().len()
+        self.streams.lock().unwrap().iter().filter(|(_, s)| s.kind != Kind::Watcher).count()
+    }
+
+    /// One frame to one stream: a newcomer's greeting.
+    pub fn send_to(&self, id: u64, frame: String) -> bool {
+        self.streams.lock().unwrap().iter().find(|(kept, _)| *kept == id).is_some_and(|(_, s)| s.tx.send(frame).is_ok())
+    }
+
+    /// Every stream ended: listening stopped.
+    pub fn close_all(&self) {
+        self.streams.lock().unwrap().clear();
     }
 
     pub fn has_streams(&self) -> bool {
-        self.count() > 0
+        !self.streams.lock().unwrap().is_empty()
     }
 }
 
@@ -145,10 +296,29 @@ impl Drop for TrackedStream {
     }
 }
 
+/// The terminal's spectrum: the levels frames until the connection drops -- then the
+/// receiver goes, the send fails, and the task that fed it ends with it.
+struct LevelStream {
+    rx: mpsc::UnboundedReceiver<String>,
+}
+
+impl futures_core::Stream for LevelStream {
+    type Item = Result<Bytes, Infallible>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        use std::task::Poll;
+        self.rx.poll_recv(cx).map(|frame| frame.map(|frame| Ok(Bytes::from(frame))))
+    }
+}
+
 /// The engine's control server: devices, pairing, and the routes.
 pub struct ControlServer {
     pub id: String,
-    pub name: String,
+    /// What phones see this computer called; renamed in Settings while it listens.
+    pub name: std::sync::RwLock<String>,
     pub addresses: Vec<String>,
     pub devices_path: std::path::PathBuf,
     pub state: Arc<Mutex<ServerState>>,
@@ -158,14 +328,51 @@ pub struct ControlServer {
     /// The device name a code confirm belongs to, for the window to say so.
     pub on_paired: Option<Arc<dyn Fn(String) + Send + Sync>>,
     /// Shows a new pairing's code, and takes it away again when it is nil.
-    pub on_pairing: Option<Arc<dyn Fn(Option<String>) + Send + Sync>>,
+    pub on_pairing: Option<Arc<dyn Fn(Option<super::server::Pairing>) + Send + Sync>>,
     /// The engine's own pages for its local clients (PORT.md rule 8).
     pub local_route: Option<LocalRoute>,
     /// The local client's `quit` asks for, when no window is open.
     pub on_local_quit: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The home server, following like any other device would, and the music server
+    /// this one plays from (`ServerLink`, `RemoteHello.server`).
+    pub uplink: super::publish::Uplink,
 }
 
 impl ControlServer {
+    /// What phones see this computer called.
+    pub fn name(&self) -> String {
+        self.name.read().unwrap().clone()
+    }
+
+    pub fn set_name(&self, name: &str) {
+        *self.name.write().unwrap() = name.to_string();
+    }
+
+    /// The pairing code on show taken away: refused by the person, or replaced.
+    /// (Swift: `cancelPairing`.)
+    pub fn cancel_pairing(&self) {
+        let cancelled = self.state.lock().unwrap().cancel_pairing();
+        if cancelled.is_some() {
+            if let Some(callback) = &self.on_pairing {
+                callback(None);
+            }
+        }
+    }
+
+    /// The pairing link for the QR code, its key good for ten minutes and made again once
+    /// it has run out or been used. (Swift: `pairingLink()`.)
+    pub fn pairing_link(&self, port: u16, addresses: Vec<String>) -> super::super::remote::PairingLink {
+        let key = {
+            let mut state = self.state.lock().unwrap();
+            let fresh = matches!(&state.link_key, Some((_, expires)) if *expires >= Date::now());
+            if !fresh {
+                state.link_key = Some((super::server::random_token(), Date::now().adding(super::server::LINK_KEY_SECONDS)));
+            }
+            state.link_key.as_ref().map(|(key, _)| key.clone()).unwrap_or_default()
+        };
+        super::super::remote::PairingLink { id: self.id.clone(), name: self.name(), port, addresses, key }
+    }
+
     /// The bearer token a request carries, or "" for none.
     fn token_of(headers: &HeaderMap) -> String {
         headers
@@ -219,7 +426,7 @@ impl ControlServer {
                 StatusCode::OK,
                 &serde_json::to_value(RemoteInfo {
                     id: self.id.clone(),
-                    name: self.name.clone(),
+                    name: self.name(),
                     version: 1,
                     addresses: Some(self.addresses.clone()),
                 })
@@ -234,7 +441,7 @@ impl ControlServer {
                 };
                 let device = self.device_for(headers, peer);
                 if let Some(device) = device {
-                    self.state.lock().unwrap().meet(&peer_info, device.id, &self.devices_path());
+                    self.state.lock().unwrap().meet(&peer_info, device.id, Some(peer), &self.devices_path());
                 }
                 status(StatusCode::NO_CONTENT)
             }
@@ -248,7 +455,7 @@ impl ControlServer {
                 if !authenticated {
                     return status(StatusCode::UNAUTHORIZED);
                 }
-                self.sse(false)
+                self.sse(Kind::Watcher)
             }
             ("GET", "/v1/queue") => {
                 if !authenticated {
@@ -273,8 +480,29 @@ impl ControlServer {
                 };
                 let pairing = self.state.lock().unwrap().request_pairing(&request.device);
                 if let Some(callback) = &self.on_pairing {
-                    callback(Some(pairing.code));
+                    callback(Some(pairing.clone()));
                 }
+                // Gone after two minutes unless a newer request has replaced it.
+                let state = self.state.clone();
+                let callback = self.on_pairing.clone();
+                let code = pairing.code.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs_f64(super::server::PAIRING_SECONDS)).await;
+                    let expired = {
+                        let mut state = state.lock().unwrap();
+                        if state.pairing.as_ref().is_some_and(|p| p.code == code) {
+                            state.pairing = None;
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if expired {
+                        if let Some(callback) = callback {
+                            callback(None);
+                        }
+                    }
+                });
                 status(StatusCode::ACCEPTED)
             }
             ("POST", "/v1/pair/confirm") => self.confirm(body, peer).await,
@@ -289,8 +517,8 @@ impl ControlServer {
                 if !authenticated {
                     return status(StatusCode::UNAUTHORIZED);
                 }
-                let local = self.is_local_token(headers, peer);
-                self.sse(local)
+                let kind = if self.is_local_token(headers, peer) { Kind::Local } else { Kind::Phone };
+                self.sse(kind)
             }
             ("POST", "/v1/command") => {
                 if !authenticated {
@@ -343,7 +571,7 @@ impl ControlServer {
         }
     }
 
-    async fn confirm(&self, body: &[u8], _peer: &str) -> Response {
+    async fn confirm(&self, body: &[u8], peer: &str) -> Response {
         let Ok(confirm) = serde_json::from_slice::<pairing::Confirm>(body) else {
             return status(StatusCode::BAD_REQUEST);
         };
@@ -355,13 +583,13 @@ impl ControlServer {
                     state.link_key = None;
                     let name: String = confirm.device.chars().take(60).collect();
                     let name = if name.is_empty() { "A phone".to_string() } else { name };
-                    let device = state.grant(&name, confirm.peer.as_ref(), &self.devices_path());
+                    let device = state.grant(&name, confirm.peer.as_ref(), Some(peer), &self.devices_path());
                     if let Some(callback) = &self.on_paired {
                         callback(device.name.clone());
                     }
                     return json(
                         StatusCode::OK,
-                        &serde_json::to_value(pairing::Grant { token: device.token, id: self.id.clone(), name: self.name.clone() }).unwrap(),
+                        &serde_json::to_value(pairing::Grant { token: device.token, id: self.id.clone(), name: self.name() }).unwrap(),
                     );
                 }
             }
@@ -370,7 +598,16 @@ impl ControlServer {
             let mut state = self.state.lock().unwrap();
             match state.confirm_code(&confirm.code) {
                 super::server::CodeResult::Confirmed(device) => Some(device),
-                super::server::CodeResult::Wrong(_) => return status(StatusCode::FORBIDDEN),
+                super::server::CodeResult::Wrong(left) => {
+                    drop(state);
+                    // Out of tries: the code goes from the screen too.
+                    if left == 0 {
+                        if let Some(callback) = &self.on_pairing {
+                            callback(None);
+                        }
+                    }
+                    return status(StatusCode::FORBIDDEN);
+                }
                 super::server::CodeResult::Expired | super::server::CodeResult::Gone => {
                     return status(StatusCode::GONE)
                 }
@@ -379,20 +616,24 @@ impl ControlServer {
         let Some(device_name) = confirmed else { return status(StatusCode::GONE) };
         let device = {
             let mut state = self.state.lock().unwrap();
-            state.grant(&device_name, confirm.peer.as_ref(), &self.devices_path())
+            state.grant(&device_name, confirm.peer.as_ref(), Some(peer), &self.devices_path())
         };
+        // Paired: the code on screen has done its job.
+        if let Some(callback) = &self.on_pairing {
+            callback(None);
+        }
         json(
             StatusCode::OK,
-            &serde_json::to_value(pairing::Grant { token: device.token, id: self.id.clone(), name: self.name.clone() }).unwrap(),
+            &serde_json::to_value(pairing::Grant { token: device.token, id: self.id.clone(), name: self.name() }).unwrap(),
         )
     }
 
     /// What plays here, for a device deciding whether to take it over.
-    fn now(&self) -> RemoteNow {
+    pub(crate) fn now(&self) -> RemoteNow {
         let queue = self.player.queue();
         RemoteNow {
             id: self.id.clone(),
-            name: self.name.clone(),
+            name: self.name(),
             list_id: if queue.order.is_empty() { String::new() } else { queue.list_id() },
             count: queue.order.len(),
             state: self.player.remote_state(),
@@ -400,7 +641,7 @@ impl ControlServer {
         }
     }
 
-    fn handoff_queue(&self) -> Option<RemoteHandoffQueue> {
+    pub(crate) fn handoff_queue(&self) -> Option<RemoteHandoffQueue> {
         let queue = self.player.queue();
         if queue.order.is_empty() {
             return None;
@@ -438,8 +679,13 @@ impl ControlServer {
     }
 
     /// Begins an event stream: the headers, and then whatever `send` is given.
-    fn sse(&self, local: bool) -> Response {
-        let (id, rx) = self.registry.open(local);
+    fn sse(&self, kind: Kind) -> Response {
+        let (id, rx) = self.registry.open(kind);
+        // A follower is greeted at once: who this is, and the music server it plays from.
+        if kind != Kind::Watcher {
+            let hello = super::RemoteHello { id: self.id.clone(), name: self.name(), server: self.uplink.server() };
+            let _ = self.registry.send_to(id, super::events::frame("hello", &serde_json::to_string(&hello).unwrap_or_default()));
+        }
         let body = TrackedStream { id, registry: self.registry.clone(), rx };
         Response::builder()
             .header(header::CONTENT_TYPE, "text/event-stream")
@@ -456,6 +702,10 @@ fn peer_is_local(peer: &str) -> bool {
 
 fn status(code: StatusCode) -> Response {
     Response::builder().status(code).body(Body::empty()).unwrap()
+}
+
+fn bad_request() -> Response {
+    Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap()
 }
 
 fn json(code: StatusCode, value: &serde_json::Value) -> Response {
@@ -487,6 +737,45 @@ pub fn router(server: Arc<ControlServer>) -> Router {
             }
         })
         .with_state(())
+}
+
+/// Listens on `preferred`, or on any free port if that is taken (Swift's
+/// `HTTPServer.start`), and serves from the runtime this runs on. Returns the port
+/// taken, so the caller can write the engine's card with it.
+pub async fn listen(server: Arc<ControlServer>, preferred: u16) -> Option<u16> {
+    listen_until(server, preferred).await.map(|(port, stop)| {
+        // Never stopped: the server lives as long as the runtime.
+        std::mem::forget(stop);
+        port
+    })
+}
+
+/// As `listen`, with the way to stop again: send on (or drop) the sender and the socket
+/// closes, and every open event stream with it (Swift's `stopListening`).
+pub async fn listen_until(server: Arc<ControlServer>, preferred: u16) -> Option<(u16, tokio::sync::oneshot::Sender<()>)> {
+    for candidate in [preferred, 0] {
+        let Ok(listener) = tokio::net::TcpListener::bind(("0.0.0.0", candidate)).await else {
+            continue;
+        };
+        let port = listener.local_addr().ok()?.port();
+        let service = router(server.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let registry = server.registry.clone();
+        let for_stop = server.clone();
+        tokio::spawn(async move {
+            let shutdown = async move {
+                let _ = stopped.await;
+                // The streams end, so their connections can: a graceful stop waits for them.
+                registry.close_all();
+                for_stop.cancel_pairing();
+            };
+            if let Err(error) = axum::serve(listener, service).with_graceful_shutdown(shutdown).await {
+                music_player::log::record("remote", &format!("could not listen for phones: {error}"));
+            }
+        });
+        return Some((port, stop));
+    }
+    None
 }
 
 #[cfg(test)]
@@ -552,7 +841,7 @@ mod tests {
         fn set_speed(&self, _v: f32) {}
         fn start_over(&self) {}
         fn play_songs(&self, _s: Vec<crate::models::Song>, _i: usize, _src: &str, _sh: bool, _at: f64, _st: Option<crate::stations::Station>) {}
-        fn adopt(&self, _s: Vec<crate::models::Song>, _id: &str, _pos: f64, _src: &str) {}
+        fn adopt(&self, _s: Vec<crate::models::Song>, _id: &str, _pos: f64, _src: &str, _st: Option<crate::stations::Station>) {}
         fn play_next(&self, _s: Vec<crate::models::Song>) {}
         fn add_to_up_next(&self, _s: Vec<crate::models::Song>) {}
         fn append(&self, _s: Vec<crate::models::Song>) {}
@@ -571,11 +860,11 @@ mod tests {
 
     fn server(
         dir: &std::path::Path,
-        on_pairing: Option<Arc<dyn Fn(Option<String>) + Send + Sync>>,
+        on_pairing: Option<Arc<dyn Fn(Option<crate::remote::server::Pairing>) + Send + Sync>>,
     ) -> ControlServer {
         ControlServer {
             id: "test-id".into(),
-            name: "TestHost".into(),
+            name: std::sync::RwLock::new("TestHost".into()),
             addresses: vec!["192.0.2.10".into()],
             devices_path: dir.join(".remote-devices.json"),
             state: Arc::new(std::sync::Mutex::new(crate::remote::server::ServerState::load(
@@ -588,6 +877,7 @@ mod tests {
             on_pairing,
             local_route: None,
             on_local_quit: None,
+            uplink: Default::default(),
         }
     }
 
@@ -612,11 +902,19 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let codes: Arc<std::sync::Mutex<Vec<String>>> = Default::default();
         let capture = codes.clone();
-        let on_pairing: Arc<dyn Fn(Option<String>) + Send + Sync> = Arc::new(move |code: Option<String>| {
-            if let Some(code) = code {
-                capture.lock().unwrap().push(code);
-            }
-        });
+        let cleared = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let cleared_by = cleared.clone();
+        let on_pairing: Arc<dyn Fn(Option<crate::remote::server::Pairing>) + Send + Sync> =
+            Arc::new(move |pairing: Option<crate::remote::server::Pairing>| match pairing {
+                Some(pairing) => {
+                    assert_eq!(pairing.code.len(), 6);
+                    capture.lock().unwrap().push(pairing.code);
+                }
+                // The code goes from the screen once it has done its job.
+                None => {
+                    cleared_by.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            });
         let port = start(Arc::new(server(&dir, Some(on_pairing)))).await;
 
         // Info, unauthenticated.
@@ -638,6 +936,7 @@ mod tests {
         let (code, _, body) =
             post(port, "/v1/pair/confirm", &format!(r#"{{"device":"iPhone","code":"{}"}}"#, pairing_code), None);
         assert_eq!(code, 200);
+        assert_eq!(cleared.load(std::sync::atomic::Ordering::SeqCst), 1, "the code left the screen once paired");
         let grant: serde_json::Value = serde_json::from_str(&body).unwrap();
         let token = grant["token"].as_str().unwrap().to_string();
         assert_eq!(grant["id"], "test-id");

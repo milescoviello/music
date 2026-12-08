@@ -153,6 +153,7 @@ fn percent_encode(value: &str) -> String {
 }
 
 /// The client. One per configured service.
+#[derive(Clone)]
 pub struct SonicClient {
     http: reqwest::Client,
     pub configuration: Configuration,
@@ -278,6 +279,45 @@ impl SonicClient {
         self.get("v1/status", &[], std::time::Duration::from_secs(10)).await
     }
 
+    /// New releases by the artists actually played, that the library does not have.
+    pub async fn radar(&self) -> Result<Radar, SonicError> {
+        self.get("v1/radar", &[], std::time::Duration::from_secs(10)).await
+    }
+
+    /// A release's cover image, through the service, which fetches it from the archive
+    /// once. Nil when it has none; an error for anything else.
+    pub async fn radar_cover(&self, path: &str) -> Result<Option<Vec<u8>>, SonicError> {
+        let url = self.url(path, &[]).ok_or(SonicError { kind: SonicErrorKind::BadURL })?;
+        let answer = self.request(url).timeout(std::time::Duration::from_secs(30)).send().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let status = answer.status().as_u16();
+        if status == 404 {
+            return Ok(None);
+        }
+        let data = answer.bytes().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        if status == 200 && !data.is_empty() {
+            return Ok(Some(data.to_vec()));
+        }
+        Err(SonicError::status(status))
+    }
+
+    /// Nil when the service has no Ticketmaster key: no shelf.
+    pub async fn shows(&self) -> Result<Option<Vec<Show>>, SonicError> {
+        #[derive(serde::Deserialize)]
+        struct ShowList {
+            items: Vec<Show>,
+        }
+        Ok(self.get_if_present::<ShowList>("v1/shows", &[], std::time::Duration::from_secs(10)).await?.map(|l| l.items))
+    }
+
+    /// An album held in both libraries, its copies weakest first (`duplicates.py`).
+    pub async fn duplicate_albums(&self) -> Result<Vec<DuplicateAlbum>, SonicError> {
+        #[derive(serde::Deserialize)]
+        struct DuplicateList {
+            items: Vec<DuplicateAlbum>,
+        }
+        Ok(self.get::<DuplicateList>("v1/library/duplicates", &[], std::time::Duration::from_secs(10)).await?.items)
+    }
+
     /// Every reading, unsampled: the track's whole shape.
     pub async fn all_levels(&self, song_id: &str) -> Result<Option<Levels>, SonicError> {
         self.levels(song_id, 0).await
@@ -309,6 +349,43 @@ impl SonicClient {
             links: std::collections::HashMap<String, String>,
         }
         Ok(self.get_if_present::<Links>("v1/history/links", &[], std::time::Duration::from_secs(10)).await?.map(|l| l.links).unwrap_or_default())
+    }
+
+    /// Hands a Send Logs report to the service, which keeps it as a file in its `data/logs`
+    /// on the server. Returns the file's name. A service too old to take one answers 404.
+    pub async fn send_logs(&self, text: &str, source: &str, timeout: std::time::Duration) -> Result<String, SonicError> {
+        self.post_logs("v1/logs", text, source, timeout).await
+    }
+
+    /// One piece of the log sent by itself (`AutoLogs`): the service appends it to that
+    /// device's file for the day, `data/logs/auto/<source>/<date>.log`.
+    pub async fn send_auto_logs(&self, text: &str, source: &str) -> Result<(), SonicError> {
+        self.post_logs("v1/logs/auto", text, source, std::time::Duration::from_secs(20)).await.map(|_| ())
+    }
+
+    async fn post_logs(&self, path: &str, text: &str, source: &str, timeout: std::time::Duration) -> Result<String, SonicError> {
+        let url = self.url(path, &[]).ok_or(SonicError { kind: SonicErrorKind::BadURL })?;
+        let mut request = self
+            .http
+            .post(url)
+            .timeout(timeout)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .header("X-Log-Source", source)
+            .body(text.to_string());
+        if let Some(token) = self.configuration.token.as_deref().filter(|t| !t.is_empty()) {
+            request = request.header("X-Sonic-Token", token);
+        }
+        let answer = request.send().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let status = answer.status().as_u16();
+        let data = answer.bytes().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        if !(200..300).contains(&status) {
+            return Err(SonicError::status(status));
+        }
+        #[derive(serde::Deserialize)]
+        struct Kept {
+            name: String,
+        }
+        Ok(serde_json::from_slice::<Kept>(&data).map(|k| k.name).unwrap_or_default())
     }
 
     async fn items(&self, path: &str, query: &[(String, String)]) -> Result<Vec<Neighbour>, SonicError> {
@@ -381,6 +458,89 @@ pub struct Neighbour {
     pub distance: f64,
 }
 
+/// A new release by an artist played, that the library does not have yet.
+/// (Swift: `SonicClient.RadarItem`.)
+#[derive(Debug, Clone, serde::Deserialize, PartialEq)]
+pub struct RadarItem {
+    pub id: String,
+    pub artist: String,
+    pub title: String,
+    /// "Album", "EP", "Single".
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// `yyyy-mm-dd`.
+    pub date: String,
+    pub upcoming: bool,
+    #[serde(default)]
+    pub cover: Option<String>,
+    /// The cover through the service, which fetches it from the archive once: the
+    /// archive's own address redirects to archive.org, which some networks refuse.
+    #[serde(default, rename = "coverPath")]
+    pub cover_path: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct Radar {
+    pub items: Vec<RadarItem>,
+    #[serde(default)]
+    pub updated: Option<f64>,
+    pub refreshing: bool,
+}
+
+/// A concert by an artist played lots, near home (`shows.py`).
+/// (Swift: `SonicClient.Show`.)
+#[derive(Debug, Clone, serde::Deserialize, PartialEq)]
+pub struct Show {
+    pub id: String,
+    pub artist: String,
+    pub name: String,
+    /// "2026-12-05", the venue's own date.
+    pub date: String,
+    /// "20:00:00", when it is known.
+    #[serde(default)]
+    pub time: Option<String>,
+    pub venue: String,
+    pub city: String,
+    pub url: String,
+    #[serde(default)]
+    pub image: Option<String>,
+}
+
+/// An album held in both libraries, its copies weakest first (`duplicates.py`).
+/// (Swift: `SonicClient.DuplicateAlbum`.)
+#[derive(Debug, Clone, serde::Deserialize, PartialEq)]
+pub struct DuplicateAlbum {
+    pub name: String,
+    pub artist: String,
+    /// Every copy the same format, depth, rate and track count.
+    pub alike: bool,
+    pub copies: Vec<DuplicateCopy>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, PartialEq)]
+pub struct DuplicateCopy {
+    #[serde(rename = "albumId")]
+    pub album_id: String,
+    pub name: String,
+    pub artist: String,
+    pub library: String,
+    pub tracks: i64,
+    pub format: String,
+    pub size: i64,
+    pub plays: i64,
+    #[serde(default)]
+    pub year: Option<i64>,
+    pub folder: String,
+    pub lossless: bool,
+}
+
+impl DuplicateAlbum {
+    /// The copies' album ids joined, as the pair's identity.
+    pub fn id(&self) -> String {
+        self.copies.iter().map(|copy| copy.album_id.clone()).collect::<Vec<_>>().join("+")
+    }
+}
+
 /// A song with a line of lyrics matching a search, and that line.
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
 pub struct LyricHit {
@@ -438,6 +598,49 @@ mod tests {
         )
         .unwrap();
         assert!(none.bpm.is_none());
+    }
+
+    #[test]
+    fn radar_and_shows_decode() {
+        let radar: Radar = serde_json::from_str(
+            r#"{"items":[{"id":"r1","artist":"A","title":"T","type":"EP","date":"2026-12-10","upcoming":true,"coverPath":"v1/radar/covers/r1"}],"updated":1.0,"refreshing":false}"#,
+        )
+        .unwrap();
+        assert_eq!(radar.items.len(), 1);
+        assert!(radar.items[0].upcoming);
+        assert_eq!(radar.items[0].cover_path.as_deref(), Some("v1/radar/covers/r1"));
+        #[derive(serde::Deserialize)]
+        struct ShowList {
+            items: Vec<Show>,
+        }
+        let shows: ShowList = serde_json::from_str(
+            r#"{"items":[{"id":"s1","artist":"A","name":"Concert","date":"2026-12-05","time":"20:00:00","venue":"V","city":"C","url":"https://tix","image":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(shows.items.len(), 1);
+        assert_eq!(shows.items[0].time.as_deref(), Some("20:00:00"));
+        assert!(shows.items[0].image.is_none());
+    }
+
+    #[test]
+    fn duplicates_decode() {
+        #[derive(serde::Deserialize)]
+        struct DuplicateList {
+            items: Vec<DuplicateAlbum>,
+        }
+        let list: DuplicateList = serde_json::from_str(
+            r#"{"items":[{"name":"Salt Year","artist":"Glass Harbor","alike":true,"copies":[
+                {"albumId":"al1","name":"Salt Year","artist":"Glass Harbor","library":"music","tracks":10,"format":"FLAC","size":300000000,"plays":2,"year":2024,"folder":"Salt Year","lossless":true},
+                {"albumId":"al2","name":"Salt Year","artist":"Glass Harbor","library":"my_music","tracks":10,"format":"MP3","size":90000000,"plays":0,"folder":"Salt Year","lossless":false}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(list.items.len(), 1);
+        let pair = &list.items[0];
+        assert!(pair.alike);
+        assert_eq!(pair.copies.len(), 2);
+        assert_eq!(pair.copies[0].album_id, "al1");
+        assert_eq!(pair.copies[1].year, None);
+        assert_eq!(pair.id(), "al1+al2");
     }
 
     #[test]

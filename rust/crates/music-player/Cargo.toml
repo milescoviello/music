@@ -38,6 +38,9 @@ approx = "0.5"
 # PulseAudio, as PulseOutput.swift does: the stream, its cork events, its volume and the
 # sink it moved to. libpulse honours PULSE_SINK and PULSE_SERVER itself.
 libpulse-binding = "2.30"
+# The music video's own decoding: the service's H.264 and Opus streams, as the Swift
+# side's CFFmpeg decoders do (resampling and scaling included).
+ffmpeg-next = "9"
 
 [target.'cfg(any(target_os = "ios", target_vendor = "apple"))'.dependencies]
 # CoreAudio on the phone: an output stream fed from the mixer's callback. AVAudioSession

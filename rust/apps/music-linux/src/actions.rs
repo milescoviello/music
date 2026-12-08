@@ -86,7 +86,18 @@ pub fn song(env: &Env, song: &Song, shows_navigation: bool, shows_rating: bool, 
         more.push(action("Sonic Adventure…", move || e.open(Destination::SonicAdventure(Box::new(s.clone())))));
     }
     more.push(playlist_item(env, std::slice::from_ref(song), song.album.as_deref().unwrap_or(&song.title)));
-    // TODO(grab): "Get the Full Album…" and "Get It Lossless…" once requests are in.
+    // From Soulseek, lossless, through the server: the rest of the album this song came
+    // with, or the song itself again where its file is lossy.
+    if app.grab.is_available() {
+        if music_core::grab::is_on_its_own(song) {
+            let (e, s) = (env.clone(), song.clone());
+            more.push(action("Get the Full Album\u{2026}", move || crate::pages::requests::show_add(&e, music_core::grab::AddMusicItem::FullAlbum(s.clone()))));
+        }
+        if music_core::grab::is_lossy(song) {
+            let (e, s) = (env.clone(), song.clone());
+            more.push(action("Get It Lossless\u{2026}", move || crate::pages::requests::show_add(&e, music_core::grab::AddMusicItem::Lossless(s.clone()))));
+        }
+    }
     sections.push(more);
     let centre = &app.downloads_center;
     let (a, id) = (app.clone(), song.id.clone());

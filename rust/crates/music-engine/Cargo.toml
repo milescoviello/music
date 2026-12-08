@@ -13,7 +13,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 rand = "0.9"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 sha2 = "0.10"
 hmac = "0.12"
 deunicode = "1"
@@ -26,6 +26,21 @@ futures = "0.3"
 unicode-normalization = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 regex = "1"
+# Cover decoding for the terminal's `art` route: the cover comes down as JPEG or PNG and
+# goes up as RGB pixels, so the terminal decodes nothing.
+image = { version = "0.15", default-features = false, features = ["jpeg", "png", "png_codec"] }
 url = "2"
 crossbeam-channel = "0.5"
+zbus = { version = "6", default-features = false, features = ["tokio", "service"], optional = true }
+
+[features]
+# The desktop's MPRIS object (media keys, the lock screen). Only the Linux app turns it on;
+# the phone never builds it.
+mpris = ["dep:zbus"]
+# Announcing the remote on the LAN through Avahi, over the system bus. Same dependency,
+# its own name: discovery is the app's, MPRIS is the desktop's.
+avahi = ["dep:zbus"]
+
 [dev-dependencies]
+# The playlist-cover ask's test writes a real image and checks it decodes.
+image = "0.15"

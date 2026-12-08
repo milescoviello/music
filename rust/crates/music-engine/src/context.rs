@@ -118,6 +118,26 @@ pub trait AppContext: Send + Sync {
     fn is_server_unreachable(&self) -> bool {
         false
     }
+    // MARK: A song's video in its track's place (the Song | Video switch)
+
+    /// Video chosen on the switch, and the video service answering: a new song waits
+    /// silent for its video, which the service shows or hands back to the track.
+    fn video_mode(&self) -> bool {
+        false
+    }
+    /// Whether play pressed with nothing standing in plays `song`'s video instead: video
+    /// mode, and the song not known to have none.
+    fn video_takes_over(&self, _song: &Song) -> bool {
+        self.video_mode()
+    }
+    /// The song playing changed (`changed`, from 0), or play was pressed with Video chosen
+    /// (from `at`): the video service follows. Called on the engine's thread; what it does
+    /// to the player comes back as engine jobs. (Swift: `VideoService.trackChanged` and
+    /// `takesOverPlay`.)
+    fn video_follow(&self, _song: Option<Song>, _at: f64, _playing: bool, _changed: bool) {}
+    /// Another device is being played to: the video stops.
+    fn video_went_remote(&self) {}
+
     /// On this device whatever the server does: downloaded or cached.
     fn is_playable_here(&self, _song: &Song) -> bool {
         true

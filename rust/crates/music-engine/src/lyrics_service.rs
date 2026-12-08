@@ -47,6 +47,21 @@ impl Mark {
 pub const LYRICS_RETRY: Duration = Duration::from_secs(7 * 86_400);
 pub const TRANSLATION_RETRY: Duration = Duration::from_secs(3 * 86_400);
 pub const WORDS_RETRY: Duration = Duration::from_secs(30 * 86_400);
+
+/// What a downloaded song's kept lyrics still lack (`DownloadLyrics.Wants`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Wants {
+    pub lyrics: bool,
+    pub words: bool,
+    pub translation: bool,
+    pub readings: bool,
+}
+
+impl Wants {
+    pub fn is_empty(&self) -> bool {
+        !self.lyrics && !self.words && !self.translation && !self.readings
+    }
+}
 const CACHE_LIMIT: usize = 6_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -251,9 +266,68 @@ impl LyricsService {
     }
 
     pub fn is_marked(app: &App, mark: Mark, song_id: &str, retry: Duration, place: Place) -> bool {
+        Self::is_marked_at(app, mark, song_id, retry, place, SystemTime::now())
+    }
+
+    pub fn is_marked_at(app: &App, mark: Mark, song_id: &str, retry: Duration, place: Place, now: SystemTime) -> bool {
         let file = Self::kept_file(app, mark.file(), song_id, place);
         let Ok(modified) = std::fs::metadata(file).and_then(|m| m.modified()) else { return false };
-        SystemTime::now().duration_since(modified).map(|d| d < retry).unwrap_or(true)
+        now.duration_since(modified).map(|d| d < retry).unwrap_or(true)
+    }
+
+    /// What a song's kept lyrics still lack, from its files alone (`DownloadLyrics.wants`):
+    /// the check a sweep asks of every download.
+    pub async fn wants(&self, app: &App, song_id: &str, reads_on_server: bool, now: SystemTime, place: Place) -> Wants {
+        let sets = match Self::load(app, song_id) {
+            Some(sets) if !sets.is_empty() => sets,
+            _ => {
+                return if Self::is_marked_at(app, Mark::NoLyrics, song_id, LYRICS_RETRY, place, now) {
+                    Wants::default()
+                } else {
+                    Wants { lyrics: true, ..Default::default() }
+                };
+            }
+        };
+        let Some(shown) = lyrics::shown(&sets, lyrics::preferred_language().as_deref()) else { return Wants::default() };
+        if shown.lines().is_empty() {
+            return Wants::default();
+        }
+        let mut wants = Wants::default();
+        let text: Vec<String> = shown.lines().iter().map(|l| l.value.clone()).collect();
+
+        if shown.synced {
+            // An empty list is the service having none: asked again after a while.
+            let file = Self::kept_file(app, "words.json", song_id, place);
+            let size = std::fs::metadata(file).map(|m| m.len()).ok();
+            let marked = Self::is_marked_at(app, Mark::Words, song_id, WORDS_RETRY, place, now);
+            if size.is_none() || (size.unwrap_or(0) <= 2 && !marked) {
+                wants.words = true;
+            }
+        }
+
+        let language = lyrics::language::detect(&text, shown.lang.as_deref());
+        let has_translation = if place == Place::Download {
+            Self::kept_with_download(app, song_id, &text).is_some()
+        } else {
+            self.kept_translation(app, song_id, &text).is_some()
+        };
+        if !lyrics::language::is_english(language.as_deref())
+            && !lyrics::language::lines_to_translate(&text).is_empty()
+            && !has_translation
+            && !Self::is_marked_at(app, Mark::NoTranslation, song_id, TRANSLATION_RETRY, place, now)
+        {
+            wants.translation = true;
+        }
+
+        // Not for one already in Latin letters: nothing in it to read.
+        if reads_on_server
+            && lyrics::language::reads_on_server(language.as_deref())
+            && text.iter().any(|line| lyrics::romanizer::needs_romanization(line))
+            && Self::kept_readings(app, song_id, &text).is_none()
+        {
+            wants.readings = true;
+        }
+        wants
     }
 
     // MARK: Word by word
@@ -266,6 +340,17 @@ impl LyricsService {
 
     pub fn kept_words(app: &App, song_id: &str) -> Option<Vec<WordLine>> {
         [Place::Download, Place::Cache].into_iter().find_map(|p| read_json(&Self::kept_file(app, "words.json", song_id, p)))
+    }
+
+    /// When each word is sung, from the service: an empty list for a song it has none of,
+    /// so that is not asked again every time (`SonicClient.words`).
+    pub async fn words(app: &App, song_id: &str) -> Result<Vec<WordLine>, SonicError> {
+        #[derive(Deserialize)]
+        struct WordList {
+            lines: Vec<WordLine>,
+        }
+        let found = sonic(app).get_if_present::<WordList>(&format!("v1/lyrics/{song_id}/words"), &[], Duration::from_secs(20)).await?;
+        Ok(found.map(|w| w.lines).unwrap_or_default())
     }
 
     fn remember_words(cache: &mut WordCache, song_id: &str, lines: Vec<WordLine>) {
@@ -592,5 +677,112 @@ impl LyricsService {
         self.replace(app, lyrics, &saved, song_id);
         app.log("lyrics", &format!("saved {} timed lines into {song_id}", timing.lines().len()));
         Ok(saved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::App;
+    use music_core::paths::Paths;
+    use music_core::settings::Settings;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static N: AtomicUsize = AtomicUsize::new(0);
+
+    /// An app whose kept files live in one fresh folder per test.
+    fn app(tag: &str) -> Arc<App> {
+        let dir = std::env::temp_dir().join(format!(
+            "music-wants-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        App::with(Paths::new(Some(dir), None), Settings::memory())
+    }
+
+    fn set(synced: bool, lang: Option<&str>, lines: &[&str]) -> StructuredLyrics {
+        StructuredLyrics {
+            display_artist: None,
+            display_title: None,
+            lang: lang.map(str::to_string),
+            offset: None,
+            synced,
+            line: Some(lines.iter().map(|v| LyricLine { start: synced.then_some(0), value: (*v).to_string() }).collect()),
+        }
+    }
+
+    #[test]
+    fn no_lyrics_asks_for_them_until_marked() {
+        let app = app("none");
+        let a = app.clone();
+        // Nothing kept, nothing marked: the server's lyrics are wanted.
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        assert_eq!(wants, Wants { lyrics: true, ..Default::default() });
+        // The server said it has none: asked again only after the retry time.
+        LyricsService::mark(&a, Mark::NoLyrics, "s1", Place::Download);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        assert!(wants.is_empty());
+        let later = SystemTime::now() + Duration::from_secs(LYRICS_RETRY.as_secs() + 1);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, later, Place::Download));
+        assert_eq!(wants, Wants { lyrics: true, ..Default::default() });
+    }
+
+    #[test]
+    fn synced_lyrics_without_word_timing_ask_for_it() {
+        let app = app("words");
+        let a = app.clone();
+        a.lyrics.save(&a, &[set(true, None, &["one two"])], "s1", Place::Download);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        assert!(wants.words, "a synced set with no words file wants them");
+        // Kept (even empty, as the service having none): the file itself is the mark, and
+        // the retry time decides when it is asked again.
+        LyricsService::save_words(&a, &[], "s1", Place::Download);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        assert!(!wants.words, "kept, even empty: not asked again yet");
+        let later = SystemTime::now() + Duration::from_secs(WORDS_RETRY.as_secs() + 1);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, later, Place::Download));
+        assert!(wants.words, "after the retry time, asked again");
+        // Unsycned lyrics are never asked for word timing.
+        a.lyrics.save(&a, &[set(false, None, &["one two"])], "s2", Place::Download);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s2", false, SystemTime::now(), Place::Download));
+        assert!(!wants.words, "unsynced lyrics are not timed");
+    }
+
+    #[test]
+    fn non_english_lyrics_want_a_translation_until_one_is_kept() {
+        let app = app("translate");
+        let a = app.clone();
+        let lines = ["こんにちは世界", "さようなら"];
+        a.lyrics.save(&a, &[set(true, Some("ja"), &lines)], "s1", Place::Download);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        assert!(wants.translation, "a Japanese set with no translation wants one");
+        // Kept with the download: nothing more to ask.
+        let text: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        let entry = serde_json::json!({ "source": text, "translations": text.iter().map(|t| Some(t.clone())).collect::<Vec<_>>(), "notes": null, "engine": null });
+        std::fs::write(a.paths.lyrics.join("s1.translation.json"), serde_json::to_vec(&entry).unwrap()).unwrap();
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        assert!(!wants.translation, "a kept translation settles it");
+        // English wants none.
+        a.lyrics.save(&a, &[set(false, Some("en"), &["hello world"])], "s2", Place::Download);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s2", false, SystemTime::now(), Place::Download));
+        assert!(wants.is_empty(), "English lyrics want nothing more");
+    }
+
+    #[test]
+    fn readings_are_asked_only_where_the_desktop_reads_them() {
+        let app = app("readings");
+        let a = app.clone();
+        let lines = ["こんにちは世界"];
+        a.lyrics.save(&a, &[set(true, Some("ja"), &lines)], "s1", Place::Download);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", true, SystemTime::now(), Place::Download));
+        assert!(wants.readings, "the desktop's tokenizer needs the service's readings");
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        assert!(!wants.readings, "the phone reads them itself");
+        // Kept readings, of exactly these lines: nothing to ask.
+        let tokens: Vec<Vec<music_core::lyrics::romanizer::Token>> = vec![vec![]];
+        LyricsService::save_readings(&a, &tokens, &lines.iter().map(|l| l.to_string()).collect::<Vec<_>>(), "s1", Place::Download);
+        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", true, SystemTime::now(), Place::Download));
+        assert!(!wants.readings);
     }
 }

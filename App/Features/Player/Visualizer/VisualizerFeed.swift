@@ -74,7 +74,7 @@ private final class VisualizerFFT: @unchecked Sendable {
 }
 
 /// Everything the visualiser textures hold, kept current one frame at a time: Plexamp's
-/// `VisualizerHost`, driven by our sample ring instead of BASS.
+/// `VisualizerHost`, driven by the engine's ring instead of BASS.
 ///
 /// One for the app, so the colours and the motion carry over when the player is closed
 /// and opened again, as Plexamp's singleton host's do. The very first show fades in from
@@ -83,19 +83,17 @@ private final class VisualizerFFT: @unchecked Sendable {
 final class VisualizerFeed {
     private static var instance: VisualizerFeed?
 
-    static func shared(buffer: AudioSampleBuffer) -> VisualizerFeed {
+    static func shared() -> VisualizerFeed {
         if let instance { return instance }
-        let feed = VisualizerFeed(buffer: buffer)
+        let feed = VisualizerFeed()
         instance = feed
         return feed
     }
 
     /// Read once a frame, outside any view body, so its 4 Hz ticks invalidate nothing.
-    weak var player: PlaybackController?
+    weak var player: RustPlaybackController?
 
-    private let buffer: AudioSampleBuffer
     private let fft = VisualizerFFT()
-    private var samples = [Float](repeating: 0, count: AudioSampleBuffer.capacity)
     private var magnitudes = [Float](repeating: 0, count: VisualizerSpectrum.binCount)
     private var bands = [Float](repeating: 0, count: VisualizerSpectrum.bandCount)
 
@@ -113,9 +111,7 @@ final class VisualizerFeed {
     /// Percent through the track, whole numbers, as Plexamp's engine reports it.
     private(set) var progress: Float = 0
 
-    private init(buffer: AudioSampleBuffer) {
-        self.buffer = buffer
-    }
+    private init() {}
 
     func select(_ program: VisualizerProgram) {
         guard program.data != data else { return }
@@ -151,16 +147,15 @@ final class VisualizerFeed {
     func tick() {
         if data.wantsSpectrum {
             // Paused, Plexamp's engine reads nothing and the bands fall to zero; the
-            // ring here would otherwise hold the last moment before the pause forever.
+            // engine's ring would otherwise hold the last moment before the pause forever.
             if player?.isPlaying == true {
-                buffer.snapshot(into: &samples)
-                fft.magnitudes(of: samples, into: &magnitudes)
+                fft.magnitudes(of: spectrumSnapshot(), into: &magnitudes)
             } else {
                 for index in magnitudes.indices { magnitudes[index] = 0 }
             }
             VisualizerSpectrum.bands(
                 magnitudes: magnitudes,
-                sampleRate: Int(buffer.sampleRate),
+                sampleRate: Int(spectrumSampleRate()),
                 into: &bands
             )
             host.tick(bands: bands, data: data)

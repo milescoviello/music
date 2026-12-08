@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone};
 
+use serde::Serialize;
 use music_core::models::Album;
 use music_core::search::SearchRanking;
 
@@ -188,14 +189,18 @@ pub fn season_name(start_month: u32, hemisphere: Hemisphere) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChartRow {
     pub id: String,
     pub title: String,
     pub subtitle: Option<String>,
     pub plays: usize,
+    #[serde(rename = "songID")]
     pub song_id: Option<String>,
+    #[serde(rename = "albumID")]
     pub album_id: Option<String>,
+    #[serde(rename = "artistID")]
     pub artist_id: Option<String>,
     pub cover_art: Option<String>,
     pub seconds: i64,

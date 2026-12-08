@@ -55,7 +55,7 @@ pub fn percent(share: f64) -> String {
     format!("{}%", value.round() as i64)
 }
 
-fn local(unix: f64) -> chrono::DateTime<Local> {
+pub fn local(unix: f64) -> chrono::DateTime<Local> {
     Local.timestamp_opt(unix as i64, 0).single().unwrap_or_else(Local::now)
 }
 
@@ -73,7 +73,7 @@ pub fn relative(unix: f64) -> String {
     crate::pages::home::last_played_text(Some(unix))
 }
 
-fn action_row(title: &str, subtitle: Option<&str>) -> adw::ActionRow {
+pub fn action_row(title: &str, subtitle: Option<&str>) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(&glib::markup_escape_text(title));
     if let Some(s) = subtitle.filter(|s| !s.is_empty()) {
@@ -82,13 +82,13 @@ fn action_row(title: &str, subtitle: Option<&str>) -> adw::ActionRow {
     row
 }
 
-fn suffix(row: &adw::ActionRow, text: &str, classes: &[&str]) {
+pub fn suffix(row: &adw::ActionRow, text: &str, classes: &[&str]) {
     row.add_suffix(&label(text, classes));
 }
 
-fn activate(row: &adw::ActionRow, action: impl Fn() + 'static) {
+pub fn activate(row: &adw::ActionRow, action: impl Fn() + 'static) {
     row.set_activatable(true);
-    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    row.add_suffix(&crate::components::chevron());
     row.connect_activated(move |_| action());
 }
 
@@ -119,7 +119,7 @@ pub fn album_subject(row: &ChartRow) -> ListeningSubject {
     ListeningSubject::album(&row.title, row.subtitle.as_deref(), row.album_id.as_deref(), row.artist_id.as_deref(), row.cover_art.as_deref())
 }
 
-fn figures(pairs: &[(String, String)]) -> gtk::Widget {
+pub fn figures(pairs: &[(String, String)]) -> gtk::Widget {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     row.set_homogeneous(true);
     for (value, caption) in pairs {
@@ -135,7 +135,7 @@ fn figures(pairs: &[(String, String)]) -> gtk::Widget {
     row.upcast()
 }
 
-fn section(title: &str, footer: Option<&str>, content: &impl IsA<gtk::Widget>) -> gtk::Widget {
+pub fn section(title: &str, footer: Option<&str>, content: &impl IsA<gtk::Widget>) -> gtk::Widget {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
     column.append(&label(title, &["shelf-title"]));
     column.append(content);
@@ -261,21 +261,21 @@ fn year_grid(year: insights::CalendarYear, on_tap: impl Fn(NaiveDate) + 'static)
     row.upcast()
 }
 
-fn margins(w: &impl IsA<gtk::Widget>, h: i32, v: i32) {
+pub fn margins(w: &impl IsA<gtk::Widget>, h: i32, v: i32) {
     w.set_margin_start(h);
     w.set_margin_end(h);
     w.set_margin_top(v);
     w.set_margin_bottom(v);
 }
 
-fn clear(b: &gtk::Box) {
+pub fn clear(b: &gtk::Box) {
     while let Some(c) = b.first_child() {
         b.remove(&c);
     }
 }
 
 /// Runs `work` on the history once loaded, off the main thread, then `then` with its answer.
-fn with_plays<T: Send + 'static>(env: &Env, work: impl FnOnce(&[Play]) -> T + Send + 'static, then: impl FnOnce(T) + 'static) {
+pub fn with_plays<T: Send + 'static>(env: &Env, work: impl FnOnce(&[Play]) -> T + Send + 'static, then: impl FnOnce(T) + 'static) {
     let history = env.app.history.clone();
     env.load(
         async move {
@@ -578,16 +578,14 @@ pub fn stats_page(env: &Env) -> Page {
             (numbers, recent, genres, by_hour, by_weekday, by_month, seconds, years, skipped, total, skips_count, first, count)
         },
         move |(numbers, (on_repeat, (rising, cooling), (found, found_count)), genres, by_hour, by_weekday, by_month, seconds, years, skipped, total, skips_count, first, count)| {
-            // Earlier years' recaps.
+            // Earlier years' recaps, as `Recap.years` lists them, minus this year.
             let this_year = Local::now().year();
-            let earlier: Vec<&insights::Year> = years.iter().filter(|y| y.plays > 0 && y.year != this_year).collect();
+            let earlier: Vec<insights::Year> = music_engine::recap::years(&years, this_year).into_iter().filter(|y| y.year != this_year).collect();
             if !earlier.is_empty() {
                 let expander = adw::ExpanderRow::new();
                 expander.set_title("Earlier Years");
                 expander.set_subtitle("Every year in your play log");
-                let mut sorted = earlier.clone();
-                sorted.sort_by(|a, b| b.year.cmp(&a.year));
-                for past in sorted {
+                for past in &earlier {
                     let row = action_row(&format!("Your {} in Music", past.year), Some(&format!("{} plays", grouped(past.plays as i64))));
                     let (e2, y) = (e.clone(), past.year);
                     activate(&row, move || e2.open(Destination::Recap(y as i64)));

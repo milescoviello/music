@@ -321,6 +321,11 @@ impl Shell {
                     e.toast(text);
                 }
             }
+            // Music asked for from Soulseek is in the library: said once, wherever he is.
+            if let Some(landed) = e.app.grab.landed() {
+                e.app.grab.dismiss_landed();
+                e.toast(&format!("\u{201c}{}\u{201d} is in your library", landed.title.as_deref().unwrap_or("")));
+            }
         });
         let weak = Rc::downgrade(&shell);
         shell.window.connect_close_request(move |_| {
@@ -463,6 +468,7 @@ impl Shell {
             }
         });
         let main = adw::ToolbarView::new();
+        main.add_top_bar(&offline_banner(&self.env, &navigation));
         main.set_content(Some(&split));
         let player = crate::now_playing::NowPlaying::new(&self.env);
         let bar = crate::player_bar::make(&self.env, &player);
@@ -642,6 +648,55 @@ use gtk4::glib;
 /// the full player sliding up to fill the whole window, its own top bar standing in for the
 /// header bar. Pages of a stack that is not homogeneous, so only the one showing sets the
 /// window's smallest size. (Swift: `PlayerLayer`.)
+/// Says the app is offline, once, at the top, with the way to what still plays. (Swift:
+/// `Shell.offlineBanner`.)
+fn offline_banner(env: &Env, navigation: &Rc<Navigation>) -> adw::Banner {
+    let banner = adw::Banner::new("");
+    banner.set_button_label(Some("Downloads"));
+    let nav = Rc::downgrade(navigation);
+    banner.connect_button_clicked(move |_| {
+        if let Some(n) = nav.upgrade() {
+            n.open(Section::Downloads);
+        }
+    });
+    let app = env.app.clone();
+    let refresh = move |banner: &adw::Banner, hub: &crate::env::Hub| {
+        let offline = !hub.online || hub.cached_data;
+        let count = app.downloads.lock().unwrap().catalog().entries.len();
+        // A network, and a server that did not answer, is not "offline".
+        let state = if hub.online {
+            "The server isn\u{2019}t answering \u{2014} showing saved copies".to_string()
+        } else if count > 0 {
+            format!("Offline \u{2014} {count} downloaded {} available", if count == 1 { "track" } else { "tracks" })
+        } else {
+            "Offline \u{2014} nothing is downloaded yet".to_string()
+        };
+        // So nothing done offline looks lost.
+        let title = match music_core::outbox::waiting_text(&app.outbox.summary()) {
+            Some(waiting) => format!("{state} \u{b7} {waiting}"),
+            None => state,
+        };
+        banner.set_title(&title);
+        banner.set_revealed(offline);
+    };
+    let refresh = Rc::new(refresh);
+    {
+        let refresh = refresh.clone();
+        env.hub.watch(&banner, move |b, hub| refresh(b, hub));
+    }
+    // What is waiting to sync grows while offline; the outbox has no event of its own.
+    let weak = banner.downgrade();
+    let hub = env.hub.clone();
+    gtk::glib::timeout_add_seconds_local(5, move || {
+        let Some(banner) = weak.upgrade() else { return gtk::glib::ControlFlow::Break };
+        if banner.is_revealed() {
+            hub.with(|h| refresh(&banner, h));
+        }
+        gtk::glib::ControlFlow::Continue
+    });
+    banner
+}
+
 fn player_layer(env: &Env, content: &impl IsA<gtk::Widget>, player: &impl IsA<gtk::Widget>, bar: &impl IsA<gtk::Widget>) -> gtk::Stack {
     let revealer = gtk::Revealer::new();
     revealer.set_child(Some(bar));

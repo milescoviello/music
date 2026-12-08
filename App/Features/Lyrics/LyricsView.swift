@@ -42,7 +42,7 @@ struct LyricsView: View {
     /// song with none, which offers to find some.
     private enum LoadState { case loading, loaded, missing, unreachable }
 
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
     private var lines: [LyricLine] { timing?.lines ?? lyrics?.lines ?? [] }
     private var isSynced: Bool { lyrics?.synced == true }
     /// Whether the lines on screen are of the song playing: not once a song being timed

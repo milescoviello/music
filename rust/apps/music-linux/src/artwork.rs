@@ -68,6 +68,43 @@ pub fn cached(id: &str, size: Size) -> Option<gdk::Texture> {
     MEMORY.with(|m| m.borrow().get(&key(id, size)).cloned())
 }
 
+/// The cover's bytes, from the same three places `load` reads them: the copy kept with the
+/// download, the cache of seen covers, then the server. (MPRIS's `mpris:artUrl` hands a
+/// client a file, not pixels, so the bytes go to the engine's publisher.)
+pub async fn fetch(id: &str, kept: PathBuf, cache: PathBuf, remote: Option<String>) -> Option<Vec<u8>> {
+    if let Ok(bytes) = std::fs::read(&kept) {
+        return Some(bytes);
+    }
+    if let Ok(bytes) = std::fs::read(&cache) {
+        return Some(bytes);
+    }
+    let url = remote?;
+    for attempt in 0..3 {
+        match http().get(&url).send().await {
+            Ok(response) => {
+                let is_image = response
+                    .headers()
+                    .get("content-type")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|t| t.starts_with("image/"));
+                if response.status().is_success() && is_image {
+                    if let Ok(bytes) = response.bytes().await {
+                        if let Some(dir) = cache.parent() {
+                            let _ = std::fs::create_dir_all(dir);
+                        }
+                        let _ = std::fs::write(&cache, &bytes);
+                        return Some(bytes.to_vec());
+                    }
+                }
+                return None;
+            }
+            Err(_) if attempt < 2 => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
 /// The cover at a size: from memory at once, else loaded and handed to `then` on the main loop.
 pub fn load(env: &Env, id: &str, size: Size, then: impl FnOnce(Option<gdk::Texture>) + 'static) {
     if let Some(hit) = cached(id, size) {
@@ -85,42 +122,12 @@ pub fn load(env: &Env, id: &str, size: Size, then: impl FnOnce(Option<gdk::Textu
         return;
     }
     let kept: PathBuf = env.app.paths.artwork.join(format!("{}@{}.jpg", safe(id), size as i32));
-    let cache_dir = env.app.paths.caches.join("Artwork");
-    let cache: PathBuf = cache_dir.join(format!("{}@{}", safe(id), size as i32));
+    let cache: PathBuf = env.app.paths.caches.join("Artwork").join(format!("{}@{}", safe(id), size as i32));
     let remote = env.app.cover_url(id, size as u32);
+    let id = id.to_string();
     env.load(
         async move {
-            let bytes = if let Ok(b) = std::fs::read(&kept) {
-                Some(b)
-            } else if let Ok(b) = std::fs::read(&cache) {
-                Some(b)
-            } else if let Some(url) = remote {
-                let mut got = None;
-                for attempt in 0..3 {
-                    match http().get(&url).send().await {
-                        Ok(response) => {
-                            let is_image = response
-                                .headers()
-                                .get("content-type")
-                                .and_then(|v| v.to_str().ok())
-                                .is_some_and(|t| t.starts_with("image/"));
-                            if response.status().is_success() && is_image {
-                                if let Ok(b) = response.bytes().await {
-                                    let _ = std::fs::create_dir_all(&cache_dir);
-                                    let _ = std::fs::write(&cache, &b);
-                                    got = Some(b.to_vec());
-                                }
-                            }
-                            break;
-                        }
-                        Err(_) if attempt < 2 => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
-                        Err(_) => {}
-                    }
-                }
-                got
-            } else {
-                None
-            };
+            let bytes = fetch(&id, kept, cache, remote).await;
             bytes.and_then(|b| gdk::Texture::from_bytes(&gtk::glib::Bytes::from_owned(b)).ok())
         },
         move |texture| {
@@ -132,6 +139,20 @@ pub fn load(env: &Env, id: &str, size: Size, then: impl FnOnce(Option<gdk::Textu
                 f(texture.clone());
             }
         },
+    );
+}
+
+/// A cover from a full URL (the catalog's own, not the server's), decoded off the main
+/// thread and handed to `then`; nothing is kept, being someone else's picture.
+pub fn load_url(env: &Env, url: &str, then: impl FnOnce(Option<gdk::Texture>) + 'static) {
+    let url = url.to_string();
+    env.load(
+        async move {
+            let response = http().get(&url).send().await.ok()?;
+            let bytes = response.bytes().await.ok()?;
+            gdk::Texture::from_bytes(&gtk::glib::Bytes::from_owned(bytes)).ok()
+        },
+        then,
     );
 }
 
@@ -242,6 +263,29 @@ impl ArtworkView {
             return;
         }
         self.show(env, cover_art, size, fallback);
+    }
+
+    /// A cover from a fetch of its own — a show's poster, a radar cover the service
+    /// sends with its own token: the bytes decoded off the main thread and drawn.
+    /// Nothing kept, as Swift's `showRemote` keeps nothing: every visit asks again.
+    /// (Swift: `ArtworkView.showRemote`.)
+    pub fn show_remote(&self, env: &Env, fallback: &str, work: impl std::future::Future<Output = Option<Vec<u8>>> + Send + 'static) {
+        let token = self.token.get() + 1;
+        self.token.set(token);
+        self.set_fallback(fallback);
+        self.set(None);
+        let me = self.clone();
+        env.load(
+            async move {
+                let bytes = work.await;
+                bytes.and_then(|b| gdk::Texture::from_bytes(&gtk::glib::Bytes::from_owned(b)).ok())
+            },
+            move |texture| {
+                if me.token.get() == token {
+                    me.set(texture.as_ref());
+                }
+            },
+        );
     }
 
     pub fn show(&self, env: &Env, cover_art: Option<&str>, size: Size, fallback: &str) {

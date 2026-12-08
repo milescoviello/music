@@ -53,6 +53,13 @@ pub struct StreamCache {
 }
 
 impl StreamCache {
+    /// The song being fetched right now, if any (Swift's `fetchingSongID`).
+    pub fn fetching_song_id(&self) -> Option<String> {
+        self.state.lock().unwrap().fetching.as_ref().map(|(id, _, _)| id.clone())
+    }
+}
+
+impl StreamCache {
     pub fn new(paths: Paths) -> Arc<Self> {
         let directory = paths.stream_cache.clone();
         let _ = std::fs::create_dir_all(&directory);

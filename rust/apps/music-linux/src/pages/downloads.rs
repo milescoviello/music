@@ -12,7 +12,7 @@ use music_engine::download_folders::{Folder, Kind, Sort};
 use music_engine::downloads::DownloadCenter;
 
 use crate::artwork::{ArtworkView, Shape, Size};
-use crate::components::{ellipsized, label, song_list, RowStyle, SongRowView};
+use crate::components::{ellipsized, icon_button, label, song_list, RowStyle, SongRowView};
 use crate::env::{Destination, Env};
 use crate::menus::{self, action, Item};
 use crate::page::{self, status, Page, PageOptions};
@@ -185,8 +185,16 @@ pub fn make(env: &Env) -> Page {
         }
         sections
     });
-    // TODO(grab): the Requests button, when getting music is set up.
     let page = page::make("Downloads", &body, PageOptions { scrolls: true, clamp: Some(1600), heading: true, tag: Some("downloads".into()) });
+    // Music being got from Soulseek: the other way songs arrive. Shown while it can be
+    // asked for or anything is still open, with the count in its words.
+    let view = env.app.grab.view();
+    if view.is_available || !view.requests.is_empty() {
+        let tooltip = if view.open_count > 0 { format!("Requests: {} open", view.open_count) } else { "Requests".to_string() };
+        let e = env.clone();
+        let button = icon_button("folder-download-symbolic", &["flat"], &tooltip, move || e.open(Destination::Requests));
+        page.header.pack_end(&button);
+    }
     page.header.pack_end(&menu);
     page
 }

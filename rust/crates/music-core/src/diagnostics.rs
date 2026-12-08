@@ -368,7 +368,7 @@ mod tests {
     fn no_token_in_a_url() {
         let folder = tempFolder("redact");
         let log = Diagnostics::new(&folder);
-        log.record("stream", "http://server/rest/stream.view?u=test-user&t=secret&s=salt failed");
+        log.record("stream", "http://server/rest/stream.view?u=someone&t=secret&s=salt failed");
         assert_eq!(log.recent()[0].message, "http://server/rest/stream.view?… failed");
         assert!(!lines_in(&folder).join("").contains("secret"));
         std::fs::remove_dir_all(&folder).ok();

@@ -270,13 +270,18 @@ final class CarProvider: RemoteCarProvider {
     var outputLatency: Double { AVAudioSession.sharedInstance().outputLatency }
 
     func spectrum() -> (mediaTime: Double, bands: [UInt8])? {
-        analyser.frame(from: app.spectrumBuffer)
+        analyser.frame(
+            samples: spectrumSnapshot(),
+            receiving: spectrumReceiving(),
+            mediaTime: spectrumMediaTime(),
+            sampleRate: spectrumSampleRate()
+        )
     }
 }
 
-/// 64 log-spaced bands from the newest 512 samples of the tap's ring, the way the phone's
-/// visualizer reads it (mean out, Hann window, |X|/N), tagged with the song position at
-/// the middle of the window.
+/// 64 log-spaced bands from the newest 512 samples of the engine's ring, the way the
+/// phone's visualizer reads it (mean out, Hann window, |X|/N), tagged with the song
+/// position at the middle of the window.
 ///
 /// Not isolated to the main actor, for `VisualizerFFT`'s reason: a `@MainActor` class
 /// cannot free its FFT setup in `deinit` under strict concurrency. Only the provider, on
@@ -285,7 +290,6 @@ private final class CarSpectrumAnalyser: @unchecked Sendable {
     static let bands = 64
     private static let size = 512
     private let setup = vDSP_create_fftsetup(9, FFTRadix(kFFTRadix2))
-    private var ring = [Float](repeating: 0, count: AudioSampleBuffer.capacity)
     private var window = [Float](repeating: 0, count: CarSpectrumAnalyser.size)
     private var windowed = [Float](repeating: 0, count: CarSpectrumAnalyser.size)
     private var real = [Float](repeating: 0, count: CarSpectrumAnalyser.size / 2)
@@ -300,11 +304,8 @@ private final class CarSpectrumAnalyser: @unchecked Sendable {
         if let setup { vDSP_destroy_fftsetup(setup) }
     }
 
-    func frame(from buffer: AudioSampleBuffer) -> (mediaTime: Double, bands: [UInt8])? {
-        guard let setup, buffer.isReceiving else { return nil }
-        let newest = buffer.newestMediaTime
-        guard newest >= 0 else { return nil }
-        buffer.snapshot(into: &ring)
+    func frame(samples ring: [Float], receiving: Bool, mediaTime: Double, sampleRate: Double) -> (mediaTime: Double, bands: [UInt8])? {
+        guard let setup, receiving, mediaTime >= 0 else { return nil }
         let size = Self.size
         ring.withUnsafeBufferPointer { samples in
             guard let base = samples.baseAddress else { return }
@@ -339,7 +340,7 @@ private final class CarSpectrumAnalyser: @unchecked Sendable {
 
         // 64 bands, logarithmic from ~40 Hz to the top, each the loudest bin it covers,
         // mapped from -70...-10 dB onto 0...255.
-        let rate = buffer.sampleRate
+        let rate = sampleRate
         let binHz = rate / Double(size)
         var bands = [UInt8](repeating: 0, count: Self.bands)
         let low = 40.0, high = min(16_000.0, rate / 2)
@@ -352,6 +353,6 @@ private final class CarSpectrumAnalyser: @unchecked Sendable {
             let db = 20 * log10(Double(peak) + 1e-9)
             bands[band] = UInt8(min(max((db + 70) / 60, 0), 1) * 255)
         }
-        return (newest - Double(size / 2) / rate, bands)
+        return (mediaTime - Double(size / 2) / rate, bands)
     }
 }

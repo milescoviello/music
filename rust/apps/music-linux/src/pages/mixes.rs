@@ -170,8 +170,28 @@ pub fn list_page(env: &Env) -> crate::page::Page {
     });
     DailyMixes::load(&env.app, scope(env));
     let page = crate::page::make("Made for You", &body, crate::page::PageOptions::default());
-    page.header.pack_end(&crate::pages::home::scope_menu(env));
+    page.header.pack_end(&mix_scope_menu(env));
     page
+}
+
+/// Which library the mixes are made from, apart from the one browsed: both, or one.
+/// (Swift: `MixScope.menuItem`.)
+fn mix_scope_menu(env: &Env) -> gtk::MenuButton {
+    let app = env.app.clone();
+    let button = crate::menus::menu_button("folder-open-symbolic", &["flat"], "Mixes From", move || {
+        let mut options = vec![("-1".to_string(), "Both Libraries".to_string())];
+        options.extend(app.scope.folders().into_iter().map(|f| (f.id.to_string(), f.name.clone())));
+        let selected = app.settings.int(music_core::cache::MIXES_KEY).unwrap_or(-1).to_string();
+        let app = app.clone();
+        vec![vec![crate::menus::choice("Mixes From", options, &selected, move |chosen| {
+            let id: i64 = chosen.parse().unwrap_or(-1);
+            app.settings.set(music_core::cache::MIXES_KEY, music_core::settings::Value::Integer(id.into()));
+            DailyMixes::load(&app, app.scope.mix_scope());
+        })]]
+    });
+    let app = env.app.clone();
+    env.hub.watch(&button, move |b, _| b.set_visible(app.scope.is_switchable()));
+    button
 }
 
 /// One mix: it keeps growing as you scroll to its end.

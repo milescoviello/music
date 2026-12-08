@@ -117,6 +117,55 @@ impl SongAbout {
     }
 }
 
+/// An album's or an artist's page. (Swift: `RecordKind`.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordKind {
+    Album,
+    Artist,
+}
+
+impl RecordKind {
+    pub fn about_kind(self) -> AboutKind {
+        match self {
+            RecordKind::Album => AboutKind::Album,
+            RecordKind::Artist => AboutKind::Artist,
+        }
+    }
+}
+
+/// The About section of an album or artist page: Claude's summary, else the first passage
+/// quoted from its Genius or Wikipedia page; `credit` says whose words they are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preview {
+    pub text: String,
+    pub credit: String,
+}
+
+impl SongAbout {
+    pub fn preview(&self, kind: RecordKind) -> Option<Preview> {
+        if let Some(summary) = &self.summary {
+            let credit = if summary.is_reading_of_songs() && kind == RecordKind::Album {
+                "Claude's reading of its songs: nothing has been written about this album."
+            } else {
+                "Written by Claude from the sources."
+            };
+            return Some(Preview { text: summary.text.clone(), credit: credit.into() });
+        }
+        let first = self.sections.first()?;
+        Some(Preview { text: first.text.clone(), credit: format!("From {}.", first.source) })
+    }
+
+    /// Anything behind "Sources": a quoted passage or a page to open.
+    pub fn has_sources(&self) -> bool {
+        !self.sections.is_empty() || self.links.iter().any(|l| l.url.is_some())
+    }
+
+    /// "Released July 17, 2015", for under an album's title in the sheet.
+    pub fn released_line(&self) -> Option<String> {
+        self.released.as_ref().map(|r| format!("Released {r}"))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AboutKind {
     Song,
@@ -183,6 +232,27 @@ pub async fn album(app: &App, id: &str, name: &str, artist: Option<&str>) -> Abo
 
 pub async fn artist(app: &App, id: &str, name: &str) -> AboutAnswer {
     answer(app, None, format!("v1/artists/{id}/about"), vec![("name".into(), name.into())]).await
+}
+
+/// What the service looked up before, or nil, with nothing looked up now -- for keeping
+/// an About with every download, which would otherwise send hundreds of lookups to Genius
+/// in a row (`SonicClient.about(storedOnly:)`).
+pub async fn stored_song(app: &App, song_id: &str) -> Result<Option<SongAbout>, music_core::sonic::SonicError> {
+    let query = vec![("stored".to_string(), "1".to_string())];
+    app.sonic.client(app)
+        .get_if_present::<SongAbout>(&format!("v1/tracks/{song_id}/about"), &query, Duration::from_secs(15))
+        .await
+}
+
+pub async fn stored_album(app: &App, id: &str, name: &str, artist: Option<&str>) -> Result<Option<SongAbout>, music_core::sonic::SonicError> {
+    let mut query = vec![("name".to_string(), name.to_string())];
+    if let Some(artist) = artist.filter(|a| !a.is_empty()) {
+        query.push(("artist".to_string(), artist.to_string()));
+    }
+    query.push(("stored".to_string(), "1".to_string()));
+    app.sonic.client(app)
+        .get_if_present::<SongAbout>(&format!("v1/albums/{id}/about"), &query, Duration::from_secs(30))
+        .await
 }
 
 impl AboutFlags {

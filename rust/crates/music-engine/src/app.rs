@@ -109,6 +109,14 @@ pub enum Event {
     PlaylistSync,
     /// A streaming or caching setting changed.
     Streaming,
+    /// The radar's or the shows' answer arrived: Home's discovery shelves.
+    Discovery,
+    /// A request was asked for, moved on or landed; or the Soulseek monitor changed.
+    Requests,
+    /// A song's video was found, chosen or reset.
+    Video,
+    /// The network came or went, or became metered.
+    Network,
 }
 
 pub struct App {
@@ -127,6 +135,8 @@ pub struct App {
     pub runtime: tokio::runtime::Runtime,
     pub(crate) network: RwLock<Network>,
     server_silent_since: Mutex<Option<Instant>>,
+    /// When the server went silent, on the wall clock: for a Send Logs report's "since".
+    server_silent_at: Mutex<Option<chrono::DateTime<chrono::Utc>>>,
     test_copy: bool,
     now_playing_hook: Hook<Option<NowPlaying>>,
     pub on_phase: Hook<Phase>,
@@ -150,6 +160,10 @@ pub struct App {
     rerouting: tokio::sync::Mutex<()>,
     subscribers: Mutex<Vec<Box<dyn Fn(Event) + Send + Sync>>>,
     pub sonic: crate::sonic_service::SonicService,
+    /// Home's New Releases shelf. (Swift: `AppState.radar`.)
+    pub radar: Arc<crate::discovery::ReleaseRadar>,
+    /// Home's Shows Near You shelf. (Swift: `AppState.shows`.)
+    pub shows: Arc<crate::discovery::Shows>,
     /// Early skips by hand, `skips.json`.
     pub skips: Mutex<crate::skip::SkipLog>,
     skips_saving: std::sync::atomic::AtomicU64,
@@ -157,6 +171,9 @@ pub struct App {
     pub user_state: crate::user_state::UserStateStore,
     pub playlist_store: crate::playlists::PlaylistStore,
     pub downloads_center: crate::downloads::DownloadCenter,
+    pub download_extras: crate::download_extras::DownloadExtras,
+    pub most_played: crate::most_played::MostPlayed,
+    pub taste_sync: crate::taste_sync::TasteSync,
     pub opinions: crate::opinion_store::OpinionStore,
     pub download_folders: crate::download_folders::DownloadFolderStore,
     /// Bumped with every change to the downloads, for what is built from them.
@@ -166,8 +183,18 @@ pub struct App {
     pub autoplay: crate::autoplay::AutoplayService,
     pub guest_dj: crate::guest_dj_service::GuestDJService,
     pub lyrics: crate::lyrics_service::LyricsService,
+    /// Music asked for from the app, watched until it lands (`GrabService`).
+    pub grab: crate::grab_service::GrabService,
+    /// The music videos: each song's video as far as it is known, the hand pick, and
+    /// YouTube's results (`VideoService`).
+    pub video: crate::video_service::VideoService,
+    /// Where the player's video hooks go instead of `video`: the phone's own video side
+    /// (AVPlayer, in Swift), set through the bridge. Unset on the desktop.
+    pub video_hooks: RwLock<Option<Box<dyn crate::video_service::VideoHooks>>>,
     pub about_flags: crate::about::AboutFlags,
     pub seekbar_levels: crate::seekbar_levels::SeekbarLevels,
+    /// Settings > Updates: this build and the newest, and one press to install it.
+    pub updater: crate::updater::Updater,
     pub audio: crate::audio_settings::AudioSettings,
     pub queue_sync: crate::queue_sync::QueueSync,
     pub playlist_sync: crate::playlist_sync::PlaylistSync,
@@ -221,6 +248,8 @@ impl App {
             rerouting: tokio::sync::Mutex::new(()),
             subscribers: Mutex::new(Vec::new()),
             sonic: crate::sonic_service::SonicService::new(&settings),
+            radar: Arc::new(crate::discovery::ReleaseRadar::new(&settings)),
+            shows: Arc::new(crate::discovery::Shows::new()),
             skips: Mutex::new({
                 let mut log = crate::skip::SkipLog::new(paths.root.join("skips.json"));
                 log.load();
@@ -232,6 +261,9 @@ impl App {
             user_state: Default::default(),
             playlist_store: Default::default(),
             downloads_center: Default::default(),
+            download_extras: Default::default(),
+            most_played: Default::default(),
+            taste_sync: Default::default(),
             opinions: Default::default(),
             download_folders: Default::default(),
             downloads_generation: Default::default(),
@@ -240,8 +272,11 @@ impl App {
             autoplay: crate::autoplay::AutoplayService::new(&settings),
             guest_dj: crate::guest_dj_service::GuestDJService::new(&settings),
             lyrics: Default::default(),
+            grab: Default::default(),
+            video: crate::video_service::VideoService::new(&settings),
             about_flags: Default::default(),
             seekbar_levels: Default::default(),
+            updater: crate::updater::Updater::new(&paths.root),
             audio: crate::audio_settings::AudioSettings::new(&settings),
             queue_sync: Default::default(),
             playlist_sync: crate::playlist_sync::PlaylistSync::new(&settings),
@@ -263,11 +298,23 @@ impl App {
             runtime,
             network: RwLock::new(Network::Wifi),
             server_silent_since: Mutex::new(None),
+            server_silent_at: Mutex::new(None),
             test_copy: std::env::var_os("MUSIC_TEST_COPY").is_some(),
             now_playing_hook: Mutex::new(None),
             on_phase: Mutex::new(None),
+            video_hooks: RwLock::new(None),
             flushing: AtomicBool::new(false),
         });
+        {
+            // A song the stream cache just took: its lyrics, translation and word timing
+            // kept in Caches with it, ahead of playing it (Swift's `onSongCached`).
+            let weak = Arc::downgrade(&app);
+            app.stream_cache.set_on_cached(move |song, _| {
+                if let Some(app) = weak.upgrade() {
+                    crate::download_extras::DownloadExtras::keep_cached(&app, song);
+                }
+            });
+        }
         {
             let client = app.client.read().unwrap();
             let weak = Arc::downgrade(&app);
@@ -292,15 +339,22 @@ impl App {
                     if let Some(app) = weak.upgrade() {
                         let a = app.clone();
                         app.runtime.spawn(async move { crate::autoplay::AutoplayService::server_changed(&a) });
-                        // Back: what moved on meanwhile (Swift's `catchUp`).
+                        // Back: what moved on meanwhile (Swift's `catchUp`), and what the
+                        // downloads' sweep held up while the server said nothing.
                         if event == Event::ServerReturned {
                             crate::playlist_sync::PlaylistSync::sync_soon(&app, 0);
+                            crate::download_extras::DownloadExtras::server_answered(&app);
+                            // The queue as it is now, which waited (`QueueSync.isHeld`).
+                            app.engine_send(|e| e.playback.catch_up());
                         }
                     }
                 }
             });
         }
         app.restore();
+        // The switch-over's cancellation, once the catalog is there (Swift:
+        // `DownloadCenter` -> `PlaylistSync.catalogLoaded`).
+        crate::playlist_sync::PlaylistSync::catalog_loaded(&app);
         let a = app.clone();
         app.runtime.spawn(async move { a.sonic.refresh_status(&a, true).await });
         // Once signed in and settled, the launch's catching up (Swift's `finishLaunch`).
@@ -308,11 +362,16 @@ impl App {
         app.runtime.spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             if a.phase() == Phase::Ready && !a.is_server_silent() {
+                // What downloads still lack -- lyrics, a translation, covers -- once there
+                // is a server to ask; returns at once, as it runs on its own.
+                crate::download_extras::DownloadExtras::sweep(&a, false).await;
                 crate::playlist_sync::PlaylistSync::sync(&a).await;
             }
         });
         crate::downloads::DownloadCenter::start(&app);
         crate::opinion_store::OpinionStore::start(&app);
+        // Besides launch and coming back: a desktop app stays open for days.
+        crate::taste_sync::TasteSync::start(&app);
         app
     }
 
@@ -360,6 +419,44 @@ impl App {
     /// What other devices see this one called: `remote.name`, else the host's name.
     pub fn device_name(&self) -> String {
         self.settings.string("remote.name").filter(|n| !n.is_empty()).unwrap_or_else(host_name)
+    }
+
+    /// The phones paired to control this computer, with their tokens. (Swift:
+    /// `Keychain.loadRemoteDevices`.)
+    pub fn remote_devices(&self) -> Vec<crate::remote::server::Device> {
+        self.keychain
+            .read(music_core::keychain::REMOTE_DEVICES)
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_remote_devices(&self, devices: &[crate::remote::server::Device]) {
+        if let Ok(data) = serde_json::to_vec(devices) {
+            self.keychain.write(music_core::keychain::REMOTE_DEVICES, Some(&data));
+        }
+    }
+
+    /// A phone forgotten here has to pair again before it can control this computer.
+    pub fn forget_remote_device(&self, device: &crate::remote::server::Device) {
+        let mut devices = self.remote_devices();
+        devices.retain(|kept| kept.id != device.id);
+        self.save_remote_devices(&devices);
+    }
+
+    /// This installation's stable id (Swift's `remote.id`): made on the first read, so
+    /// pairing survives restarts and the mDNS TXT record keeps its meaning.
+    pub fn remote_id(&self) -> String {
+        if let Some(id) = self.settings.string("remote.id").filter(|id| !id.is_empty()) {
+            return id;
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.settings.set("remote.id", id.clone());
+        id
+    }
+
+    /// Whether other devices may reach this engine at all (Swift's `remote.enabled`).
+    pub fn remote_enabled(&self) -> bool {
+        self.settings.bool_or("remote.enabled", true)
     }
 
     // MARK: Player settings and the sleep timer
@@ -500,6 +597,29 @@ impl App {
         self.set_phase(Phase::Ready);
     }
 
+    /// The sign-in the phone keeps in its own Keychain, handed over and not saved here: the
+    /// Keychain is where it lives, and the engine's streams, scrobbles and syncs need it.
+    /// `None` signs out, in memory only. (The desktop signs in through `sign_in`.)
+    pub fn use_credentials(&self, saved: Option<StoredCredentials>) {
+        if *self.credentials.read().unwrap() == saved && (saved.is_some() == (self.phase() == Phase::Ready)) {
+            return;
+        }
+        match saved {
+            Some(saved) => {
+                self.adopt_credentials(saved);
+                self.log("app", "signed in, from the phone's Keychain");
+            }
+            None => {
+                self.client.write().unwrap().configure(None);
+                self.native.configure(None);
+                *self.signer.write().unwrap() = None;
+                *self.credentials.write().unwrap() = None;
+                self.queue_sync.reset();
+                self.set_phase(Phase::NeedsSetup);
+            }
+        }
+    }
+
     /// Signs in after asking the server: saved only when it answers.
     pub async fn sign_in(&self, server: &str, username: &str, password: &str) -> Result<(), String> {
         let base_url = server.trim().parse().map_err(|_| "That is not a server address.".to_string())?;
@@ -520,6 +640,8 @@ impl App {
         self.native.configure(None);
         *self.signer.write().unwrap() = None;
         *self.credentials.write().unwrap() = None;
+        // The queue uploads stop with the account (Swift: `AppState` sign-out).
+        self.queue_sync.reset();
         self.set_phase(Phase::NeedsSetup);
     }
 
@@ -530,6 +652,12 @@ impl App {
 
     pub fn username(&self) -> Option<String> {
         self.credentials.read().unwrap().as_ref().map(|c| c.username.clone())
+    }
+
+    /// The server's address as set up, for the Settings screen's Server group. Read-only;
+    /// the password is never handed out here.
+    pub fn base_url(&self) -> Option<String> {
+        self.credentials.read().unwrap().as_ref().map(|c| c.base_url.clone())
     }
 
     /// The host of the server as set up (not the address in use).
@@ -571,6 +699,11 @@ impl App {
         self.server_silent_since.lock().unwrap().is_some()
     }
 
+    /// When the server went silent, on the wall clock: for a Send Logs report.
+    pub fn server_silent_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        *self.server_silent_at.lock().unwrap()
+    }
+
     /// No server to be had: no network at all, or one that reaches nothing.
     pub fn is_server_unreachable(&self) -> bool {
         self.is_server_silent() || *self.network.read().unwrap() == Network::Offline
@@ -601,6 +734,7 @@ impl App {
     /// sent after the saved copies went up, the app stops saying otherwise.
     pub fn server_answered_request(&self, sent: Instant) {
         let was = self.server_silent_since.lock().unwrap().take();
+        *self.server_silent_at.lock().unwrap() = None;
         if let Some(silent) = was {
             self.log("network", &format!("the server answers again, after {} without", music_core::diagnostics::duration(silent.elapsed().as_secs_f64())));
             self.server_returns.fetch_add(1, Ordering::SeqCst);
@@ -640,6 +774,7 @@ impl App {
                 return;
             }
             *since = Some(Instant::now());
+            *self.server_silent_at.lock().unwrap() = Some(chrono::Utc::now());
         }
         self.log("network", "the server isn't answering: saved copies first until it does");
         self.emit(Event::ServerSilent);
@@ -813,6 +948,23 @@ impl App {
         }
     }
 
+    /// The network changed (GIO's monitor on the desktop, the phone's path monitor): the
+    /// streaming settings follow it, the player plans again, and what was done offline goes
+    /// up as soon as there is a network. (Swift: `reachability.onNetworkChange` and
+    /// `onCameOnline`.)
+    pub fn network_changed(self: &Arc<Self>, network: Network) {
+        let previous = self.network();
+        if previous == network {
+            return;
+        }
+        self.set_network(network);
+        self.engine_send(|e| e.playback.network_changed());
+        if previous == Network::Offline {
+            self.flush_outbox();
+        }
+        self.emit(Event::Network);
+    }
+
     /// Sends what is owed, once, in the background.
     pub fn flush_outbox(&self) {
         if self.test_copy || self.flushing.swap(true, Ordering::SeqCst) {
@@ -820,10 +972,14 @@ impl App {
         }
         let client = self.client.read().unwrap().clone_for_tasks();
         let outbox = self.outbox.clone();
+        let settings = self.settings.clone();
+        let paths = self.paths.clone();
         let done = Arc::new(AtomicBool::new(false));
         let flag = done.clone();
         self.runtime.spawn(async move {
             outbox.flush(&client).await;
+            // The reports kept from failed sends go up with this flush, as Swift's does.
+            crate::log_report::flush_unsent_logs(&settings, &paths.root).await;
             flag.store(true, Ordering::SeqCst);
         });
         self.flushing.store(false, Ordering::SeqCst);
@@ -939,6 +1095,36 @@ impl AppContext for EngineContext {
 
     fn is_playable_here(&self, song: &Song) -> bool {
         self.0.download_path_of(&song.id).is_some() || self.0.stream_cache.any_file(&song.id).is_some()
+    }
+
+    fn video_mode(&self) -> bool {
+        if let Some(hooks) = self.0.video_hooks.read().unwrap().as_ref() {
+            return hooks.mode();
+        }
+        self.0.video.mode(&self.0)
+    }
+
+    fn video_takes_over(&self, song: &Song) -> bool {
+        if let Some(hooks) = self.0.video_hooks.read().unwrap().as_ref() {
+            return hooks.mode();
+        }
+        self.0.video.takes_over(&self.0, song)
+    }
+
+    fn video_follow(&self, song: Option<Song>, at: f64, playing: bool, changed: bool) {
+        if let Some(hooks) = self.0.video_hooks.read().unwrap().as_ref() {
+            hooks.follow(song, at, playing, changed);
+            return;
+        }
+        self.0.video.follow(&self.0, song, at, playing, changed);
+    }
+
+    fn video_went_remote(&self) {
+        if let Some(hooks) = self.0.video_hooks.read().unwrap().as_ref() {
+            hooks.went_remote();
+            return;
+        }
+        self.0.video.player_went_remote();
     }
 
     fn server_answers_quickly(&self) -> bool {

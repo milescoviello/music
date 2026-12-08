@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use music_core::models::Song;
+use serde::Serialize;
 use music_player::dsp::DspChain;
 use music_player::output::{AudioOutput, Fade, PlayerEvent, Policy};
 use music_player::track::MediaLocation;
@@ -41,7 +42,8 @@ pub struct ResumeNotice {
     pub seconds: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum TroubleStep {
     /// Asked for once more.
     Retrying,
@@ -52,8 +54,10 @@ pub enum TroubleStep {
 }
 
 /// A song that would not play though the server answered, and what was done about it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlayTrouble {
+    #[serde(rename = "songID")]
     pub song_id: String,
     pub title: String,
     pub step: TroubleStep,
@@ -255,6 +259,20 @@ pub trait VideoStandIn: Send {
     fn seek(&mut self, seconds: f64);
 }
 
+/// What stands in while a new song's video is being found: nothing plays, so the track is
+/// never heard ahead of its video. The video service replaces it with the video, or ends it
+/// and the track plays.
+struct WaitingForVideo;
+
+impl VideoStandIn for WaitingForVideo {
+    fn play(&mut self) {}
+    fn pause(&mut self) {}
+    fn seek(&mut self, _seconds: f64) {}
+}
+
+/// How long a new song waits for its video before its track plays anyway.
+const VIDEO_PATIENCE: Duration = Duration::from_secs(20);
+
 struct Timer {
     at: Instant,
     key: &'static str,
@@ -283,11 +301,18 @@ pub struct PlaybackController {
     /// Set while two songs are being compared: moving between them is listening, not a
     /// verdict on either, so no skip counts.
     pub is_comparing: bool,
+    /// The ring the mixer copies what it plays into, kept here too so the terminal's
+    /// spectrum can read it while the window's visualiser does.
+    spectrum_sink: Option<std::sync::Arc<std::sync::Mutex<music_player::sample_buffer::SampleBuffer>>>,
     shows_followed_playing: bool,
     is_following_move: bool,
     pub remote: Option<Box<dyn RemoteLink>>,
     pub video: Option<Box<dyn VideoStandIn>>,
     pub video_song: Option<Song>,
+    /// `video` is the stand-in waiting for the song's video, not a video.
+    video_waiting: bool,
+    /// Cleared while the video service hands the track back, so that play is the track's.
+    video_may_take_over: bool,
 
     // MARK: Dependencies
     output: Box<dyn AudioOutput>,
@@ -344,11 +369,14 @@ impl PlaybackController {
             queue_version: 0,
             last_saved_at: None,
             is_comparing: false,
+            spectrum_sink: None,
             shows_followed_playing: false,
             is_following_move: false,
             remote: None,
             video: None,
             video_song: None,
+            video_waiting: false,
+            video_may_take_over: true,
             output,
             app,
             policy,
@@ -434,7 +462,13 @@ impl PlaybackController {
 
     /// The ring the mixer copies what it plays into, for the visualiser; `None` to stop.
     pub fn set_spectrum_sink(&mut self, sink: Option<std::sync::Arc<std::sync::Mutex<music_player::sample_buffer::SampleBuffer>>>) {
+        self.spectrum_sink = sink.clone();
         self.output.set_spectrum_sink(sink);
+    }
+
+    /// The ring as it stands, for the terminal's spectrum; `None` when nothing plays.
+    pub fn spectrum(&self) -> Option<std::sync::Arc<std::sync::Mutex<music_player::sample_buffer::SampleBuffer>>> {
+        self.spectrum_sink.clone()
     }
 
     // MARK: - Engine loop
@@ -595,8 +629,71 @@ impl PlaybackController {
         if current != self.current_song {
             self.current_song = current;
         }
+        // Before the output is rebuilt for it, so the new track is never heard before its
+        // own video takes over.
+        if song_changed && self.remote.is_none() && !self.is_following_move {
+            self.follow_video();
+        }
         self.has_queue = !self.queue.is_empty();
         self.can_add_to_up_next = self.queue.can_add_to_up_next();
+    }
+
+    /// The song changed: with Video chosen it waits silent for its video; otherwise a video
+    /// that stood in for the last song lets go, and this track plays itself. A video being
+    /// watched by itself ends: what was put on wins. (Swift: `VideoService.trackChanged`.)
+    fn follow_video(&mut self) {
+        let current = self.queue.current().cloned();
+        if self.video_song.is_some() {
+            self.video = None;
+            self.video_song = None;
+            self.video_waiting = false;
+        }
+        if current.is_some() && self.app.video_mode() {
+            self.hold_for_video();
+        } else if self.video.is_some() {
+            self.video = None;
+            self.video_waiting = false;
+            self.cancel_timer("video-wait");
+        }
+        // Told once this press or step is done, so whether it plays is its answer.
+        let id = current.map(|s| s.id);
+        let _ = self.jobs.send(Box::new(move |c: &mut PlaybackController| {
+            let now = c.queue.current().cloned();
+            if now.as_ref().map(|s| &s.id) != id.as_ref() {
+                return;
+            }
+            c.app.video_follow(now, 0.0, c.is_playing, true);
+        }));
+    }
+
+    /// Nothing heard until the video service says: its video, or the track after all.
+    fn hold_for_video(&mut self) {
+        if self.video.is_some() {
+            return;
+        }
+        self.cancel_timer("retry");
+        if self.is_playing {
+            self.output.pause();
+        }
+        self.tracker.interrupted(self.elapsed);
+        self.video = Some(Box::new(WaitingForVideo));
+        self.video_waiting = true;
+        self.schedule(VIDEO_PATIENCE, "video-wait", Box::new(|c: &mut PlaybackController| c.video_wait_over()));
+    }
+
+    /// No answer from the video service in time: the track plays.
+    fn video_wait_over(&mut self) {
+        if !self.video_waiting {
+            return;
+        }
+        self.log("video", "no video came in time: playing the track");
+        self.video = None;
+        self.video_waiting = false;
+        if self.is_playing {
+            self.start_output();
+        } else {
+            self.publish_now_playing();
+        }
     }
 
     fn current_window(&self) -> Vec<Song> {
@@ -867,6 +964,19 @@ impl PlaybackController {
         if !self.has_queue {
             return;
         }
+        // Video left on from last time, or from a song before this one that had none:
+        // pressing play plays this song's video.
+        if self.video_may_take_over {
+            if let Some(song) = self.queue.current().cloned() {
+                if self.app.video_takes_over(&song) {
+                    self.hold_for_video();
+                    self.is_playing = true;
+                    self.publish_now_playing();
+                    self.app.video_follow(Some(song), self.elapsed, true, false);
+                    return;
+                }
+            }
+        }
         self.cancel_timer("retry");
         self.retrying = false;
         if self.play_trouble.as_ref().is_some_and(|t| t.step == TroubleStep::Stopped) {
@@ -978,6 +1088,12 @@ impl PlaybackController {
         self.app.push_queue_now(&self.queue, self.elapsed);
     }
 
+    /// The queue as it is now, which waited while the server said nothing (Swift's
+    /// `catchUp`): it answers again, so the place goes up once.
+    pub fn catch_up(&mut self) {
+        self.app.push_queue_now(&self.queue, self.elapsed);
+    }
+
     /// Another device has taken the music over: pause here, and leave the server's queue to it.
     pub fn release(&mut self, device: Option<&str>) {
         self.log_command(&format!("let go of the music, to {}", device.unwrap_or("nobody")));
@@ -1021,6 +1137,12 @@ impl PlaybackController {
 
     pub fn end_following(&mut self) {
         self.shows_followed_playing = false;
+    }
+
+    /// Nothing playing here, and nothing played to another device or as a video: what the
+    /// handoff's watching and asking wait for. (Swift: `Handoff.isIdle`.)
+    pub fn is_idle_here(&self) -> bool {
+        !self.is_playing && self.remote.is_none() && self.video.is_none()
     }
 
     pub fn toggle_play_pause(&mut self) {
@@ -1368,7 +1490,13 @@ impl PlaybackController {
     /// Plays to another device from here on: this device's own queue waits on disk.
     pub fn control(&mut self, link: Box<dyn RemoteLink>) {
         self.log_command("control another device");
-        self.video = None;
+        if self.video.is_some() {
+            self.video = None;
+            self.video_song = None;
+            self.video_waiting = false;
+            self.cancel_timer("video-wait");
+            self.app.video_went_remote();
+        }
         if self.remote.is_none() {
             if self.is_playing {
                 self.pause();
@@ -1434,6 +1562,8 @@ impl PlaybackController {
             self.tracker.interrupted(self.elapsed);
         }
         self.video = Some(stand_in);
+        self.video_waiting = false;
+        self.cancel_timer("video-wait");
         let publish = showing.is_some();
         self.video_song = showing;
         if publish {
@@ -1476,6 +1606,8 @@ impl PlaybackController {
         }
         self.video = None;
         self.video_song = None;
+        self.video_waiting = false;
+        self.cancel_timer("video-wait");
         self.is_playing = false;
         self.is_buffering = false;
         self.duration = if self.output.duration() > 0.0 { self.output.duration() } else { self.queue.current().and_then(|s| s.duration).unwrap_or(0) as f64 };
@@ -1486,11 +1618,19 @@ impl PlaybackController {
         }
         self.tracker.interrupted(self.elapsed);
         if play {
+            // The track's own play: the service has just handed it back.
+            self.video_may_take_over = false;
             self.play(false);
+            self.video_may_take_over = true;
         } else {
             self.publish_now_playing();
             self.persist();
         }
+    }
+
+    /// The queue repeats the one song.
+    pub fn repeats_one(&self) -> bool {
+        self.queue.repeat_mode == RepeatMode::One
     }
 
     pub fn video_finished(&mut self) {

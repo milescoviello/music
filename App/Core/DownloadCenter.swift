@@ -337,7 +337,7 @@ final class DownloadCenter {
         signer: SubsonicSigner
     ) -> (url: URL, suffix: String)? {
         let bitRate = quality.maxBitRate ?? 320
-        let transcode = quality != .original || PlaybackController.needsTranscode(song.suffix)
+        let transcode = quality != .original || StreamingPolicy.needsTranscode(song.suffix)
         let endpoint = transcode ? "stream.view" : "download.view"
         let query: [String: String] = transcode
             ? ["id": song.id, "format": "mp3", "maxBitRate": String(bitRate)]

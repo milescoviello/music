@@ -21,7 +21,7 @@ struct VideoFullScreenView: View {
     @State private var adding: VideoClient.Video?
     @State private var hideTask: Task<Void, Never>?
 
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
     private var progress: VideoService.Progress { videos.progress }
     private var isPlaying: Bool { watching == nil ? player.isPlaying : progress.isPlaying }
     private var elapsed: Double { scrub ?? progress.elapsed }

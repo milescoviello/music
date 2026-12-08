@@ -175,9 +175,16 @@ fn rebuild(state: &Rc<State>) {
 fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> {
     let app = &env.app;
     match hub {
-        // TODO(daily mixes, radar, shows): these shelves appear once those services are in.
+        // TODO(daily mixes): the shelf appears once that service is in.
         HomeHub::MadeForYou => crate::pages::mixes::shelf_widget(env),
-        HomeHub::NewReleases | HomeHub::Shows => None,
+        HomeHub::NewReleases => {
+            env.app.radar.load(&env.app);
+            new_releases(env)
+        }
+        HomeHub::Shows => {
+            env.app.shows.load(&env.app);
+            shows_near_you(env)
+        }
         HomeHub::RecentPlays => {
             let origins = app.recent_plays.lock().unwrap().origins.clone();
             if origins.is_empty() {
@@ -241,6 +248,128 @@ fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> 
             Some(shelf("On This Day", None, None, cards))
         }
     }
+}
+
+/// New releases by the artists actually played, that the library does not have yet,
+/// from the service's radar; one tap gets one, lossless, from Soulseek.
+/// (Swift: `ReleaseShelf`.)
+fn new_releases(env: &Env) -> Option<gtk::Widget> {
+    let items = env.app.radar.items();
+    if items.is_empty() {
+        return None;
+    }
+    Some(shelf("New Releases", None, None, items.iter().map(|item| release_card(env, item)).collect()))
+}
+
+fn release_card(env: &Env, item: &music_core::sonic::RadarItem) -> gtk::Widget {
+    let artwork = ArtworkView::new(Some(CARD_SIDE), Shape::Card);
+    match &item.cover_path {
+        Some(path) => {
+            let app = env.app.clone();
+            let path = path.clone();
+            artwork.show_remote(env, &item.title, async move { app.sonic.radar_cover(&app, &path).await.ok().flatten() });
+        }
+        None => artwork.show(env, item.cover.as_deref(), Size::Card, &item.title),
+    }
+    let detail = if env.app.radar.is_requested(&item.id) { "Requested".to_string() } else { music_engine::discovery::ReleaseRadar::detail(item) };
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    column.append(&artwork.root);
+    let title = ellipsized(&item.title, &["card-title"]);
+    title.set_hexpand(true);
+    column.append(&title);
+    column.append(&ellipsized(&item.artist, &["card-subtitle"]));
+    column.append(&ellipsized(&detail, &[if item.upcoming { "accent" } else { "dim" }]));
+    column.set_size_request(CARD_SIDE, -1);
+    column.set_halign(gtk::Align::Center);
+    let (e, item) = (env.clone(), item.clone());
+    let button = gtk::Button::new();
+    button.set_child(Some(&column));
+    button.add_css_class("card-button");
+    button.add_css_class("flat");
+    button.connect_clicked(move |_| ask(&e, &item));
+    button.upcast()
+}
+
+/// What tapping a release says: a "Get It" question while music can be got, the offer
+/// as a toast otherwise. (Swift: `ReleaseShelf.ask`.)
+fn ask(env: &Env, item: &music_core::sonic::RadarItem) {
+    let item = item.clone();
+    let (e, app) = (env.clone(), env.app.clone());
+    let e2 = e.clone();
+    e.load(
+        async move {
+            app.grab.refresh_availability(&app, false).await;
+            app.grab.is_available()
+        },
+        move |can| {
+            if !can || item.upcoming {
+                e2.toast(&music_engine::discovery::ReleaseRadar::offer(&item, can));
+                return;
+            }
+            let (e3, item2) = (e2.clone(), item.clone());
+            crate::dialogs::alert(
+                &format!("“{}” by {}", item2.title, item2.artist),
+                Some(&music_engine::discovery::ReleaseRadar::offer(&item2, true)),
+                &[("cancel", "Cancel", adw::ResponseAppearance::Default), ("request", "Get It", adw::ResponseAppearance::Suggested)],
+                None,
+                None,
+                move |response| {
+                    if response != "request" {
+                        return;
+                    }
+                    let (e4, item3) = (e3.clone(), item2.clone());
+                    let title = item3.title.clone();
+                    let (e5, e6) = (e4.clone(), e4.clone());
+                    let app = e5.app.clone();
+                    e5.load(async move { app.radar.request(&app, &item3).await }, move |sent| {
+                        let text = if sent { format!("Getting “{title}”") } else { "Couldn't ask for it".to_string() };
+                        e6.toast(&text);
+                    });
+                },
+            );
+        },
+    );
+}
+
+/// Concerts coming up near home by the artists played most, from the service's
+/// Ticketmaster key. A card opens the ticket page in the browser.
+/// (Swift: `ShowsShelf`.)
+fn shows_near_you(env: &Env) -> Option<gtk::Widget> {
+    let items = env.app.shows.items();
+    if items.is_empty() {
+        return None;
+    }
+    Some(shelf("Shows Near You", None, None, items.iter().map(|show| show_card(env, show)).collect()))
+}
+
+fn show_card(env: &Env, show: &music_core::sonic::Show) -> gtk::Widget {
+    let artwork = ArtworkView::new(Some(CARD_SIDE), Shape::Card);
+    if let Some(image) = &show.image {
+        let url = image.clone();
+        artwork.show_remote(env, &show.artist, async move {
+            let bytes = reqwest::Client::new().get(&url).send().await.ok()?.bytes().await.ok()?;
+            Some(bytes.to_vec())
+        });
+    }
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    column.append(&artwork.root);
+    let title = ellipsized(&show.artist, &["card-title"]);
+    title.set_hexpand(true);
+    column.append(&title);
+    column.append(&ellipsized(&music_engine::discovery::Shows::when(show), &["card-subtitle", "accent"]));
+    column.append(&ellipsized(&music_engine::discovery::Shows::place(show), &["caption", "dim"]));
+    column.set_size_request(CARD_SIDE, -1);
+    column.set_halign(gtk::Align::Center);
+    let url = show.url.clone();
+    let button = gtk::Button::new();
+    button.set_child(Some(&column));
+    button.add_css_class("card-button");
+    button.add_css_class("flat");
+    button.set_tooltip_text(Some(&show.name));
+    button.connect_clicked(move |_| {
+        let _ = gtk::gio::AppInfo::launch_default_for_uri(&url, None::<&gtk::gio::AppLaunchContext>);
+    });
+    button.upcast()
 }
 
 fn header(title: &str, more: impl Fn() + 'static) -> gtk::Widget {

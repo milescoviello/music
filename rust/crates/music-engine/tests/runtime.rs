@@ -93,3 +93,68 @@ fn plays_skips_and_moves_on_by_itself() {
     assert!((handle.snapshot().elapsed - at).abs() < 0.3, "paused time stands still");
     handle.quit();
 }
+
+/// The files of `Folder`, with the Song | Video switch on Video: every follow the player
+/// asks of the video side is kept.
+struct VideoFolder {
+    dir: PathBuf,
+    follows: std::sync::Mutex<Vec<(Option<String>, bool, bool)>>,
+}
+
+impl AppContext for VideoFolder {
+    fn download_path(&self, song: &Song) -> Option<String> {
+        let p = self.dir.join(format!("{}.wav", song.id));
+        p.exists().then(|| p.to_string_lossy().into_owned())
+    }
+
+    fn video_mode(&self) -> bool {
+        true
+    }
+
+    fn video_follow(&self, song: Option<Song>, _at: f64, playing: bool, changed: bool) {
+        self.follows.lock().unwrap().push((song.map(|s| s.id), playing, changed));
+    }
+}
+
+#[test]
+fn with_video_chosen_a_new_song_waits_silent_for_the_video_side() {
+    let dir = std::env::temp_dir().join(format!("engine-runtime-video-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    wav(&dir.join("v1.wav"), 30.0, 0.3);
+    wav(&dir.join("v2.wav"), 30.0, 0.3);
+    let video = Arc::new(VideoFolder { dir: dir.clone(), follows: Default::default() });
+    let app: Arc<dyn AppContext> = video.clone();
+    let backend: Arc<dyn Backend> = Arc::new(NullBackend::new(48_000));
+    let (events_tx, events_rx) = std::sync::mpsc::channel();
+    let (bridge_tx, bridge_rx) = crossbeam_channel::unbounded();
+    std::thread::spawn(move || {
+        for e in events_rx {
+            if bridge_tx.send(e).is_err() {
+                return;
+            }
+        }
+    });
+    let policy = PlaybackPolicy::new(app.clone());
+    let output = QueueOutput::new(backend, policy.clone(), events_tx);
+    let store_dir = dir.join("state");
+    let handle = runtime::start(bridge_rx, move |jobs| {
+        Engine::new(PlaybackController::new(Box::new(output), app, policy, PlaybackQueueStore::new(&store_dir, None), jobs))
+    });
+
+    handle.send(|e| e.playback.play_songs(vec![song("v1", 30), song("v2", 30)], 0, "Test", false, 0.0, None));
+    wait_for(&handle, "v1 held, as playing", |s| s.is_playing && s.current.as_ref().is_some_and(|c| c.id == "v1"));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(handle.snapshot().elapsed < 0.05, "the track is not heard while its video is found");
+    // Told once the tap had started it: playing.
+    assert_eq!(video.follows.lock().unwrap().first().cloned(), Some((Some("v1".to_string()), true, true)));
+    // The video side found none: the track plays from the top.
+    handle.send(|e| e.playback.end_video(Some(0.0), true));
+    wait_for(&handle, "v1 heard", |s| s.is_playing && s.elapsed > 0.2);
+    // The next song waits for its video again, and the video side is told.
+    handle.send(|e| e.playback.next());
+    wait_for(&handle, "v2 held", |s| s.current.as_ref().is_some_and(|c| c.id == "v2"));
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(handle.snapshot().elapsed < 0.05, "v2's track waits too");
+    assert!(video.follows.lock().unwrap().iter().any(|f| f.0.as_deref() == Some("v2") && f.2));
+    handle.quit();
+}

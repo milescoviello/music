@@ -270,6 +270,118 @@ impl SonicService {
         let found: Vec<Artist> = found.into_iter().flatten().collect();
         (!found.is_empty()).then_some(found)
     }
+
+    /// Your top artists, most played first, as `(name, plays)`: each one's standing. Empty from
+    /// a service too old to know, or when ListenBrainz could not be reached. `range`:
+    /// ListenBrainz's span, all time when nil; Wrapped asks for its year's
+    /// (`recap::listen_brainz_range`). (Swift: `SonicClient.standing`.)
+    pub async fn standing(&self, app: &App, artists: &[(String, usize)], range: Option<&str>) -> Vec<Standing> {
+        #[derive(serde::Serialize)]
+        struct Artist {
+            name: String,
+            plays: usize,
+        }
+        #[derive(serde::Serialize)]
+        struct Body<'a> {
+            artists: Vec<Artist>,
+            range: Option<&'a str>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            items: Vec<Standing>,
+        }
+        let body = Body { artists: artists.iter().map(|(name, plays)| Artist { name: name.clone(), plays: *plays }).collect(), range };
+        let client = self.client(app);
+        let Ok((data, status)) = client.post("v1/standing", &body, std::time::Duration::from_secs(60)).await else { return Vec::new() };
+        if !(200..300).contains(&status) {
+            return Vec::new();
+        }
+        serde_json::from_slice::<Answer>(&data).map(|a| a.items).unwrap_or_default()
+    }
+
+    /// New releases by the artists actually played, that the library does not have. Nil
+    /// when the service is too old to know or cannot be reached. (Swift:
+    /// `SonicClient.radar`.)
+    pub async fn radar(&self, app: &App) -> Option<music_core::sonic::Radar> {
+        self.client(app).radar().await.ok()
+    }
+
+    /// Nil when the service has no Ticketmaster key: no shelf. (Swift:
+    /// `SonicClient.shows`.)
+    pub async fn shows(&self, app: &App) -> Result<Option<Vec<music_core::sonic::Show>>, music_core::sonic::SonicError> {
+        self.client(app).shows().await
+    }
+
+    /// A radar release's cover, through the service. Nil when it has none.
+    pub async fn radar_cover(&self, app: &App, path: &str) -> Result<Option<Vec<u8>>, music_core::sonic::SonicError> {
+        self.client(app).radar_cover(path).await
+    }
+
+    /// A year's Audio Twin and Wrapped Party (the service's `twin`), from that year's top
+    /// artists, most played first. Nil from a service too old to know. The first ask for a
+    /// year takes half a minute, while ListenBrainz is read. (Swift: `SonicClient.company`.)
+    pub async fn company(&self, app: &App, year: i32, artists: &[(String, usize)]) -> Option<crate::recap::Company> {
+        #[derive(serde::Serialize)]
+        struct Artist {
+            name: String,
+            plays: usize,
+        }
+        #[derive(serde::Serialize)]
+        struct Body {
+            year: i32,
+            artists: Vec<Artist>,
+        }
+        let body = Body { year, artists: artists.iter().map(|(name, plays)| Artist { name: name.clone(), plays: *plays }).collect() };
+        let client = self.client(app);
+        let Ok((data, status)) = client.post("v1/twin", &body, std::time::Duration::from_secs(120)).await else { return None };
+        if !(200..300).contains(&status) {
+            return None;
+        }
+        serde_json::from_slice(&data).ok()
+    }
+}
+
+/// Where you stand among one artist's ListenBrainz listeners (the service's `standing`).
+/// (Swift: `SonicClient.Standing`.)
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Standing {
+    pub name: String,
+    pub plays: usize,
+    /// Everyone on ListenBrainz who has played them.
+    pub listeners: Option<usize>,
+    pub average_plays: Option<f64>,
+    /// Your plays over the average listener's.
+    pub times: Option<f64>,
+    /// The share of their listeners with more plays than you, in percent.
+    #[serde(rename = "topPercent")]
+    pub top_percent: Option<f64>,
+    /// True when you outplay one of their listed top listeners, so the rank is known; false
+    /// when it is estimated from the spread of everyone's plays.
+    pub exact: Option<bool>,
+    pub rank: Option<i32>,
+}
+
+impl SonicService {
+    /// Albums held in both libraries, each with its copies weakest first.
+    /// (Swift: `SonicClient.duplicateAlbums`.)
+    pub async fn duplicate_albums(&self, app: &App) -> Result<Vec<music_core::sonic::DuplicateAlbum>, music_core::sonic::SonicError> {
+        self.client(app).duplicate_albums().await
+    }
+
+    /// Whether requests can be made: the service relays to music-grab, which answers.
+    /// (Swift: `SonicClient.grabAvailable`.)
+    pub async fn grab_available(&self, app: &App) -> bool {
+        #[derive(serde::Deserialize)]
+        struct Health {
+            ok: bool,
+        }
+        self.client(app)
+            .get_if_present::<Health>("v1/grab/health", &[], std::time::Duration::from_secs(6))
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|h| h.ok)
+    }
 }
 
 pub type Shared = Arc<SonicService>;

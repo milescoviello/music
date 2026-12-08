@@ -32,7 +32,7 @@ struct NowPlayingView: View {
     @State private var layoutSize = CGSize.zero
     @State private var layoutInsets = EdgeInsets()
 
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
 
     /// The unfolded iPhone Duo's shapes, measured on its simulator (11-29): 669 x 951 points
     /// upright, 951 x 669 wide; half folded, wide is a book (left and right pages) and upright
@@ -1159,7 +1159,7 @@ private struct PlayerDetailLine: View {
 
     let song: Song
 
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
 
     /// The Linux player's codec line: the format, the track's score and the heart, then
     /// the rest of what is worth knowing -- the rate, downloaded, plays, where in the
@@ -1282,7 +1282,7 @@ private struct PlayerSeekBar: View {
 
     @State private var scrubValue: Double?
 
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
 
     /// A stream with no determinable length -- a server-side transcode is chunked, so
     /// there is no duration and no seeking either.

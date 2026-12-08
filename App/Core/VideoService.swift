@@ -190,6 +190,7 @@ final class VideoService: VideoStandIn {
             wantsVideo = false
             backToSong(play: nil)
         }
+        appState?.player.videoModeChanged()
     }
 
     /// Video was left on -- from the last launch, or a song before this one that had no
@@ -261,6 +262,58 @@ final class VideoService: VideoStandIn {
     private var songPosition: Double {
         showing == .video ? max(0, progress.elapsed - offset) : (appState?.player.elapsed ?? 0)
     }
+
+    /// From the Rust player, whenever the song playing changes. The player has already let
+    /// go of what stood in for the last song, and holds this one's track silent while video
+    /// mode is on (`setVideoMode`), so nothing here hands a track back: a video shows, or
+    /// the track's own play takes over when there is none.
+    func followTrack(_ song: Song?, playing: Bool) {
+        if watching != nil {
+            // Something else was put on while a search result was being watched: it wins.
+            generation += 1
+            engine.stop()
+            watching = nil
+            isWatchingMinimized = false
+            #if os(iOS)
+            engine.wantsPictureInPicture = false
+            #endif
+            current = nil
+            watchError = nil
+            progress = Progress()
+            afterWatching = nil
+        }
+        guard let song, wantsVideo, isAvailable else {
+            if songID != nil {
+                Task { await Diagnostics.shared.record("video", "the track plays itself again") }
+            }
+            generation += 1
+            if songID != nil {
+                engine.stop()
+                songID = nil
+                current = nil
+                progress = Progress()
+            }
+            showing = .song
+            return
+        }
+        Task { await Diagnostics.shared.record("video", "“\(song.title)” (\(song.id)): its video in the track's place") }
+        show(song, at: 0, playing: playing)
+    }
+
+    /// From the Rust player: play pressed with Video chosen and nothing standing in. The
+    /// player waits silent for this; a song with no video plays its track.
+    func takeOverPlay(_ song: Song, at seconds: Double) {
+        guard wantsVideo, isAvailable, watching == nil else {
+            appState?.player.endVideo(resumingAt: nil, play: true)
+            return
+        }
+        Task { await Diagnostics.shared.record("video", "“\(song.title)” (\(song.id)): its video in the track's place, from \(Int(seconds)) s") }
+        show(song, at: seconds, playing: true)
+    }
+
+    /// Video chosen, and the service answering: what the Rust player asks before a new
+    /// song's track may be heard.
+    var isVideoMode: Bool { wantsVideo && isAvailable && watching == nil }
 
     /// From `PlaybackController`, whenever the song playing changes -- before its track is
     /// loaded, so it is never heard ahead of its video.

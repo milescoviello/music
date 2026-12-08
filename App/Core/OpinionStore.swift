@@ -384,7 +384,7 @@ enum RankScope: Hashable, Sendable {
     case queue
 }
 
-extension PlaybackController {
+extension RustPlaybackController {
     /// A song heard while comparing two: played now, the queue after it as it was, or paused
     /// and played again if it is the one playing.
     func hear(_ song: Song) {

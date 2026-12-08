@@ -5,11 +5,11 @@
 #   Linux/install.sh               build in release and install
 #   Linux/install.sh --update      pull the latest, rebuild, reinstall, restart the app
 #   Linux/install.sh --prebuilt    install the ready-made `music` beside this folder (from
-#                                  a release: Linux/get.sh), with no Swift and no building;
+#                                  a release: Linux/get.sh), with no Rust and no building;
 #                                  a running app keeps going until it is reopened
 #   Linux/install.sh --uninstall   remove what it installed (settings and downloads stay)
 #
-# SWIFT_BUILD_FLAGS is passed to `swift build`, for toolchains that need a linker flag.
+# CARGO_BUILD_FLAGS is passed to `cargo build` (say, `--jobs 2` on a small machine).
 # Installing also adds `music-update`, which runs --update with the same settings.
 #
 # Nothing here touches what the app keeps: settings in ~/.config/music.plist, the
@@ -53,22 +53,23 @@ if [ -n "$prebuilt" ]; then
     binary="$ROOT/music"
 else
 # What the build links against, by pkg-config name, with the package that provides it
-# on Fedora / Debian and Ubuntu / Arch.
+# on Fedora / Debian and Ubuntu / Arch. FFmpeg's bindings are generated at build time,
+# which needs libclang.
 missing=""
-for module in gtk4 libadwaita-1 epoxy libavformat libavcodec libswresample libavutil libpulse rubberband libcurl; do
+for module in gtk4 libadwaita-1 libavformat libavcodec libavdevice libavfilter libswscale libswresample libavutil libpulse; do
     pkg-config --exists "$module" 2>/dev/null || missing="$missing $module"
 done
-if ! command -v swift >/dev/null; then
-    echo "Swift 6 is needed: https://www.swift.org/install/linux/ (or Fedora's swift-lang)." >&2
+if ! command -v cargo >/dev/null; then
+    echo "Rust is needed: https://rustup.rs (or your distribution's rust and cargo)." >&2
     exit 1
 fi
 if [ -n "$missing" ]; then
     cat >&2 <<EOF
 Missing development files for:$missing
 
-  Fedora:         sudo dnf install gtk4-devel libadwaita-devel libepoxy-devel ffmpeg-free-devel pulseaudio-libs-devel rubberband-devel libcurl-devel
-  Debian, Ubuntu: sudo apt install libgtk-4-dev libadwaita-1-dev libepoxy-dev libavformat-dev libavcodec-dev libswresample-dev libpulse-dev librubberband-dev libcurl4-openssl-dev
-  Arch:           sudo pacman -S gtk4 libadwaita libepoxy ffmpeg libpulse rubberband curl
+  Fedora:         sudo dnf install gtk4-devel libadwaita-devel ffmpeg-free-devel pulseaudio-libs-devel clang-devel
+  Debian, Ubuntu: sudo apt install libgtk-4-dev libadwaita-1-dev libavformat-dev libavcodec-dev libavdevice-dev libavfilter-dev libswscale-dev libswresample-dev libpulse-dev libclang-dev
+  Arch:           sudo pacman -S gtk4 libadwaita ffmpeg libpulse clang
 EOF
     exit 1
 fi
@@ -87,22 +88,10 @@ if [ -n "$update" ]; then
     fi
 fi
 
-# Swift.org toolchains can link the Swift runtime in, so the binary keeps working after
-# a toolchain update; distribution packages (Fedora's swift-lang) ship it shared only.
-# The toolchain is asked where its runtime is: `swift` on PATH may be a shim (swiftly's
-# resolves to swiftly itself), so following that link finds no toolchain.
-static=""
-runtime=$(swift -print-target-info 2>/dev/null | sed -n 's/.*"runtimeResourcePath": *"\([^"]*\)".*/\1/p')
-if [ -z "$runtime" ]; then
-    runtime=$(dirname "$(readlink -f "$(command -v swift)")")/../lib/swift
-fi
-if [ -e "$(dirname "$runtime")/swift_static/linux/libswiftCore.a" ]; then
-    static="--static-swift-stdlib"
-fi
-
+# The app is the Rust workspace's `music-linux`; the lock file pins every dependency.
 # shellcheck disable=SC2086
-swift build -c release --product music $static ${SWIFT_BUILD_FLAGS:-}
-binary=$(swift build -c release --product music $static ${SWIFT_BUILD_FLAGS:-} --show-bin-path)/music
+cargo build --release --locked -p music-linux --manifest-path "$ROOT/rust/Cargo.toml" ${CARGO_BUILD_FLAGS:-}
+binary="$ROOT/rust/target/release/music"
 fi
 cd "$ROOT"
 
@@ -153,7 +142,7 @@ else
     mkdir -p "$(dirname "$CONFIG")"
     {
         printf "ROOT='%s'\n" "$ROOT"
-        printf "SWIFT_BUILD_FLAGS='%s'\n" "${SWIFT_BUILD_FLAGS:-}"
+        printf "CARGO_BUILD_FLAGS='%s'\n" "${CARGO_BUILD_FLAGS:-}"
         printf "LD_LIBRARY_PATH='%s'\n" "${LD_LIBRARY_PATH:-}"
     } > "$CONFIG"
     cat > "$PREFIX/bin/music-update" <<EOF

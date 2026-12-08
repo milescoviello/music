@@ -409,6 +409,25 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 1;
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(SRCROOT)/rust/ios/libs/sim",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(SRCROOT)/rust/ios/libs/aarch64-apple-ios",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lmusic_ffi",
+					"-lc++",
+				);
+				SWIFT_INCLUDE_PATHS = (
+					"$(SRCROOT)/App/Generated/MusicFFI",
+				);
+				OTHER_SWIFT_FLAGS = (
+					"$(inherited)",
+					"-Xcc",
+					"-fmodule-map-file=$(SRCROOT)/App/Generated/MusicFFI/music_ffiFFI.modulemap",
+				);
 			};
 			name = Debug;
 		};
@@ -431,6 +450,25 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 1;
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(SRCROOT)/rust/ios/libs/sim",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(SRCROOT)/rust/ios/libs/aarch64-apple-ios",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lmusic_ffi",
+					"-lc++",
+				);
+				SWIFT_INCLUDE_PATHS = (
+					"$(SRCROOT)/App/Generated/MusicFFI",
+				);
+				OTHER_SWIFT_FLAGS = (
+					"$(inherited)",
+					"-Xcc",
+					"-fmodule-map-file=$(SRCROOT)/App/Generated/MusicFFI/music_ffiFFI.modulemap",
+				);
 			};
 			name = Release;
 		};

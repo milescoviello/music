@@ -62,32 +62,36 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
   artists, Sonic Adventure, sonic radio, the loudness-shaped seekbar, and instant lyric
   search. Without it, the app falls back to what Navidrome offers.
 
-The iPhone app is native SwiftUI with no web view, so scrolling, gestures and the tab bar
-are the system's, and playback is `AVQueuePlayer`, so background audio and the lock screen
-work as they do in any iOS app. It is built with Xcode 27, so on the iPhone Duo it fills the
-unfolded inner screen and follows the fold, with album grids that take as many columns as fit.
-The Linux app is GTK 4 and libadwaita over the same core.
+Both apps run on one core and one player written in Rust (`rust/`): the queue, the
+playback controller, history, mixes, Autoplay, downloads, lyrics, remote control and the
+decoder, mixer and equalizer are the same code on the phone and the desktop. The iPhone
+app's screens are native SwiftUI with no web view, so scrolling, gestures and the tab bar
+are the system's; the Rust player sounds through the phone's audio session, so background
+audio and the lock screen work as in any iOS app. It is built with Xcode 27, so on the
+iPhone Duo it fills the unfolded inner screen and follows the fold, with album grids that
+take as many columns as fit. The Linux app is GTK 4 and libadwaita, in Rust.
 
 ## Parts
 
 | | |
 |---|---|
-| `App/` | The iPhone app. `App/Core` is shared with Linux. |
-| `Linux/` | The Linux app: GTK screens, the audio engine and the desktop services |
-| `rust/` | Both apps rewritten in Rust, in progress: one core and one player for the phone, the desktop and the terminal (see [Rust](#rust)) |
+| `App/` | The iPhone app: SwiftUI screens over the Rust core (`App/Generated/MusicFFI` is its generated bridge) |
+| `rust/` | The core, the player and the Linux app, in Rust (see [Rust](#rust)) |
+| `Linux/` | The Linux installer, launcher entry, icons and typeface; `Linux/Sources` is the earlier Swift desktop app, kept as the reference the Rust one was checked against |
 | `server/sonic/` | The companion service and music API: sonic analysis, lyric search, keys, devices, history, events, MCP ([README](server/sonic/README.md)) |
 | `server/homeassistant/` | The Home Assistant integration ([README](server/homeassistant/README.md)) |
-| `Tests/` | Logic tests, which run with `swift test` on Linux and macOS |
-| `tools/` | The iPhone install-on-plug-in helper, and a one-off Plex to Navidrome import |
+| `Tests/` | The Swift logic tests (`swift test`); the Rust ones run with `cargo test` in `rust/` |
+| `tools/` | The iPhone's Rust core build (`ios-core`), the Linux release packing (`linux-release`), the install-on-plug-in helper, and a one-off Plex to Navidrome import |
 | `docs/` | How Plexamp's features work, and how they are matched here |
 
 ## Building the iPhone app
 
-GitHub Actions builds it (`.github/workflows/ios.yml`). The logic and app tests run on
-a self-hosted macOS runner; the phone build runs on GitHub's `xcode-27` image with
-Xcode 27.2, which is Apple silicon only and is what lets the app fill the iPhone Duo's
-inner screen. Each push to `main` publishes an ad-hoc signed `.ipa`, which is re-signed on
-the phone: through a Feather source, or with [xtool](https://github.com/xtool-org/xtool):
+GitHub Actions builds it (`.github/workflows/ios.yml`) on a self-hosted macOS runner with
+Xcode 27.2, which is what lets the app fill the iPhone Duo's inner screen. Each build first
+compiles the Rust core for the phone and the simulator (`tools/ios-core/build.sh`, which
+also regenerates the Swift bridge), then runs the logic and app tests and builds the app.
+Each push to `main` publishes an ad-hoc signed `.ipa`, which is re-signed on the phone:
+through a Feather source, or with [xtool](https://github.com/xtool-org/xtool):
 
 ```sh
 gh release download latest -p Music.ipa -D dist --clobber
@@ -108,13 +112,12 @@ uses [hinge](https://github.com/artemnovichkov/hinge), pinned to a release.
 
 ## Linux
 
-The same app runs on the Linux desktop: every screen of the phone, built with
-GTK 4 and libadwaita over the phone's own `App/Core`. Playback is FFmpeg into
-PulseAudio or PipeWire, with Rubber Band for tempo, so gapless, crossfades,
-beat-matched transitions and the equalizer behave as they do on the phone.
-Plexamp's visualisers are its shaders in OpenGL. The desktop's media keys and
-panel controls work through MPRIS. The sign-in is kept in the app's own folder,
-in a file only you can read, not in KWallet or GNOME Keyring.
+The same app runs on the Linux desktop: every screen of the phone, in GTK 4 and
+libadwaita, over the same Rust core and player. Playback is FFmpeg into PulseAudio or
+PipeWire, so gapless, crossfades, beat-matched transitions, tempo and the equalizer
+behave as they do on the phone. Plexamp's visualisers are its shaders in OpenGL. The
+desktop's media keys and panel controls work through MPRIS. The sign-in is kept in the
+app's own folder, in a file only you can read, not in KWallet or GNOME Keyring.
 
 Its look is its own. The colours of the song playing, or of the album or artist
 open, drift slowly behind the whole window, under a frosted sidebar and player
@@ -122,8 +125,14 @@ bar, in Inter, which ships with the app (SIL Open Font License,
 `Linux/Resources/fonts`). Back and Forward go through every page opened, across
 the sections, from the header bar, the mouse's side buttons or Alt+Left and Right.
 
-It needs Swift 6, GTK 4 with libadwaita 1.6 or newer, and the development
-files for libepoxy, FFmpeg, PulseAudio, Rubber Band and libcurl. Then:
+The ready-made build needs GTK 4.20 or newer, libadwaita, FFmpeg 8 and PulseAudio:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/milescoviello/music/main/Linux/get.sh | sh
+```
+
+Building it yourself needs Rust, libclang, and the development files for GTK 4,
+libadwaita 1.8 or newer, FFmpeg and PulseAudio. Then:
 
 ```sh
 Linux/install.sh
@@ -134,41 +143,32 @@ and the icon; `PREFIX` installs elsewhere, and `--uninstall` takes it out
 again. `music-update` (or `Linux/install.sh --update`) pulls the latest,
 rebuilds, and restarts the app if it is open; it quits it gracefully first, so
 the queue, settings and downloads carry over, and it backs the settings up to
-`~/.config/music.plist.bak` before it starts. If a package is missing, the script names it and prints the install
-command for Fedora, Debian and Ubuntu, and Arch. With Fedora's `swift-lang`
-the Swift runtime stays shared, so the machine running it needs
-`swift-lang-runtime`; a Swift.org toolchain links the runtime in.
+`~/.config/music.plist.bak` before it starts. If a package is missing, the script
+names it and prints the install command for Fedora, Debian and Ubuntu, and Arch.
+Settings > Updates installs a newer ready-made build with one press.
 
 Settings live in `~/.config/music.plist`, and the library cache, downloads
-and queue in `~/.local/share/com.milescoviello.Music`.
-
-For development, `swift build` and `swift run music` work as usual. Linux
-only adds the `#if os(Linux)` targets in `Package.swift`; the iOS logic tests
-still build and run the same way on macOS.
+and queue in `~/.local/share/com.milescoviello.Music`. The launcher entry's
+right-click menu (and `music --action=play-heavy-rotation`, `--play-playlist=NAME`,
+`--love` and the rest in `music --help`) starts music without opening anything first.
 
 ## Rust
 
-Both apps are being rewritten in Rust, in `rust/`, so that the phone, the desktop and
-the terminal (`mcli`) share one core and one player instead of two. Everything is to
-look and act as it does now; the Swift code is the specification, and each screen is
-checked side by side against the Swift app. The Rust app reads the Swift app's own
-settings (`~/.config/music.plist`), downloads, lyrics, history and caches as they are,
-so the two can be swapped either way. It is also meant to be lighter: no frame clocks
-left running, the queue never hashed or copied on every engine turn, and nothing redrawn
-that did not change.
+The core, the player and the desktop app are Rust, in `rust/`, so the phone, the desktop
+and the terminal (`mcli`) share one core and one player instead of two. They were written
+from the Swift apps, which stayed the specification: every screen was checked side by side
+against the Swift app, and the Rust code reads the Swift app's own settings, downloads,
+lyrics, history and caches as they are. It is lighter than the Swift desktop app: no frame
+clocks left running, the queue never hashed or copied on every engine turn, and nothing
+redrawn that did not change.
 
 | Crate | |
 |---|---|
 | `rust/crates/music-core` | Models, the Subsonic and Navidrome clients, the sonic service client, settings, caches, downloads catalog, search vocabulary, lyrics (cleanup, language, romanization, word timing) |
-| `rust/crates/music-player` | The one player: decoding, resampling, the mixer with gapless, Sweet Fades and beat-matched fades, leveling, the equaliser, the visualisers' data |
-| `rust/crates/music-engine` | The app's hub: the playback controller and its engine thread, the queue, history, charts, daily mixes, stations, Autoplay, Guest DJs, opinions, playlists, downloads, lyrics and translations, audio settings, queue sync, remote control |
-| `rust/apps/music-linux` | The Linux app in GTK 4 and libadwaita: every page, the full player with its three layouts, the queue, lyrics and Plexamp's visualisers in GL |
-
-On Linux, so far: Home, Library, albums, artists, playlists, Search, Downloads, Stats and
-listening, ranking, the daily mixes and stations, Sonic Adventure, and the whole player
-(queue, Autoplay, Guest DJ, lyrics, visualiser, sleep timer). Still to come there:
-Settings, remote control and Play On, the desktop's media controls, Recap, Requests and
-music video. The iPhone app follows, with its SwiftUI screens over the Rust core.
+| `rust/crates/music-player` | The one player: decoding, resampling, the mixer with gapless, Sweet Fades and beat-matched fades, leveling, the equaliser, the visualisers' data, and the music videos' decoder on the desktop |
+| `rust/crates/music-engine` | The app's hub: the playback controller and its engine thread, the queue, history, charts, daily mixes, stations, Autoplay, Guest DJs, opinions, playlists, downloads, lyrics and translations, audio settings, queue sync, music videos, remote control, the local API `mcli` drives |
+| `rust/crates/music-ffi` | The iPhone's bridge (UniFFI): the engine and the player behind Swift functions |
+| `rust/apps/music-linux` | The Linux app in GTK 4 and libadwaita: every page, Settings, the full player with its three layouts, the queue, lyrics, Plexamp's visualisers in GL, music video, Play On and the desktop's media controls |
 
 ```sh
 cd rust
@@ -176,9 +176,8 @@ cargo build --release -p music-linux
 target/release/music
 ```
 
-It needs Rust, and GTK 4 with libadwaita 1.8 or newer. `cargo test` runs the logic tests.
-Started with `MUSIC_TEST_COPY=1`, a copy of the app never writes to the server: no plays,
-favourites, playlist edits or queue uploads.
+`cargo test` runs the logic tests. Started with `MUSIC_TEST_COPY=1`, a copy of the app never
+writes to the server: no plays, favourites, playlist edits or queue uploads.
 
 ## Your devices, together
 
@@ -241,19 +240,18 @@ listening-time sensors from `server/homeassistant`
 ```
 App/Core        Subsonic client, models, playback, queue, downloads, search, stores
 App/Features    One directory per screen
-Linux/Sources   The Linux app: GTK bindings, audio engine, desktop services, screens,
-                and the remote-player server (Linux/Sources/MusicLogic/Remote)
-Linux/Modules   C module maps for GTK, epoxy, FFmpeg, PulseAudio, Rubber Band
-rust            The Rust rewrite: crates/ (core, player, engine) and apps/music-linux
+rust            The core, player, engine and iPhone bridge (crates/) and the Linux app (apps/music-linux)
+Linux           install.sh, get.sh and the launcher entry, icons and fonts (Resources/);
+                Sources/ and Modules/ are the earlier Swift desktop app, kept as the reference
 server/sonic    The companion service and music API (Python: Essentia, FastAPI, MCP), Docker Compose
 server/homeassistant  The Home Assistant integration (custom_components/music_server)
 Tests           Logic tests for the Foundation-only parts of App/Core
-tools           phone-refresh (installs on plug-in), plex-to-navidrome (import)
+tools           ios-core (the phone's Rust core), linux-release (packing), phone-refresh, plex-to-navidrome
 ```
 
-`Linux/Sources/MusicLogic/Core` is a link to `App/Core`: the Linux build
-compiles the phone's core as it is, apart from the few Apple-only files that
-`Linux/Sources/MusicLogic/Platform` replaces with same-named Linux versions.
+`Linux/Sources/MusicLogic/Core` is a link to `App/Core`: the Swift desktop app compiled
+the phone's Swift side as it is, apart from the few Apple-only files that
+`Linux/Sources/MusicLogic/Platform` replaced with same-named Linux versions.
 
 `Music.xcodeproj` uses a file-system synchronized group, so new Swift files
 under `App/` are picked up without editing the project file.

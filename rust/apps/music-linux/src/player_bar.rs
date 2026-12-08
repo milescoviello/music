@@ -138,12 +138,12 @@ pub fn make(env: &Env, now_playing: &std::rc::Rc<crate::now_playing::NowPlaying>
     center.set_center_widget(Some(&middle));
     center.set_end_widget(Some(&tools));
     let bar = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    bar.append(&center);
     bar.add_css_class("player-bar");
 
-    // Pieces go as the window narrows, at the Swift app's widths.
+    // Pieces go as the bar narrows, at the Swift app's widths: the bar's own width, inside
+    // its padding, as Swift's one-pixel sizer reports it.
     let pieces = (volume.clone(), [lyrics.clone(), queue.clone(), play_on.clone()], (shuffle.clone(), repeat.clone(), seek.clone()));
-    crate::widths::watch(&bar, move |width| {
+    bar.append(&crate::widths::sizer(move |width| {
         pieces.0.set_visible(width >= 960);
         for b in &pieces.1 {
             b.set_visible(width >= 720);
@@ -151,7 +151,8 @@ pub fn make(env: &Env, now_playing: &std::rc::Rc<crate::now_playing::NowPlaying>
         pieces.2.0.set_visible(width >= 560);
         pieces.2.1.set_visible(width >= 560);
         pieces.2.2.set_visible(width >= 560);
-    });
+    }));
+    bar.append(&center);
 
     let e = env.clone();
     let shown = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
@@ -214,17 +215,42 @@ pub fn volume_row(env: &Env) -> gtk::Box {
     let adopting = std::rc::Rc::new(std::cell::Cell::new(false));
     let (e, a) = (env.clone(), adopting.clone());
     scale.connect_value_changed(move |s| {
-        if !a.get() {
-            e.set_volume(s.value().clamp(0.0, 1.0));
+        if a.get() {
+            return;
+        }
+        let level = s.value().clamp(0.0, 1.0);
+        // Playing on another computer: its volume, not this one's.
+        match e.remote.as_ref().and_then(|r| r.session()) {
+            Some(session) => session.set_volume(level),
+            None => e.set_volume(level),
         }
     });
-    env.volume.watch(&scale, move |s, level| {
-        if (s.value() - level).abs() > 0.005 {
-            adopting.set(true);
-            s.set_value(*level);
-            adopting.set(false);
-        }
-    });
+    {
+        let adopting = adopting.clone();
+        env.volume.watch(&scale, move |s, level| {
+            if (s.value() - level).abs() > 0.005 {
+                adopting.set(true);
+                s.set_value(*level);
+                adopting.set(false);
+            }
+        });
+    }
+    // The other computer's volume, as it says it, while it is played to.
+    {
+        let (e, weak) = (env.clone(), scale.downgrade());
+        env.playback.observe(move |_| {
+            let Some(s) = weak.upgrade() else { return false };
+            if let Some(session) = e.remote.as_ref().and_then(|r| r.session()) {
+                let level = session.volume();
+                if (s.value() - level).abs() > 0.005 && !s.has_css_class("dragging") {
+                    adopting.set(true);
+                    s.set_value(level);
+                    adopting.set(false);
+                }
+            }
+            true
+        });
+    }
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.append(&icon);
     row.append(&scale);

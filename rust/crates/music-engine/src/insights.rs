@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone, Timelike};
 
 use music_core::models::Album;
+use serde::{Deserialize, Serialize};
 use music_core::search::SearchRanking;
 
 use crate::charts::{self, ChartMeasure, ChartPeriod, ChartRow, ChartSpan, UNKNOWN_ALBUM};
@@ -37,7 +38,8 @@ fn next_month(date: NaiveDate) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, 1).unwrap_or(date)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum SubjectKind {
     Artist,
     Album,
@@ -63,14 +65,20 @@ impl SubjectKind {
 }
 
 /// Whose listening a page is about.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ListeningSubject {
     pub kind: SubjectKind,
     pub title: String,
+    #[serde(default)]
     pub artist: Option<String>,
+    #[serde(default, rename = "songID")]
     pub song_id: Option<String>,
+    #[serde(default, rename = "albumID")]
     pub album_id: Option<String>,
+    #[serde(default, rename = "artistID")]
     pub artist_id: Option<String>,
+    #[serde(default)]
     pub cover_art: Option<String>,
 }
 
@@ -114,14 +122,16 @@ impl ListeningSubject {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MonthPlays {
     /// The month's first day.
     pub month: NaiveDate,
     pub plays: usize,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Focus {
     pub plays: usize,
     pub seconds: i64,
@@ -137,6 +147,7 @@ pub struct Focus {
     pub top_songs: Vec<ChartRow>,
     pub top_albums: Vec<ChartRow>,
     pub album: Option<String>,
+    #[serde(rename = "albumID")]
     pub album_id: Option<String>,
 }
 
@@ -207,7 +218,8 @@ pub fn months(plays: &[Play]) -> Vec<MonthPlays> {
     out
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Mover {
     pub artist: ChartRow,
     pub recent: usize,
@@ -262,9 +274,11 @@ pub fn on_repeat(plays: &[Play], days: i64, minimum: usize, limit: usize) -> Vec
     charts::top_tracks(plays, &period, limit, ChartMeasure::Plays).into_iter().filter(|r| r.plays >= minimum).collect()
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Discovery {
     pub artist: String,
+    #[serde(rename = "artistID")]
     pub artist_id: Option<String>,
     pub cover_art: Option<String>,
     pub first_heard: f64,
@@ -310,7 +324,8 @@ pub fn new_artists(plays: &[Play], days: i64, limit: usize) -> (Vec<Discovery>, 
     (found, total)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Day {
     pub date: NaiveDate,
     pub plays: Vec<Play>,
@@ -327,7 +342,8 @@ pub fn day(date: NaiveDate, plays: &[Play]) -> Day {
     Day { date, seconds: these.iter().map(|p| p.duration.max(0)).sum(), plays: these, artists }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Decade {
     pub start: i64,
     pub plays: usize,
@@ -382,6 +398,11 @@ impl AlbumYears {
     }
 }
 
+/// The biggest day of the play log, by ISO date (Swift: the Listening day page).
+pub fn biggest_day(plays: &[Play], date: &str) -> Option<Day> {
+    NaiveDate::parse_from_str(date, "%Y-%m-%d").ok().map(|d| day(d, plays))
+}
+
 pub fn decades(plays: &[Play], albums: &[Album]) -> (Vec<Decade>, usize) {
     let years = AlbumYears::new(albums);
     let mut tally: HashMap<i64, (usize, i64)> = HashMap::new();
@@ -400,7 +421,8 @@ pub fn decades(plays: &[Play], albums: &[Album]) -> (Vec<Decade>, usize) {
     (keys.into_iter().map(|k| Decade { start: k, plays: tally[&k].0, seconds: tally[&k].1 }).collect(), unknown)
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Explored {
     pub songs_heard: i64,
     pub songs: i64,
@@ -583,9 +605,13 @@ impl Numbers {
         }
         out.longest_streak = longest;
         let total = log.len() as f64;
-        if let Some(top) = (1..8).max_by_key(|i| weekdays[*i]) {
-            out.favourite_weekday = Some(top as u32);
-            out.weekday_share = weekdays[top] as f64 / total;
+        // The most played weekday; a tie takes the first, as Swift's max does.
+        let most = (1..8).map(|i| weekdays[i]).max().unwrap_or(0);
+        if most > 0 {
+            if let Some(top) = (1..8).find(|i| weekdays[*i] == most) {
+                out.favourite_weekday = Some(top as u32);
+                out.weekday_share = weekdays[top] as f64 / total;
+            }
         }
         out.night_share = night as f64 / total;
         out.songs = per_song.len();
@@ -607,7 +633,7 @@ impl Numbers {
 
 // MARK: Shape (Swift: `ListeningShape`)
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Year {
     pub year: i32,
     pub plays: usize,

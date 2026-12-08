@@ -5,12 +5,15 @@
 //! asked directly. (Swift: `QueueSync`.)
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::app::App;
+use crate::dates::{Date, REF_EPOCH};
 use crate::queue::PlaybackQueue;
+use music_core::models::Song;
+use music_core::server_date::ServerDate;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Upload {
@@ -26,10 +29,25 @@ struct State {
     hold_until: Option<Instant>,
 }
 
+/// The queue another device saved on the server, for `Handoff` to weigh against this
+/// device's own and the paired devices'. (Swift: `QueueSync.Remote`.)
+#[derive(Debug, Clone)]
+pub struct Remote {
+    pub songs: Vec<Song>,
+    pub current_id: Option<String>,
+    pub position_seconds: f64,
+    pub changed_by: String,
+    pub changed_at: Date,
+}
+
 #[derive(Default)]
 pub struct QueueSync {
     state: Mutex<State>,
     ticket: AtomicU64,
+    /// True while the home server has the place already (Swift: `isPlaceShared`, set from
+    /// the `ServerLink`): there the shared queue goes up at every change, and the
+    /// once-a-minute save would only wake the radio.
+    place_shared: AtomicBool,
 }
 
 /// "Laptop" for a queue saved as "Music (Laptop)"; another app's name as it is.
@@ -97,10 +115,19 @@ impl QueueSync {
         Self::schedule(app, queue, elapsed, upload);
     }
 
+    /// True while the home server has the place already: the once-a-minute save is then
+    /// only a radio wake (Swift: `isPlaceShared`).
+    pub fn set_place_shared(&self, shared: bool) {
+        self.place_shared.store(shared, Ordering::SeqCst);
+    }
+
     /// While playing: the place once a minute, not for a queue so long each upload is a
-    /// large request.
+    /// large request, and not while the home server has the place already.
     pub fn push_place(app: &Arc<App>, queue: &PlaybackQueue, elapsed: f64) {
-        if app.network() == crate::context::Network::Offline || queue.order.len() > 2_000 {
+        if app.network() == crate::context::Network::Offline
+            || queue.order.len() > 2_000
+            || app.queue_sync.place_shared.load(Ordering::SeqCst)
+        {
             return;
         }
         let recent = app.queue_sync.state.lock().unwrap().last_pushed_at.is_some_and(|at| at.elapsed().map(|d| d < Duration::from_secs(60)).unwrap_or(false));
@@ -113,6 +140,40 @@ impl QueueSync {
     pub fn hold_uploads(&self, seconds: f64) {
         self.ticket.fetch_add(1, Ordering::SeqCst);
         self.state.lock().unwrap().hold_until = Some(Instant::now() + Duration::from_secs_f64(seconds));
+    }
+
+    /// The queue on the server if another device saved it, whenever that was: for
+    /// `Handoff` to weigh against this device's own and the paired devices'. Nil if it
+    /// takes longer than `timeout`, which a press of play cannot wait out, nil if it is
+    /// this device's own save or has no songs. (Swift: `QueueSync.newest(within:)`.)
+    pub async fn newest(app: &Arc<App>, timeout: Duration) -> Option<Remote> {
+        let own = Self::upload_name(app);
+        let client = app.client.read().unwrap().clone_for_tasks();
+        match tokio::time::timeout(timeout, client.saved_queue()).await {
+            Ok(Ok(saved)) => {
+                let songs = saved.entry?;
+                if songs.is_empty() {
+                    return None;
+                }
+                let changed_at = ServerDate::parse(saved.changed.as_deref())?;
+                let changed_by = saved.changed_by.unwrap_or_default();
+                if changed_by == own {
+                    return None;
+                }
+                Some(Remote {
+                    songs,
+                    current_id: saved.current,
+                    position_seconds: saved.position.unwrap_or(0) as f64 / 1000.0,
+                    changed_by,
+                    changed_at: Date(
+                        changed_at.timestamp() as f64
+                            + changed_at.timestamp_subsec_millis() as f64 / 1000.0
+                            - REF_EPOCH,
+                    ),
+                })
+            }
+            _ => None,
+        }
     }
 
     fn schedule(app: &Arc<App>, queue: &PlaybackQueue, elapsed: f64, upload: Upload) {
@@ -141,5 +202,25 @@ impl QueueSync {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_names() {
+        assert_eq!(device_name("Music (Laptop)"), "Laptop");
+        assert_eq!(device_name("Music (iPhone)"), "iPhone");
+        // Another app's save, as it is; an empty one is still a device.
+        assert_eq!(device_name("Feishin"), "Feishin");
+        assert_eq!(device_name(""), "another device");
+    }
+
+    #[test]
+    fn upload_name_names_this_device() {
+        let app = crate::app::App::new();
+        assert_eq!(QueueSync::upload_name(&app), format!("Music ({})", app.device_name()));
     }
 }

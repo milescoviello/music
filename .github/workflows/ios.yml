@@ -65,10 +65,19 @@ jobs:
     # simulator alongside it (tried 11-17), so the tests' saved queue can show up there.
     app-tests:
         runs-on: [self-hosted, music-vm]
-        timeout-minutes: 20
+        timeout-minutes: 60
 
         steps:
             - uses: actions/checkout@v5
+
+            # The Rust core the app links (tools/ios-core): the simulator's library, arm64
+            # and x86_64 in one (this Intel VM's iPhone 17 Pro runs x86_64), and the
+            # bindings regenerated from the same build. One target folder kept between runs.
+            - name: Build the Rust core
+              env:
+                  CARGO_TARGET_DIR: /Users/milescoviello/src/build/rust-target
+                  MUSIC_IOS_TARGETS: sim
+              run: bash tools/ios-core/build.sh
 
             # Booted and settled first: a simulator's first boot runs a data migration, and a
             # test runner launched into that fails with "Mach error -308 (server died)".
@@ -94,10 +103,18 @@ jobs:
     # the watch app is no longer built (11-28).
     build:
         runs-on: [self-hosted, music-vm]
-        timeout-minutes: 40
+        timeout-minutes: 70
 
         steps:
             - uses: actions/checkout@v5
+
+            # The Rust core (tools/ios-core): the phone's library in release, what ships, and
+            # the bindings regenerated from the same build so the two cannot disagree.
+            - name: Build the Rust core
+              env:
+                  CARGO_TARGET_DIR: /Users/milescoviello/src/build/rust-target
+                  MUSIC_IOS_TARGETS: device
+              run: bash tools/ios-core/build.sh
 
             - name: Show toolchain
               run: ~/src/build/xb27 -version
