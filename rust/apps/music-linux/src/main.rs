@@ -98,7 +98,7 @@ fn main() -> glib::ExitCode {
                 "app",
                 &format!(
                     "launched {} on {}, network {}",
-                    pages::settings::version_string(),
+                    log_version(&state),
                     music_core::log_report::LogReport::current_system(),
                     state.network()
                 ),
@@ -292,6 +292,28 @@ fn run_command(command: QuickCommand) {
             app.log("app", &format!("{}: {said}", command.title()));
         }
     });
+}
+
+/// Where every stretch of the log starts: the version, and for a build with no stamped
+/// version when it was installed and from which commit, so a log can be matched to its
+/// code. (Swift: `SettingsPages.logVersion`.)
+fn log_version(app: &music_engine::app::App) -> String {
+    let mut text = pages::settings::version_string();
+    if std::env::var("MUSIC_VERSION").is_ok_and(|v| !v.is_empty()) {
+        return text;
+    }
+    let installed = std::env::current_exe()
+        .and_then(std::fs::metadata)
+        .and_then(|m| m.modified())
+        .ok()
+        .map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%-d %b %Y at %-I:%M %p").to_string());
+    if let Some(installed) = installed {
+        text.push_str(&format!(", installed {installed}"));
+    }
+    if let Some(build) = app.updater.installed() {
+        text.push_str(&format!(" ({})", build.commit.chars().take(7).collect::<String>()));
+    }
+    text
 }
 
 fn open_window(app: &adw::Application) {
