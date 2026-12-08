@@ -377,12 +377,17 @@ async fn a_test_copy_refuses_to_ask() {
 }
 
 #[tokio::test]
-async fn an_unknown_route_is_no_page() {
+async fn an_unknown_route_is_swifts_not_found_page() {
     let record: Arc<Mutex<Vec<String>>> = Default::default();
     let base = fake_server(record.clone(), mode(0)).await;
     let app = app(base);
-    assert!(local::page_for(&app, "bogus").await.is_none());
-    assert!(local::page_for(&app, "settings").await.is_none());
+    // As Swift's LocalPages answers a route it does not know: a page saying so.
+    let page = local::page_for(&app, "bogus").await.expect("a page");
+    assert_eq!(page["title"], "Not Found");
+    assert_eq!(page["route"], "bogus");
+    // Settings is a page of its own now.
+    let settings = local::page_for(&app, "settings").await.expect("the settings page");
+    assert_ne!(settings["title"], "Not Found");
 }
 
 #[tokio::test]
