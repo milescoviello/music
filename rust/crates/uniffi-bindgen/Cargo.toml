@@ -1,0 +1,12 @@
+[package]
+name = "uniffi-bindgen"
+description = "Generates the iPhone app's Swift bindings from a built music-ffi library"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Its own crate, so generating the bindings never compiles the core for the build machine:
+# it reads the metadata out of the phone's (or the simulator's) library as built.
+[dependencies]
+uniffi = { version = "0.33", features = ["cli"] }

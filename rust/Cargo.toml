@@ -7,6 +7,7 @@ members = [
     "crates/music-engine",
     "crates/music-player",
     "crates/music-ffi",
+    "crates/uniffi-bindgen",
     "apps/music-linux",
 ]
 
