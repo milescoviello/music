@@ -5,7 +5,7 @@
 #
 # writes OUT_DIR/Music-linux-x86_64.tar.gz and its .sha256. The tarball is
 # Music/{music, BUILD, Linux/{get.sh, install.sh, Resources/...}}; BUILD is the
-# commit and the time, which the app's Settings > Updates compares with the newest.
+# commit (COMMIT, else HEAD) and the time, which Settings > Updates compares with the newest.
 # Build the binary first, without debug info, e.g.
 #   CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols \
 #       cargo build --release --locked -p music-linux --manifest-path rust/Cargo.toml
@@ -20,7 +20,7 @@ mkdir -p "$work/Music/Linux"
 install -m755 "$binary" "$work/Music/music"
 cp -R "$ROOT/Linux/Resources" "$work/Music/Linux/Resources"
 install -m755 "$ROOT/Linux/get.sh" "$ROOT/Linux/install.sh" "$work/Music/Linux/"
-printf '%s %s\n' "$(git -C "$ROOT" rev-parse HEAD)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$work/Music/BUILD"
+printf '%s %s\n' "${COMMIT:-$(git -C "$ROOT" rev-parse HEAD)}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$work/Music/BUILD"
 mkdir -p "$out"
 tar -czf "$out/Music-linux-x86_64.tar.gz" -C "$work" Music
 (cd "$out" && sha256sum Music-linux-x86_64.tar.gz > Music-linux-x86_64.tar.gz.sha256)
