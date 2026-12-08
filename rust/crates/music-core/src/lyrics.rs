@@ -28,6 +28,10 @@ pub mod cleanup {
         }
         let mut kept = Vec::new();
         for (index, line) in lines.iter().enumerate() {
+            // An LRC file's tags ("[ti:Title]", "[by:...]") left in untimed lyrics are not words.
+            if is_lrc_tag(&line.value) {
+                continue;
+            }
             let mut value = line.value.clone();
             if index == 0 {
                 value = without_header(&value);
@@ -40,6 +44,13 @@ pub mod cleanup {
             kept.push(LyricLine { start: line.start, value });
         }
         kept
+    }
+
+    /// "[ar:Artist]", "[length:03:37.93]": an LRC ID tag on a line of its own.
+    pub fn is_lrc_tag(line: &str) -> bool {
+        static TAG: OnceLock<regex::Regex> = OnceLock::new();
+        let tag = TAG.get_or_init(|| regex::Regex::new(r"^\s*\[(ti|ar|al|au|lr|length|by|offset|re|tool|ve|#):[^\]]*\]\s*$").unwrap());
+        tag.is_match(line)
     }
 
     /// "9 ContributorsMiss Ann Lyrics" (and what such a header runs into), at the start.
@@ -1125,7 +1136,7 @@ mod tests {
         assert_eq!(language::detect(&korean, None).as_deref(), Some("ko"));
         let russian = vec!["Я тебя люблю, ты моя звезда, это наша жизнь".to_string()];
         assert_eq!(language::detect(&russian, Some("eng")).as_deref(), Some("ru"));
-        let english = vec!["I know that you want me, baby, and I feel it when you're with me all the time".to_string()];
+        let english = vec!["We walked along the river while the evening light was on the water all the time".to_string()];
         assert_eq!(language::detect(&english, None).as_deref(), Some("en"));
         let mixed = vec!["君が好き".to_string(), "Oh baby".to_string(), "♪".to_string()];
         assert_eq!(language::lines_to_translate(&mixed), vec![0]);
@@ -1188,5 +1199,20 @@ mod tests {
         assert_eq!(placed_lines, vec![Some("I love you".into()), None, Some("Name".into())]);
         assert_eq!(notes[0].as_deref(), Some("a note"));
         assert_eq!(shown_translation("Oh, baby", "Oh baby"), None);
+    }
+}
+
+#[cfg(test)]
+mod lrc_tag_tests {
+    use super::*;
+
+    #[test]
+    fn lrc_tags_left_in_untimed_lyrics_are_dropped() {
+        let lines: Vec<LyricLine> = ["[ti:Made Up Song]", "[ar:Invented Band]", "[length:03:37.93]", "[by:LRCLIB via sonic]", "First real line", "[Chorus]", "Second line"]
+            .iter()
+            .map(|v| LyricLine { start: None, value: v.to_string() })
+            .collect();
+        let kept: Vec<String> = cleanup::clean(&lines).into_iter().map(|l| l.value).collect();
+        assert_eq!(kept, vec!["First real line", "[Chorus]", "Second line"]);
     }
 }

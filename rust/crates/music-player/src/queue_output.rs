@@ -12,7 +12,7 @@
 //! `elapsed`, the track changes reported as `Advanced`, and the lock screen follow the
 //! speakers rather than the buffer.
 //!
-//! **Faster starts than the Swift apps (Miles 12-07).** The track after the current one is
+//! **Faster starts than the Swift apps.** The track after the current one is
 //! decoded ahead -- a downloaded or cached one at once, a stream as soon as the current one
 //! is safely buffered -- and a skip, a tap on the next song, or a "hear this one" plays the
 //! source already waiting, its ring already full, instead of building a new one.
@@ -202,6 +202,7 @@ impl Core {
                 Some(source) => source,
                 None => {
                     self.stop();
+                    log::record("playback", &format!("\u{201c}{}\u{201d} ({}): nowhere to play it from (no download, no cached copy, no stream address)", song.title, song.id));
                     // Nothing to play it from: reported as run off the end, so the controller
                     // moves on rather than sitting on a silent track.
                     self.send(PlayerEvent::Advanced(None));

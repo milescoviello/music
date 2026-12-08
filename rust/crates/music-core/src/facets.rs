@@ -269,6 +269,7 @@ fn capitalize(text: &str) -> String {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CacheEntry {
+    #[serde(rename = "songID")]
     pub song_id: String,
     pub variant: StreamVariant,
     pub file_name: String,

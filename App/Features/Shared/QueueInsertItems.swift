@@ -12,7 +12,7 @@ struct QueueInsertItems: View {
 
     let songs: [Song]
 
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
 
     var body: some View {
         Button("Play Next", systemImage: "text.insert") {

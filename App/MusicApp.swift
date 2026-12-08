@@ -27,7 +27,7 @@ struct MusicApp: App {
         RemoteControlServer.shared.carNavigator = CarNavigation.shared
         // Each album, playlist or artist put on, told to Siri so it learns to send a plain
         // "play ..." here.
-        PlaybackController.onOrigin = SiriPlayMedia.donate
+        RustPlaybackController.onOrigin = SiriPlayMedia.donate
         // The widgets' buttons, run here (`WidgetControl`).
         WidgetControl.handler = { action in
             guard let appState = await MusicIntentBridge.state() else {

@@ -12,3 +12,7 @@ server/sonic/data/
 
 # Secrets for the sonic service (the Shows shelf's Ticketmaster key): on the server only.
 .env
+
+# The Rust core for the iPhone app: built static libraries stay out of the
+# repo; the generated Swift bindings (App/Generated) are committed.
+rust/ios/libs/

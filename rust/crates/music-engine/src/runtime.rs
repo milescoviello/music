@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use music_core::models::Song;
 use music_player::output::PlayerEvent;
+use serde::Serialize;
 
 use crate::controller::{Job as ControllerJob, PlaybackController, PlayTrouble};
 use crate::models::RepeatMode;
@@ -30,11 +31,15 @@ impl Engine {
 }
 
 /// What playback looks like now, for every screen: published after each change.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlaybackSnapshot {
     pub current: Option<Song>,
     pub is_playing: bool,
     pub is_buffering: bool,
+    /// The playhead is moving -- playing, or showing a followed place. What the lyrics
+    /// screen checks before it draws the line.
+    pub is_time_moving: bool,
     pub elapsed: f64,
     pub duration: f64,
     pub speed: f32,
@@ -51,6 +56,20 @@ pub struct PlaybackSnapshot {
     pub trouble: Option<PlayTrouble>,
     pub resumed_from: Option<f64>,
     pub up_next_count: usize,
+    /// Counts every time something new is put on to play: what a station's batch reads
+    /// before and after, to stand down if something else was put on in the wait.
+    pub play_generation: u64,
+    /// Whether the queue tops itself up (a station, or a mix that extends): the Autoplay
+    /// carousel asks before offering to extend it.
+    pub is_self_extending: bool,
+    /// Whether what plays now comes over the network right now.
+    pub is_streaming: bool,
+    /// The current track while it has still not opened: what a handoff waits on before
+    /// moving to the other device's place.
+    pub is_opening: bool,
+    /// When the local queue was last written to disk, in unix seconds: what QueueSync and
+    /// Handoff compare a remote queue against.
+    pub last_saved_at: Option<f64>,
 }
 
 impl PlaybackSnapshot {
@@ -60,6 +79,7 @@ impl PlaybackSnapshot {
             current: p.current_song.clone(),
             is_playing: p.is_playing,
             is_buffering: p.is_buffering,
+            is_time_moving: p.is_time_moving(),
             elapsed: p.elapsed(),
             duration: p.duration,
             speed: p.speed,
@@ -75,6 +95,11 @@ impl PlaybackSnapshot {
             trouble: p.play_trouble().cloned(),
             resumed_from: p.resume_notice.as_ref().map(|n| n.seconds),
             up_next_count: q.up_next_count(),
+            play_generation: p.play_generation,
+            is_self_extending: p.is_self_extending(),
+            is_streaming: p.is_streaming(),
+            is_opening: p.output().unopened().is_some(),
+            last_saved_at: p.last_saved_at.map(|d| d.unix()),
         }
     }
 }
@@ -217,6 +242,24 @@ fn publish(engine: &Engine, listeners: &Arc<Mutex<Vec<Listener>>>, latest: &Arc<
     for listener in listeners.lock().unwrap().iter() {
         listener(&snapshot);
     }
+    // The one place outside this thread that hears every changed snapshot: the UniFFI
+    // bridge forwards it to the phone's playback listener. The dedup above is the only
+    // one; a sink must not block.
+    if let Some(sink) = sink().lock().unwrap().as_ref() {
+        sink(&snapshot);
+    }
+}
+
+/// The sink the bridge sets once, for every changed snapshot on every engine.
+type SnapshotSink = Arc<dyn Fn(&PlaybackSnapshot) + Send + Sync + 'static>;
+
+fn sink() -> &'static Mutex<Option<SnapshotSink>> {
+    static SINK: std::sync::OnceLock<Mutex<Option<SnapshotSink>>> = std::sync::OnceLock::new();
+    SINK.get_or_init(Default::default)
+}
+
+pub fn set_snapshot_sink(new_sink: Option<SnapshotSink>) {
+    *sink().lock().unwrap() = new_sink;
 }
 
 impl Engine {

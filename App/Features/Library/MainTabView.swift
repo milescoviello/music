@@ -159,13 +159,19 @@ struct MainTabView: View {
 
     #if targetEnvironment(simulator)
     /// Simulator only (the Duo look check on GitHub): `SIMCTL_CHILD_MUSIC_SHOW=stats` or `=wrapped`
-    /// (also `player`, `album`, `search`, `rank`, `rate`, and `scores` for Stats' Your Scores)
+    /// (also `player`, `album`, `search`, `rank`, `rate`, `scores` for Stats' Your Scores, and
+    /// `nowplaying` for the player over the real queue)
     /// opens Stats once the tabs are up, and Stats then opens its Wrapped story, so a screenshot
     /// can show them with nothing tapping. None of this exists in a device build.
     private func openFromLaunchEnvironment() async {
         guard let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"],
-              ["stats", "wrapped", "player", "album", "search", "rank", "rate", "scores"].contains(show) else { return }
+              ["stats", "wrapped", "player", "album", "search", "rank", "rate", "scores", "nowplaying"].contains(show) else { return }
         try? await Task.sleep(for: .seconds(3))
+        if show == "nowplaying" {
+            // Now Playing over whatever the queue holds, for checking real playback.
+            navigator.showsPlayer = true
+            return
+        }
         // A song playing, so the player bar is there as it is in use. Not for Stats, whose
         // pictures are of the stand-in's plays alone.
         if ["player", "album", "search", "rate"].contains(show) {

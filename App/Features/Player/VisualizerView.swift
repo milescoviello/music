@@ -30,7 +30,7 @@ struct VisualizerView: View {
     /// and clutter thereafter.
     @State private var labelShownAt: Date?
 
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
     private var program: VisualizerProgram { VisualizerProgram.named(programName) }
     private var isIdle: Bool { !player.isPlaying && !program.displayWhenIdle }
 
@@ -76,7 +76,6 @@ struct VisualizerView: View {
         // Visualizer.
         .onChange(of: programName) { labelShownAt = .now }
         .onAppear {
-            player.startSpectrum()
             _ = activeRenderer()
         }
         // Plexamp sends the palette when the visualiser appears and on every track
@@ -99,7 +98,7 @@ struct VisualizerView: View {
     /// can arrive in the same pass as the view does.
     private func activeRenderer() -> VisualizerRenderer? {
         if let renderer { return renderer }
-        let feed = VisualizerFeed.shared(buffer: appState.spectrumBuffer)
+        let feed = VisualizerFeed.shared()
         feed.player = player
         let made = VisualizerRenderer.shared(feed: feed, program: program)
         renderer = made

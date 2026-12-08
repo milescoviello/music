@@ -14,7 +14,10 @@ final class AppState {
     }
 
     private(set) var phase: Phase = .loading
-    private(set) var credentials: SubsonicClient.Credentials?
+    private(set) var credentials: SubsonicClient.Credentials? {
+        // The Rust engine streams, scrobbles and syncs with it; the Keychain stays its home.
+        didSet { if credentials != oldValue { player.useCredentials(credentials) } }
+    }
     /// Synchronous URL builder for media endpoints, held here so the player and the
     /// artwork cache can build URLs without awaiting the client actor.
     private(set) var signer: SubsonicSigner?
@@ -109,7 +112,7 @@ final class AppState {
     /// Shared PCM ring. One buffer for the whole app, because only one thing can be
     /// visualised at a time and it must survive an output switch.
     let spectrumBuffer = AudioSampleBuffer()
-    let player = PlaybackController()
+    let player = RustPlaybackController()
 
     init() {
         // Directories must exist before anything touches disk, and before a

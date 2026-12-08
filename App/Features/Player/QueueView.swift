@@ -25,7 +25,7 @@ struct QueueView: View {
         case related = "Related"
     }
 
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
 
     var body: some View {
         // The header is each list's own pinned section header, not a view above the

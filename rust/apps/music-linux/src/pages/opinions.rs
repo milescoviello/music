@@ -359,7 +359,7 @@ fn groups(env: &Env, summary: &opinions::Summary) -> Vec<gtk::Widget> {
     main.set_description(Some(&format!("Scores run from 0 to 10 in tenths. A song's is yours if you gave it one; else where your picks put it, once it has {PLACED_AT}; else a guess from what you have played and skipped this past month or two, its old stars and any picks it has.")));
     let rank = action_row("Rank Songs", Some("Two songs side by side: pick the better one"));
     rank.add_prefix(&gtk::Image::from_icon_name("view-sort-descending-symbolic"));
-    rank.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    rank.add_suffix(&crate::components::chevron());
     rank.set_activatable(true);
     let e = env.clone();
     rank.connect_activated(move |_| e.open(Destination::Rank("all".into())));
@@ -386,7 +386,7 @@ fn groups(env: &Env, summary: &opinions::Summary) -> Vec<gtk::Widget> {
             top.add(&line);
         }
         let all = action_row("The Whole Ranking", None);
-        all.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        all.add_suffix(&crate::components::chevron());
         all.set_activatable(true);
         let e = env.clone();
         all.connect_activated(move |_| e.open(Destination::Rank("all".into())));

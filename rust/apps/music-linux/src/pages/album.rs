@@ -260,6 +260,12 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
     let rating = music_engine::opinions::Item::album_ref(&album.id, &album.name, album.artist.as_deref(), album.cover_art.as_deref());
     let user_rating = detail.user_rating.unwrap_or(0);
     side.append(&crate::pages::opinions::panel(env, rating, crate::pages::opinions::RankScope::Album { id: album.id.clone(), name: album.name.clone() }, Rc::new(move || user_rating)));
+    // The album's other copy in the other library, once the service says.
+    let copies = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    copies.add_css_class("glass");
+    copies.add_css_class("side-panel");
+    copies.set_visible(false);
+    side.append(&copies);
     let similar_panel = gtk::Box::new(gtk::Orientation::Vertical, 4);
     similar_panel.add_css_class("glass");
     similar_panel.add_css_class("side-panel");
@@ -296,7 +302,7 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
         return body.upcast();
     }
     let (id, name, artist_id, artist_name, current) = (album.id.clone(), detail.name.clone(), detail.artist_id.clone(), detail.artist.clone(), Album { id: album.id.clone(), name: detail.name.clone(), artist: detail.artist.clone(), ..Default::default() });
-    let (e, ex, sp, artist2) = (env.clone(), extras.clone(), similar_panel.clone(), artist.clone());
+    let (e, ex, sp, cp, artist2) = (env.clone(), extras.clone(), similar_panel.clone(), copies.clone(), artist.clone());
     let a = app.clone();
     env.load(
         async move {
@@ -309,12 +315,43 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
                     None => Vec::new(),
                 }
             };
-            let (info, similar, more) = tokio::join!(info, similar, more);
-            // TODO(sonic about): the service's "About" text before Last.fm's notes.
-            let _ = (&name, &artist_name);
-            (info.ok().and_then(|i| i.plain_notes()), similar, more)
+            let record = music_engine::about::album(&a, &id, &name, artist_name.as_deref());
+            let duplicates = music_engine::local_pages::duplicates(&a);
+            let (info, similar, more, record, duplicates) = tokio::join!(info, similar, more, record, duplicates);
+            let about = match record {
+                music_engine::about::AboutAnswer::About(found) => Some(found),
+                _ => None,
+            };
+            let pair = duplicates.and_then(|list| list.into_iter().find(|pair| pair.copies.iter().any(|copy| copy.album_id == id)));
+            let others: Vec<music_core::sonic::DuplicateCopy> = pair.map(|pair| pair.copies.into_iter().filter(|copy| copy.album_id != id).collect()).unwrap_or_default();
+            (info.ok().and_then(|i| i.plain_notes()), similar, more, about, others, name, artist_name)
         },
-        move |(review, similar, more)| {
+        move |(review, similar, more, about, others, name, artist_name)| {
+            if !others.is_empty() {
+                let heading = if others.len() == 1 { format!("Also in {}", others[0].library) } else { "Other Copies".to_string() };
+                cp.append(&label(&heading, &["side-heading"]));
+                for copy in &others {
+                    let names = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                    names.append(&label(&copy.format, &["side-fact"]));
+                    names.append(&label(&format!("{} songs \u{b7} {} plays", copy.tracks, copy.plays), &["side-detail"]));
+                    names.set_hexpand(true);
+                    let go = gtk::Image::from_icon_name("go-next-symbolic");
+                    go.set_pixel_size(14);
+                    go.set_opacity(0.6);
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    row.append(&names);
+                    row.append(&go);
+                    let link = gtk::Button::new();
+                    link.set_child(Some(&row));
+                    link.add_css_class("flat");
+                    link.add_css_class("side-link");
+                    let target = Album { id: copy.album_id.clone(), name: copy.name.clone(), artist: Some(copy.artist.clone()), ..Default::default() };
+                    let e2 = e.clone();
+                    link.connect_clicked(move |_| e2.open(Destination::album(&target)));
+                    cp.append(&link);
+                }
+                cp.set_visible(true);
+            }
             if let Some(similar) = similar.filter(|s| !s.is_empty()) {
                 sp.append(&label("Sonically Similar", &["side-heading"]));
                 for (album, single) in similar.into_iter().take(5) {
@@ -343,7 +380,11 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
                 }
                 sp.set_visible(true);
             }
-            if let Some(review) = review {
+            // What the album is about; else the server agents' review, when they have one.
+            let about_group = about.as_ref().and_then(|about| crate::record_about::group(&e, about, music_engine::about::RecordKind::Album, &name, artist_name.as_deref()));
+            if let Some(group) = about_group {
+                ex.append(&group);
+            } else if let Some(review) = review {
                 let group = adw::PreferencesGroup::new();
                 group.set_title("About This Album");
                 let text = label(&review, &["dim"]);

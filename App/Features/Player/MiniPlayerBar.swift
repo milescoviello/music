@@ -9,7 +9,7 @@ struct MiniPlayerBar: View {
     /// background and separator -- drawing a second one there looks like a seam.
     var isSystemAccessory = false
 
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
     private var videos: VideoService { appState.video }
     /// A YouTube result shrunk in here: the bar shows it playing, a tap brings it back full
     /// screen, and the cross closes it, putting the music back.

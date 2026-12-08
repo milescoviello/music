@@ -29,7 +29,7 @@ final class RemoteSession: RemotePlayerLink {
 
     @ObservationIgnored private let base: URL
     @ObservationIgnored private let token: String
-    @ObservationIgnored private weak var player: PlaybackController?
+    @ObservationIgnored private weak var player: RustPlaybackController?
     @ObservationIgnored private let connection: URLSession
     @ObservationIgnored private let streaming: URLSessionConfiguration
     @ObservationIgnored private var stream: Task<Void, Never>?
@@ -40,7 +40,7 @@ final class RemoteSession: RemotePlayerLink {
     @ObservationIgnored private var pendingVolume: Double?
     @ObservationIgnored private var sendsVolume = false
 
-    init(computer: RemotePlayers.Computer, base: URL, token: String, player: PlaybackController) {
+    init(computer: RemotePlayers.Computer, base: URL, token: String, player: RustPlaybackController) {
         self.computer = computer
         self.base = base
         self.token = token

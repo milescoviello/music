@@ -104,7 +104,7 @@ struct ListeningDetailView: View {
         let plays = history.plays
         let subject = subject
         let focus = await Task.detached(priority: .userInitiated) {
-            ListeningInsights.focus(subject, in: plays.map(\.chartPlay))
+            ListeningInsights.engineFocus(plays, subject)
         }.value
         guard !Task.isCancelled else { return }
         made = (key, focus)
@@ -394,7 +394,7 @@ struct ListeningDayView: View {
         let plays = history.plays
         let date = date
         let day = await Task.detached(priority: .userInitiated) {
-            ListeningInsights.day(date, in: plays.map(\.chartPlay))
+            ListeningInsights.engineDay(plays, date)
         }.value
         guard !Task.isCancelled else { return }
         made = (key, day)
@@ -534,7 +534,7 @@ struct YourListeningRow: View {
     static func focus(of subject: ListeningSubject, in history: ListeningHistory) async -> ListeningInsights.Focus {
         let plays = history.plays
         return await Task.detached(priority: .utility) {
-            ListeningInsights.focus(subject, in: plays.map(\.chartPlay))
+            ListeningInsights.engineFocus(plays, subject)
         }.value
     }
 }

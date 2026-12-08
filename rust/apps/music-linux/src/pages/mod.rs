@@ -8,6 +8,7 @@ use crate::page::{self, Page, PageOptions};
 use crate::shell::Section;
 
 pub mod album;
+pub mod devices;
 pub mod downloads;
 pub mod artist;
 pub mod home;
@@ -15,21 +16,23 @@ pub mod library;
 pub mod mixes;
 pub mod opinions;
 pub mod playlist;
+pub mod recap;
+pub mod requests;
 pub mod search;
+pub mod settings;
 pub mod setup;
 pub mod stats;
+pub mod video;
 
 /// A section's first page.
 pub fn root(section: Section, env: &Env) -> Page {
     match section {
-        Section::Home => return home::make(env),
-        Section::Library => return library::hub(env),
-        Section::Search => return search::make(env),
-        Section::Downloads => return downloads::make(env),
-        _ => {}
+        Section::Home => home::make(env),
+        Section::Library => library::hub(env),
+        Section::Search => search::make(env),
+        Section::Downloads => downloads::make(env),
+        Section::Settings => settings::root(env),
     }
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    page::make(section.title(), &content, PageOptions { tag: Some(format!("{section:?}").to_lowercase()), ..Default::default() })
 }
 
 /// A page opened from another.
@@ -42,8 +45,21 @@ pub fn make(destination: &Destination, env: &Env) -> Page {
         Destination::Stats | Destination::Charts => return stats::stats_page(env),
         Destination::Listening(subject) => return stats::listening_page(env, (**subject).clone()),
         Destination::ListeningDay(at) => return stats::day_page(env, chrono::DateTime::from_timestamp(*at, 0).map(|d| d.date_naive()).unwrap_or_default()),
+        Destination::Recap(year) => return recap::make(env, *year as i32),
         Destination::Downloads => return downloads::make(env),
         Destination::DownloadFolder(id) => return downloads::folder_page(env, id),
+        Destination::StreamingSettings => return settings::streaming(env),
+        Destination::AudioSettings => return settings::playback(env),
+        Destination::SonicSettings => return settings::sonic(env),
+        Destination::OfflineSettings => return settings::offline(env),
+        Destination::ExperienceSettings => return settings::experience(env),
+        Destination::Diagnostics => return settings::diagnostics(env),
+        Destination::Equalizer => return settings::equalizer(env),
+        Destination::RemoteControl => return devices::remote_control(env),
+        Destination::ServerApi => return devices::server_api(env),
+        Destination::Requests => return requests::requests_page(env),
+        Destination::GrabRequest(id) => return requests::request_page(env, id),
+        Destination::Soulseek => return requests::soulseek_page(env),
         Destination::Albums(sort) => return library::album_list(env, sort, None, None),
         Destination::Decade(start) => return library::album_list(env, "newest", None, Some(*start)),
         Destination::Artists => return library::artist_list(env),

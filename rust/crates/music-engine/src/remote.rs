@@ -13,7 +13,15 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod bridge;
+#[cfg(feature = "avahi")]
+pub mod avahi;
+#[cfg(feature = "avahi")]
+pub mod browse;
+pub mod handoff;
 pub mod http;
+pub mod publish;
+pub mod players;
 pub mod server;
 
 use crate::dates::Date;
@@ -107,6 +115,7 @@ pub struct RemoteNow {
     pub id: String,
     pub name: String,
     /// Empty when nothing is queued here.
+    #[serde(rename = "listID")]
     pub list_id: String,
     pub count: usize,
     pub state: RemoteState,
@@ -120,6 +129,7 @@ pub struct RemoteNow {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteHandoffQueue {
+    #[serde(rename = "listID")]
     pub list_id: String,
     pub songs: Vec<Song>,
     /// Place in `songs` of the current track.
@@ -205,7 +215,28 @@ fn encode(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(byte as char),
+            // What `URLComponents` leaves as it is in a query value (`urlQueryAllowed`, less
+            // the separators): the addresses' commas stay commas, so the QR code is the size
+            // Swift's is.
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'.'
+            | b'_'
+            | b'~'
+            | b','
+            | b':'
+            | b'@'
+            | b'/'
+            | b'?'
+            | b'!'
+            | b'$'
+            | b'\''
+            | b'('
+            | b')'
+            | b'*'
+            | b';' => out.push(byte as char),
             _ => out.push_str(&format!("%{:02X}", byte)),
         }
     }
@@ -766,6 +797,7 @@ pub struct SharedSession {
     pub version: Version,
     pub device: String,
     pub device_name: String,
+    #[serde(rename = "listID")]
     pub list_id: String,
     pub count: usize,
     pub source: String,
@@ -1174,6 +1206,19 @@ mod tests {
     // MARK: - The pairing link
 
     #[test]
+    fn now_reads_as_the_swift_apps_write_it() {
+        // Swift's `listID`, not `listId`: what every iPhone and Swift desktop sends.
+        let text = r#"{"id":"dev-1","name":"Desk","listID":"L-1","count":3,"savedAt":12.5,
+            "state":{"isPlaying":true,"isBuffering":false,"elapsed":4.5,"duration":200,"speed":1,"volume":1,
+                     "position":1,"repeatMode":"off","canAddToUpNext":true}}"#;
+        let now: RemoteNow = serde_json::from_str(text).expect("decodes");
+        assert_eq!(now.list_id, "L-1");
+        let back = serde_json::to_value(&now).unwrap();
+        assert_eq!(back["listID"], "L-1");
+        assert!(back.get("listId").is_none());
+    }
+
+    #[test]
     fn round_trips() {
         let link = PairingLink {
             id: "A1-B2".into(),
@@ -1186,6 +1231,12 @@ mod tests {
         assert!(url.starts_with("music-remote://pair?"));
         let read = PairingLink::parse(&url).expect("parses back");
         assert_eq!(read, link);
+        // As `URLComponents` writes it: commas and colons as they are, a space escaped.
+        let spaced = PairingLink { name: "Desk A&B".into(), addresses: vec!["192.0.2.1".into(), "100.64.0.2".into()], ..link };
+        let url = spaced.url();
+        assert!(url.contains("&a=192.0.2.1,100.64.0.2&"), "{url}");
+        assert!(url.contains("n=Desk%20A%26B"), "{url}");
+        assert_eq!(PairingLink::parse(&url).unwrap(), spaced);
     }
 
     #[test]

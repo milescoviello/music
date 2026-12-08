@@ -31,6 +31,7 @@ pub struct Device {
     /// The device's own id as a player (`RemoteInfo.id`), when it is one too: the token
     /// it was given for a handoff's way back. Nil for a pairing older than that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "peerID")]
     pub peer_id: Option<String>,
 }
 
@@ -111,7 +112,7 @@ pub trait Player: Send + Sync {
         station: Option<Station>,
     );
     /// Loads without playing, as a queue picked up from another device is.
-    fn adopt(&self, songs: Vec<Song>, current_id: &str, position_seconds: f64, source: &str);
+    fn adopt(&self, songs: Vec<Song>, current_id: &str, position_seconds: f64, source: &str, station: Option<Station>);
     fn play_next(&self, songs: Vec<Song>);
     fn add_to_up_next(&self, songs: Vec<Song>);
     fn append(&self, songs: Vec<Song>);
@@ -131,6 +132,47 @@ pub trait Player: Send + Sync {
     /// Where a handoff is going: pause without telling the server, since the new device
     /// now owns the queue.
     fn release(&self, to: Option<&str>);
+
+    /// What the publisher checks four times a second, cheaply: which list, where in it,
+    /// and the time to the instant. (Swift reads these off the player directly.)
+    fn live(&self) -> Live {
+        let queue = self.queue();
+        let state = self.remote_state();
+        Live {
+            list: if queue.order.is_empty() { String::new() } else { queue.list_id() },
+            position: queue.position,
+            count: queue.order.len(),
+            elapsed_now: state.elapsed,
+            playing_elsewhere: false,
+            is_time_moving: state.is_playing,
+        }
+    }
+
+    /// The stretch of the queue a phone's player screen shows (`RemoteQueue`).
+    fn window(&self) -> super::RemoteQueue {
+        super::RemoteQueue::from_queue(&self.queue())
+    }
+
+    /// The list's change key as other devices compare it (`PlaybackQueue.list_id`): a
+    /// pass over the whole queue, so asked only when `live().list` moves.
+    fn list_id(&self) -> String {
+        let queue = self.queue();
+        if queue.order.is_empty() { String::new() } else { queue.list_id() }
+    }
+}
+
+/// See `Player::live`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Live {
+    /// Changes with the list (or its version), never with the time.
+    pub list: String,
+    pub position: usize,
+    pub count: usize,
+    pub elapsed_now: f64,
+    /// Playing to another device, so the shared queue is that one's to say.
+    pub playing_elsewhere: bool,
+    /// The time moves: playing here, or followed from a device that plays.
+    pub is_time_moving: bool,
 }
 
 /// The command switch (Swift `perform`). False for a command that cannot apply: a place
@@ -178,7 +220,7 @@ pub fn perform(player: &dyn Player, command: &RemoteCommand) -> bool {
             let index = (command.index.unwrap_or(0)).min(songs.len() - 1);
             let source = command.source.clone().unwrap_or_else(|| "Queue".into());
             if command.paused == Some(true) {
-                player.adopt(songs.clone(), &songs[index].id, command.seconds.unwrap_or(0.0), &source);
+                player.adopt(songs.clone(), &songs[index].id, command.seconds.unwrap_or(0.0), &source, None);
             } else {
                 player.play_songs(
                     songs.clone(),
@@ -243,6 +285,10 @@ pub fn perform(player: &dyn Player, command: &RemoteCommand) -> bool {
 /// The server's own state: devices, the pairing on show, and the streams.
 pub struct ServerState {
     pub devices: Vec<Device>,
+    /// The computers this one can hand playback to and play to: what a pairing or an
+    /// introduction brings, what the network and the home server show (Swift:
+    /// `RemotePlayers`' persisted `computers`, `.remote-players.json`).
+    pub players: super::players::Players,
     pub pairing: Option<Pairing>,
     /// The key in the QR code now on show, good for ten minutes.
     pub link_key: Option<(String, Date)>,
@@ -251,29 +297,39 @@ pub struct ServerState {
     pub account_token: Option<String>,
 }
 
+/// Where the computers live, beside the devices.
+fn players_path(devices_path: &Path) -> PathBuf {
+    devices_path.with_file_name(super::players::FILE)
+}
+
+pub(crate) fn write_json<T: serde::Serialize>(path: &Path, value: &T) {
+    let data = serde_json::to_vec(value).unwrap_or_default();
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let temporary = path.with_extension("json.new");
+    if std::fs::write(&temporary, data).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600));
+        }
+        let _ = std::fs::rename(&temporary, path);
+    }
+}
+
 impl ServerState {
     pub fn load(path: &Path) -> Self {
         let devices = std::fs::read(path)
             .ok()
             .and_then(|data| serde_json::from_slice::<Vec<Device>>(&data).ok())
             .unwrap_or_default();
-        Self { devices, pairing: None, link_key: None, account_token: None }
+        let players = super::players::Players::load(&players_path(path));
+        Self { devices, players, pairing: None, link_key: None, account_token: None }
     }
 
     pub fn save(&self, path: &Path) {
-        let data = serde_json::to_vec(&self.devices).unwrap_or_default();
-        if let Some(folder) = path.parent() {
-            let _ = std::fs::create_dir_all(folder);
-        }
-        let temporary = path.with_extension("json.new");
-        if std::fs::write(&temporary, data).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600));
-            }
-            let _ = std::fs::rename(&temporary, path);
-        }
+        write_json(path, &self.devices);
     }
 
     /// The token `peer_id` may use here, made the first time it is asked for.
@@ -325,9 +381,10 @@ impl ServerState {
     /// A new token for a device that has just paired, and, if it plays too, it added to
     /// the devices this one plays to, with the token it gave for the way back. Pairing
     /// again replaces the old token rather than leaving it to pile up.
-    pub fn grant(&mut self, name: &str, peer: Option<&super::RemotePeer>, path: &Path) -> Device {
+    pub fn grant(&mut self, name: &str, peer: Option<&super::RemotePeer>, address: Option<&str>, path: &Path) -> Device {
         if let Some(peer) = peer {
             self.devices.retain(|device| device.peer_id.as_deref() != Some(peer.id.as_str()));
+            self.players.met(peer, address);
         }
         let device = Device {
             id: SwiftUuid::new_v4(),
@@ -343,13 +400,15 @@ impl ServerState {
     }
 
     /// A paired device saying who it is as a player, where, and with what token.
-    pub fn meet(&mut self, peer: &super::RemotePeer, device_id: SwiftUuid, path: &Path) {
+    pub fn meet(&mut self, peer: &super::RemotePeer, device_id: SwiftUuid, address: Option<&str>, path: &Path) {
         if let Some(index) = self.devices.iter().position(|device| device.id == device_id) {
             if self.devices[index].peer_id != Some(peer.id.clone()) {
                 self.devices[index].peer_id = Some(peer.id.clone());
                 self.save(path);
             }
         }
+        // The introduction is kept whatever the devices say: the addresses move.
+        self.players.met(peer, address);
     }
 
     /// A pairing waiting for its code: two minutes, five wrong tries, a new request
@@ -405,7 +464,7 @@ pub enum CodeResult {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::models::song;
 
@@ -417,12 +476,12 @@ mod tests {
 
     #[test]
     fn the_account_token_is_the_password_keyed_hmac() {
-        let token = account_token("hunter2", "Miles");
+        let token = account_token("hunter2", "Test User");
         assert!(token.starts_with("acct-"));
         assert_eq!(token.len(), 5 + 64);
         // The same account, any case: the same token.
-        assert_eq!(token, account_token("hunter2", "miles"));
-        assert_ne!(token, account_token("hunter3", "Miles"));
+        assert_eq!(token, account_token("hunter2", "test user"));
+        assert_ne!(token, account_token("hunter3", "Test User"));
     }
 
     #[test]
@@ -502,8 +561,8 @@ mod tests {
             addresses: vec!["10.0.0.2".into()],
             token: "way-back".into(),
         };
-        let first = state.grant("iPhone", Some(&peer), &path);
-        let second = state.grant("iPhone", Some(&peer), &path);
+        let first = state.grant("iPhone", Some(&peer), Some("192.0.2.30"), &path);
+        let second = state.grant("iPhone", Some(&peer), Some("192.0.2.30"), &path);
         // Pairing again replaces the old token rather than leaving it to pile up.
         assert_eq!(state.devices.len(), 1);
         assert_ne!(first.token, second.token);
@@ -512,13 +571,13 @@ mod tests {
 
     // MARK: - The command switch
 
-    struct Recorder {
+    pub(crate) struct Recorder {
         queue: PlaybackQueue,
         log: Mutex<Vec<String>>,
     }
 
     impl Recorder {
-        fn new(count: usize) -> Self {
+        pub(crate) fn new(count: usize) -> Self {
             let tracks: Vec<Song> = (0..count).map(|i| song(&format!("s{}", i), &format!("Track {}", i))).collect();
             Self {
                 queue: PlaybackQueue { tracks, order: (0..count).collect(), position: 0, ..Default::default() },
@@ -567,7 +626,7 @@ mod tests {
         fn play_songs(&self, songs: Vec<Song>, index: usize, source: &str, _shuffled: bool, _start_at: f64, _station: Option<Station>) {
             self.note(&format!("playSongs {} from {} ({})", songs.len(), index, source));
         }
-        fn adopt(&self, songs: Vec<Song>, current_id: &str, _position_seconds: f64, _source: &str) {
+        fn adopt(&self, songs: Vec<Song>, current_id: &str, _position_seconds: f64, _source: &str, _station: Option<Station>) {
             self.note(&format!("adopt {} {}", songs.len(), current_id));
         }
         fn play_next(&self, songs: Vec<Song>) {

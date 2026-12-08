@@ -21,6 +21,7 @@ use crate::models::Song;
 pub struct Skip {
     #[serde(default = "SwiftUuid::new_v4")]
     pub id: SwiftUuid,
+    #[serde(rename = "songID")]
     pub song_id: String,
     pub title: String,
     pub artist: String,

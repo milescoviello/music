@@ -595,7 +595,7 @@ final class RemotePlayers {
     }
 
     /// The queue playing here, as one command to start it there.
-    private static func handover(from player: PlaybackController) -> RemoteCommand? {
+    private static func handover(from player: RustPlaybackController) -> RemoteCommand? {
         let queue = player.queue
         guard !queue.isEmpty else { return nil }
         let songs = queue.order.compactMap { queue.tracks.indices.contains($0) ? queue.tracks[$0] : nil }

@@ -60,7 +60,7 @@ fn link_row(title: &str, icon: Option<&str>, suffix: Option<&str>, open: impl Fn
     if let Some(text) = suffix {
         row.add_suffix(&label(text, &["song-meta"]));
     }
-    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    row.add_suffix(&crate::components::chevron());
     row.set_activatable(true);
     row.connect_activated(move |_| open());
     row
@@ -1083,7 +1083,7 @@ pub fn folder_page(env: &Env, folder: Option<(String, String)>) -> Page {
                     let name = ellipsized(&child.song.title, &[]);
                     name.set_hexpand(true);
                     line.append(&name);
-                    line.append(&gtk::Image::from_icon_name("go-next-symbolic"));
+                    line.append(&crate::components::chevron());
                     margins(&line, 12, 6);
                     let row = gtk::ListBoxRow::new();
                     row.set_child(Some(&line));

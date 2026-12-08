@@ -35,7 +35,7 @@ struct CompareView: View {
     }
 
     private var opinions: OpinionStore { appState.opinions }
-    private var player: PlaybackController { appState.player }
+    private var player: RustPlaybackController { appState.player }
 
     private var sources: [Opinions.Source] {
         switch scope {

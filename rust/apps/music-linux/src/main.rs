@@ -12,11 +12,14 @@ mod components;
 mod dialogs;
 mod download_button;
 mod env;
+mod follow;
+mod handoff;
 mod icons;
 mod item_list;
 mod lyrics_pane;
 mod menus;
 mod page;
+mod pairing_prompt;
 mod pages;
 mod playlist_artwork;
 mod playlist_picker;
@@ -29,10 +32,14 @@ mod similar_tracks;
 mod song_about;
 mod visualizer_pane;
 mod reactive;
+mod record_about;
+mod remote;
+mod remote_session;
 mod seek_bar;
 mod selection;
 mod shell;
 mod style;
+mod video_window;
 mod widths;
 
 use std::cell::RefCell;
@@ -43,6 +50,7 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
+use music_engine::quick_play::{QuickCommand, QuickPlay, SongAction};
 
 /// The app's id on the bus, matching the .desktop file and icon names.
 pub const APPLICATION_ID: &str = "com.milescoviello.Music";
@@ -71,13 +79,7 @@ fn main() -> glib::ExitCode {
     gtk::Window::set_default_icon_name(APPLICATION_ID);
 
     let application = adw::Application::builder().application_id(APPLICATION_ID).build();
-    application.add_main_option("headless", glib::Char::from(0), glib::OptionFlags::NONE, glib::OptionArg::None, "Start the engine without a window; `mcli tui` drives it", None);
-    application.connect_handle_local_options(|_, options| {
-        if options.contains("headless") {
-            HEADLESS.with(|h| h.set(true));
-        }
-        std::ops::ControlFlow::Continue(())
-    });
+    install_quick_play(&application);
     application.connect_startup(|app| {
         style::install();
         icons::install();
@@ -86,23 +88,60 @@ fn main() -> glib::ExitCode {
         quit.connect_activate(move |_, _| a.quit());
         app.add_action(&quit);
         app.set_accels_for_action("app.quit", &["<Control>q"]);
+        install_quick_play_actions(app);
     });
     application.connect_activate(|app| {
         let started = ENV.with(|e| e.borrow().is_some());
         if !started {
             let state = music_engine::app::App::new();
-            state.log("app", &format!("launched the Rust build on {}", std::env::consts::OS));
-            let env = env::Env::start(state);
+            state.log(
+                "app",
+                &format!(
+                    "launched {} on {}, network {}",
+                    pages::settings::version_string(),
+                    music_core::log_report::LogReport::current_system(),
+                    state.network()
+                ),
+            );
+            let env = env::Env::start(state, HEADLESS.with(|h| h.get()));
+            // What the desktop's media controls ask for: Raise opens or raises the window,
+            // Quit ends the application -- both on the main loop, as the app does them.
+            {
+                let a = app.clone();
+                env.set_desktop_raise(move || open_window(&a));
+            }
+            {
+                let a = app.clone();
+                env.set_desktop_quit(move || a.quit());
+            }
+            {
+                // The local client's `quit`: the engine ends only while no window is open,
+                // as Swift's `onLocalQuit` does.
+                let a = app.clone();
+                env.set_desktop_local_quit(move || {
+                    let open = SHELL.with(|s| s.borrow().is_some());
+                    if !open {
+                        a.quit();
+                    }
+                });
+            }
             ENV.with(|e| *e.borrow_mut() = Some(env));
             if HEADLESS.with(|h| h.get()) {
                 // Held for itself, until quit or a signal ends it.
                 std::mem::forget(app.hold());
-                return;
+            } else {
+                open_window(app);
             }
+            if let Some(command) = PENDING.with(|p| p.borrow_mut().take()) {
+                run_command(command);
+            }
+            return;
         }
         open_window(app);
     });
     application.connect_shutdown(|_| {
+        // The engine's card goes down with the engine, as Swift's does.
+        music_engine::engine_file::remove();
         SHELL.with(|s| {
             if let Some(shell) = s.borrow().as_ref() {
                 shell.save_size();
@@ -139,6 +178,120 @@ fn main() -> glib::ExitCode {
 
 thread_local! {
     static HEADLESS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A quick start asked for on this launch's command line, run once the app is ready.
+    static PENDING: RefCell<Option<QuickCommand>> = const { RefCell::new(None) };
+}
+
+/// `music --action=play-heavy-rotation` and the others in `QuickPlay` (with `--mix=N` for
+/// Made for You), `--play-playlist=NAME`, `--play-artist=NAME`, `--play-album=NAME` (each
+/// with `--shuffle`), and for the song playing `--love`, `--song-radio` and
+/// `--add-to-playlist=NAME`: the launcher's right-click menu and the desktop's shortcuts. A
+/// second launch hands the command to the running app and exits; a first one starts the app
+/// and runs it once it is ready. (Swift: `MusicApplication.installQuickPlay`.)
+fn install_quick_play(application: &adw::Application) {
+    let names = QuickPlay::ALL.iter().map(|q| q.raw()).collect::<Vec<_>>().join(", ");
+    let none = glib::Char::from(0);
+    let flags = glib::OptionFlags::NONE;
+    let options: [(&str, glib::OptionArg, String, Option<&str>); 10] = [
+        ("action", glib::OptionArg::String, format!("Start playing: {names}"), Some("NAME")),
+        ("mix", glib::OptionArg::Int, "With --action=play-made-for-you: which mix, from 1".into(), Some("N")),
+        ("play-playlist", glib::OptionArg::String, "Play the playlist with this name".into(), Some("NAME")),
+        ("play-artist", glib::OptionArg::String, "Play the artist with this name".into(), Some("NAME")),
+        ("play-album", glib::OptionArg::String, "Play the album with this name".into(), Some("NAME")),
+        ("shuffle", glib::OptionArg::None, "With --play-playlist, --play-artist or --play-album: shuffled".into(), None),
+        ("love", glib::OptionArg::None, "Love the song playing".into(), None),
+        ("song-radio", glib::OptionArg::None, "Start a radio from the song playing".into(), None),
+        ("add-to-playlist", glib::OptionArg::String, "Add the song playing to the playlist with this name".into(), Some("NAME")),
+        ("headless", glib::OptionArg::None, "Start the engine without a window; `mcli tui` drives it".into(), None),
+    ];
+    for (name, kind, help, value) in options {
+        application.add_main_option(name, none, flags, kind, &help, value);
+    }
+    application.connect_handle_local_options(move |app, options| {
+        use std::ops::ControlFlow;
+        if options.contains("headless") {
+            HEADLESS.with(|h| h.set(true));
+        }
+        let string = |key: &str| options.lookup::<String>(key).ok().flatten();
+        let mix = options.lookup::<i32>("mix").ok().flatten().unwrap_or(1);
+        let shuffled = options.contains("shuffle");
+        let command = if let Some(name) = string("play-playlist") {
+            QuickCommand::Playlist { name, shuffled }
+        } else if let Some(name) = string("play-artist") {
+            QuickCommand::Artist { name, shuffled }
+        } else if let Some(name) = string("play-album") {
+            QuickCommand::Album { name, shuffled }
+        } else if options.contains("love") {
+            QuickCommand::Song(SongAction::Love, None)
+        } else if options.contains("song-radio") {
+            QuickCommand::Song(SongAction::Radio, None)
+        } else if let Some(name) = string("add-to-playlist") {
+            QuickCommand::Song(SongAction::AddToPlaylist, Some(name))
+        } else if let Some(name) = string("action") {
+            let Some(action) = QuickPlay::from_raw(&name) else {
+                eprintln!("Unknown action {name}. One of: {names}");
+                return ControlFlow::Break(glib::ExitCode::from(2));
+            };
+            QuickCommand::Play(action, mix as i64)
+        } else {
+            return ControlFlow::Continue(());
+        };
+        if app.register(None::<&gio::Cancellable>).is_err() {
+            return ControlFlow::Break(glib::ExitCode::FAILURE);
+        }
+        if app.is_remote() {
+            app.activate_action("command", Some(&command.encoded().to_variant()));
+            if let Some(bus) = app.dbus_connection() {
+                let _ = bus.flush_sync(None::<&gio::Cancellable>);
+            }
+            return ControlFlow::Break(glib::ExitCode::SUCCESS);
+        }
+        PENDING.with(|p| *p.borrow_mut() = Some(command));
+        ControlFlow::Continue(())
+    });
+}
+
+/// The launcher's actions, one per `QuickPlay`, and `command`: everything a second launch
+/// can say, as one string (`QuickCommand::encoded`).
+fn install_quick_play_actions(app: &adw::Application) {
+    for what in QuickPlay::ALL {
+        let action = gio::SimpleAction::new(what.raw(), None);
+        action.connect_activate(move |_, _| run_command(QuickCommand::Play(what, 1)));
+        app.add_action(&action);
+    }
+    let command = gio::SimpleAction::new("command", Some(glib::VariantTy::STRING));
+    command.connect_activate(|_, parameter| {
+        let Some(text) = parameter.and_then(|p| p.str()) else { return };
+        if let Some(decoded) = QuickCommand::decode(text) {
+            run_command(decoded);
+        }
+    });
+    app.add_action(&command);
+}
+
+fn run_command(command: QuickCommand) {
+    let Some(env) = ENV.with(|e| e.borrow().clone()) else {
+        PENDING.with(|p| *p.borrow_mut() = Some(command));
+        return;
+    };
+    let app = env.app.clone();
+    app.log("command", &format!("from the launcher or a shortcut: {command:?}"));
+    if let Some(shell) = SHELL.with(|s| s.borrow().clone()) {
+        shell.present();
+    }
+    app.runtime.spawn({
+        let app = app.clone();
+        async move {
+            for _ in 0..100 {
+                if app.phase() == music_engine::app::Phase::Ready {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+            let said = music_engine::quick_play::run(&app, &command).await;
+            app.log("app", &format!("{}: {said}", command.title()));
+        }
+    });
 }
 
 fn open_window(app: &adw::Application) {

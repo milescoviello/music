@@ -165,6 +165,8 @@ impl NowPlaying {
         poster.add_named(&lyrics.root, Some(Mode::Lyrics.name()));
         let visualizer = crate::visualizer_pane::VisualizerPane::new(env);
         poster.add_named(&visualizer.root, Some(Mode::Visualizer.name()));
+        // The song's video, in the cover's place while the switch is on Video.
+        poster.add_named(&crate::video_window::song_video_pane(env), Some(VIDEO_PAGE));
         let poster_frame = gtk::ScrolledWindow::new();
         poster_frame.set_child(Some(&poster));
         poster_frame.set_policy(gtk::PolicyType::External, gtk::PolicyType::External);
@@ -198,6 +200,7 @@ impl NowPlaying {
         info.append(&resume);
         info.append(&unreachable);
         info.append(&trouble);
+        info.append(&crate::play_on::banner(env));
         let info_clamp = clamp(&info, 400, 300);
         let controls = gtk::Box::new(gtk::Orientation::Vertical, 0);
         controls.append(&transport_row);
@@ -301,6 +304,16 @@ impl NowPlaying {
             }
         }));
         view.build_toolbars();
+        // The video standing in, or giving way: the cover's place follows.
+        let weak = Rc::downgrade(&view);
+        let seen = Cell::new(u64::MAX);
+        env.hub.observe(move |hub| {
+            let Some(v) = weak.upgrade() else { return false };
+            if seen.replace(hub.video) != hub.video {
+                v.refresh_mode();
+            }
+            true
+        });
 
         // Plexamp's cover is the visualiser's other side: a click turns it over.
         let click = gtk::GestureClick::new();
@@ -723,7 +736,10 @@ impl NowPlaying {
 
     fn refresh_mode(&self) {
         let mode = self.mode.get();
-        self.poster.set_visible_child_name(mode.name());
+        // The song's video is in the cover's place.
+        let video = &self.env.app.video;
+        let shows_video = mode == Mode::Artwork && video.wants_video() && video.is_standing_in();
+        self.poster.set_visible_child_name(if shows_video { VIDEO_PAGE } else { mode.name() });
         let lyrics_beside = self.layout.get() == Some(Layout::SideBySide) && self.shows_queue_column.get() && self.queue_pane.shows_lyrics();
         for (candidate, button) in self.mode_buttons.borrow().iter() {
             css(button, "selected", *candidate == mode || (*candidate == Mode::Lyrics && lyrics_beside));
@@ -773,6 +789,11 @@ impl NowPlaying {
             e.shows_player.set(false);
             e.open(Destination::Rank(crate::pages::opinions::RankScope::Queue.raw()));
         }));
+        // Another video for the song, or back to the automatic pick.
+        if music_engine::video_service::VideoService::is_available(&env.app) {
+            let (e, s) = (env.clone(), song.clone());
+            jumps.push(menus::action("Change Video\u{2026}", move || crate::pages::video::change_video(&e, &s)));
+        }
         sections.push(jumps);
 
         // What Plexamp's queue menu holds, here with the rest.
@@ -950,6 +971,108 @@ impl NowPlaying {
 
 // MARK: - Pieces
 
+const VIDEO_PAGE: &str = "video";
+
+/// YouTube Music's Song | Video switch, under where the music is playing from. A right click
+/// is Change Video. Under it, why the cover shows when Video is chosen. (Swift:
+/// `NowPlaying.videoSwitch`.)
+fn video_switch(env: &Env) -> gtk::Box {
+    let song_button = gtk::ToggleButton::with_label("Song");
+    let video_button = gtk::ToggleButton::with_label("Video");
+    video_button.set_group(Some(&song_button));
+    let app = env.app.clone();
+    let sync = {
+        let (app, song_button, video_button) = (app.clone(), song_button.clone(), video_button.clone());
+        Rc::new(move || {
+            let wants = app.video.wants_video();
+            if song_button.is_active() == wants {
+                song_button.set_active(!wants);
+            }
+            if video_button.is_active() != wants {
+                video_button.set_active(wants);
+            }
+        })
+    };
+    {
+        let (app, sync) = (app.clone(), sync.clone());
+        song_button.connect_toggled(move |b| {
+            if b.is_active() && app.video.wants_video() {
+                let a = app.clone();
+                app.runtime.spawn(async move { a.video.set_wants_video(&a, false) });
+            }
+            let sync = sync.clone();
+            glib::idle_add_local_once(move || sync());
+        });
+    }
+    {
+        let (app, sync) = (app.clone(), sync.clone());
+        video_button.connect_toggled(move |b| {
+            if b.is_active() && !app.video.wants_video() {
+                let a = app.clone();
+                app.runtime.spawn(async move { a.video.set_wants_video(&a, true) });
+            }
+            let sync = sync.clone();
+            glib::idle_add_local_once(move || sync());
+        });
+    }
+    let pill = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    pill.append(&song_button);
+    pill.append(&video_button);
+    pill.add_css_class("video-switch");
+    pill.set_halign(gtk::Align::Center);
+    {
+        let e = env.clone();
+        menus::context_menu(&pill, move || {
+            let song = e.playback.with(|s| s.current.clone())?;
+            if !music_engine::video_service::VideoService::is_available(&e.app) {
+                return None;
+            }
+            let e2 = e.clone();
+            Some(vec![vec![menus::action("Change Video\u{2026}", move || crate::pages::video::change_video(&e2, &song))]])
+        });
+    }
+    let note = gtk::Label::new(None);
+    note.add_css_class("video-note");
+    note.set_xalign(0.5);
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    column.append(&pill);
+    column.append(&note);
+    let refresh = {
+        let (app, sync, column, note) = (app.clone(), sync.clone(), column.clone(), note.clone());
+        let e = env.clone();
+        Rc::new(move || {
+            sync();
+            let video = &app.video;
+            let available = music_engine::video_service::VideoService::is_available(&app);
+            let has_song = e.playback.with(|s| s.current.is_some());
+            column.set_visible((available || video.wants_video()) && has_song);
+            let mut text = "";
+            if video.wants_video() {
+                if !available {
+                    text = "Videos aren't reachable right now";
+                } else {
+                    match video.showing() {
+                        music_engine::video_service::Showing::NoVideo => text = "No video for this song",
+                        music_engine::video_service::Showing::Failed(_) => text = "The video wouldn't play \u{b7} playing the song",
+                        _ => {}
+                    }
+                }
+            }
+            note.set_text(text);
+            note.set_visible(!text.is_empty());
+        })
+    };
+    {
+        let refresh = refresh.clone();
+        env.hub.watch(&column, move |_, _| refresh());
+    }
+    {
+        let refresh = refresh.clone();
+        env.playback.watch(&note, move |_, _| refresh());
+    }
+    column
+}
+
 /// The window's buttons at the ends, "Playing From" and where the queue came from between
 /// them, on a strip that drags the window as a header bar does.
 fn top_bar(env: &Env) -> (gtk::Widget, gtk::Box, Vec<gtk::Widget>) {
@@ -964,6 +1087,7 @@ fn top_bar(env: &Env) -> (gtk::Widget, gtk::Box, Vec<gtk::Widget>) {
     let from = gtk::Box::new(gtk::Orientation::Vertical, 0);
     from.append(&heading);
     from.append(&source);
+    from.append(&video_switch(env));
     from.set_hexpand(true);
     from.set_halign(gtk::Align::Center);
     from.set_valign(gtk::Align::Center);

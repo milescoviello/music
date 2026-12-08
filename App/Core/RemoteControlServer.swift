@@ -695,7 +695,7 @@ final class RemoteControlServer {
         )
     }
 
-    private func currentState(_ player: PlaybackController) -> RemoteState {
+    private func currentState(_ player: RustPlaybackController) -> RemoteState {
         RemoteState(
             song: player.currentSong,
             isPlaying: player.isPlaying,
@@ -920,7 +920,7 @@ final class RemoteControlServer {
     /// song more than five seconds from where the last one said it would be (a seek, a
     /// stall): the server's copy is the place other devices pick up from, and the phone no
     /// longer sends it to the music server every minute while linked (`QueueSync.pushPlace`).
-    private func publishSession(_ player: PlaybackController) {
+    private func publishSession(_ player: RustPlaybackController) {
         guard player.remote == nil, !player.queue.isEmpty else { return }
         let mark = (player.queue.listID, player.queue.order.count, player.queue.position, player.isPlaying)
         let now = Date.now
@@ -943,7 +943,7 @@ final class RemoteControlServer {
 
     /// `state` as sent, with the car's timing: the song position leaving the speakers now
     /// (`RemoteState.mediaTime`). Kept off the copy compared, since it changes every instant.
-    private func timed(_ state: RemoteState, _ player: PlaybackController) -> RemoteState {
+    private func timed(_ state: RemoteState, _ player: RustPlaybackController) -> RemoteState {
         var state = state
         let latency = carProvider?.outputLatency ?? 0
         state.mediaTime = max(0, player.elapsedNow - latency)

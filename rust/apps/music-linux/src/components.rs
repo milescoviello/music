@@ -541,3 +541,10 @@ pub fn file_size(bytes: i64) -> String {
     }
     format!("{text} {unit}")
 }
+
+/// A row's way on: the dim chevron Swift's `.chevron()` adds.
+pub fn chevron() -> gtk::Image {
+    let image = gtk::Image::from_icon_name("go-next-symbolic");
+    image.add_css_class("row-chevron");
+    image
+}

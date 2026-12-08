@@ -20,11 +20,21 @@ use crate::env::{Destination, Env};
 use crate::page::{self, status, Page, PageOptions};
 use crate::pages::home::scope_menu;
 
+/// Which side of Search: the library, YouTube's music videos, or Soulseek's catalog of
+/// what it lacks.
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    Library,
+    YouTube,
+    Soulseek,
+}
+
 pub fn make(env: &Env) -> Page {
     let entry = gtk::SearchEntry::new();
     entry.set_placeholder_text(Some("Artists, Albums, Songs"));
     entry.set_search_delay(300);
     entry.set_hexpand(true);
+    let source = Rc::new(Cell::new(Source::Library));
     let stack = gtk::Stack::new();
     let idle = adw::Bin::new();
     let results = adw::Bin::new();
@@ -38,7 +48,7 @@ pub fn make(env: &Env) -> Page {
     let last_text = Rc::new(RefCell::new(String::new()));
     let last_unanswered = Rc::new(Cell::new(false));
     let search: Rc<dyn Fn(String)> = {
-        let (env, stack, results, generation, last_text, last_unanswered) = (env.clone(), stack.clone(), results.clone(), generation.clone(), last_text.clone(), last_unanswered.clone());
+        let (env, stack, results, generation, last_text, last_unanswered, source) = (env.clone(), stack.clone(), results.clone(), generation.clone(), last_text.clone(), last_unanswered.clone(), source.clone());
         Rc::new(move |text: String| {
             let trimmed = text.trim().to_string();
             *last_text.borrow_mut() = text;
@@ -47,6 +57,60 @@ pub fn make(env: &Env) -> Page {
             let current = generation.get();
             if trimmed.is_empty() {
                 stack.set_visible_child_name("idle");
+                return;
+            }
+            if source.get() == Source::Soulseek {
+                // The catalog behind the Soulseek side: debounced, like the library's.
+                if !env.app.grab.is_available() {
+                    results.set_child(Some(&crate::pages::requests::catalog_view(&env, &trimmed, None)));
+                    stack.set_visible_child_name("results");
+                    return;
+                }
+                stack.set_visible_child_name("searching");
+                let (tx, rx) = async_channel::unbounded::<Option<music_core::grab::CatalogResults>>();
+                let app = env.app.clone();
+                let q = trimmed.clone();
+                let runtime = app.runtime.handle().clone();
+                runtime.spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                    let found = app.sonic.client(&app).catalog_search(&q, 12).await.ok();
+                    let _ = tx.send(found).await;
+                });
+                let (env, stack, results, generation) = (env.clone(), stack.clone(), results.clone(), generation.clone());
+                glib::spawn_future_local(async move {
+                    while let Ok(found) = rx.recv().await {
+                        if generation.get() != current {
+                            return;
+                        }
+                        results.set_child(Some(&crate::pages::requests::catalog_view(&env, &trimmed, found.as_ref())));
+                        stack.set_visible_child_name("results");
+                        return;
+                    }
+                });
+                return;
+            }
+            if source.get() == Source::YouTube {
+                // YouTube's side searches for itself; the library is left alone meanwhile.
+                stack.set_visible_child_name("searching");
+                let (tx, rx) = async_channel::unbounded::<Option<Vec<music_core::video::Video>>>();
+                let app = env.app.clone();
+                let q = trimmed.clone();
+                let runtime = app.runtime.handle().clone();
+                runtime.spawn(async move {
+                    let found = app.video.search(&app, &q).await;
+                    let _ = tx.send(found).await;
+                });
+                let (env, stack, results, generation) = (env.clone(), stack.clone(), results.clone(), generation.clone());
+                glib::spawn_future_local(async move {
+                    while let Ok(found) = rx.recv().await {
+                        if generation.get() != current {
+                            return;
+                        }
+                        results.set_child(Some(&crate::pages::video::youtube_results(&env, &trimmed, found)));
+                        stack.set_visible_child_name("results");
+                        return;
+                    }
+                });
                 return;
             }
             stack.set_visible_child_name("searching");
@@ -85,10 +149,11 @@ pub fn make(env: &Env) -> Page {
     entry.connect_search_changed(move |e| s(e.text().to_string()));
     let a = env.app.clone();
     entry.connect_activate(move |e| SearchService::record(&a, &e.text()));
-    // Asked again when the server comes back, if it had not answered.
-    let (s, last, lt, lu) = (search.clone(), Rc::new(Cell::new(env.hub.with(|h| h.server_returns))), last_text.clone(), last_unanswered.clone());
+    // Asked again when the server comes back, if it had not answered -- the library's
+    // search only; the catalog side asks for itself.
+    let (s, last, lt, lu, src_guard) = (search.clone(), Rc::new(Cell::new(env.hub.with(|h| h.server_returns))), last_text.clone(), last_unanswered.clone(), source.clone());
     env.hub.watch(&stack, move |_, hub| {
-        if last.replace(hub.server_returns) != hub.server_returns && lu.get() {
+        if last.replace(hub.server_returns) != hub.server_returns && lu.get() && src_guard.get() == Source::Library {
             s(lt.borrow().clone());
         }
     });
@@ -106,9 +171,89 @@ pub fn make(env: &Env) -> Page {
             s(term);
         })));
     });
-    // TODO(video, grab): the YouTube and Soulseek sources beside Library, when available.
+    // The library, or YouTube's music videos, or Soulseek's catalog of what it lacks. Each
+    // button only while its side can be asked for, or while it is chosen; the whole
+    // switcher then.
+    let library_button = gtk::ToggleButton::with_label("Library");
+    let youtube_button = gtk::ToggleButton::with_label("YouTube");
+    let soulseek_button = gtk::ToggleButton::with_label("Soulseek");
+    youtube_button.set_group(Some(&library_button));
+    soulseek_button.set_group(Some(&library_button));
+    library_button.set_active(true);
+    let (s, src, entry_cb) = (search.clone(), source.clone(), entry.clone());
+    library_button.connect_toggled(move |b| {
+        if b.is_active() && src.get() != Source::Library {
+            src.set(Source::Library);
+            s(entry_cb.text().to_string());
+        }
+    });
+    let (s, src, entry_cb) = (search.clone(), source.clone(), entry.clone());
+    youtube_button.connect_toggled(move |b| {
+        if b.is_active() && src.get() != Source::YouTube {
+            src.set(Source::YouTube);
+            s(entry_cb.text().to_string());
+        }
+    });
+    let (s, src, entry_cb) = (search.clone(), source.clone(), entry.clone());
+    soulseek_button.connect_toggled(move |b| {
+        if b.is_active() && src.get() != Source::Soulseek {
+            src.set(Source::Soulseek);
+            s(entry_cb.text().to_string());
+        }
+    });
+    let switcher = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    switcher.add_css_class("linked");
+    switcher.set_halign(gtk::Align::Center);
+    switcher.append(&library_button);
+    switcher.append(&youtube_button);
+    switcher.append(&soulseek_button);
+    // The placeholder says what this side searches for.
+    for (button, side) in [(&library_button, Source::Library), (&youtube_button, Source::YouTube), (&soulseek_button, Source::Soulseek)] {
+        let en = entry.clone();
+        button.connect_toggled(move |b| {
+            if b.is_active() {
+                en.set_placeholder_text(Some(match side {
+                    Source::Library => "Artists, Albums, Songs",
+                    Source::YouTube => "Music Videos, Songs",
+                    Source::Soulseek => "Songs and Albums to Get",
+                }));
+            }
+        });
+    }
+    let (yb, sb, sw, src2) = (youtube_button.clone(), soulseek_button.clone(), switcher.clone(), source.clone());
+    let app = env.app.clone();
+    let shown = Rc::new(Cell::new((u64::MAX, u64::MAX, Source::Library)));
+    let show_sides: Rc<dyn Fn()> = Rc::new(move || {
+        let soulseek = app.grab.is_available() || src2.get() == Source::Soulseek;
+        let youtube = music_engine::video_service::VideoService::is_available(&app) || src2.get() == Source::YouTube;
+        yb.set_visible(youtube);
+        sb.set_visible(soulseek);
+        sw.set_visible(soulseek || youtube);
+    });
+    {
+        let (show_sides, src2) = (show_sides.clone(), source.clone());
+        env.hub.watch(&switcher, move |_, hub| {
+            let key = (hub.requests, hub.video, src2.get());
+            if shown.replace(key) != key {
+                show_sides();
+            }
+        });
+    }
+    // Whether the sonic service (YouTube) and its request service (Soulseek) answer: asked
+    // as the page opens, so the switch shows without waiting for another page to ask.
+    {
+        let app = env.app.clone();
+        env.load(
+            async move {
+                app.sonic.refresh_status(&app, false).await;
+                app.grab.refresh_availability(&app, false).await;
+            },
+            move |_| show_sides(),
+        );
+    }
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
     body.append(&entry);
+    body.append(&switcher);
     body.append(&stack);
     body.set_margin_start(12);
     body.set_margin_end(12);
@@ -188,7 +333,15 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
         return status("network-offline-symbolic", "Can\u{2019}t Reach the Server", Some(&format!("Nothing downloaded matches \u{201C}{query}\u{201D}.")));
     }
     if outcome.is_empty() {
-        return status("system-search-symbolic", "No Results", Some(&format!("Nothing in your library matches \u{201C}{query}\u{201D}. Soulseek, above, finds music to get.")));
+        // The one moment a request button is genuinely useful: you have just established
+        // that the library does not have this. (The Soulseek switch above is the button;
+        // it is only there while it can be asked for.)
+        let description = if env.app.grab.is_available() {
+            format!("Nothing in your library matches \u{201C}{query}\u{201D}. Soulseek, above, finds music to get.")
+        } else {
+            format!("Nothing in your library matches \u{201C}{query}\u{201D}.")
+        };
+        return status("system-search-symbolic", "No Results", Some(&description));
     }
     let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
     let record = {

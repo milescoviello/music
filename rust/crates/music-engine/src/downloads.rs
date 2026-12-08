@@ -118,6 +118,17 @@ impl DownloadCenter {
         self.state.lock().unwrap().progress.len()
     }
 
+    /// The songs a transfer is behind right now: for a report's "stalled downloads" (the
+    /// waiting ones that are not these).
+    pub fn downloading(&self) -> Vec<String> {
+        self.state.lock().unwrap().progress.keys().cloned().collect()
+    }
+
+    /// How far one download has got, while a transfer is behind it.
+    pub fn progress_of(&self, song_id: &str) -> Option<f64> {
+        self.state.lock().unwrap().progress.get(song_id).copied()
+    }
+
     pub fn has_download(&self, app: &App, group_id: &str) -> bool {
         app.downloads.lock().unwrap().catalog().group_ids().contains(group_id) || self.state.lock().unwrap().asking.contains_key(group_id)
     }
@@ -159,6 +170,7 @@ impl DownloadCenter {
             app.downloads.lock().unwrap().join(&present, &membership);
         }
         let wanted: Vec<&Song> = songs.iter().filter(|s| me.status(app, &s.id) == Status::None).collect();
+        let wanted_songs: Vec<Song> = wanted.iter().map(|s| (*s).clone()).collect();
         let what = group.map(|(_, n)| format!("“{n}”")).unwrap_or_else(|| format!("{} songs", songs.len()));
         app.log("download", &format!("asked for {what}: {} to download, {} already here or on the way, {}", wanted.len(), present.len(), quality.raw()));
         if wanted.is_empty() {
@@ -209,6 +221,10 @@ impl DownloadCenter {
         for (entry, url) in queued {
             Self::fetch(app, entry, url);
         }
+        // Lyrics, their translation and word timing, and cover art are fetched now rather
+        // than at play time: offline is exactly when they cannot be fetched. Two songs at
+        // a time, and asked again until kept (Swift's `downloadExtras.keep`).
+        crate::download_extras::DownloadExtras::keep(app, &wanted_songs);
     }
 
     fn fetch(app: &Arc<App>, entry: Entry, url: String) {
@@ -373,6 +389,22 @@ impl DownloadCenter {
         app.downloads.lock().unwrap().remove_all();
         app.downloads_center.refresh_copies(app);
         app.emit(Event::Downloads);
+    }
+
+    /// Removes a Downloads-screen folder: its album's or playlist's download when it has
+    /// one, so songs other downloads share stay; otherwise -- songs downloaded one at a
+    /// time with no album id to file them by -- `song_ids`, the songs only it shows.
+    /// (Swift: `DownloadCenter.removeFolder(key:otherwise:)`.)
+    pub fn remove_folder(app: &App, key: &str, song_ids: &[String]) {
+        let filed = {
+            let mut store = app.downloads.lock().unwrap();
+            !store.catalog().song_ids_downloaded_as(key).is_empty()
+        };
+        if filed {
+            Self::remove_group(app, key, None);
+        } else {
+            Self::remove(app, song_ids);
+        }
     }
 }
 

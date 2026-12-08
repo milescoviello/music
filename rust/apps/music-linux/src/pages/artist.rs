@@ -250,16 +250,24 @@ fn load_more(env: &Env, artist: &Rc<ArtistRef>, own: HashSet<String>, shelves: g
     env.load(
         async move {
             let client = app.client.read().unwrap().clone_for_tasks();
-            let (info, found, sonic) = tokio::join!(client.artist_info(&id, 15), client.search_in(&name, 0, 0, 200, &music_core::cache::LibraryScope::All), app.sonic.similar_artists(&app, &id, 15));
-            // TODO(sonic about): the service's "About" before the server's biography.
+            let (info, found, sonic, record) = tokio::join!(
+                client.artist_info(&id, 15),
+                client.search_in(&name, 0, 0, 200, &music_core::cache::LibraryScope::All),
+                app.sonic.similar_artists(&app, &id, 15),
+                music_engine::about::artist(&app, &id, &name)
+            );
+            let about = match record {
+                music_engine::about::AboutAnswer::About(found) => Some(found),
+                _ => None,
+            };
             let appears_on = LibraryFacets::appears_on(&found.ok().and_then(|r| r.song).unwrap_or_default(), &id, &own);
-            (info.ok(), appears_on, sonic.unwrap_or_default())
+            (info.ok(), appears_on, sonic.unwrap_or_default(), about)
         },
-        move |(info, appears_on, sonic)| {
+        move |(info, appears_on, sonic, about)| {
             if !appears_on.is_empty() {
                 shelves.append(&album_shelf(&e, "Appears On", &a.name, &appears_on));
             }
-            // TODO(requests): "Missing Albums", to get ones the library lacks.
+            load_missing(&e, &a, &shelves);
             if !sonic.is_empty() {
                 shelves.append(&shelf("Sonically Similar", None, None, sonic.iter().map(|x| artist_card(&e, x, 96)).collect()));
             }
@@ -267,7 +275,11 @@ fn load_more(env: &Env, artist: &Rc<ArtistRef>, own: HashSet<String>, shelves: g
             if !similar.is_empty() {
                 shelves.append(&shelf("Similar Artists", None, None, similar.iter().map(|x| artist_card(&e, x, 96)).collect()));
             }
-            if let Some(biography) = info.and_then(|i| i.plain_biography()) {
+            // Who the artist is; else the server agents' biography, when they have one.
+            let about_group = about.as_ref().and_then(|about| crate::record_about::group(&e, about, music_engine::about::RecordKind::Artist, &a.name, None));
+            if let Some(group) = about_group {
+                shelves.append(&group);
+            } else if let Some(biography) = info.and_then(|i| i.plain_biography()) {
                 let group = adw::PreferencesGroup::new();
                 group.set_title("About");
                 let text = label(&biography, &["dim"]);
@@ -281,6 +293,29 @@ fn load_more(env: &Env, artist: &Rc<ArtistRef>, own: HashSet<String>, shelves: g
                 }
                 group.add(&text);
                 shelves.append(&group);
+            }
+        },
+    );
+}
+
+/// The artist's own albums and EPs the library does not have, from MusicBrainz, each one
+/// tap from being got. Shown only when there are some: never while the request service
+/// is away.
+fn load_missing(env: &Env, artist: &Rc<ArtistRef>, shelves: &gtk::Box) {
+    let (app, id, name) = (env.app.clone(), artist.id.clone(), artist.name.clone());
+    let (e, a, shelves) = (env.clone(), artist.clone(), shelves.clone());
+    env.load(
+        async move {
+            app.grab.refresh_availability(&app, false).await;
+            if !app.grab.is_available() || name.is_empty() {
+                return None;
+            }
+            let found = app.sonic.client(&app).catalog_artist(&id, &name).await.ok()?;
+            Some(found.albums.into_iter().filter(|record| !record.have).collect::<Vec<_>>())
+        },
+        move |missing| {
+            if let Some(missing) = missing.filter(|missing| !missing.is_empty()) {
+                shelves.append(&crate::pages::requests::missing_albums(&e, &a.name, &missing));
             }
         },
     );
