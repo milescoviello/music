@@ -1,0 +1,299 @@
+//! The sonic analysis service on the server machine: similar songs, radio, mood stations,
+//! Sonic Adventure paths, lyric search, loudness levels. (Swift: `SonicService`.)
+//!
+//! Its answers are ids; songs come from the Subsonic server, kept here once fetched. Every
+//! question returns `None` when the service has analysed nothing or does not answer, so the
+//! caller falls back to the server's own similar songs.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
+
+use music_core::models::{Album, Artist, Song};
+use music_core::sonic::{Configuration, LyricHit, SonicClient, Status};
+use music_core::subsonic::SubsonicClient;
+
+use crate::app::App;
+
+pub const CONFIGURATION_KEY: &str = "sonic.configuration";
+pub const MAXIMUM_EXCLUDED: usize = 1500;
+
+pub struct SonicService {
+    configuration: RwLock<Configuration>,
+    status: RwLock<Option<Status>>,
+    last_error: RwLock<Option<String>>,
+    last_check: Mutex<Option<Instant>>,
+    songs: Mutex<HashMap<String, Song>>,
+}
+
+pub struct LyricMatch {
+    pub song: Song,
+    pub line: String,
+}
+
+/// A ranked list drawn from with a lean to the top: the first few nearly always, the
+/// tail now and then, in roughly ranked order. (Swift: `RadioVariety`.)
+pub mod variety {
+    pub fn pool_size(count: usize) -> usize {
+        (count.max(1) * 4).min(500)
+    }
+
+    pub fn draw<T: Clone>(ranked: &[T], count: usize, random: &mut impl FnMut() -> f64) -> Vec<T> {
+        if count == 0 || ranked.is_empty() {
+            return Vec::new();
+        }
+        let spread = count as f64 * 1.5;
+        let mut keyed: Vec<(usize, f64)> = (0..ranked.len())
+            .map(|rank| {
+                let weight = (-(rank as f64) / spread).exp();
+                let draw = random().max(f64::MIN_POSITIVE);
+                (rank, draw.powf(1.0 / weight))
+            })
+            .collect();
+        keyed.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        keyed.truncate(count);
+        let jitter = count as f64 / 2.0;
+        let mut placed: Vec<(usize, f64)> = keyed.into_iter().map(|(rank, _)| (rank, rank as f64 + random() * jitter)).collect();
+        placed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        placed.into_iter().map(|(rank, _)| ranked[rank].clone()).collect()
+    }
+}
+
+/// A copy of the Subsonic client, the lock let go at once.
+fn api(app: &App) -> SubsonicClient {
+    let client = app.client.read().unwrap();
+    client.clone_for_tasks()
+}
+
+fn random_unit() -> f64 {
+    use rand::Rng;
+    rand::rng().random::<f64>()
+}
+
+impl SonicService {
+    pub fn new(settings: &music_core::settings::Settings) -> SonicService {
+        let configuration = settings.json::<Configuration>(CONFIGURATION_KEY).unwrap_or_default();
+        SonicService {
+            configuration: RwLock::new(configuration),
+            status: RwLock::new(None),
+            last_error: RwLock::new(None),
+            last_check: Mutex::new(None),
+            songs: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn configuration(&self) -> Configuration {
+        self.configuration.read().unwrap().clone()
+    }
+
+    pub fn set_configuration(&self, app: &App, configuration: Configuration) {
+        app.settings.set_json(CONFIGURATION_KEY, &configuration);
+        *self.configuration.write().unwrap() = configuration;
+        *self.last_check.lock().unwrap() = None;
+    }
+
+    pub fn client(&self, app: &App) -> SonicClient {
+        SonicClient::with_route(self.configuration(), Some(app.route.clone()))
+    }
+
+    pub fn status(&self) -> Option<Status> {
+        self.status.read().unwrap().clone()
+    }
+
+    pub fn last_error(&self) -> Option<String> {
+        self.last_error.read().unwrap().clone()
+    }
+
+    pub fn is_available(&self) -> bool {
+        self.status.read().unwrap().as_ref().is_some_and(|s| s.analysed > 0)
+    }
+
+    /// Asks the service how far along it is, at most once a minute unless `force`. Its
+    /// other addresses are learnt for the server route when it runs on the server's machine.
+    pub async fn refresh_status(&self, app: &App, force: bool) {
+        {
+            let mut last = self.last_check.lock().unwrap();
+            if !force && last.is_some_and(|at| at.elapsed().as_secs() < 60) {
+                return;
+            }
+            *last = Some(Instant::now());
+        }
+        match self.client(app).status().await {
+            Ok(status) => {
+                let host = self.configuration().base_url.host_str().map(String::from);
+                let server_host = app.server_host();
+                if let (Some(host), Some(others)) = (host, status.also_at.clone()) {
+                    if !others.is_empty() && server_host.as_deref() == Some(host.as_str()) {
+                        app.route.learn(&host, &others);
+                    }
+                }
+                *self.status.write().unwrap() = Some(status);
+                *self.last_error.write().unwrap() = None;
+            }
+            Err(error) => {
+                *self.status.write().unwrap() = None;
+                *self.last_error.write().unwrap() = Some(error.to_string());
+            }
+        }
+    }
+
+    /// Songs for ids, in order; fetched from the server once and kept.
+    async fn hydrate(&self, client: &SubsonicClient, ids: &[String]) -> Option<Vec<Song>> {
+        let missing: Vec<String> = {
+            let songs = self.songs.lock().unwrap();
+            ids.iter().filter(|id| !songs.contains_key(*id)).cloned().collect()
+        };
+        let fetched = futures::future::join_all(missing.iter().map(|id| {
+            let client = client.clone_for_tasks();
+            let id = id.clone();
+            async move { client.song(&id).await.ok() }
+        }))
+        .await;
+        let mut songs = self.songs.lock().unwrap();
+        for song in fetched.into_iter().flatten() {
+            songs.insert(song.id.clone(), song);
+        }
+        let result: Vec<Song> = ids.iter().filter_map(|id| songs.get(id).cloned()).collect();
+        (!result.is_empty()).then_some(result)
+    }
+
+    pub async fn similar_songs(&self, app: &App, song: &Song, limit: i64, excluding_artist: bool, max_distance: Option<f64>) -> Option<Vec<Song>> {
+        if !self.is_available() {
+            return None;
+        }
+        let mut hits = self.client(app).similar_tracks(&song.id, limit, excluding_artist).await.ok().filter(|h| !h.is_empty())?;
+        if let Some(max) = max_distance {
+            hits.retain(|h| h.distance <= max);
+        }
+        let ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
+        self.hydrate(&api(app), &ids).await
+    }
+
+    pub async fn distant_songs(&self, app: &App, song: &Song, limit: i64) -> Option<Vec<Song>> {
+        if !self.is_available() {
+            return None;
+        }
+        let hits = self.client(app).distant_tracks(&song.id, limit).await.ok().filter(|h| !h.is_empty())?;
+        let ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
+        self.hydrate(&api(app), &ids).await
+    }
+
+    /// A radio around `seeds`. `varied`: drawn from a pool four times the size, leaning to
+    /// the nearest, so the same seeds do not give the same list every time.
+    pub async fn radio(&self, app: &App, seeds: &[String], excluding: &[String], limit: usize, varied: bool) -> Option<Vec<Song>> {
+        if !self.is_available() || seeds.is_empty() {
+            return None;
+        }
+        let asked = if varied { variety::pool_size(limit) } else { limit };
+        let excluded: Vec<String> = excluding.iter().rev().take(MAXIMUM_EXCLUDED).rev().cloned().collect();
+        let hits = self.client(app).radio(seeds, &excluded, asked as i64).await.ok().filter(|h| !h.is_empty())?;
+        let mut ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
+        if varied {
+            ids = variety::draw(&ids, limit, &mut random_unit);
+        }
+        self.hydrate(&api(app), &ids).await
+    }
+
+    pub async fn path(&self, app: &App, start: &Song, end: &Song, steps: i64) -> Option<Vec<Song>> {
+        if !self.is_available() {
+            return None;
+        }
+        let hits = self.client(app).path(&start.id, &end.id, steps).await.ok().filter(|h| !h.is_empty())?;
+        let ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
+        self.hydrate(&api(app), &ids).await
+    }
+
+    pub async fn tagged(&self, app: &App, tag: &str, limit: i64) -> Option<Vec<Song>> {
+        if !self.is_available() {
+            return None;
+        }
+        let hits = self.client(app).tagged(tag, limit).await.ok().filter(|h| !h.is_empty())?;
+        let ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
+        self.hydrate(&api(app), &ids).await
+    }
+
+    pub async fn lyric_hits(&self, app: &App, query: &str, limit: i64) -> Option<Vec<LyricHit>> {
+        if !self.is_available() {
+            return None;
+        }
+        self.client(app).lyric_search(query, limit).await.ok()
+    }
+
+    pub async fn lyric_matches(&self, app: &App, query: &str, limit: i64) -> Option<Vec<LyricMatch>> {
+        let hits = self.lyric_hits(app, query, limit).await?;
+        if hits.is_empty() {
+            return Some(Vec::new());
+        }
+        let ids: Vec<String> = hits.iter().map(|h| h.id.clone()).collect();
+        let songs = self.hydrate(&api(app), &ids).await.unwrap_or_default();
+        let by_id: HashMap<&str, &Song> = songs.iter().map(|s| (s.id.as_str(), s)).collect();
+        Some(hits.into_iter().filter_map(|h| by_id.get(h.id.as_str()).map(|s| LyricMatch { song: (*s).clone(), line: h.line })).collect())
+    }
+
+    /// Albums that sound like one, with the song when an album is a single.
+    pub async fn similar_albums_with_singles(&self, app: &App, album_id: &str, limit: i64) -> Option<Vec<(Album, Option<Song>)>> {
+        if !self.is_available() {
+            return None;
+        }
+        let hits = self.client(app).similar_albums(album_id, limit).await.ok().filter(|h| !h.is_empty())?;
+        let client = api(app);
+        let found = futures::future::join_all(hits.iter().map(|h| {
+            let client = client.clone_for_tasks();
+            let id = h.id.clone();
+            async move {
+                let detail = client.album_detail(&id).await.ok()?;
+                let songs = detail.song.clone().unwrap_or_default();
+                let single = (songs.len() == 1).then(|| songs[0].clone());
+                Some((detail.summary(), single))
+            }
+        }))
+        .await;
+        let found: Vec<(Album, Option<Song>)> = found.into_iter().flatten().collect();
+        (!found.is_empty()).then_some(found)
+    }
+
+    pub async fn similar_artists(&self, app: &App, artist_id: &str, limit: i64) -> Option<Vec<Artist>> {
+        if !self.is_available() {
+            return None;
+        }
+        let hits = self.client(app).similar_artists(artist_id, limit).await.ok().filter(|h| !h.is_empty())?;
+        let client = api(app);
+        let found = futures::future::join_all(hits.iter().map(|h| {
+            let client = client.clone_for_tasks();
+            let id = h.id.clone();
+            async move {
+                let detail = client.artist_detail(&id).await.ok()?;
+                Some(Artist { id: detail.id.clone(), name: detail.name.clone(), cover_art: detail.cover_art.clone(), album_count: detail.album_count, artist_image_url: None, starred: None })
+            }
+        }))
+        .await;
+        let found: Vec<Artist> = found.into_iter().flatten().collect();
+        (!found.is_empty()).then_some(found)
+    }
+}
+
+pub type Shared = Arc<SonicService>;
+
+#[cfg(test)]
+mod tests {
+    use super::variety;
+
+    #[test]
+    fn a_varied_draw_keeps_count_and_leans_to_the_top() {
+        let ranked: Vec<usize> = (0..100).collect();
+        let mut seed = 1u64;
+        let mut random = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut top = 0;
+        for _ in 0..50 {
+            let drawn = variety::draw(&ranked, 25, &mut random);
+            assert_eq!(drawn.len(), 25);
+            top += drawn.iter().filter(|r| **r < 25).count();
+        }
+        // Uniform picks would take about 6 of 25 from the nearest quarter; the lean doubles it.
+        assert!(top > 50 * 9, "leans to the nearest quarter: {top}");
+        assert_eq!(variety::pool_size(25), 100);
+    }
+}

@@ -1,0 +1,22 @@
+# The Rust port of Music (rust/PORT.md). One workspace: the shared core, the playback brain, the one player,
+# the bridge to the iPhone app, and the Linux desktop app.
+[workspace]
+resolver = "3"
+members = [
+    "crates/music-core",
+    "crates/music-engine",
+    "crates/music-player",
+    "crates/music-ffi",
+    "apps/music-linux",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.2.0"
+license = "MIT"
+publish = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+debug = "line-tables-only"

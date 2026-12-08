@@ -1,0 +1,136 @@
+//! Every album in the library, for the screens that sort and group them all: Home's
+//! calendar shelves, the album wall, labels, moods. (Swift: `LibraryIndex`.)
+//!
+//! Fetched 500 at a time in name order, kept as the cache's `albums-all-<scope>`, and taken
+//! as fresh for six hours (the time it was fetched kept under `libraryIndex.fetchedAt.<key>`,
+//! seconds since 1970, as Swift kept it).
+
+use std::sync::{Arc, Mutex};
+
+use music_core::cache::{CacheKey, LibraryScope};
+use music_core::models::Album;
+use music_core::search::SearchRanking;
+
+use crate::app::App;
+
+const FRESH_FOR: f64 = 6.0 * 3600.0;
+const PAGE_SIZE: i64 = 500;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness {
+    Ready,
+    Loading,
+    Unavailable,
+}
+
+#[derive(Default)]
+struct State {
+    albums: Arc<Vec<Album>>,
+    loading: bool,
+    loaded_scope: Option<String>,
+    attempted_scope: Option<String>,
+    loaded_at: Option<f64>,
+}
+
+#[derive(Default)]
+pub struct LibraryIndex {
+    state: Mutex<State>,
+    done: tokio::sync::Notify,
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+impl LibraryIndex {
+    pub fn albums(&self) -> Arc<Vec<Album>> {
+        self.state.lock().unwrap().albums.clone()
+    }
+
+    pub fn readiness(&self, scope: &LibraryScope) -> Readiness {
+        let key = CacheKey::album_list("all", &scope.cache_key());
+        let state = self.state.lock().unwrap();
+        if state.loaded_scope.as_deref() == Some(key.as_str()) {
+            Readiness::Ready
+        } else if state.attempted_scope.as_deref() == Some(key.as_str()) && !state.loading {
+            Readiness::Unavailable
+        } else {
+            Readiness::Loading
+        }
+    }
+
+    /// Loads the albums of `scope` unless they are in and fresh. A second caller while one
+    /// load runs waits for it rather than starting another.
+    pub async fn ensure_loaded(&self, app: &Arc<App>, scope: &LibraryScope) {
+        let key = CacheKey::album_list("all", &scope.cache_key());
+        loop {
+            let waiting = {
+                let mut state = self.state.lock().unwrap();
+                if state.loaded_scope.as_deref() == Some(key.as_str()) && state.loaded_at.is_some_and(|at| now() - at < FRESH_FOR) {
+                    return;
+                }
+                if state.loading {
+                    true
+                } else {
+                    state.loading = true;
+                    false
+                }
+            };
+            if !waiting {
+                break;
+            }
+            let notified = self.done.notified();
+            if !self.state.lock().unwrap().loading {
+                continue;
+            }
+            notified.await;
+        }
+        self.load(app, scope, &key).await;
+        let mut state = self.state.lock().unwrap();
+        state.loading = false;
+        state.attempted_scope = Some(key);
+        drop(state);
+        self.done.notify_waiters();
+    }
+
+    async fn load(&self, app: &Arc<App>, scope: &LibraryScope, key: &str) {
+        let fetched_key = format!("libraryIndex.fetchedAt.{key}");
+        let loaded_other = self.state.lock().unwrap().loaded_scope.as_deref() != Some(key);
+        if loaded_other {
+            if let Some(stored) = app.cache.load::<Vec<Album>>(key) {
+                let fetched_at = app.settings.double(&fetched_key).unwrap_or(0.0);
+                let mut state = self.state.lock().unwrap();
+                state.albums = Arc::new(SearchRanking::one_of_each_albums(&stored));
+                state.loaded_scope = Some(key.to_string());
+                if now() - fetched_at < FRESH_FOR {
+                    state.loaded_at = Some(fetched_at);
+                    return;
+                }
+            }
+        }
+        let client = app.client.read().unwrap().clone_for_tasks();
+        let mut fetched: Vec<Album> = Vec::new();
+        let mut offset = 0;
+        loop {
+            let Ok(page) = client.albums_in("alphabeticalByName", PAGE_SIZE, offset, scope, None).await else { return };
+            let count = page.len() as i64;
+            fetched.extend(page);
+            if count != PAGE_SIZE {
+                break;
+            }
+            offset += PAGE_SIZE;
+        }
+        {
+            let mut state = self.state.lock().unwrap();
+            state.albums = Arc::new(SearchRanking::one_of_each_albums(&fetched));
+            state.loaded_scope = Some(key.to_string());
+            state.loaded_at = Some(now());
+        }
+        app.cache.store(&fetched, key);
+        app.settings.set(&fetched_key, now());
+    }
+
+    pub fn compilations(&self) -> Vec<Album> {
+        music_core::facets::LibraryFacets::of_kind(music_core::models::ReleaseKind::Compilation, &self.albums())
+    }
+}

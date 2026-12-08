@@ -1,0 +1,24 @@
+[package]
+name = "music-core"
+description = "Models, server clients, library, playlists, downloads, lyrics, search and stores shared by both apps"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["serde", "clock", "std"] }
+regex = "1"
+url = { version = "2", features = ["serde"] }
+libc = "0.2"
+unicode-normalization = "0.1"
+deunicode = "1"
+md-5 = "0.10"
+tokio = { version = "1", features = ["sync", "time", "macros", "rt", "rt-multi-thread", "net", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+plist = "1"
+ureq = "3"
+futures-util = "0.3"
+uuid = { version = "1", features = ["v4"] }

@@ -1,0 +1,3 @@
+.card-button .artwork, gridview > child .artwork { box-shadow: none; }
+.player-bar { box-shadow: inset 0 1px alpha(#ffffff, 0.14); }
+.artwork.player { box-shadow: 0 4px 10px alpha(black, 0.4); }

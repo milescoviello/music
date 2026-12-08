@@ -85,8 +85,6 @@ struct MainTabView: View {
         .task(id: appState.player.currentSong?.coverArt) {
             await CoverTint.shared.follow(appState.player.currentSong?.coverArt, artwork: appState.artwork)
         }
-        // The watch app's view of the phone.
-        .watchBridge()
         // The widget's stars, heart and Up Next, whenever one of them changes.
         .task(id: widgetDetailsKey) {
             guard let song = appState.player.currentSong else { return }
