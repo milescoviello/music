@@ -81,6 +81,11 @@ enum HomePage {
 
     private static let layoutVersion = LayoutVersion()
 
+    /// Home's shelves again after its layout was changed elsewhere (the terminal's Edit Home).
+    static func resetLayoutVersion() {
+        layoutVersion.value += 1
+    }
+
     /// Back to the shelves Home starts with.
     static func resetLayout() {
         UserDefaults.standard.removeObject(forKey: layoutKey)

@@ -155,11 +155,17 @@ final class Shell {
     private func carryOnInBackground() -> Bool {
         let playing = app.player.isPlaying
         let downloading = app.downloads.isDownloading
-        guard playing || downloading else { return false }
+        // A local client (the TUI) following the engine keeps it alive with the window
+        // shut; so does an engine that started headless and grew a window from a second
+        // launch -- that one is the player, the window is the guest.
+        let attached = RemoteControlServer.shared.hasLocalClient || MusicApplication.headless
+        guard playing || downloading || attached else { return false }
         gtk_widget_set_visible(window.widget, 0)
         app.screenAwake.release()
         idleInBackground = 0
-        let why = [playing ? "playing" : nil, downloading ? "downloading" : nil].compactMap { $0 }.joined(separator: " and ")
+        let reasons = [playing ? "playing" : nil, downloading ? "downloading" : nil, attached ? "a client attached" : nil]
+            .compactMap { $0 }
+        let why = reasons.joined(separator: " and ")
         Task { await Diagnostics.shared.record("app", "window closed while \(why): carrying on in the background") }
         guard backgroundCheck == 0 else { return true }
         let data = Unmanaged.passUnretained(self).toOpaque()
@@ -177,7 +183,8 @@ final class Shell {
             backgroundCheck = 0
             return false
         }
-        if app.player.isPlaying || app.downloads.isDownloading {
+        if app.player.isPlaying || app.downloads.isDownloading
+            || RemoteControlServer.shared.hasLocalClient || MusicApplication.headless {
             idleInBackground = 0
             return true
         }

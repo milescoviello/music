@@ -357,6 +357,9 @@ struct RemoteCommand: Codable, Equatable, Sendable {
         /// `kind` (album, artist, playlist) `id`, from `index`, `shuffled`: for a remote
         /// that browses with `GET /v1/browse` and has no songs of its own to send.
         case playItem
+        /// Ends a headless engine with no window open. The local token only (`engine.json`):
+        /// a paired phone cannot quit the computer's player.
+        case quit
     }
 
     var action: Action

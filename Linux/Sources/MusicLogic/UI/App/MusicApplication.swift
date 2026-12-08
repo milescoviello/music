@@ -11,10 +11,27 @@ public enum MusicApplication {
     @MainActor private static var shell: Shell?
     /// A quick start asked for on this launch's command line, run once the app is ready.
     @MainActor private static var pendingCommand: QuickCommand?
+    /// `--headless`: the engine without a window, which `mcli tui` drives. A second
+    /// launch opens the window in this process; the engine never starts twice.
+    @MainActor static var headless = false
+    @MainActor private static var engineStarted = false
 
     @MainActor
     public static func run() {
         MainLoop.install()
+        // A headless engine has no display, and the `GDK_DEBUG=no-portals` flag lives
+        // per display -- so it can never be seen, and GTK's drag-and-drop registration
+        // would call out to the desktop portal anyway. The global switch is the one that
+        // works without a display; it must come before the first init (GTK warns after).
+        if CommandLine.arguments.contains("--headless") {
+            gtk_disable_portals()
+        }
+        // GtkApplication's startup calls `gtk_init()`, which exits the process when it
+        // cannot open a display. `gtk_init_check()` marks GTK initialized whether or not
+        // the display opened, so one call here -- before the application exists -- makes
+        // that later `gtk_init()` a no-op: a `--headless` engine starts with no display
+        // at all, and a windowed one opens its display exactly as before.
+        _ = gtk_init_check()
         g_set_application_name("Music")
         // X11 matches the window to its launcher entry by class, which comes from this.
         g_set_prgname(Desktop.applicationID)
@@ -40,28 +57,48 @@ public enum MusicApplication {
             installQuickPlayActions(application)
         }
         Signal.connect(application, "activate") {
-            if let shell {
-                shell.present()
+            if engineStarted {
+                // A second launch: the window in this process, never a second player.
+                if let shell {
+                    shell.present()
+                } else {
+                    openWindow()
+                }
                 return
             }
+            engineStarted = true
             let state = AppState()
             self.state = state
             PlayOn.players = RemotePlayers(appState: state, browser: AvahiBrowser())
             // Where every stretch of the log starts: which build, on what.
             let launched = "launched \(SettingsPages.logVersion) on \(LogReport.currentSystem), network \(state.reachability.network)"
             Task { await Diagnostics.shared.record("app", launched) }
-            let shell = Shell(application: OpaquePointer(application), app: state)
-            self.shell = shell
-            shell.present()
-            // After the window, which a pairing code is shown over.
-            RemotePairingPrompt.install()
             RemoteControlServer.shared.volume = ({ OutputVolume.shared.level }, { OutputVolume.shared.level = $0 })
             // The server's device list shows it: a ready-made build says its commit.
             ServerLink.shared.version = ProcessInfo.processInfo.environment["MUSIC_VERSION"]
                 ?? Updater.shared.installed.map { String($0.commit.prefix(7)) } ?? BuildInfo.version
             RemoteControlServer.shared.start(app: state, advertiser: Avahi())
+            // The engine's calling card, before any window: port, the local client's
+            // token, the pid, and whether this one started headless.
+            // The terminal's pages and actions, from this engine's own models.
+            LocalAPI.install(state) { route in
+                openWindow()
+                if let route, let destination = LocalAPI.destination(Route(route)) { state.navigator.open(destination) }
+            }
+            if let port = RemoteControlServer.shared.port, let token = RemoteControlServer.shared.localToken {
+                EngineFile.write(port: port, token: token, headless: headless)
+            }
+            // The run loop only spins while the application is held, and GTK holds only
+            // for a window on screen: a headless engine holds for itself, until `quit`
+            // (which ignores the hold) or a signal ends it.
+            if headless { g_application_hold(application.cast()) }
+            RemoteControlServer.shared.onLocalQuit = {
+                guard shell == nil else { return }
+                if let application = Desktop.application { g_application_quit(application.cast()) }
+            }
             // The log to the server every 15 minutes (`AutoLogs`).
             AutoLogs.shared.start(app: state, version: ServerLink.shared.version.isEmpty ? SettingsPages.version : ServerLink.shared.version)
+            if !headless { openWindow() }
             if let command = pendingCommand {
                 pendingCommand = nil
                 run(command)
@@ -70,6 +107,7 @@ public enum MusicApplication {
         Signal.connect(application, "shutdown") {
             // The phone's backgrounding, which on a desktop is quitting: termination while
             // paused is what loses a queue position.
+            EngineFile.remove()
             shell?.saveSize()
             guard let state else { return }
             state.player.persistNow()
@@ -84,6 +122,27 @@ public enum MusicApplication {
         let status = g_application_run(application.cast(), Int32(pointers.count), &pointers)
         pointers.forEach { free($0) }
         exit(status)
+    }
+
+    /// The window, in this process: the first activate of a normal launch, or a second
+    /// launch reaching a headless engine. The engine (state, the control server) started
+    /// without it; this only adds the face.
+    @MainActor
+    private static func openWindow() {
+        guard let state, shell == nil, let application = Desktop.application else { return }
+        // A headless engine may have started when no display was there at all, or before
+        // its compositor was up. The environment now decides: opening the default display
+        // here is what grows the window; without one, the engine stays the player it is.
+        if gdk_display_get_default() == nil, gdk_display_open(nil) == nil { return }
+        // The second launch that grows it a window is also when the look can be installed
+        // (both are no-ops once done).
+        Style.install()
+        BundledIcons.install()
+        let shell = Shell(application: application, app: state)
+        self.shell = shell
+        shell.present()
+        // After the window, which a pairing code is shown over.
+        RemotePairingPrompt.install()
     }
 
     /// `music --action=play-heavy-rotation` and the others in `QuickPlay` (with `--mix=N`
@@ -106,12 +165,14 @@ public enum MusicApplication {
             ("love", G_OPTION_ARG_NONE, "Love the song playing", nil),
             ("song-radio", G_OPTION_ARG_NONE, "Start a radio from the song playing", nil),
             ("add-to-playlist", G_OPTION_ARG_STRING, "Add the song playing to the playlist with this name", "NAME"),
+            ("headless", G_OPTION_ARG_NONE, "Start the engine without a window; `mcli tui` drives it", nil),
         ]
         for (name, kind, help, value) in options {
             g_application_add_main_option(application.cast(), name, 0, GOptionFlags(rawValue: 0), kind, help, value)
         }
         Signal.connectStatus(application, "handle-local-options", pointer: { options in
             guard let options else { return -1 }
+            if g_variant_dict_contains(options.cast(), "headless") != 0 { headless = true }
             func string(_ key: String) -> String? {
                 guard let value = g_variant_dict_lookup_value(options.cast(), key, cgtk_type_string()) else { return nil }
                 defer { g_variant_unref(value) }

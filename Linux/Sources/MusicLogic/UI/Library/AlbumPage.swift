@@ -324,7 +324,7 @@ enum AlbumPage {
         }
     }
 
-    private static func startRadio(_ app: AppState, album: AlbumRef, songs: [Song]) {
+    static func startRadio(_ app: AppState, album: AlbumRef, songs: [Song]) {
         guard let seed = songs.randomElement() else { return }
         Task {
             let mix = await app.radio.mix(seed: seed, scope: app.scope.scope)

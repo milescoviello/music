@@ -43,7 +43,38 @@ final class PulseOutput: @unchecked Sendable {
 
     private init() {
         mainloop = pa_threaded_mainloop_new()
-        connect()
+        if ProcessInfo.processInfo.environment["MUSIC_AUDIO"] == "null" {
+            startSilentClock()
+        } else {
+            connect()
+        }
+    }
+
+    /// `MUSIC_AUDIO=null`, for test copies: no sound server at all, the mixer asked for
+    /// audio at the pace a real one would ask, and what it gives thrown away, so a track
+    /// plays through in its own time, silently. The mainloop is never started; its lock
+    /// is still the one everything here takes.
+    private func startSilentClock() {
+        rate = 48_000
+        isConnected = true
+        let thread = Thread { [unowned self] in
+            let chunk = Self.requestSeconds / 2
+            let frames = Int(Double(self.rate) * chunk)
+            let buffer = UnsafeMutablePointer<Float>.allocate(capacity: frames * 2)
+            var next = Date.now
+            while true {
+                pa_threaded_mainloop_lock(self.mainloop)
+                if !self.corked {
+                    if let render = self.render { render(buffer, frames) }
+                }
+                pa_threaded_mainloop_unlock(self.mainloop)
+                next = next.addingTimeInterval(chunk)
+                let wait = next.timeIntervalSinceNow
+                if wait > 0 { Thread.sleep(forTimeInterval: wait) } else { next = .now }
+            }
+        }
+        thread.name = "Music silent output"
+        thread.start()
     }
 
     private var userdata: UnsafeMutableRawPointer {
@@ -233,8 +264,9 @@ final class PulseOutput: @unchecked Sendable {
     func setPlaying(_ playing: Bool) {
         pa_threaded_mainloop_lock(mainloop)
         defer { pa_threaded_mainloop_unlock(mainloop) }
-        guard let stream, corked == playing else { return }
+        guard corked == playing else { return }
         corked = !playing
+        guard let stream else { return }
         if let operation = pa_stream_cork(stream, playing ? 0 : 1, nil, nil) {
             pa_operation_unref(operation)
         }
