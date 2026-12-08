@@ -96,7 +96,9 @@ impl Keychain {
         self.settings.set(LAST_SERVER_KEY, credentials.base_url.clone());
         self.settings.set(LAST_USERNAME_KEY, credentials.username.clone());
         if let Ok(data) = serde_json::to_vec(credentials) {
-            self.store.write(SERVER_CREDENTIALS, &data);
+            if !self.store.write(SERVER_CREDENTIALS, &data) {
+                crate::diagnostics::record_shared("credentials", "could not save the sign-in");
+            }
         }
     }
 

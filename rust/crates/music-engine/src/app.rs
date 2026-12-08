@@ -119,6 +119,28 @@ pub enum Event {
     Network,
 }
 
+/// A panic on any thread, into the log as well as onto stderr: a thread that dies (the
+/// engine's, a ticker's) stops what it was doing with nothing else to say why, and the log is
+/// what reaches the server. Once per process; the default report still follows.
+fn record_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+            let payload = info.payload();
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "(no message)".to_string());
+            let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+            music_core::diagnostics::record_shared("crash", &format!("panic on the {thread} thread at {place}: {message}"));
+            previous(info);
+        }));
+    });
+}
+
 pub struct App {
     pub paths: Paths,
     pub settings: Settings,
@@ -216,6 +238,7 @@ impl App {
         music_core::diagnostics::set_shared(diagnostics.clone());
         let for_player = diagnostics.clone();
         music_player::log::set_sink(move |area, line| for_player.record(area, line));
+        record_panics();
         let keychain = Keychain::new(Arc::new(FileSecrets { root: paths.root.clone() }), settings.clone());
         let route = Arc::new(ServerRoute::new(Arc::new(RouteSettings(settings.clone()))));
         let client = SubsonicClient::with_route(Some(route.clone()));
