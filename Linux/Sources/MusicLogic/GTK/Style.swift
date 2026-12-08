@@ -11,7 +11,13 @@ enum Style {
     /// The phone's `Color.appTint`.
     static let tint = ArtworkStore.RGB(red: 0.98, green: 0.28, blue: 0.36)
 
+    private static var installed = false
+
+    /// The look, once a display is there to give it to. A headless engine has none at
+    /// start -- `openWindow` calls this again when a second launch grows it one.
     static func install() {
+        guard !installed, let display = gdk_display_get_default() else { return }
+        installed = true
         // The phone forces dark; a music app's artwork reads best on black.
         adw_style_manager_set_color_scheme(adw_style_manager_get_default(), ADW_COLOR_SCHEME_FORCE_DARK)
 
@@ -19,7 +25,7 @@ enum Style {
         let provider = gtk_css_provider_new()!
         gtk_css_provider_load_from_string(provider, isSlowMachine ? css + lighter : css)
         gtk_style_context_add_provider_for_display(
-            gdk_display_get_default(),
+            display,
             OpaquePointer(provider),
             guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)
         )
@@ -60,9 +66,11 @@ enum Style {
     /// dark glass, and a deeper shade under white type on a button.
     private static let accent: OpaquePointer = {
         let provider = gtk_css_provider_new()!
-        gtk_style_context_add_provider_for_display(
-            gdk_display_get_default(), OpaquePointer(provider), guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
-        )
+        if let display = gdk_display_get_default() {
+            gtk_style_context_add_provider_for_display(
+                display, OpaquePointer(provider), guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
+            )
+        }
         return OpaquePointer(provider)
     }()
 

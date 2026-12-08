@@ -13,7 +13,10 @@ enum BundledIcons {
     static func install() {
         preferAdwaita()
         guard let directory = writeIcons() else { return }
-        gtk_icon_theme_add_search_path(gtk_icon_theme_get_for_display(gdk_display_get_default()), directory)
+        // A headless engine has no display at start; `MusicApplication.openWindow` calls
+        // this again when a second launch grows it one.
+        guard let display = gdk_display_get_default() else { return }
+        gtk_icon_theme_add_search_path(gtk_icon_theme_get_for_display(display), directory)
     }
 
     private static func preferAdwaita() {
@@ -24,12 +27,13 @@ enum BundledIcons {
                 system += 1
             }
         }
-        guard directories.contains(where: { FileManager.default.fileExists(atPath: "\($0)/icons/Adwaita/index.theme") })
+        guard directories.contains(where: { FileManager.default.fileExists(atPath: "\($0)/icons/Adwaita/index.theme") }),
+              let settings = gtk_settings_get_default()
         else { return }
         var value = GValue()
         g_value_init(&value, GType(16 << 2)) // G_TYPE_STRING
         g_value_set_string(&value, "Adwaita")
-        g_object_set_property(UnsafeMutableRawPointer(gtk_settings_get_default()).assumingMemoryBound(to: GObject.self), "gtk-icon-theme-name", &value)
+        g_object_set_property(UnsafeMutableRawPointer(settings).assumingMemoryBound(to: GObject.self), "gtk-icon-theme-name", &value)
         g_value_unset(&value)
     }
 

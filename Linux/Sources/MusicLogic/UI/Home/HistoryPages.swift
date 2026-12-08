@@ -311,7 +311,7 @@ enum StatsPage {
         }
     }
 
-    private static func csv(_ plays: [ListeningHistory.Play]) -> String {
+    static func csv(_ plays: [ListeningHistory.Play]) -> String {
         let formatter = ISO8601DateFormatter()
         func escaped(_ field: String) -> String { "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
         let rows = plays.map { play in

@@ -65,6 +65,24 @@ final class RemoteControlServer {
     private(set) var port: UInt16?
     /// How many phones are following along right now.
     private(set) var listenerCount = 0
+    /// The local client's token, written to `engine.json` for anything on this computer
+    /// (the TUI, tests): a peer on loopback carrying it is a client of this engine,
+    /// paired with nothing. New for every start, so an old one dies with the engine.
+    private(set) var localToken: String?
+    /// Local clients holding `GET /v1/events` open right now: the engine's keep-alive
+    /// while the window is closed.
+    @ObservationIgnored private var localStreams: Set<ObjectIdentifier> = []
+
+    /// True while a local client follows the engine over its event stream.
+    var hasLocalClient: Bool { !localStreams.isEmpty }
+
+    /// What the local client's `quit` asks for, when no window is open (set by the
+    /// desktop app's entry point).
+    @ObservationIgnored var onLocalQuit: (@MainActor () -> Void)?
+    /// The engine's own pages and actions for its local clients (the terminal's
+    /// `/v1/local/...`), set by the desktop app: asked for a local client's request this
+    /// server has no route for, answering true when it took it.
+    @ObservationIgnored var localRoute: (@MainActor (HTTPServer.Request, HTTPConnection) -> Bool)?
 
     /// Shows a new pairing's code, and takes it away again when it is nil.
     @ObservationIgnored var onPairing: (@MainActor (Pairing?) -> Void)?
@@ -196,6 +214,7 @@ final class RemoteControlServer {
     func start(app: AppState, advertiser: any RemoteAdvertising) {
         self.app = app
         self.advertiser = advertiser
+        localToken = Self.randomToken()
         if isEnabled { listen() }
         ServerLink.shared.start(app: app)
     }
@@ -247,6 +266,7 @@ final class RemoteControlServer {
         for connection in watchers.values { connection.close() }
         streams = [:]
         watchers = [:]
+        localStreams = []
         listenerCount = 0
         stopFollowing()
         cancelPairing()
@@ -276,10 +296,30 @@ final class RemoteControlServer {
         onPairing?(nil)
     }
 
+    /// The bearer token a request carries, or "" for none.
+    private func token(of request: HTTPServer.Request) -> String {
+        guard let header = request.headers["authorization"], header.hasPrefix("Bearer ") else { return "" }
+        return String(header.dropFirst(7))
+    }
+
     private func device(for request: HTTPServer.Request) -> Device? {
         guard let header = request.headers["authorization"], header.hasPrefix("Bearer ") else { return nil }
-        return device(forToken: String(header.dropFirst(7)))
+        let token = String(header.dropFirst(7))
+        if isLocal(token: token, from: request.peer) {
+            return Device(id: Self.localDevice, name: "This computer", token: token, pairedAt: .now)
+        }
+        return device(forToken: token)
     }
+
+    /// The token in `engine.json`, from a loopback peer: the engine's own client (the
+    /// TUI, a test), with no pairing.
+    private func isLocal(token: String, from peer: String) -> Bool {
+        guard let localToken, peer.hasPrefix("127.") else { return false }
+        return Self.equal(Array(token.utf8), Array(localToken.utf8))
+    }
+
+    /// The id local clients are known by here: none of them is kept.
+    private static let localDevice = UUID(uuidString: "00000000-0000-4000-8000-0000000cafe0")!
 
     /// The paired device a token is; or, for the account's own token (`AccountTrust`), one of
     /// its owner's devices, which needs no pairing.
@@ -355,11 +395,19 @@ final class RemoteControlServer {
             connection.respond(204)
         case ("GET", "/v1/events"):
             guard device(for: request) != nil else { return connection.respond(401) }
-            follow(on: connection)
+            follow(on: connection, local: isLocal(token: token(of: request), from: request.peer))
         case ("POST", "/v1/command"):
             guard device(for: request) != nil else { return connection.respond(401) }
             guard let command = try? JSONDecoder().decode(RemoteCommand.self, from: request.body) else {
                 return connection.respond(400)
+            }
+            if command.action == .quit {
+                // Only the engine's own local client may end it, and only while no
+                // window is open (`onLocalQuit` checks that).
+                guard isLocal(token: token(of: request), from: request.peer) else { return connection.respond(409) }
+                connection.respond(204)
+                onLocalQuit?()
+                return
             }
             connection.respond(perform(command) ? 204 : 409)
         case ("GET", "/v1/clock"):
@@ -375,8 +423,16 @@ final class RemoteControlServer {
             connection.respond(200, json: encode(RemoteMediaIndex(ids: ids)))
         default:
             if mediaRoute(request, on: connection) { return }
+            if let localRoute, isLocal(token: token(of: request), from: request.peer), localRoute(request, connection) { return }
             if !carRoute(request, on: connection) { connection.respond(404) }
         }
+    }
+
+    /// An event for the local clients alone (the terminal): what changed, so a page on
+    /// screen is asked for again.
+    func sendLocal(_ name: String, _ data: String) {
+        let frame = EventStream.frame(name, data)
+        for key in localStreams { streams[key]?.send(frame) }
     }
 
     /// `GET /v1/media/<token>/<song id>[.<suffix>]`: a song downloaded here, for a device of
@@ -749,18 +805,22 @@ final class RemoteControlServer {
             let index = command.index ?? 0
             let shuffled = command.shuffled ?? false
             Task { _ = await provider.playItem(kind: kind, id: id, index: index, shuffled: shuffled) }
+        case .quit:
+            // Handled in `handle`, for the local client only; anyone else gets a 409.
+            return false
         }
         return true
     }
 
     // MARK: - Following
 
-    private func follow(on connection: HTTPConnection) {
+    private func follow(on connection: HTTPConnection, local: Bool) {
         let key = ObjectIdentifier(connection)
         connection.onClose = {
             Task { @MainActor in RemoteControlServer.shared.drop(key) }
         }
         streams[key] = connection
+        if local { localStreams.insert(key) }
         listenerCount = streams.count
         connection.startEvents()
         connection.send(EventStream.frame("hello", json(RemoteHello(
@@ -802,6 +862,7 @@ final class RemoteControlServer {
     private func drop(_ key: ObjectIdentifier) {
         streams[key] = nil
         watchers[key] = nil
+        localStreams.remove(key)
         listenerCount = streams.count
         if streams.isEmpty, watchers.isEmpty, uplink == nil {
             stopFollowing()
