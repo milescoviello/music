@@ -209,6 +209,15 @@ pub trait AppContext: Send + Sync {
     fn shuffle_ordering(&self) -> Option<ShuffleOrdering> {
         None
     }
+    /// Shuffle is set to Smooth: the sonic service orders what is to come.
+    fn smooth_shuffle(&self) -> bool {
+        false
+    }
+    /// The sonic service's smooth order of `ids`, starting at `start`. Blocking; asked from
+    /// a worker thread. `None` when it did not answer.
+    fn smooth_order(&self, _ids: &[String], _start: &str) -> Option<Vec<String>> {
+        None
+    }
     fn opens_player_on_play(&self) -> bool {
         false
     }

@@ -38,6 +38,8 @@ pub mod local_history;
 pub mod local_lyrics;
 pub mod local_settings;
 pub mod quick_play;
+pub mod smart_shuffle;
+pub mod history_repair;
 pub mod local_play;
 pub mod local_spectrum;
 pub mod requests_api;

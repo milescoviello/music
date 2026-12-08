@@ -180,6 +180,23 @@ impl NavidromeClient {
         Ok(Page { items, total })
     }
 
+    /// The songs with these ids, a hundred per request; ones the server no longer has are
+    /// simply not in the answer. (Swift: `NavidromeClient.songs(ids:)`.)
+    pub async fn songs_by_ids(&self, ids: &[String]) -> Result<Vec<NativeSong>, ClientError> {
+        let mut unique: Vec<&String> = ids.iter().collect();
+        unique.sort();
+        unique.dedup();
+        let mut found = Vec::new();
+        for chunk in unique.chunks(100) {
+            let mut query: Vec<(String, String)> = chunk.iter().map(|id| ("id".to_string(), id.to_string())).collect();
+            query.push(("_start".into(), "0".into()));
+            query.push(("_end".into(), chunk.len().to_string()));
+            let (rows, _): (Vec<NativeSong>, Option<usize>) = self.request("api/song", &query).await?;
+            found.extend(rows);
+        }
+        Ok(found)
+    }
+
     /// Starred songs, least recently played first.
     pub async fn forgotten_favourites(&self, limit: usize) -> Result<Vec<NativeSong>, ClientError> {
         Ok(self.songs(&[("starred", "true")], "playDate", true, 0, limit).await?.items)
