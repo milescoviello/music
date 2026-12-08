@@ -1,0 +1,314 @@
+//! The window's history, a browser's: every page opened, in the order it was opened,
+//! whichever section it was opened in, with Back and Forward through all of it.
+//!
+//! Port of `UI/App/Navigation.swift`. A page lives as long as the history holds it, so
+//! going back or forward finds it scrolled where it was; each section's first page lives
+//! as long as the window. Pages are shown in a plain stack, without a transition.
+
+use std::collections::HashMap;
+
+use gtk4::prelude::*;
+use libadwaita as adw;
+
+use crate::shell::Section;
+
+/// What the Swift `Page.make` hangs off a page: its header bar, its scroller, and the
+/// callback that keeps the history buttons' sensitivity true.
+pub struct PageHandle {
+    pub header: Option<adw::HeaderBar>,
+    pub scroller: Option<gtk4::ScrolledWindow>,
+    update_buttons: Option<Box<dyn Fn()>>,
+}
+
+pub struct Entry {
+    pub page: adw::NavigationPage,
+    pub name: String,
+    pub section: Section,
+}
+
+pub struct Navigation {
+    view: gtk4::Stack,
+    entries: Vec<Entry>,
+    index: isize,
+    /// One page at a time, the sidebar folded away: Back with nothing behind it shows the
+    /// sidebar.
+    pub is_collapsed: bool,
+    /// Enough to go back through an evening's browsing.
+    limit: isize,
+    roots: Vec<(Section, String)>,
+    handles: HashMap<String, PageHandle>,
+    opened: u32,
+}
+
+impl Navigation {
+    pub fn new() -> Self {
+        let view = gtk4::Stack::new();
+        view.set_transition_type(gtk4::StackTransitionType::None);
+        view.set_hhomogeneous(false);
+        view.set_vhomogeneous(false);
+        Self {
+            view,
+            entries: Vec::new(),
+            index: -1,
+            is_collapsed: false,
+            limit: 30,
+            roots: Vec::new(),
+            handles: HashMap::new(),
+            opened: 0,
+        }
+    }
+
+    pub fn view(&self) -> &gtk4::Stack {
+        &self.view
+    }
+
+    pub fn current(&self) -> Option<&Entry> {
+        self.entries.get(self.index as usize)
+    }
+
+    pub fn section(&self) -> Section {
+        self.current().map(|e| e.section).unwrap_or(Section::Home)
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        self.index > 0
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        self.index < self.entries.len() as isize - 1
+    }
+
+    /// A section's first page, kept for the window's life.
+    pub fn add_root(&mut self, section: Section, page: adw::NavigationPage, mut handle: PageHandle) {
+        let name = section.raw().to_string();
+        Self::add_buttons(&mut handle);
+        self.handles.insert(name.clone(), handle);
+        self.view.add_named(&page, Some(&name));
+        self.roots.push((section, name.clone()));
+        self.entries.push(Entry {
+            page,
+            name: name.clone(),
+            section,
+        });
+    }
+
+    /// Opens a page after the one showing, in the same section.
+    pub fn push(&mut self, page: adw::NavigationPage, mut handle: PageHandle) {
+        self.opened += 1;
+        let name = format!("page-{}", self.opened);
+        Self::add_buttons(&mut handle);
+        self.handles.insert(name.clone(), handle);
+        self.view.add_named(&page, Some(&name));
+        self.entries.push(Entry {
+            page,
+            name: name.clone(),
+            section: self.section(),
+        });
+        self.index = self.entries.len() as isize - 1;
+        self.show();
+        self.trim();
+        self.update_buttons();
+    }
+
+    /// A section from the sidebar: its first page, as a new step in the history. On that
+    /// page already, back to the top of it.
+    pub fn open(&mut self, section: Section) {
+        let Some((_, name)) = self.roots.iter().find(|(s, _)| *s == section) else {
+            return;
+        };
+        if self.current().map(|e| &e.name == name).unwrap_or(false) {
+            if let Some(handle) = self.handles.get(name) {
+                if let Some(scroller) = &handle.scroller {
+                    scroller.scroll_to_top();
+                }
+            }
+            return;
+        }
+        // The root's entry, moved to the front of the history as a new step.
+        let Some(index) = self.entries.iter().position(|e| &e.name == name) else {
+            return;
+        };
+        let entry = self.entries.remove(index);
+        self.entries.push(Entry {
+            page: entry.page,
+            name: entry.name,
+            section,
+        });
+        self.index = self.entries.len() as isize - 1;
+        self.show();
+        self.trim();
+        self.update_buttons();
+    }
+
+    pub fn go_back(&mut self, on_empty: impl Fn()) {
+        if !self.can_go_back() {
+            if self.is_collapsed {
+                on_empty();
+            }
+            return;
+        }
+        self.index -= 1;
+        self.show();
+        self.update_buttons();
+    }
+
+    pub fn go_forward(&mut self) {
+        if !self.can_go_forward() {
+            return;
+        }
+        self.index += 1;
+        self.show();
+        self.update_buttons();
+    }
+
+    /// A page closing itself once it has done its work.
+    pub fn pop(&mut self) {
+        self.go_back(|| {});
+    }
+
+    /// What was ahead is forgotten, as a browser forgets it; the stack keeps only what
+    /// the history holds.
+    fn trim(&mut self) {
+        let keep: Vec<String> = self.entries.iter().map(|e| e.name.clone()).collect();
+        let mut i = 0;
+        while i < self.view.children().len() {
+            let child = self.view.children()[i].clone();
+            let name = self
+                .view
+                .child_name(&child)
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            if !keep.contains(&name) {
+                self.view.remove(&child);
+                self.handles.remove(&name);
+            } else {
+                i += 1;
+            }
+        }
+        if self.entries.len() as isize > self.limit {
+            let drop = self.entries.len() as isize - self.limit;
+            self.entries.drain(0..drop as usize);
+        }
+    }
+
+    fn show(&self) {
+        if let Some(entry) = self.current() {
+            self.view.set_visible_child_name(Some(&entry.name));
+        }
+    }
+
+    /// Back and Forward at the start of every page's header bar. The header bar's own
+    /// back button is off: it only knows the pages of a navigation view.
+    fn add_buttons(handle: &mut PageHandle) {
+        let Some(header) = handle.header.clone() else { return };
+        let back = gtk4::Button::from_icon_name("go-previous-symbolic");
+        back.add_css_class("flat");
+        back.set_tooltip_text(Some("Back"));
+        let forward = gtk4::Button::from_icon_name("go-next-symbolic");
+        forward.add_css_class("flat");
+        forward.set_tooltip_text(Some("Forward"));
+        let buttons = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        buttons.add_css_class("history-buttons");
+        buttons.append(&back);
+        buttons.append(&forward);
+        header.set_show_back_button(false);
+        header.pack_start(&buttons);
+        // Sensitivity follows the history; the shell re-runs this after every move.
+        let back2 = back.clone();
+        let forward2 = forward.clone();
+        handle.update_buttons = Some(Box::new(move || {
+            let (back_ok, forward_ok, collapsed) = crate::nav::nav_state();
+            back2.set_sensitive(back_ok || collapsed);
+            forward2.set_sensitive(forward_ok);
+        }));
+    }
+
+    pub fn update_buttons(&self) {
+        for handle in self.handles.values() {
+            if let Some(f) = &handle.update_buttons {
+                f();
+            }
+        }
+    }
+}
+
+/// The page factory: `Page.make` in Navigation.swift. Returns the page and its handle.
+pub fn page(
+    title: &str,
+    content: &gtk4::Widget,
+    scrolls: bool,
+    heading: bool,
+) -> (adw::NavigationPage, PageHandle) {
+    let header = adw::HeaderBar::new();
+    let mut body = content.clone();
+    let large = heading && scrolls;
+    if large {
+        let label = gtk4::Label::new(Some(title));
+        label.add_css_class("page-heading");
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        label.set_margin_top(4);
+        label.set_margin_bottom(14);
+        label.set_margin_start(12);
+        label.set_margin_end(12);
+        let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        column.append(&label);
+        column.append(content);
+        body = column.upcast::<gtk4::Widget>();
+    }
+    // Held to a readable width in the middle of a wide window.
+    let clamp = adw::Clamp::new();
+    clamp.set_child(Some(&body));
+    clamp.set_maximum_size(1600);
+    clamp.set_tightening_threshold(700);
+    let mut shown = clamp.upcast::<gtk4::Widget>();
+    let scroller: Option<gtk4::ScrolledWindow> = if scrolls {
+        let window = gtk4::ScrolledWindow::new();
+        window.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+        window.set_child(Some(&shown));
+        window.set_vexpand(true);
+        shown = window.clone().upcast::<gtk4::Widget>();
+        Some(window)
+    } else {
+        None
+    };
+    let toolbar = adw::ToolbarView::new();
+    toolbar.set_content(Some(&shown));
+    toolbar.add_top_bar(&header);
+    let page = adw::NavigationPage::new(&toolbar, title);
+    let mut handle = PageHandle {
+        header: Some(header.clone()),
+        scroller: scroller.clone(),
+        update_buttons: None,
+    };
+    if let (Some(scroller), true) = (scroller, large) {
+        let small = adw::WindowTitle::new(title, "");
+        header.set_title_widget(Some(&small));
+        small.set_opacity(0.0);
+        let adjustment = scroller.vadjustment();
+        let small2 = small.clone();
+        adjustment.connect_value_changed(move |adj| {
+            small2.set_opacity(if adj.value() > 48.0 { 1.0 } else { 0.0 });
+        });
+    }
+    (page, handle)
+}
+
+/// The history's answer to every page's buttons, stashed here because the buttons are
+/// built before the navigation knows them (Swift closes over `self` the same way).
+static NAV_STATE: std::sync::OnceLock<std::sync::Mutex<(bool, bool, bool)>> =
+    std::sync::OnceLock::new();
+
+pub fn nav_state() -> (bool, bool, bool) {
+    NAV_STATE
+        .get()
+        .and_then(|m| m.lock().ok().map(|s| *s))
+        .unwrap_or((false, false, false))
+}
+
+pub fn set_nav_state(back: bool, forward: bool, collapsed: bool) {
+    let m = NAV_STATE.get_or_init(|| std::sync::Mutex::new((back, forward, collapsed)));
+    if let Ok(mut s) = m.lock() {
+        *s = (back, forward, collapsed);
+    }
+}

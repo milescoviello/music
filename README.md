@@ -74,6 +74,7 @@ The Linux app is GTK 4 and libadwaita over the same core.
 |---|---|
 | `App/` | The iPhone app. `App/Core` is shared with Linux. |
 | `Linux/` | The Linux app: GTK screens, the audio engine and the desktop services |
+| `rust/` | Both apps rewritten in Rust, in progress: one core and one player for the phone, the desktop and the terminal (see [Rust](#rust)) |
 | `server/sonic/` | The companion service and music API: sonic analysis, lyric search, keys, devices, history, events, MCP ([README](server/sonic/README.md)) |
 | `server/homeassistant/` | The Home Assistant integration ([README](server/homeassistant/README.md)) |
 | `Tests/` | Logic tests, which run with `swift test` on Linux and macOS |
@@ -145,6 +146,40 @@ For development, `swift build` and `swift run music` work as usual. Linux
 only adds the `#if os(Linux)` targets in `Package.swift`; the iOS logic tests
 still build and run the same way on macOS.
 
+## Rust
+
+Both apps are being rewritten in Rust, in `rust/`, so that the phone, the desktop and
+the terminal (`mcli`) share one core and one player instead of two. Everything is to
+look and act as it does now; the Swift code is the specification, and each screen is
+checked side by side against the Swift app. The Rust app reads the Swift app's own
+settings (`~/.config/music.plist`), downloads, lyrics, history and caches as they are,
+so the two can be swapped either way. It is also meant to be lighter: no frame clocks
+left running, the queue never hashed or copied on every engine turn, and nothing redrawn
+that did not change.
+
+| Crate | |
+|---|---|
+| `rust/crates/music-core` | Models, the Subsonic and Navidrome clients, the sonic service client, settings, caches, downloads catalog, search vocabulary, lyrics (cleanup, language, romanization, word timing) |
+| `rust/crates/music-player` | The one player: decoding, resampling, the mixer with gapless, Sweet Fades and beat-matched fades, leveling, the equaliser, the visualisers' data |
+| `rust/crates/music-engine` | The app's hub: the playback controller and its engine thread, the queue, history, charts, daily mixes, stations, Autoplay, Guest DJs, opinions, playlists, downloads, lyrics and translations, audio settings, queue sync, remote control |
+| `rust/apps/music-linux` | The Linux app in GTK 4 and libadwaita: every page, the full player with its three layouts, the queue, lyrics and Plexamp's visualisers in GL |
+
+On Linux, so far: Home, Library, albums, artists, playlists, Search, Downloads, Stats and
+listening, ranking, the daily mixes and stations, Sonic Adventure, and the whole player
+(queue, Autoplay, Guest DJ, lyrics, visualiser, sleep timer). Still to come there:
+Settings, remote control and Play On, the desktop's media controls, Recap, Requests and
+music video. The iPhone app follows, with its SwiftUI screens over the Rust core.
+
+```sh
+cd rust
+cargo build --release -p music-linux
+target/release/music
+```
+
+It needs Rust, and GTK 4 with libadwaita 1.8 or newer. `cargo test` runs the logic tests.
+Started with `MUSIC_TEST_COPY=1`, a copy of the app never writes to the server: no plays,
+favourites, playlist edits or queue uploads.
+
 ## Your devices, together
 
 The iPhone and the computers signed in to the same account work as one system
@@ -209,6 +244,7 @@ App/Features    One directory per screen
 Linux/Sources   The Linux app: GTK bindings, audio engine, desktop services, screens,
                 and the remote-player server (Linux/Sources/MusicLogic/Remote)
 Linux/Modules   C module maps for GTK, epoxy, FFmpeg, PulseAudio, Rubber Band
+rust            The Rust rewrite: crates/ (core, player, engine) and apps/music-linux
 server/sonic    The companion service and music API (Python: Essentia, FastAPI, MCP), Docker Compose
 server/homeassistant  The Home Assistant integration (custom_components/music_server)
 Tests           Logic tests for the Foundation-only parts of App/Core

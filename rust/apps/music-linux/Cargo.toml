@@ -1,0 +1,32 @@
+[package]
+name = "music-linux"
+description = "The Linux desktop app (GTK 4 + libadwaita), binary 'music'"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+music-core = { path = "../../crates/music-core" }
+music-engine = { path = "../../crates/music-engine" }
+music-player = { path = "../../crates/music-player" }
+crossbeam-channel = "0.5"
+async-channel = "2"
+fontconfig = "0.11.0"
+glib = "0.22.11"
+gtk4 = { version = "0.11.5", features = ["v4_12", "v4_18", "v4_20"] }
+libadwaita = { version = "0.9.2", features = ["v1_8"] }
+libc = "0.2.191"
+yeslogic-fontconfig-sys = "6.0.2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tokio = { version = "1", features = ["time"] }
+rand = "0.9"
+futures = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+signal-hook = "0.3"
+glow = "0.17"
+libloading = "0.8"
+
+[[bin]]
+name = "music"
+path = "src/main.rs"

@@ -1,0 +1,312 @@
+//! The window: a sidebar of sections where the phone has tabs, one history of pages
+//! through all of them (`nav`), and the player as a layer over it all.
+//!
+//! Port of `UI/App/Shell.swift`. Narrow, the sidebar folds away and the window works like
+//! the phone: one page at a time, back buttons, the bar at the bottom.
+
+use gtk4::prelude::*;
+use libadwaita as adw;
+
+use crate::nav;
+
+/// The sidebar's sections, in its order; Settings sits apart at the bottom.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Section {
+    Home,
+    Library,
+    Search,
+    Downloads,
+    Settings,
+}
+
+impl Section {
+    pub const LISTED: [Section; 4] = [
+        Section::Home,
+        Section::Search,
+        Section::Library,
+        Section::Downloads,
+    ];
+
+    pub fn raw(self) -> &'static str {
+        match self {
+            Section::Home => "home",
+            Section::Library => "library",
+            Section::Search => "search",
+            Section::Downloads => "downloads",
+            Section::Settings => "settings",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::Home => "Home",
+            Section::Library => "Library",
+            Section::Search => "Search",
+            Section::Downloads => "Downloads",
+            Section::Settings => "Settings",
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Section::Home => "go-home-symbolic",
+            Section::Library => "folder-music-symbolic",
+            Section::Search => "system-search-symbolic",
+            Section::Downloads => "folder-download-symbolic",
+            Section::Settings => "emblem-system-symbolic",
+        }
+    }
+}
+
+pub struct Shell {
+    pub nav: nav::Navigation,
+    pub split: adw::NavigationSplitView,
+    /// The section's list rows and the settings row, for the selection observer.
+    section_rows: Vec<gtk4::ListBoxRow>,
+    settings_row: Option<gtk4::ListBoxRow>,
+}
+
+impl Shell {
+    /// The main layout, once the app is ready.
+    pub fn new() -> Self {
+        let mut nav = nav::Navigation::new();
+        for section in [
+            Section::Home,
+            Section::Library,
+            Section::Search,
+            Section::Downloads,
+            Section::Settings,
+        ] {
+            let (page, handle) = nav::page(section.title(), &placeholder(section), true, true);
+            nav.add_root(section, page, handle);
+        }
+
+        let sidebar_page = make_sidebar(&nav);
+        let content_page = adw::NavigationPage::new(nav.view(), "Music");
+        content_page.set_tag(Some("content"));
+        let split = adw::NavigationSplitView::new();
+        split.set_sidebar(&sidebar_page);
+        split.set_content(&content_page);
+        split.set_min_sidebar_width(200.0);
+        split.set_max_sidebar_width(280.0);
+        split.set_sidebar_width_fraction(0.22);
+
+        // Below 640 points wide, one page at a time, as on the phone.
+        let condition = adw::BreakpointCondition::parse("max-width: 640sp").unwrap();
+        let breakpoint = adw::Breakpoint::new(&condition);
+        breakpoint.add_setter(
+            &split,
+            "collapsed",
+            &glib::Variant::from(true),
+        );
+        // The breakpoint goes on the window; the shell holds it for its life.
+        SHELL_BREAKPOINT.with(|cell| cell.borrow_mut().push(breakpoint));
+
+        let nav2 = &mut nav;
+        split.connect_notify(Some("collapsed"), move |split, _| {
+            nav2.is_collapsed = split.is_collapsed();
+        });
+
+        Self {
+            nav,
+            split,
+            section_rows: Vec::new(),
+            settings_row: None,
+        }
+    }
+
+    /// Selects a section from the sidebar, a menu or a key: its first page, as a step in
+    /// the history; on it already, the top of it.
+    pub fn select(&mut self, section: Section) {
+        self.nav.open(section);
+        self.split.set_show_content(true);
+    }
+
+    pub fn show_content(&self) {
+        self.split.set_show_content(true);
+    }
+
+    pub fn show_sidebar(&self) {
+        self.split.set_show_content(false);
+    }
+
+    /// Says the app is offline, once, at the top, with the way to what still plays.
+    pub fn offline_banner(&self) -> adw::Banner {
+        adw::Banner::new("")
+    }
+}
+
+thread_local! {
+    static SHELL_BREAKPOINT: std::cell::RefCell<Vec<adw::Breakpoint>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A page standing in for a section until its screens are ported.
+fn placeholder(section: Section) -> gtk4::Widget {
+    let label = gtk4::Label::new(Some(section.title()));
+    label.set_halign(gtk4::Align::Center);
+    label.set_valign(gtk4::Align::Center);
+    label
+}
+
+fn make_sidebar(nav: &nav::Navigation) -> adw::NavigationPage {
+    let list = gtk4::ListBox::new();
+    list.add_css_class("navigation-sidebar");
+    list.set_selection_mode(gtk4::SelectionMode::Single);
+    let mut rows = Vec::new();
+    for section in Section::LISTED {
+        let row = sidebar_row(section);
+        let nav_section = section;
+        let row_click = row.clone();
+        row.connect_activatable_row_activated(move |_, _| {
+            select_from_row(&row_click, nav_section);
+        });
+        list.append(&row);
+        rows.push(row);
+    }
+    SHELL_ROWS.with(|cell| cell.borrow_mut().clone_from(&rows));
+
+    let settings = gtk4::ListBox::new();
+    settings.add_css_class("navigation-sidebar");
+    settings.set_selection_mode(gtk4::SelectionMode::Single);
+    let settings_row = sidebar_row(Section::Settings);
+    let sr = settings_row.clone();
+    settings_row.connect_activatable_row_activated(move |_, _| {
+        select_from_row(&sr, Section::Settings);
+    });
+    settings.append(&settings_row);
+    SHELL_SETTINGS.with(|cell| cell.borrow_mut().clone_from(&Some(settings_row)));
+
+    let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    body.append(&list);
+    body.append(&pinned_list());
+    let scroller = gtk4::ScrolledWindow::new();
+    scroller.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    scroller.set_child(Some(&body));
+    scroller.set_vexpand(true);
+
+    let settings_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    settings_box.append(&settings);
+    settings_box.set_margin_bottom(6);
+
+    let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    column.append(&scroller);
+    column.append(&settings_box);
+
+    let header = adw::HeaderBar::new();
+    let title = adw::WindowTitle::new("Music", "");
+    header.set_title_widget(Some(&title));
+    header.pack_end(&menu_button());
+
+    let page_content = adw::ToolbarView::new();
+    page_content.set_content(Some(&column));
+    page_content.add_top_bar(&header);
+    let page = adw::NavigationPage::new(&page_content, "Music");
+    page.set_tag(Some("sidebar"));
+    page
+}
+
+/// The playlists pinned in Library, under the sections: the phone's "my main 4".
+fn pinned_list() -> gtk4::Widget {
+    let heading = gtk4::Label::new(Some("Pinned"));
+    heading.add_css_class("sidebar-heading");
+    heading.set_xalign(0.0);
+    heading.set_margin_top(18);
+    heading.set_margin_bottom(4);
+    heading.set_margin_start(18);
+    heading.set_margin_end(12);
+    let list = gtk4::ListBox::new();
+    list.add_css_class("navigation-sidebar");
+    list.add_css_class("pinned-list");
+    let box_ = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    box_.append(&heading);
+    box_.append(&list);
+    box_
+}
+
+fn sidebar_row(section: Section) -> gtk4::ListBoxRow {
+    let row = gtk4::ListBoxRow::new();
+    let content = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    let icon = gtk4::Image::from_icon_name(section.icon());
+    icon.set_pixel_size(16);
+    let label = gtk4::Label::new(Some(section.title()));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    content.append(&icon);
+    content.append(&label);
+    if section == Section::Downloads {
+        let badge = gtk4::Label::new(Some(""));
+        badge.add_css_class("badge");
+        badge.set_valign(gtk4::Align::Center);
+        badge.set_visible(false);
+        content.append(&badge);
+    }
+    content.set_margin_start(6);
+    content.set_margin_end(6);
+    content.set_margin_top(6);
+    content.set_margin_bottom(6);
+    row.set_child(Some(&content));
+    row
+}
+
+thread_local! {
+    static SHELL_ROWS: std::cell::RefCell<Vec<gtk4::ListBoxRow>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static SHELL_SETTINGS: std::cell::RefCell<Option<gtk4::ListBoxRow>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn select_from_row(row: &gtk4::ListBoxRow, section: Section) {
+    // The selection lives in the shell; the row click routes through it.
+    SELECT_HOOK.with(|hook| {
+        if let Some(f) = &*hook.borrow() {
+            f(section);
+        }
+    });
+    let _ = row;
+}
+
+thread_local! {
+    static SELECT_HOOK: std::cell::RefCell<Option<Box<dyn Fn(Section)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The header's menu: Settings, Sign Out, Quit.
+fn menu_button() -> gtk4::MenuButton {
+    let button = gtk4::MenuButton::new();
+    button.set_icon_name(Some("open-menu-symbolic"));
+    button.add_css_class("flat");
+    let model = gtk4::Builder::from_string(
+        r#"
+        <interface>
+          <menu id="menu">
+            <section>
+              <item>
+                <attribute name="label" translatable="yes">Settings</attribute>
+                <attribute name="action">app.settings</attribute>
+              </item>
+              <item>
+                <attribute name="label" translatable="yes">Sign Out</attribute>
+                <attribute name="action">app.signout</attribute>
+              </item>
+              <item>
+                <attribute name="label" translatable="yes">Quit</attribute>
+                <attribute name="action">app.quit</attribute>
+              </item>
+            </section>
+          </menu>
+        </interface>
+        "#,
+    );
+    let menu: gtk4::MenuModel = model.object("menu").unwrap();
+    button.set_menu_model(Some(&menu));
+    button
+}
+pub fn set_select_hook(hook: Box<dyn Fn(Section)>) {
+    SELECT_HOOK.with(|cell| *cell.borrow_mut() = Some(hook));
+}
+
+/// The row of the section showing, whichever way it was reached.
+pub fn observe_section(sh: &Shell) {
+    let _ = sh;
+}
