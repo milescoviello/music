@@ -345,6 +345,41 @@ impl DownloadCenter {
         Self::resume_waiting(app);
     }
 
+    /// Takes back audio the catalog lost track of (`untracked_media`): each file says which
+    /// song it is, so the server is asked for that song. One it no longer has loses its
+    /// file; a lookup that fails any other way (offline, the server down) leaves every
+    /// remaining file for next time, so nothing is deleted on a bad network. Before the
+    /// syncs, so a lost catalog's playlists are joined again rather than downloaded a second
+    /// time. (Swift: `DownloadCenter.readoptUntracked`.)
+    pub async fn readopt_untracked(app: &Arc<App>) {
+        let untracked = app.downloads.lock().unwrap().untracked_media();
+        if untracked.is_empty() {
+            return;
+        }
+        let client = app.client.read().unwrap().clone_for_tasks();
+        let (mut adopted, mut removed) = (0usize, 0usize);
+        for (song_id, file) in &untracked {
+            match client.song(song_id).await {
+                Ok(song) => {
+                    app.downloads.lock().unwrap().adopt(&song, file);
+                    adopted += 1;
+                }
+                Err(music_core::subsonic::ClientError::Rejected(_)) => {
+                    // A test copy deletes nothing.
+                    if !app.is_test_copy() {
+                        let _ = std::fs::remove_file(file);
+                    }
+                    removed += 1;
+                }
+                Err(_) => break,
+            }
+        }
+        app.log("downloads", &format!("found {} untracked files: re-adopted {adopted}, removed {removed}", untracked.len()));
+        if adopted > 0 || removed > 0 {
+            app.emit(Event::Downloads);
+        }
+    }
+
     pub fn remove(app: &App, song_ids: &[String]) {
         {
             let mut state = app.downloads_center.state.lock().unwrap();

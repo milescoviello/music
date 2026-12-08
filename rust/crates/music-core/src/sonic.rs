@@ -310,6 +310,25 @@ impl SonicClient {
     }
 
     /// An album held in both libraries, its copies weakest first (`duplicates.py`).
+    /// Smooth Shuffle's order: `ids` put in a sonically smooth order starting from `start`.
+    /// `None` from a service too old to know. (Swift: `SonicClient.smooth`.)
+    pub async fn smooth(&self, ids: &[String], start: Option<&str>) -> Result<Option<Vec<String>>, SonicError> {
+        #[derive(serde::Serialize)]
+        struct Body<'a> {
+            ids: &'a [String],
+            start: Option<&'a str>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            ids: Vec<String>,
+        }
+        let (data, status) = self.post("v1/smooth", &Body { ids, start }, std::time::Duration::from_secs(30)).await?;
+        if !(200..300).contains(&status) {
+            return Ok(None);
+        }
+        Ok(serde_json::from_slice::<Answer>(&data).ok().map(|a| a.ids))
+    }
+
     pub async fn duplicate_albums(&self) -> Result<Vec<DuplicateAlbum>, SonicError> {
         #[derive(serde::Deserialize)]
         struct DuplicateList {

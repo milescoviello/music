@@ -819,6 +819,9 @@ impl PlaybackController {
         let ordering_ref: Option<&dyn Fn(&[usize], &[Song]) -> Vec<usize>> = ordering.as_ref().map(|f| f.as_ref() as &dyn Fn(&[usize], &[Song]) -> Vec<usize>);
         let queue = PlaybackQueue::make(songs.clone(), index, shuffled, source, repeat, station.clone(), ordering_ref);
         self.set_queue(queue);
+        if shuffled {
+            self.smoothen();
+        }
         self.app.queue_replaced();
         self.app.record_start(&songs, source, station.as_ref());
         self.clear_trouble();
@@ -1419,10 +1422,47 @@ impl PlaybackController {
             let ordering = self.app.shuffle_ordering();
             let ordering_ref: Option<&dyn Fn(&[usize], &[Song]) -> Vec<usize>> = ordering.as_ref().map(|f| f.as_ref() as &dyn Fn(&[usize], &[Song]) -> Vec<usize>);
             self.queue.shuffle(true, ordering_ref);
+            self.smoothen();
         }
         self.queue_did_change();
         self.refill_window();
         self.persist();
+    }
+
+    /// Smooth Shuffle's order for what is still to come, from the sonic service, put in
+    /// place of the order the shuffle began with once it arrives -- if the queue is still
+    /// that shuffle. Offline, or from a service that does not know, the Smart order stays.
+    /// (Swift: `PlaybackController.smoothen`.)
+    fn smoothen(&mut self) {
+        if self.remote.is_some() || !self.app.smooth_shuffle() {
+            return;
+        }
+        let Some(current) = self.queue.current().map(|s| s.id.clone()) else { return };
+        let upcoming = self.queue.upcoming_shuffled_ids();
+        if upcoming.len() < 2 {
+            return;
+        }
+        let list = self.queue.list_id();
+        let app = self.app.clone();
+        let started = Instant::now();
+        let mut ids = vec![current.clone()];
+        ids.extend(upcoming.iter().cloned());
+        let count = upcoming.len();
+        let start = current.clone();
+        self.ask(
+            move || app.smooth_order(&ids, &start),
+            move |c, answer| {
+                let Some(answer) = answer.filter(|a| a.first() == Some(&current)) else {
+                    c.log("shuffle", "smooth shuffle: no answer from sonic, the Smart order stays");
+                    return;
+                };
+                if !c.reorder_upcoming(&list, &current, &answer[1..]) {
+                    c.log("shuffle", "smooth shuffle: the queue changed before sonic answered");
+                    return;
+                }
+                c.log("shuffle", &format!("smooth shuffle: {count} songs put in order by sonic in {:.1} s", started.elapsed().as_secs_f64()));
+            },
+        );
     }
 
     pub fn cycle_repeat(&mut self) {

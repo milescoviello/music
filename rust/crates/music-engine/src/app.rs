@@ -385,10 +385,14 @@ impl App {
         app.runtime.spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             if a.phase() == Phase::Ready && !a.is_server_silent() {
+                // Before any sync: files a lost catalog left behind come back as downloads.
+                crate::downloads::DownloadCenter::readopt_untracked(&a).await;
                 // What downloads still lack -- lyrics, a translation, covers -- once there
                 // is a server to ask; returns at once, as it runs on its own.
                 crate::download_extras::DownloadExtras::sweep(&a, false).await;
                 crate::playlist_sync::PlaylistSync::sync(&a).await;
+                // After the syncs, which may bring in other devices' plays under old ids too.
+                crate::history_repair::run_if_due(&a).await;
             }
         });
         crate::downloads::DownloadCenter::start(&app);
@@ -1118,6 +1122,39 @@ impl AppContext for EngineContext {
 
     fn is_playable_here(&self, song: &Song) -> bool {
         self.0.download_path_of(&song.id).is_some() || self.0.stream_cache.any_file(&song.id).is_some()
+    }
+
+    /// Smart Shuffle's order (and Smooth Shuffle's first one), from the play log and the
+    /// skips as they are now; the plain shuffle for Random. (Swift: `shuffleOrdering`.)
+    fn shuffle_ordering(&self) -> Option<crate::context::ShuffleOrdering> {
+        if self.0.player_settings().shuffle == crate::player_settings::ShuffleStyle::Random {
+            return None;
+        }
+        let mut last_played: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+        for play in self.0.history.plays().iter() {
+            let key = crate::mix::identity(&play.title, Some(&play.artist));
+            let at = play.at.unix();
+            let entry = last_played.entry(key).or_insert(at);
+            if at > *entry {
+                *entry = at;
+            }
+        }
+        let skipped = self.0.skip_penalties();
+        Some(Box::new(move |indices: &[usize], tracks: &[Song]| {
+            let mut random = || rand::random::<f64>();
+            crate::smart_shuffle::order(indices, tracks, &last_played, &skipped, crate::dates::now_unix(), &mut random)
+        }))
+    }
+
+    fn smooth_shuffle(&self) -> bool {
+        self.0.player_settings().shuffle == crate::player_settings::ShuffleStyle::Smooth
+    }
+
+    fn smooth_order(&self, ids: &[String], start: &str) -> Option<Vec<String>> {
+        let client = self.0.sonic.client(&self.0);
+        let ids = ids.to_vec();
+        let start = start.to_string();
+        self.0.runtime.block_on(async move { client.smooth(&ids, Some(&start)).await.ok().flatten() })
     }
 
     fn video_mode(&self) -> bool {

@@ -233,6 +233,8 @@ impl TasteSync {
             loop {
                 tokio::time::sleep(Duration::from_secs(15 * 60)).await;
                 Self::sync(&a).await;
+                // Once a day: plays that point at ids the server has replaced.
+                crate::history_repair::run_if_due(&a).await;
             }
         });
     }
