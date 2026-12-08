@@ -224,7 +224,7 @@ page; [server/sonic/README.md](server/sonic/README.md) has the details.
 **Claude and other agents** use it as an MCP server at `/mcp`, with a key:
 
 ```sh
-claude mcp add --scope user --transport http music http://192.168.1.148:8650/mcp \
+claude mcp add --scope user --transport http music http://<server>:8650/mcp \
     --header "Authorization: Bearer smk_..."
 ```
 

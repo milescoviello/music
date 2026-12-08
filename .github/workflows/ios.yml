@@ -3,14 +3,13 @@ name: Build iOS app
 # Produces an UNSIGNED .ipa. It is re-signed on-device by xtool with a free
 # Apple developer certificate, which is why nothing here needs secrets.
 #
-# Every job runs on his macOS build VM (Proxmox VM 134 `macos27-build`, self-hosted
-# runner `music-vm`), never on GitHub's hosted runners (his order, 12-04: "all builds
-# should be on my vm nothing on fucking github runners"). GitHub only says when to start
-# and keeps the release the phone's Feather source reads. The VM boots macOS 27 on Intel
-# (Liberator), and the phone build uses the iOS 27 SDK: built with Xcode 26's the app
-# opens letterboxed on the iPhone Duo's 7.6" inner screen. Xcode 27 itself is Apple
-# silicon only, so ~/src/build/xb27 on the VM drives Xcode 26.5's xcodebuild with Xcode
-# 27.2's SDKs and the Swift 6.4.2 toolchain (that script says how it is put together).
+# Every job runs on a self-hosted macOS build machine (runner `music-vm`), not on
+# GitHub's hosted runners; GitHub only says when to start and keeps the release the
+# phone's install source reads. The machine is an Intel Mac on macOS 27, and the phone
+# build uses the iOS 27 SDK: built with Xcode 26's, the app opens letterboxed on the
+# iPhone Duo's 7.6" inner screen. Xcode 27 itself is Apple silicon only, so `xb27` on the
+# runner drives Xcode 26.5's xcodebuild with Xcode 27.2's SDKs and the Swift 6.4.2
+# toolchain.
 # Safe on a public repo because nothing here runs for pull requests: only pushes to
 # main/development and manual runs (and the repo requires approval for outside
 # contributors' workflows on top of that). Never add a pull_request trigger to a job
@@ -30,11 +29,13 @@ concurrency:
     group: ios-${{ github.ref }}
     cancel-in-progress: true
 
+# One runner, so the jobs take turns: the phone build goes first and the rest wait for it,
+# so the build reaches the phone without waiting on the tests.
 jobs:
-    # Runs first and independently of the app build: pure logic, `swift test`, no
-    # simulator, so it does not depend on Xcode project state. `app-tests` covers what
-    # needs iOS frameworks.
+    # Pure logic, `swift test`, no simulator, so it does not depend on Xcode project state.
+    # `app-tests` covers what needs iOS frameworks.
     test:
+        needs: build
         runs-on: [self-hosted, music-vm]
         timeout-minutes: 15
 
@@ -46,8 +47,10 @@ jobs:
 
     # mcli, the terminal face (cli/, Rust): its unit tests, on the same VM. The workflows
     # against a live engine (cli/tests/e2e.py, tui.sh) need the Linux engine and a music
-    # server, so they run on .148, not here. The build directory is kept between runs.
+    # server, so they run on a Linux machine, not here. The build directory is kept
+    # between runs.
     cli:
+        needs: build
         runs-on: [self-hosted, music-vm]
         timeout-minutes: 15
 
@@ -55,29 +58,28 @@ jobs:
             - uses: actions/checkout@v5
 
             - name: Test mcli
-              env:
-                  CARGO_TARGET_DIR: /Users/milescoviello/src/build/cli-target
-              run: ~/.cargo/bin/cargo test --release --manifest-path cli/Cargo.toml
+              run: CARGO_TARGET_DIR="$HOME/src/build/cli-target" ~/.cargo/bin/cargo test --release --manifest-path cli/Cargo.toml
 
     # The app's own tests (AppTests/, the `MusicTests` target): PlaybackController and
     # whatever else needs iOS frameworks, hosted in the app in the VM's simulator. They
     # share the iPhone 17 Pro with hand-driven testing: the VM's 8 GB cannot boot a second
     # simulator alongside it (tried 11-17), so the tests' saved queue can show up there.
     app-tests:
+        needs: build
         runs-on: [self-hosted, music-vm]
         timeout-minutes: 60
 
         steps:
             - uses: actions/checkout@v5
 
-            # The Rust core the app links (tools/ios-core): the simulator's library, arm64
-            # and x86_64 in one (this Intel VM's iPhone 17 Pro runs x86_64), and the
-            # bindings regenerated from the same build. One target folder kept between runs.
+            # The Rust core the app links (tools/ios-core): the simulator's library for this
+            # Intel VM's iPhone 17 Pro, x86_64 alone (an arm64 Mac's simulator would need
+            # `sim`), and the bindings read from the same build. One target folder kept
+            # between runs, so only what changed is compiled again.
             - name: Build the Rust core
               env:
-                  CARGO_TARGET_DIR: /Users/milescoviello/src/build/rust-target
-                  MUSIC_IOS_TARGETS: sim
-              run: bash tools/ios-core/build.sh
+                  MUSIC_IOS_TARGETS: sim-x86
+              run: CARGO_TARGET_DIR="$HOME/src/build/rust-target" bash tools/ios-core/build.sh
 
             # Booted and settled first: a simulator's first boot runs a data migration, and a
             # test runner launched into that fails with "Mach error -308 (server died)".
@@ -109,12 +111,11 @@ jobs:
             - uses: actions/checkout@v5
 
             # The Rust core (tools/ios-core): the phone's library in release, what ships, and
-            # the bindings regenerated from the same build so the two cannot disagree.
+            # the bindings read from that same library, so the two cannot disagree.
             - name: Build the Rust core
               env:
-                  CARGO_TARGET_DIR: /Users/milescoviello/src/build/rust-target
                   MUSIC_IOS_TARGETS: device
-              run: bash tools/ios-core/build.sh
+              run: CARGO_TARGET_DIR="$HOME/src/build/rust-target" bash tools/ios-core/build.sh
 
             - name: Show toolchain
               run: ~/src/build/xb27 -version

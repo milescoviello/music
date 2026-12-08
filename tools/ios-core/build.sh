@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Build the Rust core (music-ffi) for the iPhone app and regenerate its Swift
-# bindings. Runs on the Mac build VM (.17), from a checkout of this repo --
-# it needs Xcode's clang for the UniFFI header and the rustup iOS targets.
+# Build the Rust core (music-ffi) for the iPhone app and regenerate its Swift bindings.
+# Runs on a Mac from a checkout of this repo: it needs Xcode's clang for the UniFFI
+# header and rustup's iOS targets. See README.md beside it.
 #
 #   tools/ios-core/build.sh            # simulator + device + bindings
-#   MUSIC_IOS_TARGETS=sim bash ...     # one of them (sim | device)
+#   MUSIC_IOS_TARGETS=sim bash ...     # the simulator's, arm64 and x86_64 in one library
+#   MUSIC_IOS_TARGETS=sim-x86 bash ... # an Intel Mac's simulator alone
+#   MUSIC_IOS_TARGETS=device bash ...  # the phone's
 #   MUSIC_IOS_PROFILE=debug bash ...   # a debug core (default: release, what ships)
 #
 # Outputs:
-#   rust/ios/libs/sim/libmusic_ffi.a       the simulator's: arm64 and x86_64 in one
-#                                          library, so the VM's Intel simulator and
-#                                          the arm64 Duo both link
+#   rust/ios/libs/sim/libmusic_ffi.a                 the simulator's
 #   rust/ios/libs/aarch64-apple-ios/libmusic_ffi.a   the phone's
-#   App/Generated/MusicFFI/                the bindings, from the same build
+#   App/Generated/MusicFFI/                          the bindings, read from the library built
 #
 # CARGO_TARGET_DIR is honoured, so CI keeps one target folder between runs.
 set -euo pipefail
@@ -51,6 +51,14 @@ case " $TARGETS " in
         ;;
 esac
 case " $TARGETS " in
+    *" sim-x86 "*)
+        # The Intel build VM's simulator only: one architecture, half the build.
+        BINDGEN_EXTRA_CLANG_ARGS="--target=x86_64-apple-ios-simulator" build_target x86_64-apple-ios
+        mkdir -p "$REPO/rust/ios/libs/sim"
+        cp "$TARGET_DIR/x86_64-apple-ios/$PROFILE/libmusic_ffi.a" "$REPO/rust/ios/libs/sim/libmusic_ffi.a"
+        ;;
+esac
+case " $TARGETS " in
     *" device "*)
         build_target aarch64-apple-ios
         mkdir -p "$REPO/rust/ios/libs/aarch64-apple-ios"
@@ -58,15 +66,19 @@ case " $TARGETS " in
         ;;
 esac
 
-# The bindings come from a host build's static library: the same exports, whatever
-# the phone will link. Regenerated every time, so they can never fall out of step with
-# the library (a mismatch is a checksum failure when the app starts).
-# Release, without debug info: a debug host build is gigabytes on a build machine's disk.
-echo "== host build for the bindings"
-CARGO_PROFILE_RELEASE_DEBUG=0 "$CARGO" build --release -p music-ffi
+# The bindings come from the library just built: the same exports, whatever it was built
+# for, so the core is never compiled a second time for the build machine. Regenerated
+# every time, so they can never fall out of step with the library (a mismatch is a
+# checksum failure when the app starts). The generator is its own small crate.
+case " $TARGETS " in
+    *" device "*) LIBRARY="$TARGET_DIR/aarch64-apple-ios/$PROFILE/libmusic_ffi.a" ;;
+    *) LIBRARY="$TARGET_DIR/x86_64-apple-ios/$PROFILE/libmusic_ffi.a" ;;
+esac
+[ -f "$LIBRARY" ] || { echo "no library to read the bindings from: $LIBRARY" >&2; exit 1; }
+echo "== bindings from $LIBRARY"
 mkdir -p "$REPO/App/Generated"
-CARGO_PROFILE_RELEASE_DEBUG=0 "$CARGO" run --release -p music-ffi --bin uniffi-bindgen -- generate \
-    --library "$TARGET_DIR/release/libmusic_ffi.a" \
+CARGO_PROFILE_RELEASE_DEBUG=0 "$CARGO" run --release -p uniffi-bindgen -- generate \
+    --library "$LIBRARY" \
     --language swift \
     --out-dir "$REPO/App/Generated/MusicFFI"
 
