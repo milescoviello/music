@@ -3,12 +3,15 @@
 //! pairing with and forgetting the computers Play On lists (Swift: `RemotePlayers`'
 //! `select`, `playHere`, `beginPairing`, `finishPairing`, `forget`, `add`).
 //!
-//! The stream is retried for as long as the computer is chosen, sooner at first and every
-//! ten seconds after that, so a computer that sleeps or drops off Wi-Fi comes back by
-//! itself. Between events the elapsed time is moved on here, four times a second.
+//! The stream is retried, sooner at first and every ten seconds after that, so a computer
+//! that drops off Wi-Fi for a moment comes back by itself. One silent for longer than
+//! [`PATIENCE`], or one a command cannot reach at all, is given up on: this computer goes
+//! back to playing itself rather than sending every press to one whose app was closed.
+//! Between events the elapsed time is moved on here, four times a second.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use music_engine::dates::Date;
 use music_engine::remote::players::Computer;
@@ -18,6 +21,18 @@ use music_engine::remote::{
 use music_engine::runtime::EngineHandle;
 
 use crate::remote::Remote;
+
+/// How long a computer played to may be out of reach before it is given up on.
+pub const PATIENCE: Duration = Duration::from_secs(20);
+
+/// How a command went: there, or never left for want of a way to the computer (its app
+/// closed, the network gone), or not known (it timed out, perhaps after arriving).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Delivery {
+    Delivered,
+    Unreachable,
+    Unknown,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -45,6 +60,12 @@ pub struct Session {
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     /// The computer refused the token: it has forgotten this one.
     on_unauthorized: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// The computer has stopped answering: its stream silent past [`PATIENCE`], or a command
+    /// that could not reach it, given here to be done on this computer instead. Once.
+    on_lost: Mutex<Option<Box<dyn Fn(Option<RemoteCommand>) + Send>>>,
+    /// When the computer was last heard from: any line of its stream, a ping included.
+    last_heard: Mutex<Instant>,
+    lost: AtomicBool,
     /// Told when anything the picker or the banner shows changes.
     on_change: Arc<dyn Fn() + Send + Sync>,
     client: reqwest::Client,
@@ -89,6 +110,9 @@ impl Session {
             posted: std::sync::atomic::AtomicU64::new(0),
             tasks: Mutex::new(Vec::new()),
             on_unauthorized: Mutex::new(None),
+            on_lost: Mutex::new(None),
+            last_heard: Mutex::new(Instant::now()),
+            lost: AtomicBool::new(false),
             on_change,
             client: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(8))
@@ -160,14 +184,32 @@ impl Session {
             // order they were made.
             tasks.push(runtime.spawn(async move {
                 while let Some(command) = rx.recv().await {
-                    sending.post(&command).await;
+                    if !sending.lost.load(Ordering::SeqCst) && sending.post(&command).await == Delivery::Unreachable {
+                        // Once more after a moment: a blip is not a computer gone.
+                        tokio::time::sleep(Duration::from_millis(700)).await;
+                        if !sending.lost.load(Ordering::SeqCst) && sending.post(&command).await == Delivery::Unreachable
+                        {
+                            sending.lose(Some(command));
+                        }
+                    }
                     sending.posted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
             }));
         }
     }
 
+    /// Given up on, once: told to whoever chose it.
+    fn lose(&self, undelivered: Option<RemoteCommand>) {
+        if self.lost.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(lost) = self.on_lost.lock().unwrap().as_ref() {
+            lost(undelivered);
+        }
+    }
+
     pub fn stop(&self) {
+        self.lost.store(true, Ordering::SeqCst);
         for task in self.tasks.lock().unwrap().drain(..) {
             task.abort();
         }
@@ -194,6 +236,7 @@ impl Session {
                     let mut pending: Vec<u8> = Vec::new();
                     while let Ok(Ok(Some(chunk))) = tokio::time::timeout(silence, response.chunk()).await {
                         pending.extend_from_slice(&chunk);
+                        *self.last_heard.lock().unwrap() = Instant::now();
                         while let Some(end) = pending.iter().position(|b| *b == b'\n') {
                             let raw: Vec<u8> = pending.drain(..=end).collect();
                             let line = String::from_utf8_lossy(&raw[..raw.len() - 1]).into_owned();
@@ -215,6 +258,10 @@ impl Session {
             } else {
                 Status::Reconnecting
             });
+            if failures >= 3 && self.last_heard.lock().unwrap().elapsed() >= PATIENCE {
+                self.lose(None);
+                return;
+            }
             tokio::time::sleep(Duration::from_secs_f64((failures as f64 * 2.0).min(10.0))).await;
         }
     }
@@ -244,6 +291,11 @@ impl Session {
     }
 
     pub fn send(&self, command: RemoteCommand) {
+        // Out of reach a while already: what was asked is done here, not lost on the way.
+        if self.status() == Status::Unreachable && self.last_heard.lock().unwrap().elapsed() >= Duration::from_secs(5) {
+            self.lose(Some(command));
+            return;
+        }
         let translated = {
             let mut mirror = self.mirror.lock().unwrap();
             let translated = mirror.translate(command.clone());
@@ -272,12 +324,12 @@ impl Session {
         }
     }
 
-    async fn post(&self, command: &RemoteCommand) {
+    async fn post(&self, command: &RemoteCommand) -> Delivery {
         let mut command = command.clone();
         if command.action == Action::Volume && command.value.is_none() {
             // The coalesced volume: whatever the slider says now.
             let Some(value) = self.pending_volume.lock().unwrap().take() else {
-                return;
+                return Delivery::Delivered;
             };
             command.value = Some(value);
         }
@@ -289,11 +341,18 @@ impl Session {
             .json(&command)
             .send()
             .await;
-        if let Ok(response) = sent
-            && response.status().as_u16() == 401
-            && let Some(lost) = self.on_unauthorized.lock().unwrap().as_ref()
-        {
-            lost();
+        match sent {
+            Ok(response) => {
+                *self.last_heard.lock().unwrap() = Instant::now();
+                if response.status().as_u16() == 401
+                    && let Some(lost) = self.on_unauthorized.lock().unwrap().as_ref()
+                {
+                    lost();
+                }
+                Delivery::Delivered
+            }
+            Err(error) if error.is_connect() => Delivery::Unreachable,
+            Err(_) => Delivery::Unknown,
         }
     }
 
@@ -494,25 +553,19 @@ impl Remote {
         if self.session().is_some_and(|s| s.computer.id == computer.id) {
             return;
         }
-        let reached = self.ask_now(&computer, Duration::from_secs(2)).await;
-        let route = reached.map(|(_, base, token)| (base, token)).or_else(|| {
-            if !computer.is_paired() {
-                return None;
-            }
-            let base = computer.base_url()?;
-            let token = computer
-                .token
-                .clone()
-                .or_else(|| self.server.state.lock().unwrap().account_token.clone())?;
-            Some((base, token))
-        });
-        let Some((base, token)) = route else {
+        // Only one that answers now is played to: a paired computer's old address was once
+        // taken on trust, and one whose app was closed then took every press made here,
+        // playing nowhere.
+        let reached = self.ask_now(&computer, Duration::from_secs(3)).await;
+        let Some((base, token)) = reached.map(|(_, base, token)| (base, token)) else {
             let refused = self.server.state.lock().unwrap().players.refused.contains(&computer.id);
             if refused || !self.has_account() {
                 self.begin_pairing(computer).await;
             } else {
+                self.app
+                    .log("remote", &format!("{} didn't answer: not played to", computer.name));
                 self.set_problem(Some(format!(
-                    "Couldn't reach {} on this network, Tailscale or through the home server.",
+                    "{} isn't answering. Open Music there, then try again.",
                     computer.name
                 )));
             }
@@ -536,7 +589,23 @@ impl Remote {
                     remote.lost_pairing(&lost);
                 }
             }));
+            let weak = Arc::downgrade(self);
+            let gone = Arc::downgrade(&session);
+            *session.on_lost.lock().unwrap() = Some(Box::new(move |undelivered| {
+                let (Some(remote), Some(session)) = (weak.upgrade(), gone.upgrade()) else {
+                    return;
+                };
+                remote.lost(&session, undelivered);
+            }));
         }
+        self.app.log(
+            "remote",
+            &format!(
+                "playing to {}{}",
+                computer.name,
+                if moving { ", moving what was playing" } else { "" }
+            ),
+        );
         self.play_on_state.lock().unwrap().session = Some(session.clone());
         self.play_on_state.lock().unwrap().problem = None;
         let link = Link(session.clone());
@@ -610,6 +679,48 @@ impl Remote {
         let (position, station) = (queue.position, queue.station.clone());
         self.engine
             .send(move |e| e.playback.play_songs(songs, position, &source, false, elapsed, station));
+    }
+
+    /// The computer played to stopped answering (its app closed, its network gone): back to
+    /// this computer and its own queue, said so, and a song or list just chosen played here
+    /// rather than lost on the way.
+    fn lost(self: &Arc<Self>, session: &Arc<Session>, undelivered: Option<RemoteCommand>) {
+        {
+            let mut state = self.play_on_state.lock().unwrap();
+            if !state.session.as_ref().is_some_and(|s| Arc::ptr_eq(s, session)) {
+                return;
+            }
+            state.session = None;
+        }
+        let name = session.computer.name.clone();
+        session.stop();
+        self.engine.send(|e| e.playback.control_locally());
+        let replay = undelivered.filter(|c| {
+            c.action == Action::PlaySongs && c.paused != Some(true) && c.songs.as_ref().is_some_and(|s| !s.is_empty())
+        });
+        if let Some(command) = replay {
+            self.app.log(
+                "remote",
+                &format!("{name} stopped answering: playing here again, and what was chosen plays here"),
+            );
+            let songs = command.songs.unwrap_or_default();
+            let index = command.index.unwrap_or(0).min(songs.len().saturating_sub(1));
+            let source = command.source.unwrap_or_else(|| "Queue".into());
+            let (shuffled, start_at, station) = (
+                command.shuffled.unwrap_or(false),
+                command.seconds.unwrap_or(0.0),
+                command.station,
+            );
+            self.engine.send(move |e| {
+                e.playback
+                    .play_songs(songs, index, &source, shuffled, start_at, station)
+            });
+            self.set_problem(Some(format!("{name} isn't answering, so this is playing here.")));
+        } else {
+            self.app
+                .log("remote", &format!("{name} stopped answering: playing here again"));
+            self.set_problem(Some(format!("Lost {name}: back to this computer.")));
+        }
     }
 
     /// The computer stopped accepting this one's token: forgotten there.
@@ -1124,5 +1235,102 @@ impl music_engine::local_more::Devices for TerminalDevices {
             }
             page
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use music_engine::controller::{PlaybackController, PlaybackPolicy};
+    use music_engine::queue_store::PlaybackQueueStore;
+    use music_engine::runtime::{self, Engine};
+    use music_player::backend::Backend;
+    use music_player::backend::null::NullBackend;
+    use music_player::queue_output::QueueOutput;
+
+    /// An engine with no sound and no app behind it, and the sender that keeps its event
+    /// channel open while the test runs.
+    fn engine() -> (
+        EngineHandle,
+        crossbeam_channel::Sender<music_player::output::PlayerEvent>,
+    ) {
+        let app = music_engine::context::no_app();
+        let backend: Arc<dyn Backend> = Arc::new(NullBackend::new(48_000));
+        let (events, _) = std::sync::mpsc::channel();
+        let (keep_open, player_events) = crossbeam_channel::unbounded();
+        let policy = PlaybackPolicy::new(app.clone());
+        let output = QueueOutput::new(backend, policy.clone(), events);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("session-test-{}-{stamp}", std::process::id()));
+        let handle = runtime::start(player_events, move |jobs| {
+            Engine::new(PlaybackController::new(
+                Box::new(output),
+                app,
+                policy,
+                PlaybackQueueStore::new(&dir, None),
+                jobs,
+            ))
+        });
+        (handle, keep_open)
+    }
+
+    fn computer() -> Computer {
+        Computer {
+            id: "computer".into(),
+            name: "Test Computer".into(),
+            host: Some("127.0.0.1".into()),
+            port: None,
+            token: Some("token".into()),
+            via_account: None,
+            addresses: None,
+        }
+    }
+
+    /// A list chosen to play on a computer whose app has closed comes back to be played
+    /// here, rather than going nowhere.
+    #[test]
+    fn a_play_that_cannot_reach_the_computer_is_handed_back() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        // A port nothing listens on: bound, then let go.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let (engine, _keep_open) = engine();
+        let session = Session::new(
+            computer(),
+            format!("http://127.0.0.1:{port}"),
+            "token".into(),
+            engine,
+            Arc::new(|| {}),
+        );
+        let (lost, handed_back) = std::sync::mpsc::channel();
+        *session.on_lost.lock().unwrap() = Some(Box::new(move |command| {
+            let _ = lost.send(command);
+        }));
+        session.start(runtime.handle());
+        let song = music_core::models::Song {
+            id: "a".into(),
+            title: "Song A".into(),
+            ..Default::default()
+        };
+        session.send(RemoteCommand::play_songs(
+            vec![song],
+            0,
+            "Album",
+            false,
+            0.0,
+            None,
+            false,
+        ));
+        let command = handed_back.recv_timeout(Duration::from_secs(10)).expect("given up on");
+        assert_eq!(command.map(|c| c.action), Some(Action::PlaySongs));
+        // Once only: nothing more is sent to it.
+        assert!(handed_back.recv_timeout(Duration::from_millis(300)).is_err());
+        session.stop();
     }
 }

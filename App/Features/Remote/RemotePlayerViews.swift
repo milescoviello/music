@@ -225,6 +225,8 @@ struct RemotePlayerList: View {
         if computer.viaAccount == true || linked {
             if nearby { return "Your device · on this network" }
             if linked { return "Your device · through the home server" }
+            // Linked to the server here and that one not: its app is closed, most likely.
+            if ServerLink.shared.status == .linked { return "Your device · Music isn’t open there" }
             return "Your device · not seen lately"
         }
         if !computer.isPaired { return nearby ? "On this network · tap to connect" : "Tap to connect" }

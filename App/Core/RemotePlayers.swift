@@ -547,15 +547,17 @@ final class RemotePlayers {
     func select(_ computer: Computer, moving: Bool = false) async {
         guard session?.computer.id != computer.id else { return }
         // Whichever way answers first: its own address, or the home server's relay. One
-        // of this account's needs no pairing; only a device signed in elsewhere does.
-        let reached = await ask(computer, "v1/now", as: RemoteNow.self, within: 2)
-        guard let base = reached?.base ?? (computer.isPaired ? computer.baseURL : nil),
-              let token = token(for: computer, at: base)
-        else {
-            if refused.contains(computer.id) || RemoteControlServer.shared.accountToken == nil {
+        // of this account's needs no pairing; only a device signed in elsewhere does. Only
+        // one that answers now is played to: a paired computer's old address was once
+        // taken on trust, and a computer whose app was closed then took every press made
+        // here, playing nowhere.
+        let reached = await ask(computer, "v1/now", as: RemoteNow.self, within: 3)
+        guard let base = reached?.base, let token = token(for: computer, at: base) else {
+            if reached != nil || refused.contains(computer.id) || RemoteControlServer.shared.accountToken == nil {
                 await beginPairing(computer)
             } else {
-                problem = "Couldn't reach \(computer.name) on this network, Tailscale or through the home server."
+                problem = "\(computer.name) isn't answering. Open Music there, then try again."
+                await Diagnostics.shared.record("remote", "\(computer.name) didn't answer: not played to")
             }
             return
         }
@@ -566,10 +568,43 @@ final class RemotePlayers {
 
         let session = RemoteSession(computer: computer, base: base, token: token, player: player)
         session.onUnauthorized = { [weak self] in self?.lostPairing(computer) }
+        session.onLost = { [weak self, weak session] undelivered in
+            guard let self, let session else { return }
+            Task { await self.lost(session, undelivered: undelivered) }
+        }
         self.session = session
+        await Diagnostics.shared.record("remote", "playing to \(computer.name)\(moving ? ", moving what was playing" : "")")
         player.control(session)
         session.start()
         if let handover { session.send(handover) }
+    }
+
+    /// The computer played to stopped answering (its app closed, its network gone): back
+    /// to this phone and its own queue, said so, and a song or list just chosen played here
+    /// rather than lost on the way.
+    private func lost(_ lost: RemoteSession, undelivered: RemoteCommand?) async {
+        guard session === lost else { return }
+        let name = lost.computer.name
+        lost.stop()
+        session = nil
+        await appState.player.controlLocally()
+        if let command = undelivered, command.action == .playSongs, command.paused != true,
+           let songs = command.songs, !songs.isEmpty {
+            let index = min(max(command.index ?? 0, 0), songs.count - 1)
+            await Diagnostics.shared.record("remote", "\(name) stopped answering: playing here again, and what was chosen plays here")
+            appState.player.play(
+                songs: songs,
+                startingAt: index,
+                source: command.source ?? "Queue",
+                shuffled: command.shuffled ?? false,
+                startAt: command.seconds ?? 0,
+                station: command.station
+            )
+            notice = "\(name) isn't answering, so this is playing on this iPhone."
+        } else {
+            await Diagnostics.shared.record("remote", "\(name) stopped answering: playing here again\(undelivered.map { " (\($0.action.rawValue) not sent)" } ?? "")")
+            notice = "Lost \(name): back to this iPhone."
+        }
     }
 
     /// Plays on this phone again. With `moving`, what the computer was playing comes
@@ -581,6 +616,7 @@ final class RemotePlayers {
         await session.finishSending()
         session.stop()
         self.session = nil
+        await Diagnostics.shared.record("remote", "playing here again\(moving ? ", moving what \(session.computer.name) was playing" : "")")
         await appState.player.controlLocally()
 
         let queue = mirror.queue

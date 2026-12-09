@@ -60,6 +60,22 @@ pub fn shared() -> Option<Arc<ControlServer>> {
     SHARED.get().cloned()
 }
 
+/// The home server's link of this process, for the handoff to read who is linked.
+static LINK: std::sync::OnceLock<Arc<music_engine::server_link::ServerLink>> = std::sync::OnceLock::new();
+
+/// The devices the home server lists as not linked, while this one is: their apps closed,
+/// most likely, so a press of play here does not wait on them. Empty when this one is not
+/// linked itself, as then the list says nothing.
+pub fn away_ids() -> std::collections::HashSet<String> {
+    let Some(link) = LINK.get() else {
+        return Default::default();
+    };
+    if link.status() != music_engine::server_link::Status::Linked {
+        return Default::default();
+    }
+    link.devices().into_iter().filter(|d| !d.online).map(|d| d.id).collect()
+}
+
 /// The account's own token (`AccountTrust`): every app signed in to the same account is one
 /// of its owner's devices and needs no pairing.
 pub fn account_token(app: &App) -> Option<String> {
@@ -286,6 +302,7 @@ pub fn start(
         .or_else(|| app.updater.installed().map(|i| i.commit.chars().take(7).collect()))
         .unwrap_or_default();
     let link = music_engine::server_link::ServerLink::new(app.clone(), server.clone(), version);
+    let _ = LINK.set(link.clone());
     let remote = Remote {
         server,
         link: link.clone(),
