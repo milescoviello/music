@@ -158,6 +158,80 @@ struct MainTabView: View {
     }
 
     #if targetEnvironment(simulator)
+    /// Simulator only: `MUSIC_SHOW=tour` opens one screen after another over the real
+    /// library, `MUSIC_TOUR_STEP` seconds each (6 by default), so screenshots can check every
+    /// page with nothing tapping. Each step's name is written to `tour-step.txt` in the app's
+    /// temporary folder as it opens.
+    private func tour() async {
+        let step = Double(ProcessInfo.processInfo.environment["MUSIC_TOUR_STEP"] ?? "") ?? 6
+        let mark = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("tour-step.txt")
+        var number = 0
+        func shown(_ name: String) async {
+            number += 1
+            try? "\(number) \(name)".write(to: mark, atomically: true, encoding: .utf8)
+            await Diagnostics.shared.record("tour", name)
+            try? await Task.sleep(for: .seconds(step))
+        }
+        func open(_ destination: Destination, _ name: String) async {
+            navigator.libraryPath = NavigationPath()
+            selection = .library
+            try? await Task.sleep(for: .milliseconds(500))
+            navigator.open(destination)
+            await shown(name)
+        }
+        let client = appState.client
+        let albums = (try? await client.albums(type: .frequent, size: 5)) ?? []
+        let album = albums.first
+        let playlist = appState.playlistStore.playlists.first
+
+        selection = .home
+        await shown("home")
+        navigator.libraryPath = NavigationPath()
+        selection = .library
+        await shown("library")
+        await open(.albums(.frequent), "albums")
+        await open(.artists, "artists")
+        await open(.playlists, "playlists")
+        await open(.genres, "genres")
+        await open(.favorites, "favorites")
+        await open(.tracks, "tracks")
+        await open(.charts, "charts")
+        await open(.dailyMixes, "daily-mixes")
+        await open(.stations, "stations")
+        if let album {
+            await open(.album(AlbumRef(id: album.id, name: album.name, artist: album.artist, coverArt: album.coverArt)), "album")
+            if let artistID = album.artistId, let name = album.artist {
+                await open(.artist(ArtistRef(id: artistID, name: name, coverArt: nil)), "artist")
+            }
+        }
+        if let playlist {
+            await open(.playlist(PlaylistRef(id: playlist.id, name: playlist.name, coverArt: playlist.coverArt)), "playlist")
+        }
+        await open(.stats, "stats")
+        await open(.rank(.all), "rank")
+        await open(.requests, "requests")
+        await open(.soulseek, "soulseek")
+        await open(.settings, "settings")
+        await open(.audioSettings, "settings-audio")
+        await open(.equalizer, "settings-equalizer")
+        await open(.streamingSettings, "settings-streaming")
+        await open(.experienceSettings, "settings-experience")
+        await open(.sonicSettings, "settings-sonic")
+        await open(.offlineSettings, "settings-offline")
+        await open(.remoteControl, "settings-remote")
+        await open(.diagnostics, "settings-diagnostics")
+        navigator.libraryPath = NavigationPath()
+        selection = .downloads
+        await shown("downloads")
+        selection = .search
+        await shown("search")
+        selection = .home
+        navigator.showsPlayer = true
+        await shown("now-playing")
+        navigator.showsPlayer = false
+        await shown("done")
+    }
+
     /// Simulator only (the Duo look check on GitHub): `SIMCTL_CHILD_MUSIC_SHOW=stats` or `=wrapped`
     /// (also `player`, `album`, `search`, `rank`, `rate`, `scores` for Stats' Your Scores, and
     /// `nowplaying` for the player over the real queue)
@@ -165,8 +239,12 @@ struct MainTabView: View {
     /// can show them with nothing tapping. None of this exists in a device build.
     private func openFromLaunchEnvironment() async {
         guard let show = ProcessInfo.processInfo.environment["MUSIC_SHOW"],
-              ["stats", "wrapped", "player", "album", "search", "rank", "rate", "scores", "nowplaying"].contains(show) else { return }
+              ["stats", "wrapped", "player", "album", "search", "rank", "rate", "scores", "nowplaying", "tour"].contains(show) else { return }
         try? await Task.sleep(for: .seconds(3))
+        if show == "tour" {
+            await tour()
+            return
+        }
         if show == "nowplaying" {
             // Now Playing over whatever the queue holds, for checking real playback.
             navigator.showsPlayer = true
