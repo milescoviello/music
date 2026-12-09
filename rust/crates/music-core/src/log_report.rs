@@ -12,12 +12,30 @@ use chrono_tz::Tz;
 
 use crate::sonic::{SonicError, SonicErrorKind};
 
-/// The device's zone, as Swift's `.current`: from `TZ`, else UTC.
+/// The device's zone, as Swift's `.current`: `TZ`, else the system's own (`/etc/timezone`,
+/// else where `/etc/localtime` links to), else UTC. A desktop session seldom sets `TZ`, and
+/// its log was in UTC beside the phone's local time.
 pub fn default_zone() -> Tz {
-    std::env::var("TZ")
-        .ok()
-        .and_then(|zone| zone.parse::<Tz>().ok())
-        .unwrap_or(Tz::UTC)
+    let named = std::fs::read_to_string("/etc/timezone").ok();
+    let linked = std::fs::read_link("/etc/localtime").ok();
+    zone_from(std::env::var("TZ").ok().as_deref(), named.as_deref(), linked.as_deref())
+}
+
+/// The zone from `TZ`, the timezone file's name, or the localtime link's target, in that order.
+pub fn zone_from(tz: Option<&str>, timezone_file: Option<&str>, localtime_link: Option<&Path>) -> Tz {
+    let from_link = localtime_link.and_then(|link| {
+        let text = link.to_string_lossy();
+        text.split_once("zoneinfo/").map(|(_, name)| name.to_string())
+    });
+    [
+        tz.map(str::to_string),
+        timezone_file.map(|name| name.trim().to_string()),
+        from_link,
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|name| name.trim_start_matches(':').parse::<Tz>().ok())
+    .unwrap_or(Tz::UTC)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +240,23 @@ impl UnsentLogs {
 
     pub fn remove(&self, path: &Path) {
         let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn the_zone_comes_from_tz_then_the_timezone_file_then_the_localtime_link() {
+        let link = Path::new("/usr/share/zoneinfo/America/Los_Angeles");
+        assert_eq!(
+            zone_from(Some("Europe/Paris"), Some("Asia/Tokyo\n"), Some(link)),
+            Tz::Europe__Paris
+        );
+        assert_eq!(zone_from(None, Some("Asia/Tokyo\n"), Some(link)), Tz::Asia__Tokyo);
+        assert_eq!(zone_from(None, None, Some(link)), Tz::America__Los_Angeles);
+        assert_eq!(zone_from(Some("not a zone"), None, None), Tz::UTC);
     }
 }
 
