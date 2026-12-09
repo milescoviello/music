@@ -31,14 +31,14 @@ enum LibraryFacets {
         var seen: Set<String> = []
         var result: [Song] = []
         for song in chart where seen.insert(song.id).inserted { result.append(song) }
+        // Each song's plays worked out once, not at every comparison of the sort.
         let rest = catalogue.enumerated()
             .filter { !seen.contains($0.element.id) }
+            .map { (offset: $0.offset, song: $0.element, plays: $0.element.allTimePlays) }
             .sorted { left, right in
-                let a = left.element.playCount ?? 0
-                let b = right.element.playCount ?? 0
-                return a == b ? left.offset < right.offset : a > b
+                left.plays == right.plays ? left.offset < right.offset : left.plays > right.plays
             }
-            .map(\.element)
+            .map(\.song)
         // One of each recording: the two folders' copies have different ids, so the
         // list above, by id, played most songs twice.
         return SearchRanking.oneOfEach(result + rest)
@@ -129,8 +129,11 @@ enum LibraryFacets {
     static func bestOf(year: Int, in albums: [Album], limit: Int = 25) -> [Album] {
         Array(
             albums
-                .filter { $0.year == year && ($0.playCount ?? 0) > 0 }
-                .sorted { ($0.playCount ?? 0) > ($1.playCount ?? 0) }
+                .filter { $0.year == year }
+                .map { (album: $0, plays: $0.allTimePlays) }
+                .filter { $0.plays > 0 }
+                .sorted { $0.plays > $1.plays }
+                .map(\.album)
                 .prefix(limit)
         )
     }
@@ -140,10 +143,13 @@ enum LibraryFacets {
         Array(
             albums
                 .filter { album in
-                    guard (album.playCount ?? 0) >= 3, let last = album.lastPlayedAt else { return false }
+                    guard let last = album.lastPlayedAt else { return false }
                     return last < cutoff
                 }
-                .sorted { ($0.playCount ?? 0) > ($1.playCount ?? 0) }
+                .map { (album: $0, plays: $0.allTimePlays) }
+                .filter { $0.plays >= 3 }
+                .sorted { $0.plays > $1.plays }
+                .map(\.album)
                 .prefix(limit)
         )
     }

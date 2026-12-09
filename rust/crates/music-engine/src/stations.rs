@@ -311,7 +311,8 @@ pub mod rules {
     /// Deep Cuts: the least-played first, never-played above all. Ties keep their order.
     pub fn deep_cuts(songs: &[Song], limit: usize) -> Vec<&Song> {
         let mut ranked: Vec<(usize, &Song)> = songs.iter().enumerate().collect();
-        ranked.sort_by_key(|(offset, song)| (song.play_count.unwrap_or(0), *offset));
+        // Each song's plays worked out once, not at every comparison.
+        ranked.sort_by_cached_key(|(offset, song)| (crate::play_counts::song(song), *offset));
         ranked.into_iter().take(limit).map(|(_, song)| song).collect()
     }
 

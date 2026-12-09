@@ -894,7 +894,7 @@ impl AutoplayService {
                     let Ok(detail) = client.artist_detail(&candidate.id).await else {
                         continue;
                     };
-                    let Some(album) = detail.albums().into_iter().max_by_key(|a| a.play_count.unwrap_or(0)) else {
+                    let Some(album) = detail.albums().into_iter().max_by_key(crate::play_counts::album) else {
                         continue;
                     };
                     let subtitle = format!("Similar Album · {}", detail.name);

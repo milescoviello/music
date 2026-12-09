@@ -342,7 +342,7 @@ final class AutoplayService {
             }
             for candidate in similar.prefix(3) {
                 guard let detail = try? await appState.client.artistDetail(id: candidate.id),
-                      let album = (detail.album ?? []).max(by: { ($0.playCount ?? 0) < ($1.playCount ?? 0) })
+                      let album = (detail.album ?? []).max(by: { $0.allTimePlays < $1.allTimePlays })
                 else { continue }
                 return Option(
                     choice: choice, title: album.name, subtitle: "Similar Album · \(detail.name)",

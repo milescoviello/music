@@ -49,6 +49,7 @@ pub mod most_played;
 pub mod opinion_store;
 pub mod opinions;
 pub mod overnight;
+pub mod play_counts;
 pub mod play_tracker;
 pub mod player_settings;
 pub mod playlist_sync;
