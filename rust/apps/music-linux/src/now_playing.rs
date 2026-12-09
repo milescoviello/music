@@ -1392,7 +1392,9 @@ fn codec_row(env: &Env) -> gtk::Widget {
             if app.downloads_center.is_downloaded_id(app, &song.id) {
                 rest.push("Downloaded".into());
             }
-            if let Some(count) = song.play_count.filter(|c| *c > 0) {
+            // All time: every device's, every import's, both libraries' copies.
+            let count = music_engine::play_counts::song(song);
+            if count > 0 {
                 rest.push(format!("{count} {}", if count == 1 { "play" } else { "plays" }));
             }
             if s.count > 1 {

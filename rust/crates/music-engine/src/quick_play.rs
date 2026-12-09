@@ -324,7 +324,7 @@ pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
         QuickCommand::Album { name, shuffled } => {
             let mut found = client.search(name).await.ok().and_then(|r| r.album).unwrap_or_default();
             // Of an album held in both folders, the copy played more.
-            found.sort_by_key(|item| std::cmp::Reverse(item.play_count.unwrap_or(0)));
+            found.sort_by_cached_key(|album| std::cmp::Reverse(crate::play_counts::album(album)));
             let Some(album) = LibraryFacets::named(name, &found, |a| a.name.clone()) else {
                 return format!("I couldn't find an album called {name}.");
             };

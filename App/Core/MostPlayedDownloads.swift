@@ -237,7 +237,7 @@ extension AppState {
                 counted: counted.map {
                     MixEngine.Counted(
                         id: $0.id, title: $0.title, artist: $0.artist,
-                        plays: $0.playCount ?? 0, lastPlayed: $0.playDate
+                        plays: $0.allTimePlays, lastPlayed: $0.playDate
                     )
                 },
                 plays: local,

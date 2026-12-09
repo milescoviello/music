@@ -43,6 +43,13 @@ final class ListeningHistory {
     }
 
     private(set) var plays: [Play] = []
+    /// All-time plays by recording, album and artist (`PlayCounts`): what every count on
+    /// screen reads, so a song's plays are its whole history, not the server's count for one
+    /// copy. Kept up with each play; counted again, off the main thread, after a sync.
+    private(set) var counts = PlayCounts() {
+        didSet { SharedPlayCounts.shared.set(counts) }
+    }
+    @ObservationIgnored private var countTask: Task<Void, Never>?
     /// Counts `relink`s that changed something, for what was worked out from the plays
     /// before: Home's month chart, built at launch, still showed the old ids until the
     /// next one.
@@ -101,9 +108,32 @@ final class ListeningHistory {
             }
         }
         isLoaded = true
+        recount()
         if savesWhenLoaded {
             savesWhenLoaded = false
             save()
+        }
+    }
+
+    /// Every play of this recording, from every device, import and library copy, or the
+    /// server's count for this copy where that says more. Read through `counts`, so a view
+    /// showing it redraws as plays come in.
+    func count(of song: Song) -> Int { max(counts.of(song), song.playCount ?? 0) }
+    func count(of album: Album) -> Int { max(counts.of(album), album.playCount ?? 0) }
+    func count(ofArtist name: String) -> Int { counts.of(artist: name) }
+
+    /// The counts made again from every play, off the main thread; plays recorded while it
+    /// ran are added after.
+    private func recount() {
+        let snapshot = plays
+        countTask?.cancel()
+        countTask = Task { [weak self] in
+            var counted = await Task.detached(priority: .userInitiated) { PlayCounts(snapshot) }.value
+            guard !Task.isCancelled, let self else { return }
+            if plays.count > snapshot.count, plays.first?.id == snapshot.first?.id {
+                for play in plays.dropFirst(snapshot.count) { counted.add(play) }
+            }
+            if counted != counts { counts = counted }
         }
     }
 
@@ -120,6 +150,7 @@ final class ListeningHistory {
             artistID: song.primaryArtistID,
             coverArt: song.coverArt
         ))
+        if let play = plays.last { counts.add(play) }
         if plays.count > limit {
             plays.removeFirst(plays.count - limit)
         }
@@ -146,7 +177,10 @@ final class ListeningHistory {
         }
         let fresh = PlayMerge.unseen(incoming, among: plays)
         guard !fresh.isEmpty else {
-            if !revised.isEmpty { scheduleSave() }
+            if !revised.isEmpty {
+                scheduleSave()
+                recount()
+            }
             return 0
         }
         plays = (plays + fresh).sorted { $0.at < $1.at }
@@ -154,6 +188,7 @@ final class ListeningHistory {
             plays.removeFirst(plays.count - limit)
         }
         scheduleSave()
+        recount()
         return fresh.count
     }
 
@@ -184,6 +219,7 @@ final class ListeningHistory {
         if changed > 0 {
             relinked += 1
             scheduleSave()
+            recount()
         }
         return changed
     }
@@ -206,6 +242,8 @@ final class ListeningHistory {
 
     func clear() {
         plays = []
+        countTask?.cancel()
+        counts = PlayCounts()
         if !isLoaded { discardsStored = true }
         saveTask?.cancel()
         saveTask = nil

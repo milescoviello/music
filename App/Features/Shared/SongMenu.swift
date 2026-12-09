@@ -35,7 +35,7 @@ struct SongMenu: View {
     var body: some View {
         // A header rather than a row: it is information, not an action, and it puts the
         // imported Plex counts somewhere they can finally be seen.
-        if let count = song.playCount, count > 0 {
+        if case let count = appState.history.count(of: song), count > 0 {
             Section("\(count) \(count == 1 ? "play" : "plays")") {
                 EmptyView()
             }

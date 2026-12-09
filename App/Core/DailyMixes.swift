@@ -598,7 +598,7 @@ final class DailyMixes {
                         query: artist, artistCount: 0, albumCount: 0, songCount: 60, scope: scope
                     )
                     return (found?.songs ?? []).filter {
-                        ($0.playCount ?? 0) == 0
+                        $0.allTimePlays == 0
                             && $0.artist?.localizedCaseInsensitiveContains(artist) == true
                     }
                 }
@@ -767,7 +767,7 @@ final class DailyMixes {
                 }
             }
             for await songs in group {
-                pool += songs.filter { ($0.playCount ?? 0) == 0 }
+                pool += songs.filter { $0.allTimePlays == 0 }
             }
         }
         guard !pool.isEmpty else { return nil }
@@ -1024,7 +1024,7 @@ final class DailyMixes {
         // genre itself, and in a library where 95% has never been played it is usually the
         // bigger of the two.
         if unplayedOnly {
-            pool = pool.filter { ($0.playCount ?? 0) == 0 }
+            pool = pool.filter { $0.allTimePlays == 0 }
         }
 
         var generator = MixEngine.DayRandom(day: day, salt: UInt64(200 + index))
@@ -1069,14 +1069,14 @@ final class DailyMixes {
             pool += similar
         }
         // `getSimilarSongs2` takes no folder, so the pool is cut to the library here.
-        pool = await appState.radio.keeping(pool.filter { ($0.playCount ?? 0) == 0 }, in: scope)
+        pool = await appState.radio.keeping(pool.filter { $0.allTimePlays == 0 }, in: scope)
 
         // `getSimilarSongs2` gave 19 rows for a seed here, eleven of them unplayed, so
         // three seeds do not fill a mix on their own. Random songs do, and with 95% of the
         // library never played the filter barely costs anything.
         if pool.count < 25 {
             let random = (try? await appState.client.randomSongs(size: 200, scope: scope)) ?? []
-            pool += random.filter { ($0.playCount ?? 0) == 0 }
+            pool += random.filter { $0.allTimePlays == 0 }
         }
         guard !pool.isEmpty else {
             await Diagnostics.shared.record("mixes", "new: no never-played candidates came back")

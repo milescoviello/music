@@ -90,7 +90,8 @@ pub fn song_radio(app: &Arc<App>, song: &Song) {
 pub fn song(env: &Env, song: &Song, shows_navigation: bool, shows_rating: bool, shows_queue: bool) -> Vec<Vec<Item>> {
     let app = &env.app;
     let mut sections: Vec<Vec<Item>> = Vec::new();
-    if let Some(count) = song.play_count.filter(|c| *c > 0) {
+    let count = music_engine::play_counts::song(song);
+    if count > 0 {
         sections.push(vec![Item::Disabled(format!(
             "{count} {}",
             if count == 1 { "play" } else { "plays" }

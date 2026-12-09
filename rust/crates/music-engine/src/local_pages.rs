@@ -375,7 +375,8 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
     {
         facts.push(json!({ "title": "Released", "detail": date }));
     }
-    if let Some(plays) = detail.play_count {
+    let plays = crate::play_counts::album_named(&detail.name, detail.artist.as_deref(), detail.play_count);
+    if plays > 0 {
         facts.push(json!({ "title": "Plays", "detail": plays.to_string() }));
     }
     let item =

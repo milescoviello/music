@@ -274,6 +274,7 @@ impl ListeningHistory {
                 all.drain(..extra);
             }
             *plays = all;
+            crate::play_counts::set_shared(crate::play_counts::PlayCounts::of_plays(plays.iter()));
         }
         *self.loaded.lock().unwrap() = true;
         self.loaded_signal.notify_all();
@@ -325,12 +326,22 @@ impl ListeningHistory {
                 artist_id: song.primary_artist_id().map(String::from),
                 cover_art: song.cover_art.clone(),
             });
+            if let Some(play) = plays.last() {
+                crate::play_counts::add_shared(play);
+            }
             if plays.len() > LIMIT {
                 let extra = plays.len() - LIMIT;
                 plays.drain(..extra);
             }
         }
         self.schedule_save();
+    }
+
+    /// The all-time counts made again from every play (`play_counts`), after a change that
+    /// is more than one play added.
+    fn recount(&self) {
+        let counts = crate::play_counts::PlayCounts::of_plays(self.plays.read().unwrap().iter());
+        crate::play_counts::set_shared(counts);
     }
 
     /// Plays from another device or the server: revisions of plays already here, and fresh
@@ -366,6 +377,7 @@ impl ListeningHistory {
         drop(plays);
         if count > 0 || !revised.is_empty() {
             self.schedule_save();
+            self.recount();
         }
         count
     }
@@ -401,6 +413,7 @@ impl ListeningHistory {
         if changed > 0 {
             self.relinked.fetch_add(1, Ordering::SeqCst);
             self.schedule_save();
+            self.recount();
         }
         changed
     }

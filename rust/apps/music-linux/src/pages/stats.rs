@@ -1484,43 +1484,17 @@ pub fn charts_section(env: &Env) -> gtk::Box {
                 }
                 show_chart(&env2, &list, rows, k, m, sp, current.title(hemisphere.get()));
             };
-            if sp == ChartSpan::All && k == ChartKind::Albums && m == ChartMeasure::Plays {
-                let (client, scope) = (env.client(), env.app.library_scope());
-                env.load(
-                    async move {
-                        let frequent = client
-                            .albums_in("frequent", ((l * 3) as i64).min(500), 0, &scope, None)
-                            .await
-                            .unwrap_or_default();
-                        charts::merging_copies(&frequent)
-                            .into_iter()
-                            .take(l)
-                            .map(|a| ChartRow {
-                                id: a.id.clone(),
-                                title: a.name.clone(),
-                                subtitle: a.artist.clone(),
-                                plays: a.play_count.unwrap_or(0) as usize,
-                                song_id: None,
-                                album_id: Some(a.id.clone()),
-                                artist_id: a.artist_id.clone(),
-                                cover_art: a.cover_art.clone(),
-                                seconds: 0,
-                            })
-                            .collect::<Vec<_>>()
-                    },
-                    show,
-                );
-            } else {
-                with_plays(
-                    &env,
-                    move |plays| match k {
-                        ChartKind::Tracks => charts::top_tracks(plays, &current, l, m),
-                        ChartKind::Albums => charts::top_albums(plays, &current, l, m),
-                        ChartKind::Artists => charts::top_artists(plays, &current, l, m),
-                    },
-                    show,
-                );
-            }
+            // All time too from the whole play log: the server's album counts were one copy's,
+            // and only what was scrobbled to it.
+            with_plays(
+                &env,
+                move |plays| match k {
+                    ChartKind::Tracks => charts::top_tracks(plays, &current, l, m),
+                    ChartKind::Albums => charts::top_albums(plays, &current, l, m),
+                    ChartKind::Artists => charts::top_artists(plays, &current, l, m),
+                },
+                show,
+            );
         })
     };
     *refresh.borrow_mut() = Some(f.clone());
