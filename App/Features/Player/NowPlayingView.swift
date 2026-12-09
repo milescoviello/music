@@ -922,7 +922,7 @@ struct NowPlayingView: View {
         }
     }
 
-    /// A song that would not play though the server answered (`PlaybackController.playTrouble`):
+    /// A song that would not play though the server answered (`RustPlaybackController.playTrouble`):
     /// being asked for again, gone past, or -- too many in a row -- stopped at.
     @ViewBuilder
     private var troubleStrip: some View {

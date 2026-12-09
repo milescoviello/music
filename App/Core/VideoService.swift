@@ -5,7 +5,7 @@ import Observation
 /// search -- YouTube Music's video side, with no ads.
 ///
 /// A song's video is found by the sonic service and played through it as plain HLS (see
-/// `VideoClient`). While a video plays it stands in for the track: `PlaybackController.video`
+/// `VideoClient`). While a video plays it stands in for the track: the player's video
 /// sends play, pause and seek here -- from the player, the lock screen and headphones alike
 /// -- and shows the video's time, and the track waits paused underneath. Switching back
 /// picks the track up where the video had got to.
@@ -315,7 +315,7 @@ final class VideoService: VideoStandIn {
     /// song's track may be heard.
     var isVideoMode: Bool { wantsVideo && isAvailable && watching == nil }
 
-    /// From `PlaybackController`, whenever the song playing changes -- before its track is
+    /// From `RustPlaybackController`, whenever the song playing changes -- before its track is
     /// loaded, so it is never heard ahead of its video.
     func trackChanged() {
         guard let player = appState?.player else { return }
@@ -564,7 +564,7 @@ final class VideoService: VideoStandIn {
     }
 }
 
-/// What a music video standing in for the track answers to (see `PlaybackController.video`).
+/// What a music video standing in for the track answers to (see `RustPlaybackController.beginVideo`).
 @MainActor
 protocol VideoStandIn: AnyObject {
     func play()
