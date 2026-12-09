@@ -20,8 +20,9 @@ on:
     push:
         branches: [main, development]
 
+# Read-only by default: only `release` writes, and only after every test has passed.
 permissions:
-    contents: write
+    contents: read
 
 # A newer push supersedes a build still going: only the newest is published, so an
 # older run finishing last can't put an older build on the phone.
@@ -29,8 +30,9 @@ concurrency:
     group: ios-${{ github.ref }}
     cancel-in-progress: true
 
-# One runner, so the jobs take turns: the phone build goes first and the rest wait for it,
-# so the build reaches the phone without waiting on the tests.
+# One runner, so the jobs take turns: the phone build goes first and the rest wait for it.
+# The build is an artifact at once, to try straight away; it reaches the `latest` release
+# the phone installs from only through `release`, after the tests.
 jobs:
     # Pure logic, `swift test`, no simulator, so it does not depend on Xcode project state.
     # `app-tests` covers what needs iOS frameworks.
@@ -183,16 +185,25 @@ jobs:
                   path: ${{ runner.temp }}/Music.ipa
                   if-no-files-found: error
 
-            # Also published to a rolling prerelease, for two reasons: the artifact
-            # API has gone down mid-install before, and a release asset has a stable
-            # URL, so the weekly re-sign is always `gh release download latest`
-            # rather than looking up a run id.
+    # The tested build to the rolling `latest` prerelease the phone's install source reads:
+    # only from main, only once the build and every test job have passed. On a hosted
+    # runner, since it needs only the artifact. A release asset has a stable URL, and the
+    # artifact API has gone down mid-install before.
+    release:
+        needs: [build, test, cli, app-tests]
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        permissions:
+            contents: write
+
+        steps:
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Music-ipa
+                  path: ${{ runner.temp }}
+
             - name: Publish to the rolling 'latest' release
-              if: github.ref == 'refs/heads/main'
-              # Never fails the run. This workflow's real job is to tell me whether
-              # the Swift compiles; a GitHub upload outage must not turn that signal
-              # red, because then a genuine compile error is indistinguishable.
-              continue-on-error: true
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
