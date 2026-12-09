@@ -243,6 +243,41 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD0
+typedef void (*UniffiCallbackInterfacePhoneHooksMethod0)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD1
+typedef void (*UniffiCallbackInterfacePhoneHooksMethod1)(uint64_t, RustBuffer, double, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD2
+typedef void (*UniffiCallbackInterfacePhoneHooksMethod2)(uint64_t, RustBuffer, double, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD3
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD3
+typedef void (*UniffiCallbackInterfacePhoneHooksMethod3)(uint64_t, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD4
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PHONE_HOOKS_METHOD4
+typedef void (*UniffiCallbackInterfacePhoneHooksMethod4)(uint64_t, RustBuffer* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLAYBACK_LISTENER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLAYBACK_LISTENER_METHOD0
 typedef void (*UniffiCallbackInterfacePlaybackListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
@@ -313,6 +348,19 @@ typedef void (*UniffiCallbackInterfaceVideoStandInLinkMethod2)(uint64_t, double,
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PHONE_HOOKS
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PHONE_HOOKS
+typedef struct UniffiVTableCallbackInterfacePhoneHooks {
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
+    UniffiCallbackInterfacePhoneHooksMethod0 _Nonnull log;
+    UniffiCallbackInterfacePhoneHooksMethod1 _Nonnull played;
+    UniffiCallbackInterfacePhoneHooksMethod2 _Nonnull skipped;
+    UniffiCallbackInterfacePhoneHooksMethod3 _Nonnull sleepStopped;
+    UniffiCallbackInterfacePhoneHooksMethod4 _Nonnull autoplaySongs;
+} UniffiVTableCallbackInterfacePhoneHooks;
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLAYBACK_LISTENER
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLAYBACK_LISTENER
 typedef struct UniffiVTableCallbackInterfacePlaybackListener {
@@ -362,6 +410,46 @@ typedef struct UniffiVTableCallbackInterfaceVideoStandInLink {
     UniffiCallbackInterfaceVideoStandInLinkMethod2 _Nonnull seek;
 } UniffiVTableCallbackInterfaceVideoStandInLink;
 
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_CLONE_PHONEHOOKS
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_CLONE_PHONEHOOKS
+uint64_t uniffi_music_ffi_fn_clone_phonehooks(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FREE_PHONEHOOKS
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FREE_PHONEHOOKS
+void uniffi_music_ffi_fn_free_phonehooks(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_INIT_CALLBACK_VTABLE_PHONEHOOKS
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_INIT_CALLBACK_VTABLE_PHONEHOOKS
+void uniffi_music_ffi_fn_init_callback_vtable_phonehooks(const UniffiVTableCallbackInterfacePhoneHooks* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_LOG
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_LOG
+void uniffi_music_ffi_fn_method_phonehooks_log(uint64_t ptr, RustBuffer area, RustBuffer message, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_PLAYED
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_PLAYED
+void uniffi_music_ffi_fn_method_phonehooks_played(uint64_t ptr, RustBuffer song_json, double at_unix, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_SKIPPED
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_SKIPPED
+void uniffi_music_ffi_fn_method_phonehooks_skipped(uint64_t ptr, RustBuffer song_json, double position, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_SLEEP_STOPPED
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_SLEEP_STOPPED
+void uniffi_music_ffi_fn_method_phonehooks_sleep_stopped(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_AUTOPLAY_SONGS
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_METHOD_PHONEHOOKS_AUTOPLAY_SONGS
+RustBuffer uniffi_music_ffi_fn_method_phonehooks_autoplay_songs(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_CLONE_PLAYBACKLISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_CLONE_PLAYBACKLISTENER
@@ -686,6 +774,11 @@ RustBuffer uniffi_music_ffi_fn_func_queue_json(RustCallStatus *_Nonnull out_stat
 RustBuffer uniffi_music_ffi_fn_func_recap_json(RustBuffer plays_json, RustBuffer albums_json, int32_t year, int64_t limit, RustBuffer skips_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FUNC_REGISTER_PHONE_HOOKS
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FUNC_REGISTER_PHONE_HOOKS
+void uniffi_music_ffi_fn_func_register_phone_hooks(uint64_t hooks, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FUNC_REGISTER_PLAYBACK_LISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FUNC_REGISTER_PLAYBACK_LISTENER
 void uniffi_music_ffi_fn_func_register_playback_listener(RustBuffer listener, RustCallStatus *_Nonnull out_status
@@ -730,6 +823,11 @@ void uniffi_music_ffi_fn_func_set_comparing(int8_t playing, RustCallStatus *_Non
 #ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FUNC_SET_NETWORK
 #define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FUNC_SET_NETWORK
 void uniffi_music_ffi_fn_func_set_network(RustBuffer network, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FUNC_SET_SLEEP_AT_TRACK_END
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FUNC_SET_SLEEP_AT_TRACK_END
+void uniffi_music_ffi_fn_func_set_sleep_at_track_end(RustBuffer mode, RustBuffer album_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_FN_FUNC_SET_SPEED
@@ -1334,6 +1432,12 @@ uint16_t uniffi_music_ffi_checksum_func_recap_json(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_REGISTER_PHONE_HOOKS
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_REGISTER_PHONE_HOOKS
+uint16_t uniffi_music_ffi_checksum_func_register_phone_hooks(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_REGISTER_PLAYBACK_LISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_REGISTER_PLAYBACK_LISTENER
 uint16_t uniffi_music_ffi_checksum_func_register_playback_listener(void
@@ -1385,6 +1489,12 @@ uint16_t uniffi_music_ffi_checksum_func_set_comparing(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_SET_NETWORK
 #define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_SET_NETWORK
 uint16_t uniffi_music_ffi_checksum_func_set_network(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_SET_SLEEP_AT_TRACK_END
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_SET_SLEEP_AT_TRACK_END
+uint16_t uniffi_music_ffi_checksum_func_set_sleep_at_track_end(void
     
 );
 #endif
@@ -1517,6 +1627,36 @@ uint16_t uniffi_music_ffi_checksum_func_video_subtitle(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_WRAPPED_YEARS_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_FUNC_WRAPPED_YEARS_JSON
 uint16_t uniffi_music_ffi_checksum_func_wrapped_years_json(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_LOG
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_LOG
+uint16_t uniffi_music_ffi_checksum_method_phonehooks_log(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_PLAYED
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_PLAYED
+uint16_t uniffi_music_ffi_checksum_method_phonehooks_played(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_SKIPPED
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_SKIPPED
+uint16_t uniffi_music_ffi_checksum_method_phonehooks_skipped(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_SLEEP_STOPPED
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_SLEEP_STOPPED
+uint16_t uniffi_music_ffi_checksum_method_phonehooks_sleep_stopped(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_AUTOPLAY_SONGS
+#define UNIFFI_FFIDEF_UNIFFI_MUSIC_FFI_CHECKSUM_METHOD_PHONEHOOKS_AUTOPLAY_SONGS
+uint16_t uniffi_music_ffi_checksum_method_phonehooks_autoplay_songs(void
     
 );
 #endif

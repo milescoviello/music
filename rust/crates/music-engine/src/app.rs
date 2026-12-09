@@ -127,6 +127,16 @@ pub trait PlayHooks: Send + Sync {
     fn skipped(&self, song: &Song, position: f64);
     /// The sleep timer's end of track (or album) came, and the player stopped.
     fn sleep_stopped(&self) {}
+    /// Whether the app has its own Autoplay (the phone's), which works out and shows what
+    /// comes after the queue: the engine's own then stays out of it.
+    fn has_autoplay(&self) -> bool {
+        false
+    }
+    /// That Autoplay's songs for the end of the queue, for the engine to add: what it shows
+    /// is what goes on. Asked from a worker thread, and waits for the answer.
+    fn autoplay_songs(&self) -> Vec<Song> {
+        Vec::new()
+    }
 }
 
 /// Whether this engine runs the app's background syncs itself: Taste sync, opinions, the
@@ -1097,6 +1107,13 @@ impl App {
 /// The controller's view of the app.
 pub struct EngineContext(pub Arc<App>);
 
+impl EngineContext {
+    /// Whether the app has its own Autoplay ([`PlayHooks::has_autoplay`]).
+    fn phone_autoplay(&self) -> bool {
+        self.0.play_hooks.read().unwrap().as_ref().is_some_and(|h| h.has_autoplay())
+    }
+}
+
 impl AppContext for EngineContext {
     fn network(&self) -> Network {
         *self.0.network.read().unwrap()
@@ -1250,7 +1267,11 @@ impl AppContext for EngineContext {
 
     fn queue_changed(&self, queue: &PlaybackQueue, about: crate::autoplay::QueueAbout) {
         crate::station_service::StationService::queue_changed(&self.0, queue);
-        crate::autoplay::AutoplayService::queue_changed(&self.0, queue, about);
+        // The phone works out its own options, to show them: asking the server twice over
+        // for the same thing would be waste, and the two picks would differ.
+        if !self.phone_autoplay() {
+            crate::autoplay::AutoplayService::queue_changed(&self.0, queue, about);
+        }
         crate::guest_dj_service::GuestDJService::queue_changed(&self.0);
     }
 
@@ -1275,6 +1296,11 @@ impl AppContext for EngineContext {
     }
 
     fn autoplay_extend(&self, generation: u64) -> Vec<Song> {
+        if let Some(hooks) = self.0.play_hooks.read().unwrap().as_ref().filter(|h| h.has_autoplay()) {
+            let songs = hooks.autoplay_songs();
+            self.0.log("autoplay", &format!("the phone's Autoplay gave {} songs for the end of the queue", songs.len()));
+            return songs;
+        }
         let app = self.0.clone();
         self.0.runtime.block_on(async move { crate::autoplay::AutoplayService::extend(&app, generation).await })
     }
