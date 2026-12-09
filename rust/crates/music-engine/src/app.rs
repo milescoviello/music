@@ -1582,8 +1582,14 @@ impl AppContext for EngineContext {
 /// Told of every engine event (`App::subscribe`).
 type Subscriber = Box<dyn Fn(Event) + Send + Sync>;
 
-/// This computer's name, as the phone shows it: the host name before its first dot.
+/// This computer's name, as the phone shows it: the host name before its first dot. On the
+/// phone, which has no host name to read, "iPhone" (its app names it in `remote.name`
+/// before the engine starts): a phone that called itself "Desktop" saved its queue as
+/// another device's, and every device, itself included, took it for a handoff.
 fn host_name() -> String {
+    if cfg!(target_os = "ios") {
+        return "iPhone".into();
+    }
     let raw = std::fs::read_to_string("/etc/hostname")
         .ok()
         .or_else(|| std::env::var("HOSTNAME").ok())

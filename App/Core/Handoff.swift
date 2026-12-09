@@ -238,12 +238,17 @@ final class Handoff {
     /// went quiet, so the next press does not wait as long on them.
     private func askAll(_ computers: [RemotePlayers.Computer], players: RemotePlayers) async -> [Answer] {
         let silent = silentSince
+        // One the home server says is not linked has its app closed, most likely: a press of
+        // play here does not wait on it (a running one still answers well inside the time).
+        let away = ServerLink.shared.status == .linked
+            ? Set(computers.map(\.id)).subtracting(players.linkedThroughServer) : []
         let answers: [Answer] = await withTaskGroup(of: Answer?.self) { group in
             for computer in computers {
                 let recentlySilent = silent[computer.id].map { Date.now.timeIntervalSince($0) < 300 } ?? false
+                let quick = recentlySilent || away.contains(computer.id)
                 group.addTask {
                     guard let reply = await players.ask(
-                        computer, "v1/now", as: RemoteNow.self, within: recentlySilent ? 0.5 : 1.2
+                        computer, "v1/now", as: RemoteNow.self, within: quick ? 0.5 : 1.2
                     ) else { return nil }
                     return Answer(computer: computer, now: reply.answer, base: reply.base, roundTrip: reply.roundTrip, at: reply.at)
                 }
