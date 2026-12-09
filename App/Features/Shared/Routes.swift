@@ -33,6 +33,8 @@ enum Destination: Hashable {
     case stats
     /// Two songs side by side, and the ranking picks make (`CompareView`).
     case rank(RankScope)
+    /// Every score he has given and note he has left (`YourRatingsView`).
+    case yourRatings
     /// One artist, album or song in the play log (`ListeningSubject`), and one day of it.
     case listening(ListeningSubject)
     case listeningDay(Date)
@@ -138,6 +140,8 @@ private struct DestinationPage: View {
             StatsView()
         case let .rank(scope):
             CompareView(scope: scope)
+        case .yourRatings:
+            YourRatingsView()
         case let .listening(subject):
             ListeningDetailView(subject: subject)
         case let .listeningDay(date):

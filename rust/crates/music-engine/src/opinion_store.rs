@@ -115,6 +115,15 @@ impl Default for OpinionStore {
     }
 }
 
+/// A CSV field: quoted when it holds a comma, a quote or a line break.
+fn csv_field(text: &str) -> String {
+    if text.contains([',', '"', '\n']) {
+        format!("\"{}\"", text.replace('"', "\"\""))
+    } else {
+        text.to_string()
+    }
+}
+
 fn path(app: &App) -> std::path::PathBuf {
     app.paths.root.join("opinions.json")
 }
@@ -282,14 +291,90 @@ impl OpinionStore {
     }
 
     fn record(app: &Arc<App>, event: Event) {
+        let own_word = matches!(event.kind, opinions::Kind::Score | opinions::Kind::Note);
         {
             let mut s = app.opinions.state.lock().unwrap();
             s.unsent.insert(event.id.clone());
             s.events.push(event);
         }
         app.opinions.rebuild(app);
-        Self::schedule_save(app);
-        Self::sync_soon(app);
+        if own_word {
+            // A score or a note: on disk now and sent now. After two seconds' wait for the
+            // save and three for the send, one given just before the app closed was lost.
+            Self::save_now(app);
+            let app = app.clone();
+            let runtime = app.runtime.handle().clone();
+            runtime.spawn(async move { Self::sync(&app, false).await });
+        } else {
+            Self::schedule_save(app);
+            Self::sync_soon(app);
+        }
+    }
+
+    /// Every score given, the latest of each song, album and artist, newest first.
+    pub fn given_scores(&self) -> Vec<opinions::Given> {
+        let mut given: Vec<opinions::Given> = self.built().ledger.scores.values().cloned().collect();
+        given.sort_by(|a, b| b.at.total_cmp(&a.at));
+        given
+    }
+
+    /// Every note left, newest first.
+    pub fn given_notes(&self) -> Vec<opinions::Note> {
+        let mut notes: Vec<opinions::Note> = self.built().ledger.notes.values().cloned().collect();
+        notes.sort_by(|a, b| b.at.total_cmp(&a.at));
+        notes
+    }
+
+    /// Everything said of `subject`, oldest first: every score or note, those changed and
+    /// taken back too. The log keeps them all, so a change never loses what it replaced.
+    pub fn said(&self, kind: opinions::Kind, subject: &opinions::Subject) -> Vec<Event> {
+        let s = self.state.lock().unwrap();
+        let mut said: Vec<Event> = s
+            .events
+            .iter()
+            .filter(|e| e.kind == kind && e.item.as_ref().is_some_and(|i| &i.subject() == subject))
+            .cloned()
+            .collect();
+        said.sort_by(|a, b| a.at.total_cmp(&b.at));
+        said
+    }
+
+    /// The scores and notes as CSV, one line for each thing, newest first.
+    pub fn export_csv(&self) -> String {
+        let built = self.built();
+        let ledger = &built.ledger;
+        let mut subjects: Vec<&opinions::Subject> = ledger.scores.keys().chain(ledger.notes.keys()).collect();
+        subjects.sort_by_key(|subject| (subject.about.raw(), subject.key.clone()));
+        subjects.dedup();
+        let mut rows: Vec<(f64, String)> = subjects
+            .into_iter()
+            .filter_map(|subject| {
+                let given = ledger.scores.get(subject);
+                let note = ledger.notes.get(subject);
+                let item = given.map(|g| &g.item).or(note.map(|n| &n.item))?;
+                let at = given.map_or(0.0, |g| g.at).max(note.map_or(0.0, |n| n.at));
+                let date = chrono::DateTime::from_timestamp(at as i64, 0)
+                    .map(|d| d.to_rfc3339())
+                    .unwrap_or_default();
+                let fields = [
+                    item.about.raw().to_string(),
+                    item.title.clone(),
+                    item.artist.clone().unwrap_or_default(),
+                    item.album.clone().unwrap_or_default(),
+                    given.map(|g| opinions::text(g.value)).unwrap_or_default(),
+                    note.map(|n| n.text.clone()).unwrap_or_default(),
+                    date,
+                ];
+                Some((at, fields.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(",")))
+            })
+            .collect();
+        rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut out = String::from("kind,title,artist,album,score,note,date\n");
+        for (_, row) in rows {
+            out.push_str(&row);
+            out.push('\n');
+        }
+        out
     }
 
     /// The songs Rank Songs asks about.
@@ -334,24 +419,39 @@ impl OpinionStore {
             if app.opinions.saves.load(Ordering::SeqCst) != ticket || !app.opinions.loaded.load(Ordering::SeqCst) {
                 return;
             }
-            let saved = {
-                let s = app.opinions.state.lock().unwrap();
-                Saved {
-                    events: s.events.clone(),
-                    unsent: s.unsent.iter().cloned().collect(),
-                    seq: s.seq,
-                    rated: s.rated.clone(),
-                    rated_at: s.rated_at,
-                }
-            };
-            if let Ok(data) = serde_json::to_vec(&saved) {
-                let p = path(&app);
-                let temporary = p.with_extension("json.new");
-                if std::fs::write(&temporary, data).is_ok() {
-                    let _ = std::fs::rename(&temporary, &p);
-                }
-            }
+            Self::write(&app);
         });
+    }
+
+    /// Written now, on the caller's thread; one still waiting is not needed after it.
+    fn save_now(app: &Arc<App>) {
+        if !app.opinions.loaded.load(Ordering::SeqCst) {
+            // Before the file is read, a save would write it without what it holds.
+            Self::schedule_save(app);
+            return;
+        }
+        app.opinions.saves.fetch_add(1, Ordering::SeqCst);
+        Self::write(app);
+    }
+
+    fn write(app: &App) {
+        let saved = {
+            let s = app.opinions.state.lock().unwrap();
+            Saved {
+                events: s.events.clone(),
+                unsent: s.unsent.iter().cloned().collect(),
+                seq: s.seq,
+                rated: s.rated.clone(),
+                rated_at: s.rated_at,
+            }
+        };
+        if let Ok(data) = serde_json::to_vec(&saved) {
+            let p = path(app);
+            let temporary = p.with_extension("json.new");
+            if std::fs::write(&temporary, data).is_ok() {
+                let _ = std::fs::rename(&temporary, &p);
+            }
+        }
     }
 
     pub fn sync_soon(app: &Arc<App>) {
@@ -632,4 +732,72 @@ fn most_played(app: &App, limit: usize) -> Vec<Item> {
             duration: (play.duration > 0).then_some(play.duration),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use music_core::paths::Paths;
+    use music_core::settings::Settings;
+
+    fn app() -> Arc<App> {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "music-opinion-store-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        let app = App::with(Paths::new(Some(dir), None), Settings::memory());
+        for _ in 0..100 {
+            if app.opinions.loaded.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        app.opinions.loaded.store(true, Ordering::SeqCst);
+        app
+    }
+
+    fn item() -> Item {
+        Item::song(&Song {
+            id: "a".into(),
+            title: "Song A".into(),
+            artist: Some("Test Artist".into()),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn a_score_is_on_disk_the_moment_it_is_given() {
+        let app = app();
+        OpinionStore::set_score(&app, Some(8.5), &item());
+        let saved: Saved = serde_json::from_slice(&std::fs::read(path(&app)).expect("written at once")).unwrap();
+        assert!(
+            saved
+                .events
+                .iter()
+                .any(|e| e.kind == opinions::Kind::Score && e.score == Some(8.5))
+        );
+        assert!(saved.unsent.len() == 1, "and waiting to be sent");
+    }
+
+    #[test]
+    fn a_changed_score_keeps_what_it_was_and_notes_are_listed() {
+        let app = app();
+        OpinionStore::set_score(&app, Some(7.0), &item());
+        OpinionStore::set_score(&app, Some(8.0), &item());
+        OpinionStore::set_note(&app, "Good, with a comma", &item());
+        let given = app.opinions.given_scores();
+        assert_eq!(given.len(), 1);
+        assert_eq!(given[0].value, 8.0);
+        let said = app.opinions.said(opinions::Kind::Score, &item().subject());
+        assert_eq!(
+            said.iter().map(|e| e.score).collect::<Vec<_>>(),
+            vec![Some(7.0), Some(8.0)]
+        );
+        assert_eq!(app.opinions.given_notes()[0].text, "Good, with a comma");
+        let csv = app.opinions.export_csv();
+        assert!(csv.starts_with("kind,title,artist,album,score,note,date\n"));
+        assert!(csv.contains("song,Song A,Test Artist,,8.0,\"Good, with a comma\","));
+    }
 }

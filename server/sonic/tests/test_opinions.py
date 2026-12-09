@@ -25,6 +25,14 @@ class Opinions(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.store = TasteStore(Path(folder.name) / "opinions.db", opinions.KINDS, opinions.EVENT_BYTES)
 
+    def test_scored_follows_the_latest_score_and_a_take_back(self):
+        self.assertFalse(self.store.scored("s1"))
+        self.store.add("phone", [{"id": "e1", "kind": "score", "at": 1.0, "item": song("s1"), "score": 8.0}])
+        self.assertTrue(self.store.scored("s1"))
+        self.assertFalse(self.store.scored("s2"))
+        self.store.add("phone", [{"id": "e2", "kind": "score", "at": 2.0, "item": song("s1"), "score": None}])
+        self.assertFalse(self.store.scored("s1"), "taken back")
+
     def test_each_kind_is_kept_and_the_plays_kinds_are_not(self):
         events = [
             {"id": "e1", "kind": "score", "at": 1.0, "item": song("s1"), "score": 8.7},

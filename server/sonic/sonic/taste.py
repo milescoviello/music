@@ -75,6 +75,18 @@ class TasteStore:
             latest = self._db.execute("select coalesce(max(seq), 0) from events").fetchone()[0]
         return {"added": added, "seq": int(latest)}
 
+    def scored(self, item_id: str) -> bool:
+        """Whether the thing with this id has a score given in the apps that stands: the latest
+        `score` event about it, not taken back."""
+        with self._lock:
+            row = self._db.execute(
+                "select json_extract(body, '$.score') from events"
+                " where kind = 'score' and json_extract(body, '$.item.id') = ?"
+                " order by at desc, id desc limit 1",
+                (item_id,),
+            ).fetchone()
+        return row is not None and row[0] is not None
+
     def since(self, seq: int, device: str, limit: int = BATCH) -> dict:
         """The other devices' events after `seq`, oldest first, and where to carry on from."""
         with self._lock:
