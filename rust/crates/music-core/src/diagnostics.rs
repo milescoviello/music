@@ -162,15 +162,20 @@ impl Diagnostics {
         kept
     }
 
-    /// "12-04 08:15:02  [area]  message", a line each, in the order given.
+    /// "12-04 08:15:02  [area]  message", a line each, in the order given, in the device's
+    /// own zone, as the phone writes its log.
     pub fn text(lines: impl IntoIterator<Item = impl std::borrow::Borrow<Line>>) -> String {
+        Self::text_in(lines, crate::log_report::default_zone())
+    }
+
+    pub fn text_in(lines: impl IntoIterator<Item = impl std::borrow::Borrow<Line>>, zone: chrono_tz::Tz) -> String {
         lines
             .into_iter()
             .map(|line| {
                 let line = line.borrow();
                 let when = line
                     .time()
-                    .map(|t| t.format("%m-%d %H:%M:%S").to_string())
+                    .map(|t| t.with_timezone(&zone).format("%m-%d %H:%M:%S").to_string())
                     .unwrap_or_else(|| "?".into());
                 format!("{when}  [{}]  {}", line.area, line.message)
             })
@@ -293,6 +298,18 @@ pub fn record_shared(area: &str, message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_are_written_in_the_zone_given() {
+        let at = chrono::DateTime::parse_from_rfc3339("2026-12-09T17:39:15Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let line = Line::new(at, "app", "launched".into());
+        assert_eq!(
+            Diagnostics::text_in([line], chrono_tz::Tz::America__Los_Angeles),
+            "12-09 09:39:15  [app]  launched"
+        );
+    }
 
     fn temp_folder(name: &str) -> PathBuf {
         let url = std::env::temp_dir().join(format!("diagnostics-{name}-{}", uuid()));
