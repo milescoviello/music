@@ -279,7 +279,7 @@ impl TasteSync {
                 .collect()
         };
         let outgoing: Vec<TasteEvent> = plays.iter().chain(skips.iter()).cloned().collect();
-        // A test copy sends nothing (PORT.md rule 5).
+        // A test copy sends nothing (AGENTS.md: a test copy never writes).
         if !app.is_test_copy() {
             for chunk in outgoing.chunks(2_000) {
                 let batch = TasteBatch {

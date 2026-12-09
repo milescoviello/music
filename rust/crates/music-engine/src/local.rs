@@ -6,7 +6,7 @@
 //!
 //! `POST /v1/local/page {"route": "requests"}` gives a page; `POST /v1/local/do` gives one
 //! action of it. Whoever serves the engine plugs `page` and `perform` in as its local
-//! route (PORT.md rule 8).
+//! route (AGENTS.md: mcli).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};

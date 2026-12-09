@@ -1,4 +1,4 @@
-//! UniFFI bridge that the iPhone app's Swift layer calls. See rust/PORT.md.
+//! UniFFI bridge that the iPhone app's Swift layer calls. See AGENTS.md.
 //!
 //! The minimal working interface first: what the Swift layer checks at launch, and the
 //! lyrics language it decides for itself. Every export here is pure -- the engine, the

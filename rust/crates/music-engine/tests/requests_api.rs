@@ -1,6 +1,6 @@
 //! The requests' state as the phone reads it: the snapshot, the monitor's lines, the
 //! catalog's results and the thin actions, over a local fake request service with
-//! synthetic fixtures only (PORT.md rule 7).
+//! synthetic fixtures only (AGENTS.md: the repository is public).
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};

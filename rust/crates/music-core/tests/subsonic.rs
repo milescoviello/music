@@ -118,7 +118,7 @@ async fn not_configured_is_its_own_error() {
     assert!(matches!(err, ClientError::NotConfigured));
 }
 
-/// The write block (PORT.md rule 5): with MUSIC_TEST_COPY=1, scrobbles never leave.
+/// The write block (AGENTS.md: a test copy never writes): with MUSIC_TEST_COPY=1, scrobbles never leave.
 /// This runs in its own test binary so the env change cannot race other tests.
 #[tokio::test]
 async fn a_test_copy_sends_no_scrobbles() {

@@ -1,5 +1,5 @@
 //! The one player: sources, decoding, gapless, crossfade, DSP, output, analysis taps.
-//! See rust/PORT.md.
+//! See AGENTS.md.
 //!
 //! The Swift files this crate ports: `App/Core/{AudioOutput, AudioSampleBuffer, AudioTap,
 //! AudioSettings, DSP, EqualizerProfiles, SeekbarLevels, BeatMatch, RhythmStore,

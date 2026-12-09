@@ -7,7 +7,7 @@
 //! window is hidden, where nothing shows what a look finds.
 //!
 //! A test copy never writes: asking, choosing, retrying and cancelling are refused here,
-//! as Swift's switch widened to every write (PORT.md rule 5).
+//! as Swift's switch widened to every write (AGENTS.md: a test copy never writes).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -24,7 +24,7 @@ use crate::app::{App, Event};
 const LIBRARY_KEY: &str = "grab.lastLibrary";
 
 /// What a test copy answers instead of writing: every request write goes through here
-/// (PORT.md rule 5), as Swift's switch widened to all of them.
+/// (AGENTS.md: a test copy never writes), as Swift's switch widened to all of them.
 fn write_gate() -> Result<(), SonicError> {
     if test_copy::is_on() {
         Err(SonicError {

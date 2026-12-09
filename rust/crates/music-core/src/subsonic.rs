@@ -253,7 +253,7 @@ impl std::fmt::Display for ClientError {
 impl std::error::Error for ClientError {}
 
 /// Endpoints whose whole point is changing the server. `MUSIC_TEST_COPY=1` blocks every
-/// one of them (PORT.md rule 5): a copy run to check it keeps its hands off what the
+/// one of them (AGENTS.md: a test copy never writes): a copy run to check it keeps its hands off what the
 /// real devices share.
 const WRITE_ENDPOINTS: &[&str] = &[
     "star.view",

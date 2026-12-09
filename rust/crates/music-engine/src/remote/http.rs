@@ -56,7 +56,7 @@ pub fn system_uptime() -> f64 {
 }
 
 /// What the local clients (the terminal, the tests) may ask for that no route here
-/// covers: the desktop's pages as data (PORT.md rule 8). Set by whoever serves them;
+/// covers: the desktop's pages as data (AGENTS.md: mcli). Set by whoever serves them;
 /// asked for a local client's request this server has no route for, answering true when
 /// it took it.
 pub type LocalRoute = Arc<dyn Fn(&str, &str, Option<&[u8]>) -> Option<Response> + Send + Sync>;
@@ -245,7 +245,7 @@ impl Registry {
     }
 
     /// An event for the local clients alone (the terminal): what changed, so a page on
-    /// screen is asked for again (PORT.md rule 8).
+    /// screen is asked for again (AGENTS.md: mcli).
     pub fn send_local(&self, frame: String) {
         for (_, stream) in self.streams.lock().unwrap().iter() {
             if stream.kind == Kind::Local {
@@ -346,7 +346,7 @@ pub struct ControlServer {
     pub on_paired: Option<Arc<dyn Fn(String) + Send + Sync>>,
     /// Shows a new pairing's code, and takes it away again when it is nil.
     pub on_pairing: Option<Arc<dyn Fn(Option<super::server::Pairing>) + Send + Sync>>,
-    /// The engine's own pages for its local clients (PORT.md rule 8).
+    /// The engine's own pages for its local clients (AGENTS.md: mcli).
     pub local_route: Option<LocalRoute>,
     /// The local client's `quit` asks for, when no window is open.
     pub on_local_quit: Option<Arc<dyn Fn() + Send + Sync>>,

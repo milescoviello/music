@@ -1,4 +1,4 @@
-# The Rust port of Music (rust/PORT.md). One workspace: the shared core, the playback brain, the one player,
+# The Rust side of Music (AGENTS.md). One workspace: the shared core, the playback brain, the one player,
 # the bridge to the iPhone app, and the Linux desktop app.
 [workspace]
 resolver = "3"

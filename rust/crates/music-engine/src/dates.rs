@@ -1,5 +1,5 @@
 //! Dates and ids as Swift's `Codable` writes them, so the Rust apps open what the Swift
-//! apps left behind (PORT.md rule 2).
+//! apps left behind (AGENTS.md: the apps read what earlier versions wrote).
 //!
 //! Foundation's `Date` codes as a `Double` of seconds since 2001-01-01T00:00:00Z;
 //! `UUID` as an uppercased hyphenated string. Both are transparent here.

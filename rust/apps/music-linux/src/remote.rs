@@ -307,7 +307,7 @@ pub fn start(
 }
 
 /// `MUSIC_REMOTE_PORT` when set (a test copy beside the real app), else 47823 as always
-/// (PORT.md rule 6).
+/// (AGENTS.md: the engine file and remote port).
 pub fn preferred_port() -> u16 {
     std::env::var("MUSIC_REMOTE_PORT")
         .ok()

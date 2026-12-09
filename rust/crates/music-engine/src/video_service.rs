@@ -22,7 +22,7 @@ const WANTS_VIDEO_KEY: &str = "video.wantsVideo";
 /// How tall videos play, from the Streaming settings.
 const QUALITY_KEY: &str = "video.quality";
 
-/// A test copy: every write is refused (PORT.md rule 5), read as it is asked -- as
+/// A test copy: every write is refused (AGENTS.md: a test copy never writes), read as it is asked -- as
 /// GrabService's gate does, not the launch-time flag.
 fn test_copy() -> bool {
     std::env::var_os("MUSIC_TEST_COPY").is_some()
