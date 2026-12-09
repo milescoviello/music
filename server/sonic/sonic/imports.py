@@ -36,12 +36,14 @@ import csv
 import html
 import io
 import json
+import os
 import re
 import sqlite3
 import unicodedata
 import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 NAMESPACE = uuid.UUID("2b1f5d3c-8a47-4e2e-b6a1-5c0d9e7f3a21")
 #: A song's length when nothing says it: about the middle of a library's.
@@ -549,7 +551,7 @@ def key(text: str) -> str:
 #: What in a title's brackets or " - " tail makes it another recording of the song. `key` sets
 #: every version aside so "Low Tide (2021 remaster)" is "Low Tide"; a remaster, a mono single or an
 #: edit is the same performance, but a remix or a live take is not the song that was played, and
-#: matching one to the other filed plays of Graduation's "Homecoming" as a remix tape's.
+#: matching one to the other filed plays of an album's song as a remix of it.
 RECORDING = [
     ("mix", re.compile(r"\bre-?mix|\brework|(?<!mono )(?<!stereo )(?<!single )(?<!album )(?<!original )\bmix(ed)?\b")),
     ("live", re.compile(r"\blive\b|\bunplugged\b")),
@@ -566,7 +568,7 @@ RECORDING = [
 
 def recording(title: str) -> frozenset[str]:
     """Which other recording of a song a title names, from its brackets and tail only: "Live
-    Forever" is a song, "Forever (Live)" a live take. Empty for the song as released."""
+    Wires" is a song, "Wires (Live)" a live take. Empty for the song as released."""
     text = fold(title)
     parts = [a or b for a, b in re.findall(r"\(([^)]*)\)|\[([^\]]*)\]", text)]
     tail = re.search(r"\s-\s(.*)$", text)
@@ -575,9 +577,17 @@ def recording(title: str) -> frozenset[str]:
     return frozenset(kind for kind, pattern in RECORDING if any(pattern.search(part) for part in parts))
 
 
-#: Artists the library files under two names, each to the one every service uses. The library has
-#: Graduation as "Ye" and the rest of the catalogue as "Kanye West".
-ALIASES = {"ye": "kanyewest"}
+def aliases(path: Path) -> dict[str, str]:
+    """Artists a library files under two names, each to the one every service uses: a JSON object
+    of name to name (`{"Other Name": "Test Artist"}`), keyed as `key` keys them. None without the
+    file; a file that does not parse is an error, not an empty list."""
+    if not path.exists():
+        return {}
+    return {key(name): key(other) for name, other in json.loads(path.read_text(encoding="utf-8")).items()}
+
+
+#: The library's own aliases, from `artist-aliases.json` in the data folder.
+ALIASES = aliases(Path(os.environ.get("SONIC_DATA", "data")) / "artist-aliases.json")
 
 
 def who(artist: str) -> str:

@@ -18,7 +18,7 @@ struct RemoteCarNavTests {
     @Test func streetFromInstruction() {
         #expect(RemoteCarTurn.street(from: "Turn right onto Arlington Street") == "Arlington Street")
         #expect(RemoteCarTurn.street(from: "Continue on I-90 E.") == "I-90 E")
-        #expect(RemoteCarTurn.street(from: "Take exit 22 toward Boston") == "Boston")
+        #expect(RemoteCarTurn.street(from: "Take exit 22 toward Springfield") == "Springfield")
         #expect(RemoteCarTurn.street(from: "Make a U-turn") == "Make a U-turn")
     }
 

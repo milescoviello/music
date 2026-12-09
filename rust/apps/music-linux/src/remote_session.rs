@@ -838,7 +838,7 @@ impl Remote {
         self.changed();
     }
 
-    /// Adds a computer by the address its Remote Control settings show: `192.168.1.20`, or
+    /// Adds a computer by the address its Remote Control settings show: `192.168.0.20`, or
     /// with `:port`.
     pub async fn add_address(self: &Arc<Self>, text: &str) {
         let trimmed = text.trim();

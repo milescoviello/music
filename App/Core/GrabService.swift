@@ -69,7 +69,7 @@ final class GrabService {
     }
 
     private var client: SonicClient {
-        SonicClient(configuration: appState?.sonic.configuration ?? .default)
+        SonicClient(configuration: appState?.sonic.configuration ?? .unconfigured)
     }
 
     /// At most once a minute unless forced, on launch and foreground like sonic's status; a

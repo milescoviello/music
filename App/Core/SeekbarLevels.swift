@@ -38,7 +38,7 @@ final class SeekbarLevelsStore {
     static let notAnalysedRetry: TimeInterval = 10 * 60
     static let unreachableRetry: TimeInterval = 2 * 60
 
-    init(directory: URL = Paths.seekbarLevels, client: SonicClient = SonicClient(configuration: .default)) {
+    init(directory: URL = Paths.seekbarLevels, client: SonicClient = SonicClient(configuration: .unconfigured)) {
         self.directory = directory
         fetch = { songID in
             try await client.levels(songID: songID, points: TrackShape.levelPoints)?.levels

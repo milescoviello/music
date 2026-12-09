@@ -47,8 +47,6 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-PLEX_DB = ("/home/miles/media-stack/plex/config/Library/Application Support/Plex Media Server/"
-           "Plug-in Support/Databases/com.plexapp.plugins.library.db")
 PLEX_URL = "http://127.0.0.1:32400"
 NAVIDROME_URL = "http://127.0.0.1:4533"
 STATE = Path.home() / ".local" / "state" / "plex-to-navidrome.json"
@@ -314,7 +312,8 @@ def upload_covers(token: str, state: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--navidrome-db")
-    parser.add_argument("--plex-db", default=PLEX_DB)
+    parser.add_argument("--plex-db", required=True,
+                        help="Plex's library database: .../Plug-in Support/Databases/com.plexapp.plugins.library.db")
     parser.add_argument("--account", type=int, default=1)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--clean", action="store_true",

@@ -6,7 +6,7 @@
 - `/admin`       a page for keys, webhooks and devices
 - `/healthz`     up or not
 
-It listens on the home network and Tailscale only (his rule, 12-03): no tunnel points here."""
+It listens on the home network and Tailscale only (by design, 12-03): no tunnel points here."""
 
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ def build(music: Music) -> FastAPI:
             yield
 
     app = FastAPI(title="Music", version="2", lifespan=lifespan,
-                  description="Miles's music server: the library (Navidrome), the devices, the history, "
+                  description="The music server: the library (Navidrome), the devices, the history, "
                               "and sonic's analysis. Every /v2 call takes a key: `Authorization: Bearer smk_...`.")
     app_holder["app"] = app
     app.include_router(make_router(music))

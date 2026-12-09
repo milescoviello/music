@@ -1084,7 +1084,7 @@ mod tests {
         assert!(is_local("172.31.255.254".parse().unwrap()));
         assert!(!is_local("172.15.0.1".parse().unwrap()));
         assert!(!is_local("172.32.0.1".parse().unwrap()));
-        assert!(is_local("192.168.1.20".parse().unwrap()));
+        assert!(is_local("192.168.0.20".parse().unwrap()));
         assert!(is_local("169.254.1.2".parse().unwrap()));
         assert!(is_local("100.64.0.7".parse().unwrap()));
         assert!(is_local("100.127.255.255".parse().unwrap()));

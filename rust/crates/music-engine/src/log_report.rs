@@ -308,10 +308,7 @@ impl App {
 /// the rest would only fail the same way. (Swift: `AppState.flushUnsentLogs`, called from
 /// `flushOutbox` -- so a failed send goes up with the next flush.)
 pub async fn flush_unsent_logs(settings: &music_core::settings::Settings, root: &std::path::Path) {
-    let configuration = settings
-        .json::<music_core::sonic::Configuration>(crate::sonic_service::CONFIGURATION_KEY)
-        .unwrap_or_default();
-    let client = music_core::sonic::SonicClient::new(configuration);
+    let client = music_core::sonic::SonicClient::new(crate::sonic_service::configured(settings));
     let unsent = UnsentLogs::new(root);
     for file in unsent.waiting() {
         let Ok(text) = std::fs::read_to_string(&file) else {

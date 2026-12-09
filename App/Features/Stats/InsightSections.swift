@@ -148,7 +148,7 @@ struct LibraryInsightSections: View {
             share("Albums", explored.albumsHeard, of: explored.albums, explored.albumShare)
             share("Artists", explored.artistsHeard, of: explored.artists, explored.artistShare)
 
-            // "Never played, by artists you love" went 11-29, his call (Home and Library find those).
+            // "Never played, by artists you love" went 11-29, decided (Home and Library find those).
         } header: {
             Text("Library Explored")
         } footer: {

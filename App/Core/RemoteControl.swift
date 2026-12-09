@@ -164,7 +164,7 @@ struct RemoteRelease: Codable, Equatable, Sendable {
 }
 
 /// The pairing code as a link, for the desktop to show as a QR code and the iPhone's camera
-/// to open: `music-remote://pair?id=…&n=…&p=47823&a=192.168.1.20,100.64.0.7&k=…`. The key
+/// to open: `music-remote://pair?id=…&n=…&p=47823&a=192.168.0.20,100.64.0.7&k=…`. The key
 /// is a pairing code too long to guess, good for ten minutes, so scanning it is the whole
 /// pairing: nothing to type.
 struct PairingLink: Equatable, Sendable {

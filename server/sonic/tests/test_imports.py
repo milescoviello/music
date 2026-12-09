@@ -1,8 +1,11 @@
 import io
 import json
 import sqlite3
+import tempfile
 import unittest
 import zipfile
+from pathlib import Path
+from unittest import mock
 
 from sonic import imports, taste
 
@@ -123,20 +126,21 @@ class Imports(unittest.TestCase):
         self.assertEqual(imports.key("Paper Moons - 2012 Remaster"), imports.key("Paper Moons"))
         self.assertEqual(imports.key("Low Tide (2021 remaster)"), imports.key("Low Tide"))
 
+    @mock.patch.dict(imports.ALIASES, {"othername": "testartist"})
     def test_a_remix_or_a_live_take_is_not_the_song_played(self):
         db = sqlite3.connect(":memory:")
         db.execute("create table media_file (id text, title text, artist text, album text, album_id text,"
                    " album_artist_id text, artist_id text, duration real, tags text)")
         rows = [
-            # Navidrome lists the remix tape first; Graduation is filed under another name
-            ("r1", "Homecoming (Discotech remix)", "Kanye West", "Sky High"),
-            ("g1", "Homecoming", "Ye", "Graduation"),
-            ("r2", "I Wonder (Scottie B remix)", "Kanye West", "Sky High"),
-            ("l1", "Paranoid (live at Portland Memorial Coliseum, 4/22/1982)", "Black Sabbath", "Mob Rules"),
-            ("p1", "Paranoid", "Black Sabbath", "Paranoid"),
-            ("m1", "Fortunate Son (mono single)", "Creedence Clearwater Revival", "The Singles Collection"),
-            ("m2", "Fortunate Son", "Creedence Clearwater Revival", "Willy and the Poor Boys"),
-            ("c1", "Have You Ever Seen the Rain? (mono single)", "Creedence Clearwater Revival", "The Singles Collection"),
+            # Navidrome lists the remix first; the album is filed under the artist's other name
+            ("r1", "Paper Moons (Club remix)", "Test Artist", "Remixed"),
+            ("g1", "Paper Moons", "Other Name", "First Album"),
+            ("r2", "Low Light (Night remix)", "Test Artist", "Remixed"),
+            ("l1", "Harbour Song (live at the Town Hall, 4/22/1982)", "Iron Meadow", "Live Rules"),
+            ("p1", "Harbour Song", "Iron Meadow", "Harbour Song"),
+            ("m1", "Field Lines (mono single)", "Paper Gulls", "The Singles Collection"),
+            ("m2", "Field Lines", "Paper Gulls", "Second Album"),
+            ("c1", "Have You Seen the Tide? (mono single)", "Paper Gulls", "The Singles Collection"),
             ("d1", "Low Tide", "The Lanterns", "Best Of"),
             ("d2", "Low Tide", "The Lanterns", "Glass Harbor"),
         ]
@@ -148,19 +152,29 @@ class Imports(unittest.TestCase):
             song = lib.find(artist, title, album)
             return song["songID"] if song else None
 
-        self.assertEqual(found("Kanye West", "Homecoming", "Graduation"), "g1")   # the album, under "Ye"
-        self.assertEqual(found("Kanye West", "Homecoming"), "g1")                 # Ye is Kanye West
-        self.assertIsNone(found("Kanye West", "I Wonder", "Graduation"))          # only the remix is here
-        self.assertEqual(found("Kanye West", "Homecoming (Discotech remix)"), "r1")
-        self.assertEqual(found("Black Sabbath", "Paranoid"), "p1")
-        self.assertEqual(found("Black Sabbath", "Paranoid (Live)"), "l1")
-        self.assertEqual(found("Creedence Clearwater Revival", "Fortunate Son"), "m2")   # the plain one first
-        self.assertEqual(found("Creedence Clearwater Revival", "Have You Ever Seen the Rain?"), "c1")  # mono is the same take
+        self.assertEqual(found("Test Artist", "Paper Moons", "First Album"), "g1")   # the album, under the other name
+        self.assertEqual(found("Test Artist", "Paper Moons"), "g1")                  # the other name is the artist's
+        self.assertIsNone(found("Test Artist", "Low Light", "First Album"))          # only the remix is here
+        self.assertEqual(found("Test Artist", "Paper Moons (Club remix)"), "r1")
+        self.assertEqual(found("Iron Meadow", "Harbour Song"), "p1")
+        self.assertEqual(found("Iron Meadow", "Harbour Song (Live)"), "l1")
+        self.assertEqual(found("Paper Gulls", "Field Lines"), "m2")                  # the plain one first
+        self.assertEqual(found("Paper Gulls", "Have You Seen the Tide?"), "c1")      # mono is the same take
         self.assertEqual(found("The Lanterns", "Low Tide", "Glass Harbor"), "d2")
-        self.assertEqual(imports.recording("Live Forever"), frozenset())
+        self.assertEqual(imports.recording("Live Wires"), frozenset())
         self.assertEqual(imports.recording("Forever (Mono Mix)"), frozenset())
         self.assertEqual(imports.recording("Forever - Live at Wembley"), {"live"})
         self.assertEqual(imports.recording("F-L-Y (1991 Mix)"), {"mix"})
+
+    def test_aliases_come_from_the_data_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "artist-aliases.json"
+            self.assertEqual(imports.aliases(path), {})
+            path.write_text(json.dumps({"Other Name": "Test Artist"}), encoding="utf-8")
+            self.assertEqual(imports.aliases(path), {"othername": "testartist"})
+            path.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                imports.aliases(path)
 
     def test_takeout_times(self):
         self.assertEqual(imports.takeout_time("Aug 1, 2026, 8:23:17 PM EDT"), 1785630197.0)

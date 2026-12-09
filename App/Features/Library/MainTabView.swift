@@ -141,7 +141,7 @@ struct MainTabView: View {
                     playlistStore.lastMessage = nil
                 }
         } else if let landed = appState.grab.landed {
-            // Music asked for from Soulseek is in the library: said once, wherever he is.
+            // Music asked for from Soulseek is in the library: said once, wherever they are.
             Text("“\(landed.title ?? "")” is in your library")
                 .font(.footnote.weight(.medium))
                 .padding(.horizontal, 14)

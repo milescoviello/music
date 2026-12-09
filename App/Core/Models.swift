@@ -589,7 +589,7 @@ struct SavedQueue: Codable, PayloadKeyed, Sendable {
 /// `ISO8601DateFormatter` is a mutable class and not `Sendable`, so a `static let` of one
 /// is a data race under strict concurrency. Building one per call is cheap next to the
 /// network request that produced the string.
-/// A copy of the app run to check it (`MUSIC_TEST_COPY=1`: the .148 sandbox, the test
+/// A copy of the app run to check it (`MUSIC_TEST_COPY=1`: a sandbox on a server, a test
 /// laptop) keeps its hands off what the real devices share: it uploads no queue (each
 /// time one did, it replaced the queue the phone was playing), sends no taste, counts
 /// no plays and leaves no resume points.

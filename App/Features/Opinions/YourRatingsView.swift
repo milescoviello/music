@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Every score he has given and every note he has left: songs, albums and artists, newest
+/// Every score they have given and every note they have left: songs, albums and artists, newest
 /// first, each with what it said before where it changed. Nothing here changes them: a row
 /// opens what it is about, and only its own Rate sheet changes a score or a note. The whole
 /// of it can be kept as a file (Export).

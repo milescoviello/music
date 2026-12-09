@@ -3,7 +3,7 @@
 //!
 //! (Swift on Linux let FFmpeg open the URL, reading only as fast as it played, with
 //! `reconnect` and `rw_timeout 15 s`; every seek and every jump past a cover was a new
-//! request. Measured 12-07 from the dorm, 78 ms from the server: each new request 159 ms,
+//! request. Measured 12-07 over a link 78 ms from the server: each new request 159 ms,
 //! a stream's start 0.54 s, a seek ~1 s.)
 //!
 //! Here one request downloads the whole file as fast as the link allows -- ~6 MB/s on that

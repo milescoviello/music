@@ -189,7 +189,7 @@ final class RequestLog: @unchecked Sendable {
         }
     }
 
-    /// "192.168.1.148:8650/rest/getCoverArt", without the query.
+    /// "192.0.2.10:8650/rest/getCoverArt", without the query.
     static func place(_ url: URL?) -> String {
         guard let url else { return "?" }
         let host = url.host ?? ""

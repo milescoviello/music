@@ -178,7 +178,7 @@ impl App {
         self.emit(Event::Playlists);
     }
 
-    /// Moving one by hand makes the order his own: My Order in the sort menu.
+    /// Moving one by hand makes the order their own: My Order in the sort menu.
     pub fn move_rest(&self, from: usize, to: usize, shown: &[Playlist]) {
         let ids: Vec<String> = shown.iter().map(|p| p.id.clone()).collect();
         self.settings.set_strings(CUSTOM, &moved(&ids, from, to));

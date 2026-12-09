@@ -11,7 +11,7 @@ from .api import ApiError, MusicApi
 from .const import CONF_KEY, CONF_URL, DOMAIN
 
 SCHEMA = vol.Schema({
-    vol.Required(CONF_URL, default="http://192.168.1.148:8650"): str,
+    vol.Required(CONF_URL): str,
     vol.Required(CONF_KEY): str,
 })
 

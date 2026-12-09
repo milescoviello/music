@@ -27,9 +27,9 @@ struct ConnectTests {
     /// keeps the newer: a change in those names would leave every device's queue stale there.
     @Test func theSharedQueueSaysWhatTheServerReads() throws {
         let queue = RemoteHandoffQueue(listID: "L1", songs: [Song(id: "s1", title: "One")], position: 0,
-                                       source: "Lonerism", station: nil, repeatMode: .off)
+                                       source: "Tidewater", station: nil, repeatMode: .off)
         let session = SharedSession(version: .init(counter: 1_700_000_000_000, device: "D"), device: "D",
-                                    deviceName: "Desk", listID: "L1", count: 1, source: "Lonerism", queue: queue,
+                                    deviceName: "Desk", listID: "L1", count: 1, source: "Tidewater", queue: queue,
                                     isPlaying: true, elapsed: 42, at: 1_700_000_000)
         let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(session)) as? [String: Any])
         #expect(object["listID"] as? String == "L1")

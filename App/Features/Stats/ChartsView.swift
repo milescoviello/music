@@ -7,7 +7,7 @@ import SwiftUI
 /// player, with what this app and the other devices recorded. Opens on All Time, like
 /// every statistic; the shorter spans are for stepping back through.
 ///
-/// Sections, not a screen: Charts is part of Stats (his ask, 11-27: one place, not two), so
+/// Sections, not a screen: Charts is part of Stats (asked for 11-27: one place, not two), so
 /// these sit in Stats' own list under the all-time figures, in place of its top lists.
 struct ChartsSections: View {
     @Environment(AppState.self) private var appState

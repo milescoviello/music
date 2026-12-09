@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Two songs side by side, the better one picked, and the ranking the picks make
-/// (`Opinions.Ranking`). Only ever opened by hand: nothing here asks on its own (his call,
+/// (`Opinions.Ranking`). Only ever opened by hand: nothing here asks on its own (decided,
 /// 12-07). Both songs can be heard while choosing, through the player, the queue after them
 /// as it was; moving between them is not counted as skipping (`isComparing`).
 struct CompareView: View {
@@ -305,7 +305,7 @@ struct CompareView: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 2) {
-                    // A placed song shows where its picks put it, even one he gave a score himself.
+                    // A placed song shows where its picks put it, even one they gave a score themselves.
                     if let score = entry?.score.map({ Opinions.Score(value: $0, basis: .picks) }) ?? opinions.score(of: item) {
                         ScoreText(score: score).font(.callout.weight(.semibold))
                     }

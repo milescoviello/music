@@ -219,7 +219,7 @@ final class RemotePlayers {
         if changed { save() }
     }
 
-    /// Adds a computer by the address its Remote Control settings show: `192.168.1.20`, or
+    /// Adds a computer by the address its Remote Control settings show: `192.168.0.20`, or
     /// with `:port`.
     func add(address text: String) async {
         let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":")
@@ -464,7 +464,7 @@ final class RemotePlayers {
         return await Race.first(of: jobs, within: timeout + 0.3)
     }
 
-    /// One command to a device, without playing to it: Shortcuts' "pause on the Legion". To the
+    /// One command to a device, without playing to it: Shortcuts' "pause on the laptop". To the
     /// way that answers first, so a command is sent once, never to two addresses at once.
     func send(_ command: RemoteCommand, to computer: Computer) async -> Bool {
         guard let reached = await ask(computer, "v1/now", as: RemoteNow.self, within: 2),

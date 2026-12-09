@@ -4,7 +4,7 @@ scopes hold here exactly as they do over HTTP.
 
 Anything that loses something (deleting a playlist, taking songs off one, clearing the
 queue, revoking a key, removing a webhook, a deleting Subsonic call, any DELETE) refuses
-until it is called again with `confirm=true`, and says to ask the user first: his rule,
+until it is called again with `confirm=true`, and says to ask the user first: the owner's rule,
 12-03, "admin but ask on deleting"."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from mcp.types import ToolAnnotations
 
 from .navidrome import deletes
 
-INSTRUCTIONS = """Miles's own music: his Navidrome library, every device that plays it (iPhone, laptops), his
+INSTRUCTIONS = """The owner's own music: their Navidrome library, every device that plays it (iPhone, laptops), the
 whole listening history since 2019, lyrics, and getting new music from Soulseek.
 
 - "Play X" with no device named plays where music is playing now, else on the device used last.
@@ -57,7 +57,7 @@ def make_mcp(app_ref) -> MCPServer:
         return answer
 
     def refuse(what: str) -> str:
-        return (f"Not done: this would {what}. Ask Miles whether to go ahead, and only if he says yes "
+        return (f"Not done: this would {what}. Ask the user whether to go ahead, and only if they say yes "
                 f"call this again with confirm=true.")
 
     # MARK: - Playback
@@ -77,7 +77,7 @@ def make_mcp(app_ref) -> MCPServer:
                    shuffle: bool = False) -> Any:
         """Play something. kind: search (default; uses query: a song, album or artist name), song, album,
         artist, playlist, radio (id = a seed song, or empty for library radio), liked. device: a name or id
-        ("phone", "Legion"); empty = where music plays now."""
+        ("phone", "laptop"); empty = where music plays now."""
         return await call(ctx, "POST", "/v2/play", body={"kind": kind, "id": id or None, "query": query or None,
                                                           "device": device or None, "shuffled": shuffle})
 
@@ -248,7 +248,7 @@ def make_mcp(app_ref) -> MCPServer:
     @server.tool()
     async def subsonic(ctx: Context, method: str, params: dict[str, Any] | None = None, confirm: bool = False) -> Any:
         """Any Subsonic/OpenSubsonic API call (e.g. getAlbumList2, getSimilarSongs2, startScan), signed in as
-        Miles. Deleting methods need confirm."""
+        the owner. Deleting methods need confirm."""
         if deletes(method, params) and not confirm:
             return refuse(f"call {method}, which deletes or removes something")
         return await call(ctx, "POST", f"/v2/subsonic/{method}", body=params or {})

@@ -138,7 +138,7 @@ it was opened from (`esc` back); every row has its menu on `m`, every page its a
 - [x] `mcli events`: the engine's live stream
 - [x] `mcli doctor`
 
-## How light (measured on .148 against the engine test copy, 80x24)
+## How light (measured on a Linux server against the engine test copy, 80x24)
 
 | | the Python mcli (round 2) | mcli now |
 |---|---|---|

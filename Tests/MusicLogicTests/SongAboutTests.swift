@@ -70,16 +70,16 @@ struct SongAboutTests {
     }
 
     @Test func albumAndArtistAddresses() {
-        let client = SonicClient(configuration: .default)
+        let client = SonicClient(configuration: SonicClient.Configuration(baseURL: URL(string: "http://192.0.2.10:8650")!))
         #expect(client.url("v1/albums/al/about", ["name": "Harbour Nights"])?.absoluteString
-            == "http://192.168.1.148:8650/v1/albums/al/about?name=Harbour%20Nights")
+            == "http://192.0.2.10:8650/v1/albums/al/about?name=Harbour%20Nights")
         #expect(client.url("v1/artists/ar/about", ["name": "Звёздный сад"])?.absoluteString
-            == "http://192.168.1.148:8650/v1/artists/ar/about?name=%D0%97%D0%B2%D1%91%D0%B7%D0%B4%D0%BD%D1%8B%D0%B9%20%D1%81%D0%B0%D0%B4")
+            == "http://192.0.2.10:8650/v1/artists/ar/about?name=%D0%97%D0%B2%D1%91%D0%B7%D0%B4%D0%BD%D1%8B%D0%B9%20%D1%81%D0%B0%D0%B4")
     }
 
     @Test func theAddressIsTheServices() {
-        #expect(SonicClient(configuration: .default).url("v1/tracks/abc/about", ["refresh": "1"])?.absoluteString
-            == "http://192.168.1.148:8650/v1/tracks/abc/about?refresh=1")
+        #expect(SonicClient(configuration: SonicClient.Configuration(baseURL: URL(string: "http://192.0.2.10:8650")!)).url("v1/tracks/abc/about", ["refresh": "1"])?.absoluteString
+            == "http://192.0.2.10:8650/v1/tracks/abc/about?refresh=1")
     }
 
     @Test func aFlagFromAnAppDecodes() throws {

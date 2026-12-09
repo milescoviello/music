@@ -1,7 +1,7 @@
 import Foundation
 
 /// His own word on the music: a score from 0 to 10 in tenths for a song, an album or an
-/// artist, a pick of the better of two songs, and a note of his thoughts.
+/// artist, a pick of the better of two songs, and a note of the listener's thoughts.
 ///
 /// Navidrome keeps whole stars, 0 to 5, so a score lives in the sonic service's log of
 /// opinions (`OpinionStore`), shared by every device the way plays and skips are, and the
@@ -11,8 +11,8 @@ import Foundation
 /// late changes nothing.
 ///
 /// Picks make a ranking of their own (`Ranking`): a Bradley-Terry fit, each song a strength,
-/// the chance one beats another their ratio, each starting from where his listening lately
-/// and its old stars put it. A song's score is the one he gave it; without one, once picks
+/// the chance one beats another their ratio, each starting from where recent listening
+/// and its old stars put it. A song's score is the one they gave it; without one, once picks
 /// have placed it, the one its strength puts it at; without that, a guess from where it
 /// starts and any picks it has. His calls (12-07): picks set a score, and old stars and
 /// listening are only a guess.
@@ -54,7 +54,7 @@ enum Opinions {
     }
 
     enum Result: String, Codable, Sendable {
-        /// The first song, or the second, was the better; they were about the same; or he
+        /// The first song, or the second, was the better; they were about the same; or they
         /// could not say, which counts for nothing but is kept, so the pair is not offered
         /// again straight away.
         case a, b, tie, skip
@@ -158,7 +158,7 @@ enum Opinions {
         case yours
         /// Where picks put it.
         case picks
-        /// A guess from his listening, old stars and a pick or two (`Ranking.Entry.guess`).
+        /// A guess from the listening, old stars and a pick or two (`Ranking.Entry.guess`).
         case guess
         /// A guess from old stars alone (`guess(stars:)`), before there are picks enough to
         /// learn what listening says.
@@ -172,7 +172,7 @@ enum Opinions {
         var text: String { Opinions.text(value) }
     }
 
-    /// A thing's score: his, else picks', else a guess.
+    /// A thing's score: the listener's, else picks', else a guess.
     static func score(of subject: Subject, ledger: Ledger, ranking: Ranking, stars: Int) -> Score? {
         if let given = ledger.scores[subject] { return Score(value: given.value, basis: .yours) }
         if let placed = ranking.score(of: subject) { return Score(value: placed, basis: .picks) }
@@ -181,7 +181,7 @@ enum Opinions {
         return nil
     }
 
-    /// What his listening says of a song lately, for where it starts before picks.
+    /// What the listening says of a song lately, for where it starts before picks.
     struct Listening: Sendable, Equatable {
         /// Plays, each fading with the mixes' half-life (`MixEngine.halfLifeDays`): one today
         /// is 1, one a month ago 0.5.
@@ -281,14 +281,14 @@ enum Opinions {
             var wins: Double
             /// 1 for the best, among songs placed.
             var rank: Int?
-            /// What its strength comes to on his scale, once placed.
+            /// What its strength comes to on the listener's scale, once placed.
             var score: Double?
-            /// Where his listening and its old stars put it before any pick, once there are
+            /// Where the listening and its old stars put it before any pick, once there are
             /// songs enough placed to learn that from.
             var start: Double?
             /// Its strength from picks alone, for how far they and the start disagree.
             var picksAlone: Double?
-            /// A guess on his scale for a song picks have not placed: from where it starts and
+            /// A guess on the listener's scale for a song picks have not placed: from where it starts and
             /// the few picks it has.
             var guess: Double?
         }
@@ -299,8 +299,8 @@ enum Opinions {
 
         static let empty = Ranking(picks: [], anchors: [:])
 
-        /// `anchors` are scores he gave and old stars' guesses, each with a weight: what puts
-        /// strengths on his scale. With `listening`, they also say where each song starts.
+        /// `anchors` are scores they gave and old stars' guesses, each with a weight: what puts
+        /// strengths on the listener's scale. With `listening`, they also say where each song starts.
         init(picks: [Pick], anchors: [Subject: (score: Double, weight: Double)], listening: [Subject: Listening] = [:]) {
             var index: [Subject: Int] = [:]
             var subjects: [Subject] = []
@@ -330,7 +330,7 @@ enum Opinions {
             let picked = subjects.count
             let alone = Self.fit(wins: wins, pairs: pairs, starts: nil)
 
-            // Where each song starts: a line, learnt from the placed songs, from what his
+            // Where each song starts: a line, learnt from the placed songs, from what the listener's
             // listening and their old stars said to where picks alone put them. Picks then move
             // a song from there, so a few picks nudge it and many decide it.
             func features(_ subject: Subject) -> [Double] {
@@ -364,7 +364,7 @@ enum Opinions {
                 strengths += starts.dropFirst(picked)
             }
 
-            // Placed songs onto his scale. Scores 0..10 as odds, logit(score / 10), against
+            // Placed songs onto the listener's scale. Scores 0..10 as odds, logit(score / 10), against
             // strength: a line through the anchored songs, its slope the ratio of their
             // spreads so it is not flattened by how rough picks and old stars both are, and
             // back through the logistic, so the best songs come close to 10 and never pass it.
@@ -482,7 +482,7 @@ enum Opinions {
     /// The next two songs to choose between, from `pool` (`first`, when given, is one of
     /// them: the song playing, for the queue). The first is the one whose place a pick says
     /// most about: the least picked, and among the little picked, those where picks so far
-    /// and where his listening started them disagree most. The second is the nearest to it
+    /// and where the listening started them disagree most. The second is the nearest to it
     /// in strength (or in score, for songs with neither) among those little picked, and not
     /// one it was put against lately. The two come in either order, so neither side is the
     /// incumbent.
@@ -571,7 +571,7 @@ enum Opinions {
         var average: Double?
         /// Placed songs, best first.
         var top: [Ranked] = []
-        /// Scores he gave that picks put a point or more away, furthest first.
+        /// Scores they gave that picks put a point or more away, furthest first.
         var disagreements: [Disagreement] = []
         /// Albums and artists by the average of their songs' scores, three songs or more.
         var albums: [Group] = []

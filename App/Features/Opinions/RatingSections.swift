@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Stats' scores and picks (`Opinions.Summary`): how many, where they come from, how they
-/// spread, the ranking's top, where his own scores and his picks disagree, and the albums and
+/// spread, the ranking's top, where their own scores and the listener's picks disagree, and the albums and
 /// artists whose songs score best. In the same place on Linux (`StatsPage`).
 struct RatingSections: View {
     @Environment(AppState.self) private var appState

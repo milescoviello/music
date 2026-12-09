@@ -153,7 +153,7 @@ pub struct RemoteRelease {
 }
 
 /// The pairing code as a link, for the desktop to show as a QR code and the iPhone's
-/// camera to open: `music-remote://pair?id=…&n=…&p=47823&a=192.168.1.20,100.64.0.7&k=…`.
+/// camera to open: `music-remote://pair?id=…&n=…&p=47823&a=192.168.0.20,100.64.0.7&k=…`.
 /// The key is a pairing code too long to guess, good for ten minutes, so scanning it is
 /// the whole pairing: nothing to type.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1324,7 +1324,7 @@ mod tests {
             id: "A1-B2".into(),
             name: "Studio Laptop & co".into(),
             port: 47823,
-            addresses: vec!["192.168.1.20".into(), "100.64.0.7".into()],
+            addresses: vec!["192.168.0.20".into(), "100.64.0.7".into()],
             key: "00ff".into(),
         };
         let url = link.url();

@@ -890,7 +890,7 @@ pub fn playlist_list(env: &Env) -> Page {
         for (index, playlist) in split.rest.iter().enumerate() {
             let row = open_row(&l, &e, playlist);
             let (a, shown) = (app.clone(), split.rest.clone());
-            // Moving one by hand makes the order his own: My Order in the sort menu.
+            // Moving one by hand makes the order their own: My Order in the sort menu.
             draggable(&row, format!("rest:{index}"), move |text| {
                 let Some(from) = dropped(text, "rest:").filter(|f| *f != index) else {
                     return false;

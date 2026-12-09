@@ -66,8 +66,8 @@ struct PlaylistPickerHost: ViewModifier {
 
 /// Every playlist that can take the songs, each saying how much of them it already has,
 /// ticked as many as wanted. One that has them all is shown ticked and cannot be chosen;
-/// one that has some is given only the rest. Listed in an order of his own, apart from the
-/// Playlists tab's, so the ones he adds to most are at the top: Edit, then drag.
+/// one that has some is given only the rest. Listed in an order of their own, apart from the
+/// Playlists tab's, so the ones they add to most are at the top: Edit, then drag.
 struct AddToPlaylistSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(PlaylistStore.self) private var store

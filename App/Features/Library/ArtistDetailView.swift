@@ -51,13 +51,13 @@ struct ArtistDetailView: View {
                         .padding(.horizontal, Metrics.gutter)
                 }
 
-                // His score out of ten and his note (`OpinionSheet`), one quiet row.
+                // The listener's score out of ten and the listener's note (`OpinionSheet`), one quiet row.
                 OpinionRow(item: Opinions.Item(artist: artist), boxed: true)
                     .padding(.horizontal, Metrics.gutter)
 
                 if !popular.isEmpty {
                     VStack(alignment: .leading, spacing: Metrics.headerToContent) {
-                        // The Linux artist page's name for it (his, 11-12).
+                        // The Linux artist page's name for it (chosen 11-12).
                         Text("Top Songs")
                             .font(.title3.weight(.semibold))
                             .padding(.horizontal, Metrics.gutter)
@@ -239,7 +239,7 @@ struct ArtistDetailView: View {
                 isBusy: isGatheringDiscography
             )
             .padding(.horizontal, Metrics.gutter)
-            // No Hermes note here since 11-29 (his call): the About section has the artist's story.
+            // No Hermes note here since 11-29 (decided): the About section has the artist's story.
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Metrics.gutter)

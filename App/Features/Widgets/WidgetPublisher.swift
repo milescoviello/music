@@ -147,7 +147,7 @@ final class WidgetPublisher {
     }
 
     /// The pinned playlists, which Now Playing shows when nothing is playing: up to four,
-    /// in his order, each with its cover -- his own chosen image where there is one.
+    /// in the listener's order, each with its cover -- their own chosen image where there is one.
     func pinned(_ playlists: [Playlist], artwork: ArtworkStore, custom: PlaylistArtwork) async {
         guard AppGroup.container != nil else { return }
         let shown = Array(playlists.prefix(4))

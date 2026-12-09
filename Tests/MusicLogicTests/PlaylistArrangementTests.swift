@@ -3,7 +3,7 @@ import Testing
 
 @testable import MusicLogic
 
-/// Pinned playlists first, in his order -- at least four, so no cap at all -- then the
+/// Pinned playlists first, in the listener's order -- at least four, so no cap at all -- then the
 /// rest by the chosen sort, or by hand.
 @MainActor
 struct PlaylistArrangementTests {
@@ -66,7 +66,7 @@ struct PlaylistArrangementTests {
         #expect(order(.mostSongs) == ["b", "d", "a", "c", "f", "e"])
     }
 
-    /// Moving one by hand is choosing an order of his own, kept from then on.
+    /// Moving one by hand is choosing an order of their own, kept from then on.
     @Test func movingOneByHandMakesItMyOrder() {
         let arrangement = fresh()
         let shown = arrangement.arranged(library).rest
@@ -103,7 +103,7 @@ struct PlaylistArrangementTests {
 
     // MARK: - Add to Playlist's own order
 
-    /// Before he orders it, the picker lists them as the Playlists tab does, pinned first.
+    /// Before they order it, the picker lists them as the Playlists tab does, pinned first.
     @Test func thePickerStartsWithTheTabsOrder() {
         let arrangement = fresh()
         arrangement.togglePin(library[3])
@@ -112,7 +112,7 @@ struct PlaylistArrangementTests {
 
     @Test func movingOneInThePickerKeepsThatOrder() {
         let arrangement = fresh()
-        // Echo, his most used, dragged to the top.
+        // Echo, the most used, dragged to the top.
         arrangement.movePicker(from: [4], to: 0, shown: arrangement.forPicker(library))
         #expect(arrangement.forPicker(library).map(\.id) == ["e", "a", "b", "c", "d", "f"])
         // And Alpha below Delta.
@@ -127,7 +127,7 @@ struct PlaylistArrangementTests {
         #expect(arrangement.sort == .name)
         #expect(arrangement.custom.isEmpty)
         #expect(arrangement.arranged(library).rest.map(\.id) == ["a", "b", "c", "d", "e", "f"])
-        // Pinning one later does not move it in an order he has already set.
+        // Pinning one later does not move it in an order they have already set.
         arrangement.togglePin(library[3])
         #expect(arrangement.forPicker(library).map(\.id) == ["f", "a", "b", "c", "d", "e"])
     }

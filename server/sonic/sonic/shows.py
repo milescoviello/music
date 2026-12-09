@@ -44,7 +44,7 @@ class Shows:
 
     @property
     def is_set_up(self) -> bool:
-        return bool(self.key)
+        return bool(self.key and self.place)
 
     def answer(self) -> dict | None:
         if not self.is_set_up:

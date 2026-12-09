@@ -62,7 +62,7 @@ enum PreferDownloads: Int, Codable, CaseIterable, Identifiable, Sendable {
 /// here are the original file unless asked otherwise, so streaming over one on Wi-Fi would
 /// only ever cost), and cellular caches further ahead than Wi-Fi, never less. Away from
 /// Wi-Fi is when the server is likeliest to be lost, and a song already here plays; the
-/// data it costs doesn't matter (his call, 11-22).
+/// data it costs doesn't matter (decided 11-22).
 struct StreamingPolicy: Codable, Equatable, Sendable {
     var wifiQuality: StreamQuality = .original
     var cellularQuality: StreamQuality = .original

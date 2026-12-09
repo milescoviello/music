@@ -1,5 +1,5 @@
 """The HTTP side: small, JSON, and read-only apart from the logs the app sends for
-fixing a bug, the plays and skips it shares between devices, his scores, picks and notes
+fixing a bug, the plays and skips it shares between devices, the listener's scores, picks and notes
 (`opinions`), which music video a song
 gets, lyrics fixed by hand, which go back into the file they came from (`lyricsfile`), and
 lyrics found on LRCLIB for a song with none (`lrclib`). Standard library only, so the service has nothing to install beyond Essentia, NumPy

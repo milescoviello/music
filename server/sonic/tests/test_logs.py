@@ -15,7 +15,7 @@ from sonic.logs import LIMIT, AutoLogs, LogBox, source_name
 
 class Naming(unittest.TestCase):
     def test_only_what_is_safe_in_a_file_name(self):
-        self.assertEqual(source_name("Linux gentoo"), "linux-gentoo")
+        self.assertEqual(source_name("Linux desktop"), "linux-desktop")
         self.assertEqual(source_name("../../etc/passwd"), "etc-passwd")
         self.assertEqual(source_name(""), "app")
         self.assertEqual(source_name(None), "app")
@@ -57,9 +57,9 @@ class AutoKeeping(unittest.TestCase):
         day = datetime(2026, 12, 4, 9, 0).astimezone()
         self.assertEqual(box.append("one", "ios", now=day), "ios/2026-12-04.log")
         box.append("two\n", "ios", now=day + timedelta(minutes=15))
-        box.append("other", "linux-gentoo", now=day)
+        box.append("other", "linux-desktop", now=day)
         self.assertEqual((self.directory / "ios" / "2026-12-04.log").read_text(), "one\ntwo\n")
-        self.assertEqual((self.directory / "linux-gentoo" / "2026-12-04.log").read_text(), "other\n")
+        self.assertEqual((self.directory / "linux-desktop" / "2026-12-04.log").read_text(), "other\n")
 
     def test_old_days_go(self):
         box = AutoLogs(self.directory, days=2)

@@ -119,7 +119,7 @@ final class VideoService: VideoStandIn {
     }
 
     var client: VideoClient {
-        VideoClient(configuration: appState?.sonic.configuration ?? .default)
+        VideoClient(configuration: appState?.sonic.configuration ?? .unconfigured)
     }
 
     /// The service answers, and this device is playing for itself rather than to another.
@@ -428,7 +428,7 @@ final class VideoService: VideoStandIn {
         watching = video
         isWatchingMinimized = false
         #if os(iOS)
-        // Leaving the app floats it as Picture in Picture (his choice, 2026-11-25).
+        // Leaving the app floats it as Picture in Picture (decided 2026-11-25).
         engine.wantsPictureInPicture = true
         #endif
         current = video

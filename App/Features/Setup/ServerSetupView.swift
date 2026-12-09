@@ -13,7 +13,7 @@ struct ServerSetupView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("192.168.1.10:4533", text: $address)
+                    TextField("192.168.0.10:4533", text: $address)
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)

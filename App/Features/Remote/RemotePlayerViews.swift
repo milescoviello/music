@@ -138,7 +138,7 @@ struct RemotePlayerList: View {
             Text("Type the code \(remotes.pairing?.name ?? "the computer") is showing.")
         }
         .alert("Add a Computer", isPresented: $addsByAddress) {
-            TextField("192.168.1.20", text: $address)
+            TextField("192.168.0.20", text: $address)
                 .keyboardType(.numbersAndPunctuation)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

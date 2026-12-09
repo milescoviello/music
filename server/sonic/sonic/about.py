@@ -70,7 +70,7 @@ def _names(artist: str) -> list[str]:
 OTHER_TAKE = re.compile(r"\b(live|remix|demo|acoustic|instrumental|cover|karaoke|sped up|slowed)\b", re.I)
 
 
-# "ひとりぼっち東京 (Hitoribocchi Tokyo)": Genius names a song in another script with its romanization after it.
+# "ひかりの港 (Hikari no Minato)": Genius names a song in another script with its romanization after it.
 ROMANIZED = re.compile(r"^\s*(.*?[^\x00-\x7f].*?)\s*[(（]\s*([\x00-\x7f]+?)\s*[)）]\s*$")
 
 
@@ -79,7 +79,7 @@ def same_title(theirs: str | None, ours: str) -> bool:
     take = OTHER_TAKE.search(theirs or "")
     if take and not re.search(rf"\b{re.escape(take.group(1))}\b", ours, re.I):
         return False
-    # A song tagged by its romanization ("Hitoribocchi Tokyo"), or in its own script, is that page.
+    # A song tagged by its romanization ("Hikari no Minato"), or in its own script, is that page.
     romanized = ROMANIZED.match(theirs or "")
     if romanized and (_alike(romanized[2], ours) or _alike(romanized[1], ours)):
         return True

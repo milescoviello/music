@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// How the playlists are listed: the pinned ones first, in the order he put them, then the
-/// rest -- in an order of his own, or by name, by when they last changed, by size.
+/// How the playlists are listed: the pinned ones first, in the order they put them, then the
+/// rest -- in an order of their own, or by name, by when they last changed, by size.
 ///
 /// Kept on this device, not on the server: Subsonic has no order or pin for playlists, and
 /// desktop Feishin keeps its own. Ids, not names, so renaming a playlist keeps its place.
@@ -40,8 +40,8 @@ final class PlaylistArrangement {
 
     private(set) var pinned: [String]
     private(set) var custom: [String]
-    /// Add to Playlist's own order, apart from the Playlists tab's: the ones he adds to
-    /// most, at the top. Empty until he first moves one there.
+    /// Add to Playlist's own order, apart from the Playlists tab's: the ones they add to
+    /// most, at the top. Empty until they first move one there.
     private(set) var picker: [String]
     var sort: Sort {
         didSet { defaults.set(sort.rawValue, forKey: Key.sort) }
@@ -90,7 +90,7 @@ final class PlaylistArrangement {
         defaults.set(pinned, forKey: Key.pinned)
     }
 
-    /// Moving one by hand is choosing an order of his own: the list as it is on screen,
+    /// Moving one by hand is choosing an order of their own: the list as it is on screen,
     /// with the move, becomes My Order.
     func moveRest(from source: IndexSet, to destination: Int, shown: [Playlist]) {
         custom = Self.moved(shown.map(\.id), from: source, to: destination)
@@ -106,8 +106,8 @@ final class PlaylistArrangement {
 
     // MARK: - The rules, Foundation-only so they are tested
 
-    /// Until he orders the picker it follows the Playlists tab, pinned ones first, so his
-    /// main ones are already at the top. After that his order, then any playlist made
+    /// Until they order the picker it follows the Playlists tab, pinned ones first, so the listener's
+    /// main ones are already at the top. After that the listener's order, then any playlist made
     /// since, in the tab's order, at the end.
     static func pickerOrder(
         _ playlists: [Playlist], picker: [String], pinned: [String], custom: [String], sort: Sort

@@ -3,8 +3,7 @@
 The `revamp` branch brings this client to feature parity with Plexamp 4.13.2. The
 behaviour below was read from Plexamp itself (the Electron build's JS bundle and its
 native `treble` audio engine), not guessed. Nothing of Plexamp's code is copied here —
-only what it does, with its constants. The decompiled bundle is on the `148` host at
-`~/plexamp-decomp` (see its README for the module map).
+only what it does, with its constants. The decompiled bundle is kept outside this repo.
 
 Run the logic tests on Linux with `LD_LIBRARY_PATH=$HOME/.local/lib/swift-compat swift test`,
 or plain `swift test` on macOS. Every rule below that is arithmetic rather than UI lives
@@ -79,7 +78,7 @@ caching, prefer downloads), then Downloads, Offline & Library, Requests, Diagnos
 
 Plex's sonic analysis was taken apart and rebuilt (`docs/SONIC.md`): the same open model,
 the same audio preparation, vectors matching Plex's at cosine 0.999–0.9999, computed for
-every Navidrome track by `server/sonic` on the 148 host. On it stand Plexamp's Sonically
+every Navidrome track by `server/sonic` on the music server's host. On it stand Plexamp's Sonically
 Similar tracks, albums and artists, Outside Your Comfort Zone, Sonic Adventure, DJ
 Gemini, DJ Stretch and DJ Freeze, sonic track radio, and — beyond Plexamp — mood
 stations from the model's tags, streamed tracks' Sweet Fades measured from the server,

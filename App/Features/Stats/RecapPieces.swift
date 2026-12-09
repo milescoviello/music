@@ -2,7 +2,7 @@ import AVFoundation
 import AVKit
 import SwiftUI
 
-// The pieces of Wrapped's 2026 pages (his ask, 12-02): the album crate, the artist trading
+// The pieces of Wrapped's 2026 pages (asked for 12-02): the album crate, the artist trading
 // cards and their pack, the receipts, the book and the genre samples. The figures are all
 // `Recap`'s; these only show them.
 

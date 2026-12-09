@@ -220,7 +220,7 @@ pub fn present(env: &Env) {
             crate::dialogs::prompt(
                 "Add a Computer",
                 Some("Its address is in Settings → Remote Control on that computer."),
-                "192.168.1.20",
+                "192.168.0.20",
                 "",
                 "Add",
                 move |address| {

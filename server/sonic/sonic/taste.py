@@ -7,7 +7,7 @@ recorded and reads what the others did, by a sequence number that only grows. An
 is the app's own record, kept as it came, under the app's own id, so sending one twice
 is harmless.
 
-The same log, with kinds of its own, keeps his opinions (`opinions`): scores, picks between
+The same log, with kinds of its own, keeps the listener's opinions (`opinions`): scores, picks between
 two songs, and notes."""
 
 from __future__ import annotations

@@ -70,15 +70,15 @@ struct LogReportTests {
     }
 
     @Test func theReportGoesUpAsItIs() throws {
-        let client = SonicClient(configuration: .init(baseURL: URL(string: "http://192.168.1.148:8650")!, token: "abc"))
-        let request = try #require(client.logsRequest("Music logs\nüñí", source: "linux-gentoo"))
+        let client = SonicClient(configuration: .init(baseURL: URL(string: "http://192.0.2.10:8650")!, token: "abc"))
+        let request = try #require(client.logsRequest("Music logs\nüñí", source: "linux-desktop"))
         #expect(request.httpMethod == "POST")
-        #expect(request.url?.absoluteString == "http://192.168.1.148:8650/v1/logs")
+        #expect(request.url?.absoluteString == "http://192.0.2.10:8650/v1/logs")
         #expect(request.httpBody == Data("Music logs\nüñí".utf8))
-        #expect(request.value(forHTTPHeaderField: "X-Log-Source") == "linux-gentoo")
+        #expect(request.value(forHTTPHeaderField: "X-Log-Source") == "linux-desktop")
         #expect(request.value(forHTTPHeaderField: "X-Sonic-Token") == "abc")
 
-        let open = try #require(SonicClient(configuration: .default).logsRequest("x", source: "ios"))
+        let open = try #require(SonicClient(configuration: SonicClient.Configuration(baseURL: URL(string: "http://192.0.2.10:8650")!)).logsRequest("x", source: "ios"))
         #expect(open.value(forHTTPHeaderField: "X-Sonic-Token") == nil)
     }
 }

@@ -88,13 +88,13 @@ class Words(unittest.TestCase):
 class Requests(unittest.TestCase):
     def body(self, **change):
         body = {"id": "abc", "original": ["First light"], "synced": False,
-                "lines": [{"start": 0, "value": "First light"}], "auth": {"u": "miles", "t": "x", "s": "y"}}
+                "lines": [{"start": 0, "value": "First light"}], "auth": {"u": "test-user", "t": "x", "s": "y"}}
         body.update(change)
         return body
 
     def test_a_good_one(self):
         fix = request(self.body())
-        self.assertEqual((fix.track_id, fix.lines, fix.auth["u"]), ("abc", [Line(0, "First light")], "miles"))
+        self.assertEqual((fix.track_id, fix.lines, fix.auth["u"]), ("abc", [Line(0, "First light")], "test-user"))
 
     def test_lines_out_of_order(self):
         with self.assertRaises(Refused) as caught:
@@ -115,7 +115,7 @@ class Requests(unittest.TestCase):
 
     def test_no_sign_in(self):
         with self.assertRaises(Refused) as caught:
-            request(self.body(auth={"u": "miles"}))
+            request(self.body(auth={"u": "test-user"}))
         self.assertEqual(caught.exception.status, 401)
 
 
@@ -130,10 +130,10 @@ class Admins(unittest.TestCase):
         return open_url, asked
 
     def test_an_admin(self):
-        open_url, asked = self.server({"status": "ok", "user": {"username": "miles", "adminRole": True}})
-        check_admin("http://nd:4533/", {"u": "miles", "t": "tok", "s": "salt"}, open_url)
+        open_url, asked = self.server({"status": "ok", "user": {"username": "test-user", "adminRole": True}})
+        check_admin("http://nd:4533/", {"u": "test-user", "t": "tok", "s": "salt"}, open_url)
         self.assertTrue(asked[0].startswith("http://nd:4533/rest/getUser.view?"))
-        self.assertIn("username=miles", asked[0])
+        self.assertIn("username=test-user", asked[0])
         self.assertIn("t=tok", asked[0])
 
     def test_not_an_admin(self):
@@ -145,7 +145,7 @@ class Admins(unittest.TestCase):
     def test_a_wrong_password(self):
         open_url, _ = self.server({"status": "failed", "error": {"code": 40}})
         with self.assertRaises(Refused) as caught:
-            check_admin("http://nd", {"u": "miles", "t": "t", "s": "s"}, open_url)
+            check_admin("http://nd", {"u": "test-user", "t": "t", "s": "s"}, open_url)
         self.assertEqual(caught.exception.status, 401)
 
 
@@ -156,14 +156,14 @@ class Scans(unittest.TestCase):
         def open_url(url, timeout):
             asked.append(url)
             return io.BytesIO(b"{}")
-        ask_scan("http://nd:4533", {"u": "miles", "t": "tok", "s": "salt"}, open_url)
+        ask_scan("http://nd:4533", {"u": "test-user", "t": "tok", "s": "salt"}, open_url)
         self.assertTrue(asked[0].startswith("http://nd:4533/rest/startScan.view?"))
         self.assertNotIn("fullScan", asked[0])
 
     def test_a_server_that_does_not_answer_is_not_an_error(self):
         def open_url(url, timeout):
             raise OSError("refused")
-        ask_scan("http://nd", {"u": "miles", "t": "t", "s": "s"}, open_url)
+        ask_scan("http://nd", {"u": "test-user", "t": "t", "s": "s"}, open_url)
 
 
 @unittest.skipIf(mutagen is None, "mutagen is not installed")

@@ -82,7 +82,7 @@ class Radar:
         """A release's cover, from the Cover Art Archive by way of here, kept once fetched.
 
         Not linked to directly: the archive redirects to archive.org, which some networks
-        will not connect to (the campus one, 2026-11-03), and the apps already reach this
+        will not connect to (one that blocks it, 2026-11-03), and the apps already reach this
         service wherever they are. A cover the archive does not have is remembered for a day.
         """
         if not self.COVER_ID.match(group_id or ""):

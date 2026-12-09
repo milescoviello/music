@@ -60,7 +60,7 @@ class FakeSubsonic:
     def __call__(self, method, params, auth):
         self.calls.append((method, params))
         if method == "getUser":
-            return {"user": {"username": "miles", "adminRole": True}}
+            return {"user": {"username": "test-user", "adminRole": True}}
         if method == "search3":
             return {"searchResult3": {"song": [self.song], "album": [{"id": "a1", "name": "Record"}]}}
         if method == "getAlbum":
@@ -140,10 +140,10 @@ class Api(unittest.TestCase):
         self.assertEqual(self.get("/v2/me", made["key"]).status_code, 401)
 
     def test_an_app_links_with_its_sign_in(self):
-        answer = self.post("/v2/auth/app", {"device": "dev-a", "name": "Phone", "u": "miles", "p": "pw"}).json()
+        answer = self.post("/v2/auth/app", {"device": "dev-a", "name": "Phone", "u": "test-user", "p": "pw"}).json()
         self.assertTrue(answer["key"].startswith("smk_"))
         self.assertIn("admin", answer["scopes"])
-        again = self.post("/v2/auth/app", {"device": "dev-a", "name": "Phone", "u": "miles", "p": "pw"}).json()
+        again = self.post("/v2/auth/app", {"device": "dev-a", "name": "Phone", "u": "test-user", "p": "pw"}).json()
         self.assertEqual(self.get("/v2/me", answer["key"]).status_code, 401, "the old key is retired")
         self.assertEqual(self.get("/v2/me", again["key"]).status_code, 200)
 
@@ -164,7 +164,7 @@ class Api(unittest.TestCase):
 
     def test_a_score_given_in_the_app_is_never_changed_through_the_api(self):
         # Signed in to the music server, as an app linking does, so a call reaches it.
-        self.post("/v2/auth/app", {"device": "dev-ratings", "name": "Phone", "u": "miles", "p": "pw"})
+        self.post("/v2/auth/app", {"device": "dev-ratings", "name": "Phone", "u": "test-user", "p": "pw"})
         put = lambda body: httpx.put(self.base + "/v2/ratings", json=body,
                                      headers={"Authorization": f"Bearer {self.admin}"}, timeout=10)
         self.assertEqual(put({"id": "rated", "rating": 1}).status_code, 409)
@@ -306,7 +306,7 @@ class Api(unittest.TestCase):
     def test_mcp_asks_before_deleting(self):
         self.mcp("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
         refused = self.mcp("tools/call", {"name": "delete_playlist", "arguments": {"id": "p1"}}).json()
-        self.assertIn("Ask Miles", json.dumps(refused))
+        self.assertIn("Ask the user", json.dumps(refused))
         self.assertNotIn(("deletePlaylist", {"id": "p1"}), self.subsonic.calls)
         done = self.mcp("tools/call", {"name": "delete_playlist", "arguments": {"id": "p1", "confirm": True}}).json()
         self.assertNotIn("isError\": true", json.dumps(done))

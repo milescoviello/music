@@ -55,8 +55,8 @@ enum SearchRanking {
 
     /// Songs: titles that are the query, then those that start with it; then, for a search
     /// that names an artist, that artist's songs most played first; then the server's order.
-    /// "linkin park" listed Faint, Foreword, Numb, Session -- the server's alphabetical order,
-    /// a 13-second intro second (12-01).
+    /// An artist's name listed that artist's songs in the server's alphabetical order, a
+    /// 13-second intro second (12-01).
     private static func rankedSongs(_ songs: [Song], _ wanted: String) -> [Song] {
         songs.enumerated()
             .map { entry in

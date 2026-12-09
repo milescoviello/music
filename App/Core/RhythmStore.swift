@@ -26,7 +26,7 @@ final class RhythmStore {
     /// The window is three tracks; this is enough to come back to the last few queues.
     static let capacity = 24
 
-    init(client: SonicClient = SonicClient(configuration: .default)) {
+    init(client: SonicClient = SonicClient(configuration: .unconfigured)) {
         fetch = { songID in try await client.rhythm(songID: songID) }
     }
 

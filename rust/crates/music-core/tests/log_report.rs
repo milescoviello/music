@@ -78,7 +78,7 @@ async fn the_report_goes_up_as_it_is() {
         token: Some("abc".into()),
     });
     let name = client
-        .send_logs("Music logs\nüñí", "linux-gentoo", std::time::Duration::from_secs(5))
+        .send_logs("Music logs\nüñí", "linux-desktop", std::time::Duration::from_secs(5))
         .await
         .unwrap();
     assert_eq!(name, "kept-1.txt");
@@ -86,7 +86,7 @@ async fn the_report_goes_up_as_it_is() {
     let request = seen.lock().unwrap().clone();
     assert!(request.starts_with("POST /v1/logs HTTP/1.1"), "{request}");
     assert!(
-        request.to_ascii_lowercase().contains("x-log-source: linux-gentoo"),
+        request.to_ascii_lowercase().contains("x-log-source: linux-desktop"),
         "{request}"
     );
     assert!(request.to_ascii_lowercase().contains("x-sonic-token: abc"), "{request}");

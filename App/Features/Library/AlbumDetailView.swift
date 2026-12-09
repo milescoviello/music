@@ -29,7 +29,7 @@ struct AlbumDetailView: View {
 
     var body: some View {
         // Unfolded and wide, the cover, what the album is and the buttons stay put on the left
-        // and the tracks run down the right (his call, 11-30).
+        // and the tracks run down the right (decided 11-30).
         HStack(spacing: 0) {
             if isWide {
                 // Not a scroll view: the cover gives way to what is under it, so the buttons
@@ -121,7 +121,7 @@ struct AlbumDetailView: View {
                     }
                 }
 
-                // His score out of ten and his note (`OpinionSheet`), one quiet row.
+                // The listener's score out of ten and the listener's note (`OpinionSheet`), one quiet row.
                 Section {
                     OpinionRow(item: Opinions.Item(album: album), serverStars: detail?.userRating ?? 0)
                 }
@@ -286,7 +286,7 @@ struct AlbumDetailView: View {
                 }
             )
             .padding(.horizontal, Metrics.gutter)
-            // No Hermes note here since 11-29 (his call): About This Album has its story.
+            // No Hermes note here since 11-29 (decided): About This Album has its story.
         }
     }
 

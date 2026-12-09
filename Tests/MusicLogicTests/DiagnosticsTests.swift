@@ -97,7 +97,7 @@ struct DiagnosticsTests {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let log = Diagnostics(directory: folder)
-        await log.record("stream", "http://server/rest/stream.view?u=miles&t=secret&s=salt failed")
+        await log.record("stream", "http://server/rest/stream.view?u=test-user&t=secret&s=salt failed")
         #expect(await log.recent().first?.message == "http://server/rest/stream.view?… failed")
         #expect(try !lines(in: folder).joined().contains("secret"))
     }

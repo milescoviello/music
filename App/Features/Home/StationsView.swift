@@ -115,7 +115,7 @@ struct StationRow: View {
 struct StationsShelf: View {
     @Environment(StationService.self) private var stations
 
-    /// Time Travel and Random Album went 11-29, his call: too many ways of doing the same.
+    /// Time Travel and Random Album went 11-29: too many ways of doing the same.
     static let core: [Station] = [.library, .deepCuts]
 
     var body: some View {

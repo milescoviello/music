@@ -195,7 +195,7 @@ final class LyricTranslation {
         status == .translating ? job : nil
     }
 
-    /// What the translation did, in the logs he can send ("[lyrics]").
+    /// What the translation did, in the logs they can send ("[lyrics]").
     private func log(_ message: String) {
         Task { await Diagnostics.shared.record("lyrics", message) }
     }

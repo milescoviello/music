@@ -66,7 +66,7 @@ struct Recap: Sendable {
     var favouriteHour: Int?
     var months: [Month]
 
-    // What the 2026 Wrapped added (his ask, 12-02: "make sure we have all the things it
+    // What the 2026 Wrapped added (asked for 12-02: "make sure we have all the things it
     // covers"), worked out in `RecapStories.swift`.
     /// The year's first song, from the first play: Spotify's Intro Track.
     var introTrack: Entry?
@@ -207,7 +207,7 @@ struct Recap: Sendable {
     }
 
     /// The years there is a Wrapped of, newest first: this one whatever was played, and every
-    /// other year with a play in the log (his ask, 12-01: other years too).
+    /// other year with a play in the log (asked for 12-01: other years too).
     static func years(_ all: [ListeningYear], thisYear: Int) -> [ListeningYear] {
         all.filter { $0.plays > 0 || $0.year == thisYear }.sorted { $0.year > $1.year }
     }

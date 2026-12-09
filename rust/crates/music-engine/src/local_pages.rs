@@ -767,7 +767,7 @@ pub async fn duplicates(app: &Arc<App>) -> Option<Vec<music_core::sonic::Duplica
     }
 }
 
-/// The home page: the shelves his layout shows, in his order. (Swift: `LocalPages.home`.)
+/// The home page: the shelves the listener's layout shows, in the listener's order. (Swift: `LocalPages.home`.)
 async fn home(app: &Arc<App>, refresh: bool) -> Value {
     let scope = app.scope.scope();
     let key = scope.cache_key();

@@ -1110,8 +1110,8 @@ pub fn as_cache_size(bytes: i64) -> String {
     format!("{sign}{value:.digits$} {}", units[unit], digits = digits)
 }
 
-/// `TestCopy`: a copy of the app run to check it (`MUSIC_TEST_COPY=1`: the .148 sandbox,
-/// the test laptop) keeps its hands off what the real devices share.
+/// `TestCopy`: a copy of the app run to check it (`MUSIC_TEST_COPY=1`: a sandbox on a
+/// server, a test laptop) keeps its hands off what the real devices share.
 pub mod test_copy {
     pub fn is_on() -> bool {
         std::env::var("MUSIC_TEST_COPY").as_deref() == Ok("1")
