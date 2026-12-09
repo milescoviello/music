@@ -216,6 +216,11 @@ final class RustPlaybackController {
         // Before the engine starts: its log lines go to this app's log (which it shows and
         // sends), and the plays and skips it counts to this app's history and skip log.
         registerPhoneHooksEngine(PhoneHooksBridge(appState))
+        // The name other devices know this phone by, where the engine reads it: it saves the
+        // queue under it, and without it called the phone "Desktop".
+        if UserDefaults.standard.string(forKey: "remote.name")?.isEmpty ?? true {
+            UserDefaults.standard.set(RemoteControlServer.shared.name, forKey: "remote.name")
+        }
         // End of track and end of album: the engine knows when a track ends, and stops there.
         appState.sleepTimer.onModeChange = { mode in
             switch mode {

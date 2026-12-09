@@ -161,12 +161,19 @@ impl State {
 /// The devices that went quiet lately, asked with the shorter timeout. (Swift:
 /// `askAll`'s `silentSince`, five minutes.)
 fn quiet_ids(state: &State) -> Vec<String> {
-    state
+    let mut ids: Vec<String> = state
         .silent_since
         .iter()
         .filter(|(_, since)| since.elapsed() < Duration::from_secs(300))
         .map(|(id, _)| id.clone())
-        .collect()
+        .collect();
+    // And those the home server says are not linked: their apps closed, most likely.
+    for id in crate::remote::away_ids() {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
 }
 
 /// What a press of play put on: the songs, where in them, from what, and shuffled or not.

@@ -7,9 +7,11 @@ import Observation
 /// One computer being played to: its event stream followed into the player, and the
 /// player's commands sent to it, in order.
 ///
-/// The stream is retried for as long as the computer is chosen, sooner at first and every
-/// ten seconds after that, so a computer that sleeps or drops off Wi-Fi comes back by
-/// itself. Between events the elapsed time is moved on here, four times a second, the
+/// The stream is retried, sooner at first and every ten seconds after that, so a computer
+/// that drops off Wi-Fi for a moment comes back by itself. One silent for longer than
+/// `patience`, or one a command cannot reach at all, is given up on (`onLost`): the phone
+/// goes back to playing itself rather than sending every press to a computer whose app
+/// was closed. Between events the elapsed time is moved on here, four times a second, the
 /// way the phone's own output ticks.
 @MainActor
 @Observable
@@ -26,6 +28,15 @@ final class RemoteSession: RemotePlayerLink {
 
     /// The computer refused the token: it has forgotten this phone.
     @ObservationIgnored var onUnauthorized: (@MainActor () -> Void)?
+    /// The computer has stopped answering: its stream silent past `patience`, or a command
+    /// that could not reach it, given here to be done on this device instead. Once.
+    @ObservationIgnored var onLost: (@MainActor (_ undelivered: RemoteCommand?) -> Void)?
+
+    /// How long a computer may be out of reach before it is given up on.
+    static let patience: TimeInterval = 20
+    /// When the computer was last heard from: any line of its stream, a ping included.
+    @ObservationIgnored private var lastHeard = Date.now
+    @ObservationIgnored private var isLost = false
 
     @ObservationIgnored private let base: URL
     @ObservationIgnored private let token: String
@@ -73,6 +84,7 @@ final class RemoteSession: RemotePlayerLink {
     }
 
     func stop() {
+        isLost = true
         stream?.cancel()
         ticker?.cancel()
         stream = nil
@@ -105,6 +117,7 @@ final class RemoteSession: RemotePlayerLink {
                 guard code == 200 else { throw URLError(.badServerResponse) }
                 var parser = EventStream.Parser()
                 for try await line in lines {
+                    lastHeard = .now
                     guard let event = parser.feed(line) else { continue }
                     if status != .connected {
                         status = .connected
@@ -117,6 +130,10 @@ final class RemoteSession: RemotePlayerLink {
             }
             failures += 1
             status = failures >= 3 ? .unreachable : .reconnecting
+            if failures >= 3, Date.now.timeIntervalSince(lastHeard) >= Self.patience {
+                lose(nil)
+                return
+            }
             try? await Task.sleep(for: .seconds(min(Double(failures) * 2, 10)))
         }
     }
@@ -143,14 +160,30 @@ final class RemoteSession: RemotePlayerLink {
     // MARK: - Commands
 
     func send(_ command: RemoteCommand) {
+        // Out of reach a while already: what was asked is done here, not lost on the way.
+        if status == .unreachable, Date.now.timeIntervalSince(lastHeard) >= 5 {
+            lose(command)
+            return
+        }
         let translated = mirror.translate(command)
         mirror.anticipate(command, at: .now)
         player?.mirror(mirror)
         let previous = sending
         sending = Task { [weak self] in
             await previous?.value
-            await self?.post(translated)
+            guard let self, !isLost else { return }
+            guard await post(translated) == .unreachable else { return }
+            // Once more after a moment: a blip is not a computer gone.
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !isLost, await post(translated) == .unreachable else { return }
+            lose(command)
         }
+    }
+
+    private func lose(_ undelivered: RemoteCommand?) {
+        guard !isLost else { return }
+        isLost = true
+        onLost?(undelivered)
     }
 
     /// Volume follows a finger, so only the latest value is sent once the one before it
@@ -178,14 +211,33 @@ final class RemoteSession: RemotePlayerLink {
         await sending?.value
     }
 
-    private func post(_ command: RemoteCommand) async {
+    /// How a command went: there, or never left for want of a way to the computer (its app
+    /// closed, the network gone), or not known (it timed out, perhaps after arriving).
+    private enum Delivery { case delivered, unreachable, unknown }
+
+    @discardableResult
+    private func post(_ command: RemoteCommand) async -> Delivery {
         var request = URLRequest(url: base.appendingPathComponent("v1/command"))
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONEncoder().encode(command)
         request.timeoutInterval = 10
-        guard let response = try? await connection.loggedData(for: request).1 else { return }
-        if (response as? HTTPURLResponse)?.statusCode == 401 { onUnauthorized?() }
+        do {
+            let response = try await connection.loggedData(for: request).1
+            lastHeard = .now
+            if (response as? HTTPURLResponse)?.statusCode == 401 { onUnauthorized?() }
+            return .delivered
+        } catch let error as URLError {
+            switch error.code {
+            case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet,
+                 .networkConnectionLost, .resourceUnavailable:
+                return .unreachable
+            default:
+                return .unknown
+            }
+        } catch {
+            return .unknown
+        }
     }
 }
