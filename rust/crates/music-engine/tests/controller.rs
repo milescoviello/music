@@ -345,3 +345,31 @@ fn the_queue_survives_a_restart() {
     assert!(!player.is_playing, "restored paused");
     assert_eq!(output.lock().unwrap().loads.last().unwrap().1, 12.5);
 }
+
+#[test]
+fn a_restored_track_with_nothing_to_play_it_from_stays_put() {
+    let dir = std::env::temp_dir().join(format!("controller-restore-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let app = no_app();
+    {
+        let (tx, _rx) = channel();
+        let output = Arc::new(Mutex::new(Fake::default()));
+        let mut player = PlaybackController::new(Box::new(FakeOutput(output)), app.clone(), PlaybackPolicy::new(app.clone()), PlaybackQueueStore::new(&dir, None), tx);
+        player.play_songs(songs(&["a", "b", "c"]), 1, "Album", false, 0.0, None);
+        player.persist_now(false);
+    }
+    let (tx, _rx) = channel();
+    let output = Arc::new(Mutex::new(Fake::default()));
+    let mut player = PlaybackController::new(Box::new(FakeOutput(output.clone())), app.clone(), PlaybackPolicy::new(app), PlaybackQueueStore::new(&dir, None), tx);
+    player.restore();
+    // What the output does when it has no download, no cached copy and no stream address.
+    output.lock().unwrap().holds_current = false;
+    player.handle(PlayerEvent::Advanced(None));
+    assert_eq!(player.current_song.as_ref().map(|s| s.id.as_str()), Some("b"), "the restored track stays");
+    assert!(!player.is_playing, "nothing starts on its own");
+    assert_eq!(output.lock().unwrap().plays, 0);
+    let loads = output.lock().unwrap().loads.len();
+    player.play(true);
+    assert!(output.lock().unwrap().loads.len() > loads, "play loads it again");
+    assert_eq!(output.lock().unwrap().loads.last().unwrap().0[0], "b");
+}

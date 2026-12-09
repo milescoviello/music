@@ -1881,6 +1881,14 @@ impl PlaybackController {
         }
         let order_index = song_id.as_deref().and_then(|id| self.queue.order_index_following(id));
         let (Some(song_id), Some(order_index)) = (song_id, order_index) else {
+            // Nothing playing and nothing loaded: a paused load (the queue restored at launch,
+            // before the sign-in reached the engine) found nothing to play the track from. The
+            // track stays where it is; a press of play loads it again. Without this the
+            // restored queue was run through, and whatever came next started on its own.
+            if !self.is_playing && !self.output.holds_current() {
+                self.log("playback", "nothing to play this track from yet: it stays, and play loads it again");
+                return;
+            }
             // Ran off the end of the window: the queue decides, and the output is rebuilt
             // from it -- loaded but not played if the sleep timer was waiting for this end.
             if self.queue.advance() {
