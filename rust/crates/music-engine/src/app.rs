@@ -125,6 +125,8 @@ pub trait PlayHooks: Send + Sync {
     fn played(&self, song: &Song, at_unix: f64);
     /// A skip by hand, `position` seconds into the song.
     fn skipped(&self, song: &Song, position: f64);
+    /// The sleep timer's end of track (or album) came, and the player stopped.
+    fn sleep_stopped(&self) {}
 }
 
 /// Whether this engine runs the app's background syncs itself: Taste sync, opinions, the
@@ -1261,6 +1263,9 @@ impl AppContext for EngineContext {
         if stops {
             self.0.log("sleep", "the track ended: stopping");
             self.0.emit(Event::SleepTimer);
+            if let Some(hooks) = self.0.play_hooks.read().unwrap().as_ref() {
+                hooks.sleep_stopped();
+            }
         }
         stops
     }

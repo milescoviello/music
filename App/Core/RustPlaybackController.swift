@@ -216,6 +216,14 @@ final class RustPlaybackController {
         // Before the engine starts: its log lines go to this app's log (which it shows and
         // sends), and the plays and skips it counts to this app's history and skip log.
         registerPhoneHooksEngine(PhoneHooksBridge(appState))
+        // End of track and end of album: the engine knows when a track ends, and stops there.
+        appState.sleepTimer.onModeChange = { mode in
+            switch mode {
+            case .endOfTrack: setSleepAtTrackEndEngine("track", albumID: nil)
+            case let .endOfAlbum(albumID): setSleepAtTrackEndEngine("album", albumID: albumID)
+            case .off, .at: setSleepAtTrackEndEngine("off", albumID: nil)
+            }
+        }
         // The saved sign-in first: the queue the engine restores as it starts needs it
         // for its stream address.
         useCredentials(appState.credentials ?? Keychain.loadCredentials())
@@ -311,6 +319,10 @@ final class RustPlaybackController {
         if currentSong?.id != wasSongID || isPlaying != wasPlaying || (wasPlaying && elapsed + 2 < wasElapsed) {
             publishNowPlaying()
         }
+        // A new track: the most-played downloads may go on (they wait for no stream).
+        if currentSong?.id != wasSongID, currentSong != nil {
+            appState?.mostPlayed.advance()
+        }
     }
 
     /// What the lock screen and the widgets show now: the engine's song and status.
@@ -363,6 +375,11 @@ final class RustPlaybackController {
         rebuilt.station = json.station
         rebuilt.baseCount = json.baseCount
         queue = rebuilt
+        // What the Swift player told on every change of the queue: Autoplay works out what
+        // could come next (the suggestions under the queue), and a Guest DJ puts its picks
+        // in. Stations are not told: the engine fills a station itself.
+        appState?.autoplay.queueChanged()
+        appState?.guestDJ.queueChanged()
     }
 
     // MARK: - Actions, across the bridge
@@ -378,6 +395,8 @@ final class RustPlaybackController {
         guard !songs.isEmpty else { return }
         let (songs, index) = PlaybackQueue.oneCopyEach(songs, startingAt: index)
         recordStart(of: songs, source: source, station: station)
+        // A new queue: a Guest DJ's run ends with the one it was playing into.
+        appState?.guestDJ.queueReplaced()
         playSongs(
             songsJson: jsonString(songs),
             index: Int64(index),
@@ -392,13 +411,24 @@ final class RustPlaybackController {
         transportPause()
     }
 
-    /// Resume: the engine's play carries on from where the queue was left.
+    /// Resume: the engine's play carries on from where the queue was left. A press made
+    /// here (`handingOff`) with nothing playing first asks the handoff whether the music is
+    /// playing on another of the account's devices, to carry on from it, as the Swift
+    /// player did; the handoff then plays here itself, from the right place.
     func play(handingOff: Bool = true) {
+        if handingOff, !isPlaying, remote == nil, appState?.handoff?.claimPlay() == true {
+            return
+        }
         transportResume()
     }
 
+    /// Through `play()`, so a press that starts the music asks the handoff first.
     func togglePlayPause() {
-        togglePlayPauseEngine()
+        if isPlaying || remote != nil {
+            togglePlayPauseEngine()
+        } else {
+            play()
+        }
     }
 
     func playNext(_ songs: [Song]) {
@@ -561,6 +591,7 @@ final class RustPlaybackController {
     /// Replaces the queue with one from another device, paused at its position.
     func adopt(songs: [Song], currentID: String?, positionSeconds: Double, source: String) {
         let index = currentID.flatMap { id in songs.firstIndex { $0.id == id } } ?? 0
+        appState?.guestDJ.queueReplaced()
         adoptEngine(
             songsJson: jsonString(songs),
             currentId: nil,
@@ -584,6 +615,7 @@ final class RustPlaybackController {
         uploading: Bool = true
     ) {
         guard !songs.isEmpty else { return }
+        appState?.guestDJ.queueReplaced()
         adoptEngine(
             songsJson: jsonString(songs),
             currentId: nil,
@@ -725,6 +757,7 @@ final class RustPlaybackController {
 fileprivate func transportPause() { Music.pause() }
 fileprivate func setVideoModeEngine(_ on: Bool) { setVideoMode(on: on) }
 fileprivate func registerPhoneHooksEngine(_ hooks: PhoneHooksBridge) { registerPhoneHooks(hooks: hooks) }
+fileprivate func setSleepAtTrackEndEngine(_ mode: String, albumID: String?) { setSleepAtTrackEnd(mode: mode, albumId: albumID) }
 fileprivate func registerVideoFollowerEngine(_ follower: VideoFollowerBridge) { registerVideoFollower(follower: follower) }
 fileprivate func useEngineCredentials(baseUrl: String?, username: String, password: String) {
     Music.useCredentials(baseUrl: baseUrl, username: username, password: password)
@@ -808,6 +841,10 @@ private final class PhoneHooksBridge: PhoneHooks, @unchecked Sendable {
     func skipped(songJson: String, position: Double) {
         guard let song = Self.song(songJson) else { return }
         Task { @MainActor [weak appState] in appState?.skips.record(song, at: position) }
+    }
+
+    func sleepStopped() {
+        Task { @MainActor [weak appState] in appState?.sleepTimer.trackModeDone() }
     }
 
     private static func song(_ json: String) -> Song? {
