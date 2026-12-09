@@ -206,9 +206,8 @@ pub async fn menu(app: &Arc<App>, ask: &Value) -> Vec<Vec<Value>> {
 /// The song menu (`Menus.song`), for a song anywhere but the queue.
 async fn song_menu(app: &Arc<App>, song: &Song, list: Option<&str>, index: Option<usize>) -> Vec<Vec<Value>> {
     let mut sections: Vec<Vec<Value>> = Vec::new();
-    if let Some(count) = song.play_count
-        && count > 0
-    {
+    let count = crate::play_counts::song(song);
+    if count > 0 {
         let label = if count == 1 {
             format!("{count} play")
         } else {

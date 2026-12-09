@@ -718,7 +718,7 @@ pub async fn rank_plays(app: &App) -> Vec<Played> {
                 id: s.id.clone(),
                 title: s.title.clone(),
                 artist: s.artist.clone(),
-                plays: s.play_count.unwrap_or(0),
+                plays: crate::play_counts::song_named(&s.title, s.artist.as_deref(), s.play_count) as i64,
                 last_played: s.play_date.map(|d| Date(d.timestamp() as f64 - REFERENCE_OFFSET)),
             })
             .collect();
@@ -923,7 +923,7 @@ async fn deep_cuts(
             found
                 .into_iter()
                 .filter(|s| {
-                    s.play_count.unwrap_or(0) == 0
+                    crate::play_counts::song(s) == 0
                         && s.artist.as_deref().is_some_and(|a| a.to_lowercase().contains(&needle))
                 })
                 .collect::<Vec<_>>()
@@ -1078,7 +1078,7 @@ async fn fresh_additions(
         .await
         .into_iter()
         .flatten()
-        .filter(|s| s.play_count.unwrap_or(0) == 0)
+        .filter(|s| crate::play_counts::song(s) == 0)
         .collect();
     if pool.is_empty() {
         return None;
@@ -1122,7 +1122,7 @@ async fn genre_mix(
         return None;
     }
     if unplayed_only {
-        pool.retain(|s| s.play_count.unwrap_or(0) == 0);
+        pool.retain(|s| crate::play_counts::song(s) == 0);
     }
     let mut generator = DayRandom::new(day, 200 + index as u64);
     let chosen = mix::choose(&pool, 25, 2, used, identities, &mut generator);
@@ -1171,7 +1171,7 @@ async fn new_to_you(
     let pool: Vec<Song> = lists.into_iter().flatten().collect();
     let mut pool = keeping(
         app,
-        pool.into_iter().filter(|s| s.play_count.unwrap_or(0) == 0).collect(),
+        pool.into_iter().filter(|s| crate::play_counts::song(s) == 0).collect(),
         scope,
     )
     .await;
@@ -1182,7 +1182,7 @@ async fn new_to_you(
                 .await
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|s| s.play_count.unwrap_or(0) == 0),
+                .filter(|s| crate::play_counts::song(s) == 0),
         );
     }
     if pool.is_empty() {

@@ -21,7 +21,6 @@ struct ChartsSections: View {
 
     @State private var period: ChartPeriod?
     @State private var kind: Kind = .tracks
-    @State private var serverAlbums: [Album] = []
     @State private var ranked: Ranked?
 
     private enum Kind: String, CaseIterable {
@@ -96,10 +95,6 @@ struct ChartsSections: View {
         }
         .onChange(of: spanRaw) { period = nil }
         // The length is in the key too: Top 50 kept All Time's albums at 25.
-        .task(id: "\(spanRaw)-\(scope.generation)-\(limit)") {
-            guard span == .all else { return }
-            serverAlbums = (try? await appState.client.mostPlayedAlbums(size: limit, scope: scope.scope)) ?? []
-        }
         .task(id: rankKey) { await rank(rankKey) }
 
         Section {
@@ -196,13 +191,9 @@ struct ChartsSections: View {
 
     @ViewBuilder
     private var albumRows: some View {
-        // The server's counts are plays only, so minutes are ranked from the play log.
-        if span == .all && measure == .plays && !serverAlbums.isEmpty {
-            albumList(serverAlbums.map { album in
-                ChartRow(id: album.id, title: album.name, subtitle: album.artist, plays: album.playCount ?? 0,
-                         albumID: album.id, artistID: album.artistId, coverArt: album.coverArt)
-            })
-        } else if let rows {
+        // All time too from the whole play log, every device's and every import's: the
+        // server's album counts were one copy's, and only what was scrobbled to it.
+        if let rows {
             albumList(rows)
         }
     }

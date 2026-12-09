@@ -62,7 +62,7 @@ enum SearchRanking {
             .map { entry in
                 let byArtist = strength(entry.element.artist ?? "", wanted) == 2
                 return (offset: entry.offset, song: entry.element, strength: strength(entry.element.title, wanted),
-                        plays: byArtist ? (entry.element.playCount ?? 0) : -1)
+                        plays: byArtist ? entry.element.allTimePlays : -1)
             }
             .sorted { a, b in
                 if a.strength != b.strength { return a.strength > b.strength }

@@ -179,7 +179,8 @@ pub async fn now(app: &Arc<App>) -> Value {
     if app.downloads_center.is_downloaded_id(app, &song.id) {
         status.push("Downloaded".to_string());
     }
-    if let Some(count) = song.play_count.filter(|c| *c > 0) {
+    let count = crate::play_counts::song_named(&song.title, song.artist.as_deref(), song.play_count);
+    if count > 0 {
         status.push(format!("{count} {}", if count == 1 { "play" } else { "plays" }));
     }
     if queue.order.len() > 1 {

@@ -97,7 +97,7 @@ enum Rediscovery {
         limit: Int = 30
     ) async -> [Song] {
         let pool = (try? await appState.client.randomSongs(size: 200, scope: scope)) ?? []
-        return Array(pool.filter { ($0.playCount ?? 0) == 0 }.prefix(limit))
+        return Array(pool.filter { $0.allTimePlays == 0 }.prefix(limit))
     }
 
     /// Plays from around this date in a previous period — "a year ago today".

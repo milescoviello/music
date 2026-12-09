@@ -194,7 +194,7 @@ extension AppState {
     /// The album called `name`. Of an album held in both folders, the copy played more.
     func findAlbum(named name: String) async -> Album? {
         let found = try? await client.search(query: name, artistCount: 0, albumCount: 30, songCount: 0, scope: scope.scope)
-        let albums = (found?.albums ?? []).sorted { ($0.playCount ?? 0) > ($1.playCount ?? 0) }
+        let albums = (found?.albums ?? []).map { (album: $0, plays: $0.allTimePlays) }.sorted { $0.plays > $1.plays }.map(\.album)
         return LibraryFacets.named(name, in: albums, by: \.name)
     }
 
