@@ -94,15 +94,38 @@ fn debug() -> bool {
     *ON.get_or_init(|| std::env::var_os("MUSIC_HTTP_DEBUG").is_some())
 }
 
-/// Where partial downloads live while they play: `MUSIC_STREAM_DIR`, else the user cache.
+/// Where partial downloads live while they play: `MUSIC_STREAM_DIR`, else on the phone the
+/// app's own temporary directory, else the user cache.
 fn partial_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("MUSIC_STREAM_DIR") {
+    partial_dir_from(
+        cfg!(target_os = "ios"),
+        std::env::var_os("MUSIC_STREAM_DIR"),
+        std::env::var_os("XDG_CACHE_HOME"),
+        std::env::var_os("HOME"),
+        std::env::temp_dir(),
+    )
+}
+
+/// On iOS `$HOME/.cache` is the top of the app's container, where iOS refuses to create
+/// anything: every stream failed with "Operation not permitted". The app's temporary
+/// directory (`$TMPDIR`) is its own to write.
+fn partial_dir_from(
+    ios: bool,
+    explicit: Option<std::ffi::OsString>,
+    xdg_cache: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+    temp: PathBuf,
+) -> PathBuf {
+    if let Some(dir) = explicit {
         return PathBuf::from(dir);
     }
-    let base = std::env::var_os("XDG_CACHE_HOME")
+    if ios {
+        return temp.join("streaming");
+    }
+    let base = xdg_cache
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir);
+        .or_else(|| home.map(|h| PathBuf::from(h).join(".cache")))
+        .unwrap_or(temp);
     base.join("com.milescoviello.Music").join("streaming")
 }
 
@@ -221,7 +244,8 @@ impl HttpSource {
     /// file is and whether it can seek.
     pub fn open(url: &str, cancelled: Arc<AtomicBool>) -> Result<Self, HttpFailure> {
         let dir = partial_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| HttpFailure::Refused(format!("no room to stream into: {e}")))?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| HttpFailure::Refused(format!("no room to stream into {}: {e}", dir.display())))?;
         static SERIAL: AtomicU64 = AtomicU64::new(0);
         let name = format!("{}-{}.part", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed));
         let path = dir.join(name);
@@ -627,7 +651,25 @@ impl MediaSource for HttpSource {
 
 #[cfg(test)]
 mod tests {
-    use super::Ranges;
+    use super::{PathBuf, Ranges, partial_dir_from};
+
+    #[test]
+    fn on_the_phone_streams_go_in_the_apps_temporary_directory_not_home() {
+        let temp = PathBuf::from("/container/tmp");
+        let home = Some("/container".into());
+        assert_eq!(
+            partial_dir_from(true, None, None, home.clone(), temp.clone()),
+            temp.join("streaming")
+        );
+        assert_eq!(
+            partial_dir_from(false, None, None, home, temp.clone()),
+            PathBuf::from("/container/.cache/com.milescoviello.Music/streaming")
+        );
+        assert_eq!(
+            partial_dir_from(true, Some("/chosen".into()), None, None, temp),
+            PathBuf::from("/chosen")
+        );
+    }
 
     #[test]
     fn ranges_merge_and_answer() {
