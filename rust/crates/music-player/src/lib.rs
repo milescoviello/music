@@ -1,12 +1,8 @@
 //! The one player: sources, decoding, gapless, crossfade, DSP, output, analysis taps.
 //! See AGENTS.md.
 //!
-//! The Swift files this crate ports: `App/Core/{AudioOutput, AudioSampleBuffer, AudioTap,
-//! AudioSettings, DSP, EqualizerProfiles, SeekbarLevels, BeatMatch, RhythmStore,
-//! VisualizerHost, VisualizerPalette, VisualizerProgram}.swift` and
-//! `Linux/Sources/MusicLogic/Audio/*.swift` plus the Linux output in
-//! `Linux/Sources/MusicLogic/Platform/`. Drawing stays in each UI; everything that decides
-//! what is heard — and what the visualisers read — is here, once.
+//! Drawing stays in each UI; everything that decides what is heard, and what the
+//! visualisers read, is here, once.
 
 pub mod backend;
 pub mod beatmatch;

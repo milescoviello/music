@@ -15,7 +15,7 @@ protocol RemoteAdvertising: AnyObject, Sendable {
 /// can play to it. The protocol is `RemoteControl`'s, in the shared core.
 ///
 /// Every command is a call the desktop's own screens make, on the same
-/// `PlaybackController`, so a phone playing an album does exactly what a click on it
+/// `RustPlaybackController`, so a phone playing an album does exactly what a click on it
 /// would -- Sweet Fades, Autoplay, the recently played shelf and all.
 @MainActor
 @Observable

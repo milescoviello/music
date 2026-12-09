@@ -1,9 +1,9 @@
 # mcli: the desktop app, feature by feature
 
-Every screen, action and setting of the desktop app (`Linux/Sources/MusicLogic/UI`), and where
-it is in the terminal. The engine builds each page from the window's own models
-(`Linux/Sources/MusicLogic/Local`), so a feature the window has, the terminal shows the same
-way. **[x]** = checked working against an engine test copy by `tests/e2e.py` (the commands,
+Every screen, action and setting of the desktop app (`rust/apps/music-linux`), and where it is
+in the terminal. The engine builds each page from the window's own models
+(`rust/crates/music-engine/src/local*.rs`), so a feature the window has, the terminal shows the
+same way. **[x]** = checked working against an engine test copy by `tests/e2e.py` (the commands,
 `--json`) or `tests/tui.sh` (the full-screen app). **[ ]** = built, but not run against the
 real server or devices by the tests, for the reason given. **T:** marks a terminal version of
 something a terminal cannot show as the window does.

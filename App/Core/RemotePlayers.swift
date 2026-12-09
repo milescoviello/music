@@ -27,7 +27,7 @@ struct RemoteSighting: Equatable, Sendable {
 /// ones paired, and the one being played to. The phone's, and the desktop's too: one
 /// computer can play to another.
 ///
-/// Choosing one hands `PlaybackController` a `RemoteSession`, after which every screen
+/// Choosing one hands `RustPlaybackController` a `RemoteSession`, after which every screen
 /// that plays or shows music plays and shows it there. The protocol is `RemoteControl`'s.
 ///
 /// The phone starts out playing to itself after every launch, whatever was chosen

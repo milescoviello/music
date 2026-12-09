@@ -1,3 +1,0 @@
-import MusicLogic
-
-MusicApplication.run()

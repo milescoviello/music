@@ -2,7 +2,7 @@
 //! `linux-latest` release, which `Linux/get.sh` installs from), with no Swift, no
 //! building and nothing to type. The build here is said by the `BUILD` file the
 //! installer writes beside the data; the newest by the release's notes, which carry
-//! its commit. (Swift: `Updater` in MusicLogic/Platform.)
+//! its commit.
 
 use std::path::Path;
 use std::sync::Mutex;

@@ -617,8 +617,8 @@ struct RemoteMirror: Sendable {
     }
 }
 
-/// The other end of a remote player, as `PlaybackController` sees it: something that
-/// takes commands. What it plays comes back through `PlaybackController.mirror`.
+/// The other end of a remote player, as `RustPlaybackController` sees it: something that
+/// takes commands. What it plays comes back through `RustPlaybackController.mirror`.
 @MainActor
 protocol RemotePlayerLink: AnyObject {
     func send(_ command: RemoteCommand)
