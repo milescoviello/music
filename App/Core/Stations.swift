@@ -144,10 +144,9 @@ enum StationRules {
     /// Deep Cuts: the least-played first, never-played above all. Ties keep their order,
     /// which the caller has already shuffled.
     static func deepCuts(_ songs: [Song], limit: Int) -> [Song] {
-        let ranked = songs.enumerated()
-            .map { (offset: $0.offset, song: $0.element, plays: $0.element.allTimePlays) }
-            .sorted { $0.plays == $1.plays ? $0.offset < $1.offset : $0.plays < $1.plays }
-        return Array(ranked.prefix(limit).map(\.song))
+        let ranked = CountedSong.counting(songs)
+            .sorted { $0.plays != $1.plays ? $0.plays < $1.plays : $0.offset < $1.offset }
+        return ranked.prefix(limit).map { $0.song }
     }
 
     /// The next span of years Time Travel plays: five years on from where the queue got

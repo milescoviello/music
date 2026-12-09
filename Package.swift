@@ -113,6 +113,7 @@ func logicPackage() -> Package {
                     "Charts.swift",
                     "HomeLayout.swift",
                     "SearchRanking.swift",
+                    "PlayCounts.swift",
                     "AlbumEdition.swift",
                     "NameOrder.swift",
                     "SearchVocabulary.swift",

@@ -31,14 +31,10 @@ enum LibraryFacets {
         var seen: Set<String> = []
         var result: [Song] = []
         for song in chart where seen.insert(song.id).inserted { result.append(song) }
-        // Each song's plays worked out once, not at every comparison of the sort.
-        let rest = catalogue.enumerated()
-            .filter { !seen.contains($0.element.id) }
-            .map { (offset: $0.offset, song: $0.element, plays: $0.element.allTimePlays) }
-            .sorted { left, right in
-                left.plays == right.plays ? left.offset < right.offset : left.plays > right.plays
-            }
-            .map(\.song)
+        let unseen = catalogue.filter { !seen.contains($0.id) }
+        let rest = CountedSong.counting(unseen)
+            .sorted { $0.plays != $1.plays ? $0.plays > $1.plays : $0.offset < $1.offset }
+            .map { $0.song }
         // One of each recording: the two folders' copies have different ids, so the
         // list above, by id, played most songs twice.
         return SearchRanking.oneOfEach(result + rest)
