@@ -368,11 +368,11 @@ impl DownloadCatalog {
             .values()
             .filter(|e| e.quality() == DownloadQuality::Original)
         {
-            if let Some(d) = entry.song.duration.filter(|d| *d > 0) {
-                if entry.byte_count > 0 {
-                    bytes += entry.byte_count as f64;
-                    seconds += d as f64;
-                }
+            if let Some(d) = entry.song.duration.filter(|d| *d > 0)
+                && entry.byte_count > 0
+            {
+                bytes += entry.byte_count as f64;
+                seconds += d as f64;
             }
         }
         if seconds > 60.0 { bytes / seconds } else { 1_000_000.0 }
@@ -463,20 +463,20 @@ impl DownloadCatalogStore {
             let _ = std::fs::create_dir_all(dir);
         }
         let temporary = self.paths.catalog.with_extension("json.new");
-        if let Ok(data) = serde_json::to_vec(&self.catalog) {
-            if std::fs::write(&temporary, data).is_ok() {
-                let _ = std::fs::rename(&temporary, &self.paths.catalog);
-            }
+        if let Ok(data) = serde_json::to_vec(&self.catalog)
+            && std::fs::write(&temporary, data).is_ok()
+        {
+            let _ = std::fs::rename(&temporary, &self.paths.catalog);
         }
     }
 
     /// Writes a change made with `save_soon`, once a second has passed. Called by the owner's
     /// loop; also on quit.
     pub fn flush(&mut self, force: bool) {
-        if let Some(since) = self.dirty_since {
-            if force || since.elapsed() >= std::time::Duration::from_secs(1) {
-                self.save();
-            }
+        if let Some(since) = self.dirty_since
+            && (force || since.elapsed() >= std::time::Duration::from_secs(1))
+        {
+            self.save();
         }
     }
 
@@ -576,7 +576,9 @@ impl DownloadCatalogStore {
         if meta.len() >= 8_192 {
             return false;
         }
-        let Ok(bytes) = std::fs::read(path) else { return false };
+        let Ok(bytes) = std::fs::read(path) else {
+            return false;
+        };
         let head = String::from_utf8_lossy(&bytes[..bytes.len().min(64)])
             .trim()
             .to_string();

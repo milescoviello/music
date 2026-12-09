@@ -46,3 +46,6 @@ ffmpeg-next = "9"
 # CoreAudio on the phone: an output stream fed from the mixer's callback. AVAudioSession
 # is set up by the Swift side; cpal's Apple host is the AudioUnit underneath.
 cpal = "0.16"
+
+[lints]
+workspace = true

@@ -21,7 +21,6 @@ async fn fake_server(status: u16, body: &'static str) -> (Url, std::sync::Arc<st
             let mut buf = vec![0u8; 16384];
             let mut took = 0usize;
             // Read the whole request: headers first, then the body they promise.
-            let mut head_end = None;
             loop {
                 let n = socket.read(&mut buf[took..]).await.unwrap_or(0);
                 if n == 0 {
@@ -29,7 +28,6 @@ async fn fake_server(status: u16, body: &'static str) -> (Url, std::sync::Arc<st
                 }
                 took += n;
                 if let Some(position) = buf[..took].windows(4).position(|w| w == b"\r\n\r\n") {
-                    head_end = Some(position + 4);
                     let headers = String::from_utf8_lossy(&buf[..position]).to_string();
                     let length: usize = headers
                         .lines()

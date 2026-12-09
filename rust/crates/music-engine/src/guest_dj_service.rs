@@ -230,7 +230,7 @@ impl GuestDJService {
 
     async fn pick(app: &Arc<App>, dj: GuestDJ, moment: &Moment) -> Vec<Song> {
         let me = &app.guest_dj;
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let current = &moment.current;
         let filter = |songs: &[Song]| {
             let generated: Vec<String> = me.state.lock().unwrap().generated.iter().cloned().collect();
@@ -239,10 +239,10 @@ impl GuestDJService {
         match dj {
             GuestDJ::Gemini => {
                 // Plexamp's own query: the ten nearest by other artists within 0.175.
-                if let Some(twins) = app.sonic.similar_songs(app, current, 10, true, Some(0.175)).await {
-                    if let Some(twin) = filter(&twins).into_iter().next() {
-                        return vec![twin];
-                    }
+                if let Some(twins) = app.sonic.similar_songs(app, current, 10, true, Some(0.175)).await
+                    && let Some(twin) = filter(&twins).into_iter().next()
+                {
+                    return vec![twin];
                 }
                 let similar = client.similar_songs(&current.id, 20).await.unwrap_or_default();
                 let others: Vec<Song> = similar
@@ -264,7 +264,9 @@ impl GuestDJService {
                 filter(&theirs).into_iter().take(1).collect()
             }
             GuestDJ::Stretch => {
-                let Some(next) = &moment.next else { return Vec::new() };
+                let Some(next) = &moment.next else {
+                    return Vec::new();
+                };
                 // Plexamp's: a short sonic adventure from this track to the next, three of
                 // its steps at random, kept in order.
                 if let Some(path) = app.sonic.path(app, current, next, 8).await {
@@ -308,7 +310,7 @@ impl GuestDJService {
     /// None when the pool cannot be drawn from this track at all -- Contempo with no year
     /// -- so the DJ tries again on the next one rather than giving up.
     async fn draw_pool(app: &Arc<App>, dj: GuestDJ, seed: &Song) -> Option<Vec<Song>> {
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let scope = app.library_scope();
         match dj {
             GuestDJ::Freeze => {
@@ -354,7 +356,7 @@ impl GuestDJService {
         if let Some(known) = app.guest_dj.artist_songs.lock().unwrap().get(id) {
             return known.clone();
         }
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let fetched = client.artist_songs(id).await.unwrap_or_default();
         app.guest_dj
             .artist_songs

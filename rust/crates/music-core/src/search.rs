@@ -10,6 +10,8 @@ use crate::server_route::SettingsStore;
 /// Plexamp's Top Result: the one thing a search most probably meant, shown above the
 /// lists. An exact name beats a prefix, and an artist beats an album beats a song at the
 /// same strength — typing the band's name means the band before the album or the track.
+// The variants differ in size, but one is made per search: boxing buys nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum TopResult {
     Artist(Artist),
     Album(Album),
@@ -369,9 +371,7 @@ impl AlbumEdition {
             .collect();
         folded
             .split(|c: char| !c.is_alphabetic() && !c.is_numeric())
-            .any(|token| {
-                Self::WORDS.iter().any(|w| *w == token) || token.starts_with("remaster") || token.ends_with("bit")
-            })
+            .any(|token| Self::WORDS.contains(&token) || token.starts_with("remaster") || token.ends_with("bit"))
     }
 }
 
@@ -492,7 +492,7 @@ mod tests {
             SearchRanking::top_result("glass", &results),
             Some(TopResult::Artist(_))
         ));
-        assert!(matches!(SearchRanking::top_result("qqq", &results), None));
+        assert!(SearchRanking::top_result("qqq", &results).is_none());
     }
 
     #[test]

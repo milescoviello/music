@@ -55,11 +55,11 @@ struct Link(Arc<Session>);
 
 impl music_engine::controller::RemoteLink for Link {
     fn send(&self, command: RemoteCommand) {
-        if command.action == Action::Volume {
-            if let Some(value) = command.value {
-                self.0.set_volume(value);
-                return;
-            }
+        if command.action == Action::Volume
+            && let Some(value) = command.value
+        {
+            self.0.set_volume(value);
+            return;
         }
         self.0.send(command);
     }
@@ -197,7 +197,9 @@ impl Session {
                         while let Some(end) = pending.iter().position(|b| *b == b'\n') {
                             let raw: Vec<u8> = pending.drain(..=end).collect();
                             let line = String::from_utf8_lossy(&raw[..raw.len() - 1]).into_owned();
-                            let Some(event) = parser.feed(&line) else { continue };
+                            let Some(event) = parser.feed(&line) else {
+                                continue;
+                            };
                             if self.status() != Status::Connected {
                                 failures = 0;
                                 self.set_status(Status::Connected);
@@ -287,12 +289,11 @@ impl Session {
             .json(&command)
             .send()
             .await;
-        if let Ok(response) = sent {
-            if response.status().as_u16() == 401 {
-                if let Some(lost) = self.on_unauthorized.lock().unwrap().as_ref() {
-                    lost();
-                }
-            }
+        if let Ok(response) = sent
+            && response.status().as_u16() == 401
+            && let Some(lost) = self.on_unauthorized.lock().unwrap().as_ref()
+        {
+            lost();
         }
     }
 
@@ -454,13 +455,12 @@ impl Remote {
             pending = rest;
             match answer {
                 Some(Ok((now, base, token))) => {
-                    if !base.contains("/v2/devices/") {
-                        if let Some(host) = url::Url::parse(&base)
+                    if !base.contains("/v2/devices/")
+                        && let Some(host) = url::Url::parse(&base)
                             .ok()
                             .and_then(|u| u.host_str().map(str::to_string))
-                        {
-                            self.server.state.lock().unwrap().players.answered(&computer.id, &host);
-                        }
+                    {
+                        self.server.state.lock().unwrap().players.answered(&computer.id, &host);
                     }
                     return Some((now, base, token));
                 }
@@ -654,16 +654,14 @@ impl Remote {
         }
     }
 
-    pub fn cancel_pairing_with(&self) {
-        self.play_on_state.lock().unwrap().pairing = None;
-    }
-
     /// Sends the code typed in, and plays to the computer once it is paired.
     pub async fn finish_pairing(self: &Arc<Self>, code: &str) {
         let Some(computer) = self.play_on_state.lock().unwrap().pairing.take() else {
             return;
         };
-        let Some(base) = computer.base_url() else { return };
+        let Some(base) = computer.base_url() else {
+            return;
+        };
         let peer = self.introduction(&computer.id, &computer.name);
         let body = pairing::Confirm {
             device: device_name(),
@@ -798,11 +796,15 @@ impl Remote {
     /// Whether the computer being played to plays from a different server than this one:
     /// its songs' ids would mean nothing there.
     pub fn plays_from_another_server(&self) -> bool {
-        let Some(session) = self.session() else { return false };
+        let Some(session) = self.session() else {
+            return false;
+        };
         let Some(server) = session.hello.lock().unwrap().as_ref().and_then(|h| h.server.clone()) else {
             return false;
         };
-        let Some(ours) = self.app.base_url() else { return false };
+        let Some(ours) = self.app.base_url() else {
+            return false;
+        };
         server.trim_end_matches('/') != ours.trim_end_matches('/')
     }
 }

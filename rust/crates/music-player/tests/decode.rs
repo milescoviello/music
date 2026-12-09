@@ -47,7 +47,7 @@ fn local(path: &Path) -> MediaLocation {
 fn decode_all(location: &MediaLocation, rate: u32) -> (Vec<f32>, Vec<f32>) {
     let mut d = Decoder::open(location, rate, Arc::new(AtomicBool::new(false))).expect("opens");
     let (mut l, mut r) = (Vec::new(), Vec::new());
-    while let Some(chunk) = d.next().expect("decodes") {
+    while let Some(chunk) = d.next_chunk().expect("decodes") {
         l.extend_from_slice(chunk.left);
         r.extend_from_slice(chunk.right);
     }
@@ -258,7 +258,7 @@ fn a_seek_lands_on_the_exact_sample() {
         let mut dec = Decoder::open(&local(path), 48_000, Arc::new(AtomicBool::new(false))).unwrap();
         assert!(dec.seek(1.0));
         let mut l = Vec::new();
-        while let Some(c) = dec.next().unwrap() {
+        while let Some(c) = dec.next_chunk().unwrap() {
             l.extend_from_slice(c.left);
             if l.len() > 96_000 {
                 break;
@@ -278,48 +278,45 @@ fn serve(bytes: Vec<u8>, mime: &'static str) -> String {
             let Ok(mut stream) = stream else { continue };
             let bytes = bytes.clone();
             std::thread::spawn(move || {
-                loop {
-                    let mut reader = BufReader::new(stream.try_clone().unwrap());
-                    let mut range: Option<u64> = None;
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    loop {
-                        let mut h = String::new();
-                        if reader.read_line(&mut h).unwrap_or(0) == 0 {
-                            return;
-                        }
-                        if h == "\r\n" {
-                            break;
-                        }
-                        let lower = h.to_ascii_lowercase();
-                        if let Some(v) = lower.strip_prefix("range: bytes=") {
-                            range = v.trim().trim_end_matches('-').parse().ok();
-                        }
-                    }
-                    let total = bytes.len() as u64;
-                    let from = range.unwrap_or(0).min(total);
-                    let body = &bytes[from as usize..];
-                    let head = if range.is_some() {
-                        format!(
-                            "HTTP/1.1 206 Partial Content\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
-                            body.len(),
-                            total.saturating_sub(1)
-                        )
-                    } else {
-                        format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                            body.len()
-                        )
-                    };
-                    if stream.write_all(head.as_bytes()).is_err() || stream.write_all(body).is_err() {
-                        return;
-                    }
-                    let _ = stream.flush();
-                    let _ = reader.read(&mut []);
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut range: Option<u64> = None;
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
                     return;
                 }
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    if h == "\r\n" {
+                        break;
+                    }
+                    let lower = h.to_ascii_lowercase();
+                    if let Some(v) = lower.strip_prefix("range: bytes=") {
+                        range = v.trim().trim_end_matches('-').parse().ok();
+                    }
+                }
+                let total = bytes.len() as u64;
+                let from = range.unwrap_or(0).min(total);
+                let body = &bytes[from as usize..];
+                let head = if range.is_some() {
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                        body.len(),
+                        total.saturating_sub(1)
+                    )
+                } else {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                };
+                if stream.write_all(head.as_bytes()).is_err() || stream.write_all(body).is_err() {
+                    return;
+                }
+                let _ = stream.flush();
+                let _ = reader.read(&mut []);
             });
         }
     });
@@ -352,7 +349,7 @@ fn a_stream_decodes_like_the_file_and_seeks_by_range() {
     let mut dec = Decoder::open(&remote, 44_100, Arc::new(AtomicBool::new(false))).unwrap();
     assert!(dec.seek(2.0), "the stream takes ranges, so it seeks");
     let mut l = Vec::new();
-    while let Some(c) = dec.next().unwrap() {
+    while let Some(c) = dec.next_chunk().unwrap() {
         l.extend_from_slice(c.left);
     }
     assert_eq!(first_click(&l), Some(44_100));

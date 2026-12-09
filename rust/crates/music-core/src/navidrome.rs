@@ -182,10 +182,10 @@ impl NavidromeClient {
             if status != 200 {
                 return Err(ClientError::Server(format!("Navidrome replied {status}.")));
             }
-            if let Some(refreshed) = answer.headers().get("x-nd-authorization").and_then(|h| h.to_str().ok()) {
-                if !refreshed.is_empty() {
-                    *self.token.lock().unwrap() = Some(refreshed.to_string());
-                }
+            if let Some(refreshed) = answer.headers().get("x-nd-authorization").and_then(|h| h.to_str().ok())
+                && !refreshed.is_empty()
+            {
+                *self.token.lock().unwrap() = Some(refreshed.to_string());
             }
             let total = answer
                 .headers()
@@ -280,10 +280,10 @@ impl NavidromeClient {
         for s in counted {
             let k = key(&s);
             *totals.entry(k.clone()).or_insert(0) += s.play_count.unwrap_or(0);
-            if !first.contains_key(&k) {
+            first.entry(k.clone()).or_insert_with(|| {
                 order.push(k.clone());
-                first.insert(k, s);
-            }
+                s
+            });
         }
         let mut merged: Vec<(usize, i64, NativeSong)> = order
             .iter()

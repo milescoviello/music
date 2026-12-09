@@ -467,21 +467,21 @@ fn load_company(
     let range = recap::listen_brainz_range(recap.year, Local::now().timestamp() as f64);
     // Each card artist's standing among their listeners.
     if let (Some(range), false) = (range, cards.is_empty()) {
-        let (app, e, labels, cards2) = (env.app.clone(), env.clone(), fan_labels.clone(), cards.clone());
+        let (app, _e, labels, cards2) = (env.app.clone(), env.clone(), fan_labels.clone(), cards.clone());
         env.load(
             async move { app.sonic.standing(&app, &cards2, Some(range)).await },
             move |ranked| {
                 for standing in ranked {
-                    if let Some(label) = labels.get(&standing.name.to_lowercase()) {
-                        if let Some(fan) = recap::FanStanding::new(
+                    if let Some(label) = labels.get(&standing.name.to_lowercase())
+                        && let Some(fan) = recap::FanStanding::new(
                             standing.top_percent,
                             standing.rank,
                             standing.exact,
                             standing.listeners,
-                        ) {
-                            label.set_text(&format!("{}. {}.", fan.headline, fan.detail));
-                            label.set_visible(true);
-                        }
+                        )
+                    {
+                        label.set_text(&format!("{}. {}.", fan.headline, fan.detail));
+                        label.set_visible(true);
                     }
                 }
             },
@@ -744,7 +744,7 @@ fn trading_card(env: &Env, card: &recap::ArtistCard, year: i32) -> (gtk::Widget,
 }
 
 /// Spotify's Listening Age, with last year's to guess against first when there is one.
-fn listening_age(env: &Env, age: &recap::ListeningAge) -> gtk::Widget {
+fn listening_age(_env: &Env, age: &recap::ListeningAge) -> gtk::Widget {
     let group = adw::PreferencesGroup::new();
     group.set_title("Listening Age");
     let answer = stats::action_row(

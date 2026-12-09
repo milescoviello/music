@@ -59,7 +59,7 @@ fn show(app: &std::sync::Arc<music_engine::app::App>, began: Instant) {
 
 fn main() {
     let app = music_engine::app::App::new();
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.library_scope();
     let (album_songs, mixed) = app.runtime.block_on(async {
         let albums = client

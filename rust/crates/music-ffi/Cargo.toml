@@ -17,3 +17,6 @@ uniffi = "0.33"
 
 [lib]
 crate-type = ["lib", "staticlib"]
+
+[lints]
+workspace = true

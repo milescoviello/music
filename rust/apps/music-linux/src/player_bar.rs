@@ -255,7 +255,9 @@ pub fn volume_row(env: &Env) -> gtk::Box {
     {
         let (e, weak) = (env.clone(), scale.downgrade());
         env.playback.observe(move |_| {
-            let Some(s) = weak.upgrade() else { return false };
+            let Some(s) = weak.upgrade() else {
+                return false;
+            };
             if let Some(session) = e.remote.as_ref().and_then(|r| r.session()) {
                 let level = session.volume();
                 if (s.value() - level).abs() > 0.005 && !s.has_css_class("dragging") {

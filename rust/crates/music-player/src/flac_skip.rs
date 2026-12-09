@@ -118,14 +118,14 @@ impl<S: Read + Seek> Seek for FlacPictureSkip<S> {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let at = self.inner.seek(to)?;
         self.position = at;
-        if let Some(header_at) = self.next_header {
-            if at > header_at {
-                // Jumped past the next header unseen: e.g. the demuxer skipping a large block.
-                // Headers are found again only by reading them, so stop here unless the jump
-                // landed exactly on a block boundary the demuxer computed, which it does when
-                // it skips: then keep going from there.
-                self.next_header = None;
-            }
+        if let Some(header_at) = self.next_header
+            && at > header_at
+        {
+            // Jumped past the next header unseen: e.g. the demuxer skipping a large block.
+            // Headers are found again only by reading them, so stop here unless the jump
+            // landed exactly on a block boundary the demuxer computed, which it does when
+            // it skips: then keep going from there.
+            self.next_header = None;
         }
         Ok(at)
     }

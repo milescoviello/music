@@ -171,7 +171,7 @@ async fn a_hand_pick_is_remembered_and_the_automatic_one_returns() {
     assert!(matches!(found, music_engine::video_service::Lookup::Found(_)));
     // The hand pick: the service keeps it, and the song's video is the chosen one.
     let video = found.video().cloned().unwrap();
-    let _guard = picking();
+    let _guard = picking().await;
     assert!(app.video.choose(&app, &song, &video).await);
     {
         let record = record.lock().unwrap();
@@ -192,9 +192,9 @@ async fn a_hand_pick_is_remembered_and_the_automatic_one_returns() {
 
 /// The picks go one at a time: the test-copy gate turns on and off around one test's
 /// pick, and the others must not be mid-pick while it does.
-fn picking() -> std::sync::MutexGuard<'static, ()> {
-    static PICK: Mutex<()> = Mutex::new(());
-    PICK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+async fn picking() -> tokio::sync::MutexGuard<'static, ()> {
+    static PICK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    PICK.lock().await
 }
 
 #[tokio::test]
@@ -214,7 +214,7 @@ async fn a_test_copy_refuses_the_pick() {
         artist: None,
         song: None,
     };
-    let _guard = picking();
+    let _guard = picking().await;
     unsafe { std::env::set_var("MUSIC_TEST_COPY", "1") };
     let chosen = app.video.choose(&app, &song, &video).await;
     let automatic = app.video.use_automatic(&app, &song).await;

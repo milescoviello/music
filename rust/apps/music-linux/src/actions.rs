@@ -134,16 +134,16 @@ pub fn song(env: &Env, song: &Song, shows_navigation: bool, shows_rating: bool, 
     if centre.is_downloaded_id(app, &song.id) {
         sections.push(vec![Item::Destructive(
             "Remove Download".into(),
-            std::rc::Rc::new(move || DownloadCenter::remove(&a, &[id.clone()])),
+            std::rc::Rc::new(move || DownloadCenter::remove(&a, std::slice::from_ref(&id))),
         )]);
     } else if centre.is_arriving(app, &song.id) {
         sections.push(vec![action("Cancel Download", move || {
-            DownloadCenter::remove(&a, &[id.clone()])
+            DownloadCenter::remove(&a, std::slice::from_ref(&id))
         })]);
     } else {
         let s = song.clone();
         sections.push(vec![action("Download", move || {
-            DownloadCenter::download(&a, &[s.clone()], None, DownloadQuality::Original)
+            DownloadCenter::download(&a, std::slice::from_ref(&s), None, DownloadQuality::Original)
         })]);
     }
     let starred = app.user_state.song_starred(song);

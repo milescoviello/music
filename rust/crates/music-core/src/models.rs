@@ -185,9 +185,8 @@ impl ReleaseKind {
             ReleaseKind::Compilation
         } else if types.contains("remix") {
             ReleaseKind::Remix
-        } else if types.contains("single") || types.contains("ep") {
-            ReleaseKind::SingleOrEP
-        } else if types.is_empty() && album.song_count == Some(1) {
+        } else if types.contains("single") || types.contains("ep") || (types.is_empty() && album.song_count == Some(1))
+        {
             ReleaseKind::SingleOrEP
         } else if types.is_empty() || types.contains("album") {
             ReleaseKind::Album
@@ -740,7 +739,7 @@ impl ArtistDetail {
     /// Newest first: for an artist you almost always want the latest release.
     pub fn albums(&self) -> Vec<Album> {
         let mut albums = self.album.clone().unwrap_or_default();
-        albums.sort_by(|a, b| b.year.unwrap_or(0).cmp(&a.year.unwrap_or(0)));
+        albums.sort_by_key(|album| std::cmp::Reverse(album.year.unwrap_or(0)));
         albums
     }
 

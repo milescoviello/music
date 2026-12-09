@@ -264,7 +264,6 @@ pub mod word_timing {
 // MARK: - Language
 
 pub mod language {
-    use super::*;
 
     const UNKNOWN: [&str; 5] = ["xxx", "und", "zxx", "mul", "mis"];
 
@@ -928,11 +927,11 @@ pub mod romanizer {
                 '・' | '\u{3000}' => mapped.push(' '),
                 _ => {
                     let v = c as u32;
-                    if (0xFF01..=0xFF5E).contains(&v) {
-                        if let Some(narrow) = char::from_u32(v - 0xFEE0) {
-                            mapped.push(narrow);
-                            continue;
-                        }
+                    if (0xFF01..=0xFF5E).contains(&v)
+                        && let Some(narrow) = char::from_u32(v - 0xFEE0)
+                    {
+                        mapped.push(narrow);
+                        continue;
                     }
                     mapped.push(c);
                 }

@@ -179,9 +179,9 @@ fn mode(value: u8) -> Arc<AtomicU8> {
 
 /// The writes go one at a time: the test-copy gate turns on and off around one test's
 /// ask, and the others must not be mid-ask while it does.
-fn performing() -> std::sync::MutexGuard<'static, ()> {
-    static PERFORM: Mutex<()> = Mutex::new(());
-    PERFORM.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+async fn performing() -> tokio::sync::MutexGuard<'static, ()> {
+    static PERFORM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    PERFORM.lock().await
 }
 
 async fn settle(record: &Arc<Mutex<Vec<String>>>, count: usize) {
@@ -238,7 +238,7 @@ async fn a_search_lists_what_can_be_got_and_asking_reaches_the_server() {
     assert_eq!(ask["label"], "Get It into Music");
     assert_eq!(ask["library"], "music");
     // Asking with that button: the server is asked for it.
-    let _guard = performing();
+    let _guard = performing().await;
     let done = local::perform(&app, ask).await.unwrap();
     settle(&record, 4).await;
     assert_eq!(done["ok"], true);
@@ -277,7 +277,7 @@ async fn one_request_lists_its_copies_and_picking_one_reaches_the_server() {
     assert_eq!(pick["do"], "grabChoose");
     assert_eq!(pick["target"], "a000");
     assert_eq!(pick["copy"], 1);
-    let _guard = performing();
+    let _guard = performing().await;
     let done = local::perform(&app, pick).await.unwrap();
     settle(&record, 3).await;
     assert_eq!(done["ok"], true);
@@ -294,7 +294,7 @@ async fn retry_and_cancel_reach_their_paths() {
     let record: Arc<Mutex<Vec<String>>> = Default::default();
     let base = fake_server(record.clone(), mode(0)).await;
     let app = app(base);
-    let _guard = performing();
+    let _guard = performing().await;
     let retry = serde_json::json!({ "do": "grabRetry", "request": "a1" });
     let done = local::perform(&app, &retry).await.unwrap();
     assert_eq!(done["message"], "Trying again");
@@ -383,7 +383,7 @@ async fn a_song_in_the_library_can_be_asked_for_whole_or_lossless() {
     let lossless = local::page_for(&app, "get?lossless=s1").await.unwrap();
     assert_eq!(lossless["title"], "Get It Lossless");
     // The lossless ask replaces the song's own file.
-    let _guard = performing();
+    let _guard = performing().await;
     let done = local::perform(&app, &lossless["actions"][0]).await.unwrap();
     settle(&record, 5).await;
     assert_eq!(done["ok"], true);
@@ -405,7 +405,7 @@ async fn a_test_copy_refuses_to_ask() {
     let app = app(base);
     let page = local::page_for(&app, "get?q=glass harbor").await.unwrap();
     let ask = &page["sections"][0]["rows"][0]["do"];
-    let _guard = performing();
+    let _guard = performing().await;
     unsafe { std::env::set_var("MUSIC_TEST_COPY", "1") };
     let done = local::perform(&app, ask).await.unwrap();
     unsafe { std::env::remove_var("MUSIC_TEST_COPY") };

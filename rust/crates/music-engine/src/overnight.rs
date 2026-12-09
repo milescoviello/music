@@ -22,10 +22,10 @@ pub fn next_after(now: DateTime<Local>) -> DateTime<Local> {
         day.and_time(NaiveTime::from_hms_opt(HOUR, 0, 0).unwrap())
             .and_local_timezone(Local)
     };
-    if let LocalResult::Single(today) = at(now.date_naive()) {
-        if today > now {
-            return today;
-        }
+    if let LocalResult::Single(today) = at(now.date_naive())
+        && today > now
+    {
+        return today;
     }
     let tomorrow = now
         .date_naive()

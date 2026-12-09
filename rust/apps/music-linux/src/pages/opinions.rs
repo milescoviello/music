@@ -320,17 +320,17 @@ pub fn present(env: &Env, item: Item) {
     slider.append(&scale);
     slider.append(&plus);
     content.append(&slider);
-    if let (Some(placed_score), Some(given)) = (entry.as_ref().and_then(|e| e.score), given) {
-        if (placed_score - given).abs() >= 1.0 {
-            let s = set.clone();
-            let b = components::button(
-                &format!("Your picks put it at {}: use that", opinions::text(placed_score)),
-                &["flat"],
-                move || s(placed_score),
-            );
-            b.set_halign(gtk::Align::Center);
-            content.append(&b);
-        }
+    if let (Some(placed_score), Some(given)) = (entry.as_ref().and_then(|e| e.score), given)
+        && (placed_score - given).abs() >= 1.0
+    {
+        let s = set.clone();
+        let b = components::button(
+            &format!("Your picks put it at {}: use that", opinions::text(placed_score)),
+            &["flat"],
+            move || s(placed_score),
+        );
+        b.set_halign(gtk::Align::Center);
+        content.append(&b);
     }
     content.append(&label("Your Note", &["heading"]));
     content.append(&note_box);

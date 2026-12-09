@@ -36,28 +36,30 @@ fn item_of(ask: &Value) -> Option<Item> {
 /// The song an action or a menu names: the remembered list when it gives one and its
 /// place holds that song, else the queue's own copy, else the server's.
 async fn song_of(app: &Arc<App>, item: &Item, list: Option<&str>, index: Option<usize>) -> Option<Song> {
-    if let (Some(list), Some(index)) = (list, index) {
-        if let Some(songs) = local_play::remembered(list) {
-            if songs.get(index).map(|song| song.id == item.id).unwrap_or(false) {
-                return songs.get(index).cloned();
-            }
+    if let (Some(list), Some(index)) = (list, index)
+        && let Some(songs) = local_play::remembered(list)
+        && songs.get(index).map(|song| song.id == item.id).unwrap_or(false)
+    {
+        return songs.get(index).cloned();
+    }
+    if list == Some("queue")
+        && let Some(index) = index
+    {
+        let track = app
+            .engine_ask(move |e| {
+                let queue = e.playback.queue();
+                queue.order.get(index).and_then(|slot| queue.tracks.get(*slot)).cloned()
+            })
+            .await
+            .flatten();
+        if track.is_some() {
+            return track;
         }
     }
-    if list == Some("queue") {
-        if let Some(index) = index {
-            let track = app
-                .engine_ask(move |e| {
-                    let queue = e.playback.queue();
-                    queue.order.get(index).and_then(|slot| queue.tracks.get(*slot)).cloned()
-                })
-                .await
-                .flatten();
-            if track.is_some() {
-                return track;
-            }
-        }
-    }
-    local_play::songs(app, &[item.id.clone()]).await.into_iter().next()
+    local_play::songs(app, std::slice::from_ref(&item.id))
+        .await
+        .into_iter()
+        .next()
 }
 
 fn ids(songs: &[Song]) -> Value {
@@ -165,10 +167,10 @@ pub async fn menu(app: &Arc<App>, ask: &Value) -> Vec<Vec<Value>> {
                 Some(song) => song,
                 None => return Vec::new(),
             };
-            if list == Some("queue") {
-                if let Some(index) = index {
-                    return queue_menu(app, &song, index).await;
-                }
+            if list == Some("queue")
+                && let Some(index) = index
+            {
+                return queue_menu(app, &song, index).await;
             }
             song_menu(app, &song, list, index).await
         }
@@ -204,21 +206,25 @@ pub async fn menu(app: &Arc<App>, ask: &Value) -> Vec<Vec<Value>> {
 /// The song menu (`Menus.song`), for a song anywhere but the queue.
 async fn song_menu(app: &Arc<App>, song: &Song, list: Option<&str>, index: Option<usize>) -> Vec<Vec<Value>> {
     let mut sections: Vec<Vec<Value>> = Vec::new();
-    if let Some(count) = song.play_count {
-        if count > 0 {
-            let label = if count == 1 {
-                format!("{count} play")
-            } else {
-                format!("{count} plays")
-            };
-            sections.push(vec![entry(&label, "none", json!({}))]);
-        }
+    if let Some(count) = song.play_count
+        && count > 0
+    {
+        let label = if count == 1 {
+            format!("{count} play")
+        } else {
+            format!("{count} plays")
+        };
+        sections.push(vec![entry(&label, "none", json!({}))]);
     }
     let mut play = Vec::new();
     if let (Some(list), Some(index)) = (list, index) {
         play.push(entry("Play", "playList", json!({ "list": list, "index": index })));
     } else {
-        play.push(entry("Play", "playSongs", json!({ "songs": ids(&[song.clone()]) })));
+        play.push(entry(
+            "Play",
+            "playSongs",
+            json!({ "songs": ids(std::slice::from_ref(song)) }),
+        ));
     }
     let mut section = play;
     section.extend(queue_actions(app, vec![song.clone()]).await);
@@ -239,7 +245,7 @@ async fn song_menu(app: &Arc<App>, song: &Song, list: Option<&str>, index: Optio
     ];
     more.extend(playlist_actions(
         app,
-        &[song.clone()],
+        std::slice::from_ref(song),
         song.album.as_deref().unwrap_or(&song.title),
     ));
     if app.grab.is_available() {
@@ -264,19 +270,19 @@ async fn song_menu(app: &Arc<App>, song: &Song, list: Option<&str>, index: Optio
         sections.push(vec![destructive(
             "Remove Download",
             "removeDownload",
-            json!({ "songs": ids(&[song.clone()]) }),
+            json!({ "songs": ids(std::slice::from_ref(song)) }),
         )]);
     } else if app.downloads_center.is_arriving(app, &song.id) {
         sections.push(vec![entry(
             "Cancel Download",
             "removeDownload",
-            json!({ "songs": ids(&[song.clone()]) }),
+            json!({ "songs": ids(std::slice::from_ref(song)) }),
         )]);
     } else {
         sections.push(vec![entry(
             "Download",
             "download",
-            json!({ "songs": ids(&[song.clone()]) }),
+            json!({ "songs": ids(std::slice::from_ref(song)) }),
         )]);
     }
 
@@ -299,36 +305,36 @@ async fn song_menu(app: &Arc<App>, song: &Song, list: Option<&str>, index: Optio
     ));
     sections.push(favourite);
     sections.push(navigation(song));
-    if let (Some(list), Some(index)) = (list, index) {
-        if let Some(id) = list.strip_prefix("playlist/") {
-            sections.push(vec![
-                entry(
-                    "Move to Top",
-                    "movePlaylistSong",
-                    json!({ "playlist": id, "from": index, "to": 0 }),
-                ),
-                entry(
-                    "Move Up",
-                    "movePlaylistSong",
-                    json!({ "playlist": id, "from": index, "to": index.saturating_sub(1) }),
-                ),
-                entry(
-                    "Move Down",
-                    "movePlaylistSong",
-                    json!({ "playlist": id, "from": index, "to": index + 1 }),
-                ),
-                entry(
-                    "Move to Bottom",
-                    "movePlaylistSong",
-                    json!({ "playlist": id, "from": index, "to": -1 }),
-                ),
-                destructive(
-                    "Remove from Playlist",
-                    "removeFromPlaylist",
-                    json!({ "playlist": id, "index": index, "song": song.id }),
-                ),
-            ]);
-        }
+    if let (Some(list), Some(index)) = (list, index)
+        && let Some(id) = list.strip_prefix("playlist/")
+    {
+        sections.push(vec![
+            entry(
+                "Move to Top",
+                "movePlaylistSong",
+                json!({ "playlist": id, "from": index, "to": 0 }),
+            ),
+            entry(
+                "Move Up",
+                "movePlaylistSong",
+                json!({ "playlist": id, "from": index, "to": index.saturating_sub(1) }),
+            ),
+            entry(
+                "Move Down",
+                "movePlaylistSong",
+                json!({ "playlist": id, "from": index, "to": index + 1 }),
+            ),
+            entry(
+                "Move to Bottom",
+                "movePlaylistSong",
+                json!({ "playlist": id, "from": index, "to": -1 }),
+            ),
+            destructive(
+                "Remove from Playlist",
+                "removeFromPlaylist",
+                json!({ "playlist": id, "index": index, "song": song.id }),
+            ),
+        ]);
     }
     sections.into_iter().filter(|section| !section.is_empty()).collect()
 }
@@ -384,7 +390,7 @@ async fn queue_menu(app: &Arc<App>, song: &Song, index: usize) -> Vec<Vec<Value>
     tail.push(entry("Start Radio", "radio", json!({ "song": song.id })));
     tail.extend(playlist_actions(
         app,
-        &[song.clone()],
+        std::slice::from_ref(song),
         song.album.as_deref().unwrap_or(&song.title),
     ));
     sections.push(tail);
@@ -592,7 +598,7 @@ fn strip_parentheticals(text: &str) -> String {
     while let Some(character) = chars.next() {
         if character == '(' || character == '[' {
             let close = if character == '(' { ')' } else { ']' };
-            while let Some(inner) = chars.next() {
+            for inner in chars.by_ref() {
                 if inner == close {
                     break;
                 }

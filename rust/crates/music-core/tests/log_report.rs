@@ -32,12 +32,8 @@ async fn fake_server(answer: &'static str) -> (Url, std::sync::Arc<std::sync::Mu
                         let headers = &text[..head_end];
                         let length: usize = headers
                             .lines()
-                            .filter_map(|line| {
-                                line.to_ascii_lowercase()
-                                    .starts_with("content-length:")
-                                    .then(|| line.trim_start_matches(|c: char| c == ' ' || c == ':').parse().ok())
-                            })
-                            .flatten()
+                            .filter(|&line| line.to_ascii_lowercase().starts_with("content-length:"))
+                            .filter_map(|line| line.trim_start_matches([' ', ':']).parse().ok())
                             .next()
                             .unwrap_or(0);
                         let body_start = head_end + 4;
@@ -67,7 +63,7 @@ async fn fake_server(answer: &'static str) -> (Url, std::sync::Arc<std::sync::Mu
 
 async fn settle(seen: &std::sync::Arc<std::sync::Mutex<String>>, filled: bool) {
     for _ in 0..100 {
-        if (seen.lock().unwrap().len() > 0) == filled {
+        if (!seen.lock().unwrap().is_empty()) == filled {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;

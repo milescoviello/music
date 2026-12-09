@@ -129,33 +129,12 @@ impl<T: Clone + 'static> ItemList<T> {
         }
     }
 
-    pub fn items(&self) -> Vec<T> {
-        self.items.borrow().clone()
-    }
-
-    pub fn len(&self) -> usize {
-        self.items.borrow().len()
-    }
-
     pub fn set(&self, items: Vec<T>) {
         let previous = self.strings.n_items();
         let indices: Vec<String> = (0..items.len()).map(|i| i.to_string()).collect();
         *self.items.borrow_mut() = items;
         let refs: Vec<&str> = indices.iter().map(String::as_str).collect();
         self.strings.splice(0, previous, &refs);
-    }
-
-    pub fn scroll_to(&self, index: usize) {
-        if index >= self.len() {
-            return;
-        }
-        if self.is_grid {
-            if let Some(g) = self.view.downcast_ref::<gtk::GridView>() {
-                g.scroll_to(index as u32, gtk::ListScrollFlags::NONE, None);
-            }
-        } else if let Some(l) = self.view.downcast_ref::<gtk::ListView>() {
-            l.scroll_to(index as u32, gtk::ListScrollFlags::NONE, None);
-        }
     }
 }
 

@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::models::{Album, ItemDate, ReleaseKind, Song};
+use crate::models::{Album, ReleaseKind, Song};
 use crate::search::SearchRanking;
 use crate::streaming::StreamVariant;
 
@@ -215,7 +215,7 @@ impl LibraryFacets {
             .filter(|album| album.year == Some(year) && album.play_count.unwrap_or(0) > 0)
             .cloned()
             .collect();
-        played.sort_by(|a, b| b.play_count.unwrap_or(0).cmp(&a.play_count.unwrap_or(0)));
+        played.sort_by_key(|album| std::cmp::Reverse(album.play_count.unwrap_or(0)));
         played.truncate(limit);
         played
     }
@@ -235,7 +235,7 @@ impl LibraryFacets {
             })
             .cloned()
             .collect();
-        stale.sort_by(|a, b| b.play_count.unwrap_or(0).cmp(&a.play_count.unwrap_or(0)));
+        stale.sort_by_key(|album| std::cmp::Reverse(album.play_count.unwrap_or(0)));
         stale.truncate(limit);
         stale
     }
@@ -378,6 +378,7 @@ impl StreamCacheIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::ItemDate;
 
     fn album(
         id: &str,
@@ -469,7 +470,7 @@ mod tests {
         assert_eq!(albums[0].artist.as_deref(), Some("Other"));
         // An album already on the artist page is not repeated.
         let excluding: HashSet<String> = ["theirs".into()].into_iter().collect();
-        assert!(LibraryFacets::appears_on(&[guest.clone()], "me", &excluding).is_empty());
+        assert!(LibraryFacets::appears_on(std::slice::from_ref(&guest), "me", &excluding).is_empty());
     }
 
     #[test]

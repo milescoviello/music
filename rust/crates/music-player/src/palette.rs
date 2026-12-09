@@ -72,7 +72,7 @@ impl Hsl {
         } else {
             4.0 + (r - g) / delta
         };
-        hue = hue * 60.0;
+        hue *= 60.0;
         if hue > 360.0 {
             hue = 360.0;
         }
@@ -181,7 +181,7 @@ impl Candidate {
 pub fn pick_circular_gradient_colours(palette: &[Rgb]) -> Vec<Rgb> {
     let mut palette: Vec<Rgb> = palette.to_vec();
     if palette.len() < 20 {
-        palette.extend(std::iter::repeat(Rgb::new(221.0, 221.0, 221.0)).take(20 - palette.len()));
+        palette.extend(std::iter::repeat_n(Rgb::new(221.0, 221.0, 221.0), 20 - palette.len()));
     }
     let candidates: Vec<Candidate> = palette.iter().take(20).copied().map(Candidate::new).collect();
 
@@ -225,10 +225,10 @@ fn boring_filtered(group: &[Candidate], after: Option<&Candidate>) -> Candidate 
         most_different(keep(group, (5.0, 90.0), (5.0, 90.0)), after),
     ];
     for stage in stages {
-        if let Some(found) = stage {
-            if let Some(found_first) = found.first() {
-                return *found_first;
-            }
+        if let Some(found) = stage
+            && let Some(found_first) = found.first()
+        {
+            return *found_first;
         }
     }
     group[0]
@@ -383,7 +383,9 @@ mod color_cube {
             if found.is_empty() {
                 found = region_colours(region, pixels, width, false, None);
             }
-            let Some(first) = found.first().copied() else { continue };
+            let Some(first) = found.first().copied() else {
+                continue;
+            };
             for index in 0..per_region {
                 colours.push(if index < found.len() { found[index] } else { first });
             }
@@ -486,7 +488,7 @@ mod color_cube {
 
         // Stable, so equal counts keep cube order; the original's unstable sort leaves
         // ties in no particular order, and this is one of the orders it could give.
-        maxima.sort_by(|a, b| b.hits.cmp(&a.hits));
+        maxima.sort_by_key(|maximum| std::cmp::Reverse(maximum.hits));
         maxima
     }
 

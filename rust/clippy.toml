@@ -1,0 +1,5 @@
+# Some builders take eight settings; past eight, split them into a struct.
+too-many-arguments-threshold = 8
+# The desktop app keeps GTK callback slots spelled out where they are held
+# (Rc<RefCell<Option<Box<dyn Fn(..)>>>>); an alias per slot would only hide them.
+type-complexity-threshold = 500

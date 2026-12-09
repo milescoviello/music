@@ -607,7 +607,9 @@ impl SubsonicClient {
         let Ok(answer) = client.get(url).send().await else {
             return false;
         };
-        let Ok(text) = answer.text().await else { return false };
+        let Ok(text) = answer.text().await else {
+            return false;
+        };
         text.chars().take(200).collect::<String>().contains("subsonic-response")
     }
 

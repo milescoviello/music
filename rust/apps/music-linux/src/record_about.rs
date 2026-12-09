@@ -72,10 +72,10 @@ pub fn present(env: &Env, about: &SongAbout, kind: RecordKind, title: &str, byli
     if let Some(byline) = byline.filter(|b| !b.is_empty()) {
         head.append(&label(byline, &["dim"]));
     }
-    if kind == RecordKind::Album {
-        if let Some(released) = about.released_line() {
-            head.append(&label(&released, &["caption", "dim"]));
-        }
+    if kind == RecordKind::Album
+        && let Some(released) = about.released_line()
+    {
+        head.append(&label(&released, &["caption", "dim"]));
     }
     column.append(&head);
     if let (Some(summary), Some(preview)) = (&about.summary, about.preview(kind)) {

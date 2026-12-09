@@ -123,44 +123,44 @@ pub fn hub(env: &Env) -> Page {
             choose.clone(),
         );
         Rc::new(move |name: &'static str| {
-            if !built.borrow().contains(&name) {
-                if let Some((_, _, make)) = tabs.iter().find(|t| t.0 == name) {
-                    built.borrow_mut().push(name);
-                    let page = make(&env);
-                    let toggles: Vec<gtk::ToggleButton> = tabs
-                        .iter()
-                        .map(|(other, title, _)| {
-                            let t = gtk::ToggleButton::with_label(title);
-                            t.add_css_class("flat");
-                            t.add_css_class("library-tab");
-                            let (c, other) = (choose.clone(), *other);
-                            t.connect_toggled(move |b| {
-                                if b.is_active() {
-                                    if let Some(f) = c.borrow().clone() {
-                                        f(other);
-                                    }
-                                }
-                            });
-                            t
-                        })
-                        .collect();
-                    for t in toggles.iter().skip(1) {
-                        t.set_group(Some(&toggles[0]));
-                    }
-                    let strip = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-                    strip.add_css_class("library-tabs");
-                    for t in &toggles {
-                        strip.append(t);
-                    }
-                    let scroller = gtk::ScrolledWindow::new();
-                    scroller.set_child(Some(&strip));
-                    scroller.set_policy(gtk::PolicyType::External, gtk::PolicyType::Never);
-                    scroller.set_propagate_natural_width(true);
-                    page.header.set_title_widget(Some(&scroller));
-                    switchers.borrow_mut().push(toggles);
-                    env.add_nav_buttons(&page.header);
-                    stack.add_named(&page.page, Some(name));
+            if !built.borrow().contains(&name)
+                && let Some((_, _, make)) = tabs.iter().find(|t| t.0 == name)
+            {
+                built.borrow_mut().push(name);
+                let page = make(&env);
+                let toggles: Vec<gtk::ToggleButton> = tabs
+                    .iter()
+                    .map(|(other, title, _)| {
+                        let t = gtk::ToggleButton::with_label(title);
+                        t.add_css_class("flat");
+                        t.add_css_class("library-tab");
+                        let (c, other) = (choose.clone(), *other);
+                        t.connect_toggled(move |b| {
+                            if b.is_active()
+                                && let Some(f) = c.borrow().clone()
+                            {
+                                f(other);
+                            }
+                        });
+                        t
+                    })
+                    .collect();
+                for t in toggles.iter().skip(1) {
+                    t.set_group(Some(&toggles[0]));
                 }
+                let strip = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+                strip.add_css_class("library-tabs");
+                for t in &toggles {
+                    strip.append(t);
+                }
+                let scroller = gtk::ScrolledWindow::new();
+                scroller.set_child(Some(&strip));
+                scroller.set_policy(gtk::PolicyType::External, gtk::PolicyType::Never);
+                scroller.set_propagate_natural_width(true);
+                page.header.set_title_widget(Some(&scroller));
+                switchers.borrow_mut().push(toggles);
+                env.add_nav_buttons(&page.header);
+                stack.add_named(&page.page, Some(name));
             }
             for toggles in switchers.borrow().iter() {
                 for (toggle, tab) in toggles.iter().zip(tabs.iter()) {
@@ -476,7 +476,7 @@ fn load_more_albums(s: &Rc<AlbumListState>) {
     let weak = Rc::downgrade(s);
     s.env.load(
         async move {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             if let Some(decade) = decade {
                 return client
                     .albums_by_year(decade, decade + 9, ALBUM_PAGE, offset, &scope)
@@ -729,7 +729,7 @@ pub fn artist_list(env: &Env) -> Page {
         let (all, sections, apply) = (all.clone(), sections.clone(), apply.clone());
         e.load(
             async move {
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 app.begin_load_pass();
                 let s2 = scope.clone();
                 app.cached::<Vec<music_core::models::ArtistIndex>, _, _>(
@@ -962,7 +962,7 @@ fn genre_radio(env: &Env, genre: &str) {
     let (app, genre) = (env.app.clone(), genre.to_string());
     let a = app.clone();
     app.runtime.spawn(async move {
-        let client = a.client.read().unwrap().clone_for_tasks();
+        let client = a.tasks_client();
         let scope = a.library_scope();
         let mix = station_service::genre_mix(&client, &genre, &scope, 60).await;
         crate::actions::start_radio(&a, &format!("{genre} Radio"), mix, Some(Station::genre(&genre)));
@@ -981,7 +981,7 @@ pub fn genre_list(env: &Env) -> Page {
         let (e2, bin) = (e.clone(), bin.clone());
         e.load(
             async move {
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 app.begin_load_pass();
                 let s2 = scope.clone();
                 app.cached::<Vec<Genre>, _, _>(&CacheKey::genres(&scope.cache_key()), move || {
@@ -1000,7 +1000,7 @@ pub fn genre_list(env: &Env) -> Page {
                     bin.set_child(Some(&status("applications-multimedia-symbolic", "No Genres", None)));
                     return;
                 }
-                genres.sort_by(|a, b| b.album_count.unwrap_or(0).cmp(&a.album_count.unwrap_or(0)));
+                genres.sort_by_key(|item| std::cmp::Reverse(item.album_count.unwrap_or(0)));
                 let list = boxed_list();
                 for genre in genres {
                     let (e3, name) = (e2.clone(), genre.value.clone());
@@ -1244,7 +1244,7 @@ pub fn favorites(env: &Env) -> Page {
         let (e2, bin, s) = (e.clone(), bin.clone(), s.clone());
         e.load(
             async move {
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 app.begin_load_pass();
                 let s2 = scope.clone();
                 app.cached::<Starred2, _, _>(&CacheKey::starred(&scope.cache_key()), move || {

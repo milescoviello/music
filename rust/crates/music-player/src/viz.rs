@@ -219,7 +219,7 @@ pub fn loudness_texels(readings: &[f32]) -> Vec<f32> {
             if reading < -35.0 {
                 0.0
             } else {
-                let x = (reading + 35.0) * 2.857142925262451;
+                let x = (reading + 35.0) * 2.857_143;
                 let value = x * (x / 100.0) * 1.5;
                 if value.is_nan() { 0.0 } else { value }
             }
@@ -228,7 +228,7 @@ pub fn loudness_texels(readings: &[f32]) -> Vec<f32> {
 
     let loudest = values.iter().fold(0.0f32, |a, b| a.max(*b));
     if loudest != 0.0 {
-        let scale = 40.909088134765625 / loudest;
+        let scale = 40.909_09 / loudest;
         values.iter_mut().for_each(|v| *v *= scale);
     }
 

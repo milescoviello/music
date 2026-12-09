@@ -297,10 +297,11 @@ impl StreamingPolicy {
         let Some(ceiling) = ceiling else {
             return StreamVariant::Original;
         };
-        if let Some(rate) = song.bit_rate {
-            if rate > 0 && rate <= ceiling {
-                return StreamVariant::Original;
-            }
+        if let Some(rate) = song.bit_rate
+            && rate > 0
+            && rate <= ceiling
+        {
+            return StreamVariant::Original;
         }
         StreamVariant::Mp3(ceiling)
     }
@@ -350,8 +351,10 @@ mod tests {
 
     #[test]
     fn a_ceiling_converts_only_what_is_above_it() {
-        let mut policy = StreamingPolicy::default();
-        policy.cellular_quality = StreamQuality::KBPS128;
+        let policy = StreamingPolicy {
+            cellular_quality: StreamQuality::KBPS128,
+            ..Default::default()
+        };
         assert_eq!(
             policy.variant(&song("flac", Some(900)), NetworkKind::Cellular),
             StreamVariant::Mp3(128)
@@ -407,8 +410,10 @@ mod tests {
 
     #[test]
     fn only_next_track_still_caches_the_next_track() {
-        let mut policy = StreamingPolicy::default();
-        policy.wifi_cache_ahead = 0;
+        let policy = StreamingPolicy {
+            wifi_cache_ahead: 0,
+            ..Default::default()
+        };
         assert_eq!(policy.tracks_ahead(NetworkKind::Wifi), 1);
         assert_eq!(policy.tracks_ahead(NetworkKind::Cellular), 25);
         assert_eq!(policy.tracks_ahead(NetworkKind::Offline), 0);
@@ -416,9 +421,11 @@ mod tests {
 
     #[test]
     fn cellular_never_caches_less_far_ahead_than_wifi() {
-        let mut policy = StreamingPolicy::default();
-        policy.wifi_cache_ahead = 40;
-        policy.cellular_cache_ahead = 5;
+        let mut policy = StreamingPolicy {
+            wifi_cache_ahead: 40,
+            cellular_cache_ahead: 5,
+            ..Default::default()
+        };
         assert_eq!(policy.tracks_ahead(NetworkKind::Cellular), 40);
         policy.cellular_cache_ahead = 25;
         policy.wifi_cache_ahead = 15;

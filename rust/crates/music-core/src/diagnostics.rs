@@ -264,11 +264,37 @@ pub fn duration(seconds: f64) -> String {
     format!("{}h{:02}m", whole / 3600, whole / 60 % 60)
 }
 
+static SHARED: OnceLock<std::sync::Arc<Diagnostics>> = OnceLock::new();
+
+/// What takes a line (area, message) instead of the file.
+type Forward = Box<dyn Fn(&str, &str) + Send + Sync>;
+
+static FORWARD: OnceLock<Forward> = OnceLock::new();
+
+/// Where the log's lines go instead of the file: on the phone the Swift side keeps the log,
+/// shows it and sends it, and rewrites its file from what it holds, so lines appended beside
+/// it were never seen and were wiped. Set once, before the engine starts.
+pub fn forward_to(forward: impl Fn(&str, &str) + Send + Sync + 'static) {
+    let _ = FORWARD.set(Box::new(forward));
+}
+
+/// The app's log, for code with no handle on the app (Swift: `Diagnostics.shared`). The
+/// first set wins; recording before it is set goes nowhere.
+pub fn set_shared(diagnostics: std::sync::Arc<Diagnostics>) {
+    let _ = SHARED.set(diagnostics);
+}
+
+pub fn record_shared(area: &str, message: &str) {
+    if let Some(d) = SHARED.get() {
+        d.record(area, message);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn tempFolder(name: &str) -> PathBuf {
+    fn temp_folder(name: &str) -> PathBuf {
         let url = std::env::temp_dir().join(format!("diagnostics-{name}-{}", uuid()));
         std::fs::create_dir_all(&url).unwrap();
         url
@@ -289,7 +315,7 @@ mod tests {
 
     #[test]
     fn what_is_recorded_is_there_after_a_launch() {
-        let folder = tempFolder("launch");
+        let folder = temp_folder("launch");
         let first = Diagnostics::new(&folder);
         first.record("network", "now wifi");
         first.record("cache", "failed");
@@ -303,7 +329,7 @@ mod tests {
 
     #[test]
     fn the_file_is_cut_back_to_the_newest() {
-        let folder = tempFolder("cut");
+        let folder = temp_folder("cut");
         let log = Diagnostics::with_limit(&folder, 3, 2);
         for index in 1..=10 {
             log.record("test", &index.to_string());
@@ -319,7 +345,7 @@ mod tests {
 
     #[test]
     fn the_old_log_is_carried_over() {
-        let folder = tempFolder("legacy");
+        let folder = temp_folder("legacy");
         let older = vec![
             Line {
                 at: 200.0 - APPLE_EPOCH as f64,
@@ -350,7 +376,7 @@ mod tests {
 
     #[test]
     fn clearing_empties_the_file_too() {
-        let folder = tempFolder("clear");
+        let folder = temp_folder("clear");
         let log = Diagnostics::new(&folder);
         log.record("test", "one");
         log.clear();
@@ -366,7 +392,7 @@ mod tests {
 
     #[test]
     fn what_is_new_since_a_mark() {
-        let folder = tempFolder("mark");
+        let folder = temp_folder("mark");
         let log = Diagnostics::new(&folder);
         for index in 1..=5 {
             log.record("test", &index.to_string());
@@ -403,7 +429,7 @@ mod tests {
 
     #[test]
     fn send_logs_takes_the_newest_that_fit() {
-        let folder = tempFolder("send");
+        let folder = temp_folder("send");
         let log = Diagnostics::new(&folder);
         for index in 1..=5 {
             log.record("test", &index.to_string());
@@ -417,7 +443,7 @@ mod tests {
 
     #[test]
     fn no_token_in_a_url() {
-        let folder = tempFolder("redact");
+        let folder = temp_folder("redact");
         let log = Diagnostics::new(&folder);
         log.record(
             "stream",
@@ -436,28 +462,5 @@ mod tests {
         assert_eq!(duration(936.0), "15m36s");
         assert_eq!(duration(3780.0), "1h03m");
         assert_eq!(duration(-1.0), "?");
-    }
-}
-
-static SHARED: OnceLock<std::sync::Arc<Diagnostics>> = OnceLock::new();
-
-static FORWARD: OnceLock<Box<dyn Fn(&str, &str) + Send + Sync>> = OnceLock::new();
-
-/// Where the log's lines go instead of the file: on the phone the Swift side keeps the log,
-/// shows it and sends it, and rewrites its file from what it holds, so lines appended beside
-/// it were never seen and were wiped. Set once, before the engine starts.
-pub fn forward_to(forward: impl Fn(&str, &str) + Send + Sync + 'static) {
-    let _ = FORWARD.set(Box::new(forward));
-}
-
-/// The app's log, for code with no handle on the app (Swift: `Diagnostics.shared`). The
-/// first set wins; recording before it is set goes nowhere.
-pub fn set_shared(diagnostics: std::sync::Arc<Diagnostics>) {
-    let _ = SHARED.set(diagnostics);
-}
-
-pub fn record_shared(area: &str, message: &str) {
-    if let Some(d) = SHARED.get() {
-        d.record(area, message);
     }
 }

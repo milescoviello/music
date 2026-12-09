@@ -113,10 +113,10 @@ impl Paths {
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64);
-            if let Some(modified) = modified {
-                if now - modified > age_seconds {
-                    let _ = std::fs::remove_file(entry.path());
-                }
+            if let Some(modified) = modified
+                && now - modified > age_seconds
+            {
+                let _ = std::fs::remove_file(entry.path());
             }
         }
     }

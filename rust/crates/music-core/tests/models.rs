@@ -117,6 +117,7 @@ fn a_defaulted_field_does_not_survive_a_missing_key() {
     // Present key reads fine...
     let ok: Defaulted = serde_json::from_value(serde_json::json!({"kind": "rating", "song_id": "abc"})).unwrap();
     assert_eq!(ok.kind, "rating");
+    assert_eq!(ok.song_id, "abc");
     // ...and a missing one takes the default, unlike Swift: the Rust port pins the
     // behaviour the *optional-backed* mirror gives, which is the migration that works.
     let legacy: Result<Defaulted, _> = serde_json::from_value(serde_json::json!({"song_id": "abc"}));

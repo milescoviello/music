@@ -71,12 +71,12 @@ impl Profiles {
                 },
             );
         }
-        if let Some(mut known) = self.entries.get(&new.id).cloned() {
-            if known.curve.bands.len() == BAND_COUNT {
-                known.name = new.name.clone();
-                self.entries.insert(new.id.clone(), known.clone());
-                return (known.curve, false);
-            }
+        if let Some(mut known) = self.entries.get(&new.id).cloned()
+            && known.curve.bands.len() == BAND_COUNT
+        {
+            known.name = new.name.clone();
+            self.entries.insert(new.id.clone(), known.clone());
+            return (known.curve, false);
         }
         let curve = if self.entries.is_empty() {
             current.clone()

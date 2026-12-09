@@ -381,7 +381,7 @@ pub fn stations_page(env: &Env) -> crate::page::Page {
     let (d, g, rowf) = (decades.clone(), genres.clone(), std::rc::Rc::new(row));
     env.load(
         async move {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             let scope = app.library_scope();
             let found = futures::future::join_all(c.iter().map(|start| {
                 let (client, scope, start) = (client.clone_for_tasks(), scope.clone(), *start);
@@ -406,7 +406,7 @@ pub fn stations_page(env: &Env) -> crate::page::Page {
                 d.add(&rowf(Station::decade(*start)));
             }
             d.set_visible(!present.is_empty());
-            all.sort_by(|a, b| b.song_count.unwrap_or(0).cmp(&a.song_count.unwrap_or(0)));
+            all.sort_by_key(|item| std::cmp::Reverse(item.song_count.unwrap_or(0)));
             for genre in all.iter().take(16) {
                 g.add(&rowf(Station::genre(&genre.value)));
             }
@@ -456,7 +456,7 @@ pub fn adventure_page(env: &Env, start: &music_core::models::Song) -> crate::pag
         );
         e.clone().load(
             async move {
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 client
                     .search_in(&text, 0, 0, 30, &app.library_scope())
                     .await

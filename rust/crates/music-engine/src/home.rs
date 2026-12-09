@@ -290,7 +290,7 @@ impl HomeModel {
             *mark = std::time::Instant::now();
         };
         let key = scope.cache_key();
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let shelf = |sort: &'static str, size: i64| {
             let client = client.clone_for_tasks();
             let scope = scope.clone();
@@ -414,10 +414,10 @@ pub fn forgotten(starred: &[Song], ordering: Vec<music_core::navidrome::NativeSo
     let mut result = Vec::new();
     let mut seen = HashSet::new();
     for row in &ordering {
-        if let Some(song) = by_id.get(row.id.as_str()) {
-            if seen.insert(song.id.clone()) {
-                result.push((*song).clone());
-            }
+        if let Some(song) = by_id.get(row.id.as_str())
+            && seen.insert(song.id.clone())
+        {
+            result.push((*song).clone());
         }
     }
     result.extend(starred.iter().filter(|s| !seen.contains(&s.id)).cloned());

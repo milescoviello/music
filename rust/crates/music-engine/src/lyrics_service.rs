@@ -225,7 +225,9 @@ impl LyricsService {
         if sets.is_empty() {
             return;
         }
-        let Ok(data) = serde_json::to_vec(sets) else { return };
+        let Ok(data) = serde_json::to_vec(sets) else {
+            return;
+        };
         let changed = Self::load(app, song_id).as_deref() != Some(sets);
         write_atomic(&Self::file(app, song_id, place), &data);
         Self::clear_mark(app, Mark::NoLyrics, song_id, place);
@@ -419,10 +421,10 @@ impl LyricsService {
         }
         let wanted = {
             let mut cache = self.words.lock().unwrap();
-            if !cache.kept.contains_key(song_id) {
-                if let Some(stored) = Self::kept_words(app, song_id) {
-                    Self::remember_words(&mut cache, song_id, stored);
-                }
+            if !cache.kept.contains_key(song_id)
+                && let Some(stored) = Self::kept_words(app, song_id)
+            {
+                Self::remember_words(&mut cache, song_id, stored);
             }
             !cache.kept.contains_key(song_id)
                 && cache
@@ -518,11 +520,12 @@ impl LyricsService {
         use lyrics::romanizer;
         if lyrics::language::reads_on_server(language) && lines.iter().any(|l| romanizer::needs_romanization(l)) {
             let mut tokens = Self::kept_readings(app, kept_id, lines);
-            if tokens.is_none() && !app.is_server_silent() {
-                if let Ok(read) = Self::readings(app, lines).await {
-                    Self::save_readings(app, &read, lines, kept_id, place);
-                    tokens = Some(read);
-                }
+            if tokens.is_none()
+                && !app.is_server_silent()
+                && let Ok(read) = Self::readings(app, lines).await
+            {
+                Self::save_readings(app, &read, lines, kept_id, place);
+                tokens = Some(read);
             }
             if let Some(tokens) = tokens {
                 return lines
@@ -612,7 +615,9 @@ impl LyricsService {
             .lock()
             .unwrap()
             .insert(song_id.to_string(), entry.clone());
-        let Ok(data) = serde_json::to_vec(&entry) else { return };
+        let Ok(data) = serde_json::to_vec(&entry) else {
+            return;
+        };
         write_atomic(&Self::translation_file(app, song_id), &data);
         let kept = Self::kept_translation_file(app, song_id);
         if keep || kept.exists() {
@@ -694,16 +699,17 @@ impl LyricsService {
         let mut sets = Self::load(app, &song.id).unwrap_or_default();
         let mut kept_id = song.id.clone();
         let copy = app.downloads_center.lyrics_id(app, song);
-        if sets.is_empty() && copy != song.id {
-            if let Some(found) = Self::load(app, &copy).filter(|c| !c.is_empty()) {
-                sets = found;
-                kept_id = copy;
-            }
+        if sets.is_empty()
+            && copy != song.id
+            && let Some(found) = Self::load(app, &copy).filter(|c| !c.is_empty())
+        {
+            sets = found;
+            kept_id = copy;
         }
         let kept = sets.clone();
         let mut unanswered = false;
         if sets.is_empty() {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             match client.lyrics(&song.id).await {
                 Ok(found) => sets = found,
                 Err(error) => unanswered = error.is_unanswered(),
@@ -730,7 +736,7 @@ impl LyricsService {
         if app.is_server_silent() {
             return None;
         }
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let server = client.lyrics(kept_id).await.ok();
         let fresh = lyrics::update(kept, server.as_deref())?;
         self.save(

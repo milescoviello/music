@@ -36,12 +36,11 @@ pub fn gain(replay_gain: Option<&ReplayGain>, is_enabled: bool, preamp: f64, lim
 
     let mut gain = base + replay_gain.base_gain.unwrap_or(0.0) + preamp;
 
-    if !limiter {
-        if let Some(peak) = replay_gain.album_peak.or(replay_gain.track_peak) {
-            if peak > 0.0 {
-                gain = gain.min(-decibels::from_linear(peak));
-            }
-        }
+    if !limiter
+        && let Some(peak) = replay_gain.album_peak.or(replay_gain.track_peak)
+        && peak > 0.0
+    {
+        gain = gain.min(-decibels::from_linear(peak));
     }
     Some(gain)
 }

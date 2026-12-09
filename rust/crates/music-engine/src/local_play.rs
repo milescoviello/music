@@ -90,7 +90,7 @@ pub async fn songs(app: &Arc<App>, ids: &[String]) -> Vec<Song> {
             found.push(song);
             continue;
         }
-        if let Ok(song) = app.client.read().unwrap().clone_for_tasks().song(id).await {
+        if let Ok(song) = app.tasks_client().song(id).await {
             shown().lock().unwrap().known.insert(id.clone(), song.clone());
             found.push(song);
         }
@@ -100,10 +100,10 @@ pub async fn songs(app: &Arc<App>, ids: &[String]) -> Vec<Song> {
 
 /// The songs an action names: the remembered list when it gives one, else by id.
 async fn asked_songs(app: &Arc<App>, ask: &Value) -> Vec<Song> {
-    if let Some(list) = ask["list"].as_str() {
-        if let Some(remembered) = remembered(list) {
-            return remembered;
-        }
+    if let Some(list) = ask["list"].as_str()
+        && let Some(remembered) = remembered(list)
+    {
+        return remembered;
     }
     let ids: Vec<String> = string_list(ask["songs"].as_array());
     songs(app, &ids).await
@@ -262,7 +262,7 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 Some(id) => id,
                 None => return Some(failed("Couldn't load the album")),
             };
-            let detail = match app.client.read().unwrap().clone_for_tasks().album_detail(id).await {
+            let detail = match app.tasks_client().album_detail(id).await {
                 Ok(detail) => detail,
                 Err(_) => return Some(failed("Couldn't load the album")),
             };
@@ -278,7 +278,7 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 Some(id) => id,
                 None => return Some(failed("Couldn't load the playlist")),
             };
-            let detail = match app.client.read().unwrap().clone_for_tasks().playlist_detail(id).await {
+            let detail = match app.tasks_client().playlist_detail(id).await {
                 Ok(detail) => detail,
                 Err(_) => return Some(failed("Couldn't load the playlist")),
             };
@@ -319,10 +319,7 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             let artist = match ask["name"].as_str() {
                 Some(name) => name.to_string(),
                 None => app
-                    .client
-                    .read()
-                    .unwrap()
-                    .clone_for_tasks()
+                    .tasks_client()
                     .artist_detail(id)
                     .await
                     .ok()
@@ -344,7 +341,7 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 Some(id) => id,
                 None => return Some(failed("Couldn't load the album")),
             };
-            let detail = match app.client.read().unwrap().clone_for_tasks().album_detail(id).await {
+            let detail = match app.tasks_client().album_detail(id).await {
                 Ok(detail) => detail,
                 Err(_) => return Some(failed("Couldn't load the album")),
             };
@@ -475,7 +472,7 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 Some(id) => id,
                 None => return Some(failed("Couldn't load the album")),
             };
-            let detail = match app.client.read().unwrap().clone_for_tasks().album_detail(id).await {
+            let detail = match app.tasks_client().album_detail(id).await {
                 Ok(detail) => detail,
                 Err(_) => return Some(failed("Couldn't load the album")),
             };
@@ -493,7 +490,7 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 Some(id) => id,
                 None => return Some(failed("Couldn't load the playlist")),
             };
-            let detail = match app.client.read().unwrap().clone_for_tasks().playlist_detail(id).await {
+            let detail = match app.tasks_client().playlist_detail(id).await {
                 Ok(detail) => detail,
                 Err(_) => return Some(failed("Couldn't load the playlist")),
             };

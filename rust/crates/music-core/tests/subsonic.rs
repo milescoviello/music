@@ -81,7 +81,7 @@ async fn ping_succeeds_and_the_query_carries_the_auth() {
 
 #[tokio::test]
 async fn a_refusal_is_rejected_not_transport() {
-    let (base, seen) = fake_server(REFUSED).await;
+    let (base, _seen) = fake_server(REFUSED).await;
     let mut client = SubsonicClient::new();
     client.configure(Some(credentials(base)));
     let err = client.ping().await.unwrap_err();
@@ -94,7 +94,7 @@ async fn a_refusal_is_rejected_not_transport() {
 
 #[tokio::test]
 async fn an_unreadable_answer_is_a_server_error() {
-    let (base, seen) = fake_server("<html>captive portal</html>").await;
+    let (base, _seen) = fake_server("<html>captive portal</html>").await;
     let mut client = SubsonicClient::new();
     client.configure(Some(credentials(base)));
     let err = client.ping().await.unwrap_err();
@@ -103,7 +103,7 @@ async fn an_unreadable_answer_is_a_server_error() {
 
 #[tokio::test]
 async fn a_decoded_payload_comes_through_its_key() {
-    let (base, seen) = fake_server(ALBUMS).await;
+    let (base, _seen) = fake_server(ALBUMS).await;
     let mut client = SubsonicClient::new();
     client.configure(Some(credentials(base)));
     let albums = client.albums("newest", 100, 0, None).await.unwrap();

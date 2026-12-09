@@ -118,7 +118,7 @@ mod tests {
         let bytes = cover(64, 64, 200, 100, 50);
         let out = scale(&bytes, 8).unwrap();
         assert_eq!(out.len(), 8 * 8 * 3);
-        for pixel in out.chunks_exact(3) {
+        for pixel in out.as_chunks::<3>().0 {
             assert!((pixel[0] as i32 - 200).abs() <= 1);
             assert!((pixel[1] as i32 - 100).abs() <= 1);
             assert!((pixel[2] as i32 - 50).abs() <= 1);

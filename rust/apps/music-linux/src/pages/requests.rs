@@ -100,7 +100,8 @@ fn import_icon(state: ImportState) -> gtk::Widget {
 
 pub fn requests_page(env: &Env) -> Page {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    for m in [&content] {
+    {
+        let m = &content;
         m.set_margin_start(12);
         m.set_margin_end(12);
         m.set_margin_top(18);
@@ -205,10 +206,8 @@ fn summary(env: &Env, view: &GrabView) -> gtk::Widget {
         classes.push("dim");
     }
     column.append(&line(&headline, &classes));
-    if !trouble {
-        if let Some(monitor) = &view.monitor {
-            column.append(&line(&monitor.activity_line(), &["caption", "dim"]));
-        }
+    if !trouble && let Some(monitor) = &view.monitor {
+        column.append(&line(&monitor.activity_line(), &["caption", "dim"]));
     }
     row.append(&column);
     let list = gtk::ListBox::new();
@@ -255,18 +254,18 @@ fn request_row(env: &Env, request: &GrabRequest, actions: bool) -> gtk::Widget {
         }
         column.append(&line(detail, &classes));
     }
-    if request.state == GrabState::Downloading {
-        if let Some(progress) = &request.progress {
-            let bar = gtk::ProgressBar::new();
-            bar.set_fraction(progress.fraction());
-            bar.set_size_request(180, 6);
-            bar.set_halign(gtk::Align::Start);
-            column.append(&bar);
-            column.append(&line(
-                &format!("{} of {}", grab::bytes(progress.done), grab::bytes(progress.total)),
-                &["caption", "numeric", "dim"],
-            ));
-        }
+    if request.state == GrabState::Downloading
+        && let Some(progress) = &request.progress
+    {
+        let bar = gtk::ProgressBar::new();
+        bar.set_fraction(progress.fraction());
+        bar.set_size_request(180, 6);
+        bar.set_halign(gtk::Align::Start);
+        column.append(&bar);
+        column.append(&line(
+            &format!("{} of {}", grab::bytes(progress.done), grab::bytes(progress.total)),
+            &["caption", "numeric", "dim"],
+        ));
     }
     row.append(&column);
     if actions {
@@ -340,7 +339,8 @@ fn write(env: &Env, request: &GrabRequest, cancel: bool) {
 pub fn request_page(env: &Env, id: &str) -> Page {
     let id = id.to_string();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    for m in [&content] {
+    {
+        let m = &content;
         m.set_margin_start(12);
         m.set_margin_end(12);
         m.set_margin_top(18);
@@ -576,14 +576,14 @@ fn target_row(target: &GrabTarget) -> gtk::Widget {
         }
         column.append(&line(&target.detail, &classes));
     }
-    if target.state == GrabState::Downloading {
-        if let Some(progress) = &target.progress {
-            let bar = gtk::ProgressBar::new();
-            bar.set_fraction(progress.fraction());
-            bar.set_size_request(180, 6);
-            bar.set_halign(gtk::Align::Start);
-            column.append(&bar);
-        }
+    if target.state == GrabState::Downloading
+        && let Some(progress) = &target.progress
+    {
+        let bar = gtk::ProgressBar::new();
+        bar.set_fraction(progress.fraction());
+        bar.set_size_request(180, 6);
+        bar.set_halign(gtk::Align::Start);
+        column.append(&bar);
     }
     row.append(&column);
     row.upcast()
@@ -593,7 +593,8 @@ fn target_row(target: &GrabTarget) -> gtk::Widget {
 
 pub fn soulseek_page(env: &Env) -> Page {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    for m in [&content] {
+    {
+        let m = &content;
         m.set_margin_start(12);
         m.set_margin_end(12);
         m.set_margin_top(18);
@@ -862,7 +863,8 @@ pub fn show_add(env: &Env, item: AddMusicItem) {
         "Only lossless copies, from Soulseek. Add takes the best one; Choose the Copy shows every one found."
     };
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    for m in [&content] {
+    {
+        let m = &content;
         m.set_margin_start(18);
         m.set_margin_end(18);
         m.set_margin_top(12);

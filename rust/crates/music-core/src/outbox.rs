@@ -164,7 +164,9 @@ impl ServerOutbox {
     fn write(&self, pending: &Pending) {
         let stamp = format!("{:012}", pending.listened_at.unix() as i64);
         let name = format!("{stamp}-{}.json", uuid::Uuid::new_v4().to_string().to_uppercase());
-        let Ok(data) = serde_json::to_vec(pending) else { return };
+        let Ok(data) = serde_json::to_vec(pending) else {
+            return;
+        };
         let path = self.directory.join(&name);
         let temporary = self.directory.join(format!(".{name}.new"));
         if std::fs::write(&temporary, data).is_ok() {
@@ -232,10 +234,11 @@ impl ServerOutbox {
     pub fn discard(&self, id: &str, kinds: &[Kind]) {
         let kinds: HashSet<Kind> = kinds.iter().copied().collect();
         for file in self.files() {
-            if let Some(p) = Self::read(&file) {
-                if p.song_id == id && kinds.contains(&p.kind()) {
-                    let _ = std::fs::remove_file(&file);
-                }
+            if let Some(p) = Self::read(&file)
+                && p.song_id == id
+                && kinds.contains(&p.kind())
+            {
+                let _ = std::fs::remove_file(&file);
             }
         }
     }

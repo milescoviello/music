@@ -156,12 +156,11 @@ impl DownloadExtras {
                 state.stopped_by_silence = true;
                 return;
             }
-            if !state.stopped_by_silence {
-                if let Some(at) = state.swept_at {
-                    if at.elapsed().map(|d| d < SWEEP_EVERY).unwrap_or(false) {
-                        return;
-                    }
-                }
+            if !state.stopped_by_silence
+                && let Some(at) = state.swept_at
+                && at.elapsed().map(|d| d < SWEEP_EVERY).unwrap_or(false)
+            {
+                return;
             }
             state.sweeping = true;
         }
@@ -386,7 +385,7 @@ impl DownloadExtras {
         }
         let mut sets = LyricsService::load(app, &id).unwrap_or_default();
         if sets.is_empty() && !LyricsService::is_marked(app, Mark::NoLyrics, &id, LYRICS_RETRY, place) {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             match client.lyrics(&id).await {
                 Ok(found) => {
                     if found.is_empty() {
@@ -502,38 +501,36 @@ impl DownloadExtras {
     async fn keep_about(app: &Arc<App>, song: &Song) -> bool {
         let song_key = CacheKey::about("song", &song.id);
         let result: Result<bool, music_core::sonic::SonicError> = async {
-            if app.cache.load::<crate::about::SongAbout>(&song_key).is_none() {
-                if let Some(about) = crate::about::stored_song(app, &song.id).await? {
-                    app.cache.store(&about, &song_key);
-                    app.download_extras.state.lock().unwrap().tally.abouts += 1;
-                }
+            if app.cache.load::<crate::about::SongAbout>(&song_key).is_none()
+                && let Some(about) = crate::about::stored_song(app, &song.id).await?
+            {
+                app.cache.store(&about, &song_key);
+                app.download_extras.state.lock().unwrap().tally.abouts += 1;
             }
-            if let Some(album_id) = song.album_id.as_ref() {
-                if app
+            if let Some(album_id) = song.album_id.as_ref()
+                && app
                     .download_extras
                     .state
                     .lock()
                     .unwrap()
                     .about_albums
                     .insert(album_id.clone())
+            {
+                let album_key = CacheKey::about("album", album_id);
+                if app.cache.load::<crate::about::SongAbout>(&album_key).is_none()
+                    && let Some(about) = crate::about::stored_album(
+                        app,
+                        album_id,
+                        song.album.as_deref().unwrap_or(""),
+                        song.album_artists
+                            .as_ref()
+                            .and_then(|a| a.first())
+                            .map(|a| a.name.as_str())
+                            .or(song.artist.as_deref()),
+                    )
+                    .await?
                 {
-                    let album_key = CacheKey::about("album", album_id);
-                    if app.cache.load::<crate::about::SongAbout>(&album_key).is_none() {
-                        if let Some(about) = crate::about::stored_album(
-                            app,
-                            album_id,
-                            song.album.as_deref().unwrap_or(""),
-                            song.album_artists
-                                .as_ref()
-                                .and_then(|a| a.first())
-                                .map(|a| a.name.as_str())
-                                .or(song.artist.as_deref()),
-                        )
-                        .await?
-                        {
-                            app.cache.store(&about, &album_key);
-                        }
-                    }
+                    app.cache.store(&about, &album_key);
                 }
             }
             Ok(true)

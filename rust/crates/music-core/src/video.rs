@@ -306,12 +306,7 @@ impl VideoClient {
         let url = Url::parse(&with_scheme).ok()?;
         let host = url.host_str()?.to_ascii_lowercase();
         if host.ends_with("youtu.be") {
-            let id = url
-                .path()
-                .split('/')
-                .filter(|part| !part.is_empty())
-                .next()
-                .unwrap_or("");
+            let id = url.path().split('/').find(|part| !part.is_empty()).unwrap_or("");
             return if is_video_id(id) { Some(id.to_string()) } else { None };
         }
         if !(host.ends_with("youtube.com") || host.ends_with("youtube-nocookie.com")) {

@@ -82,45 +82,45 @@ async fn main() {
             .map(|v| format!("{}", v.len()))
             .map_err(|e| e.to_string()),
     );
-    if let Ok(list) = &playlists {
-        if let Some(p) = list.first() {
-            report(
-                "a playlist",
-                client
-                    .playlist_detail(&p.id)
-                    .await
-                    .map(|d| format!("{} songs", d.songs().len()))
-                    .map_err(|e| e.to_string()),
-            );
-        }
+    if let Ok(list) = &playlists
+        && let Some(p) = list.first()
+    {
+        report(
+            "a playlist",
+            client
+                .playlist_detail(&p.id)
+                .await
+                .map(|d| format!("{} songs", d.songs().len()))
+                .map_err(|e| e.to_string()),
+        );
     }
-    if let Ok(list) = &albums {
-        if let Some(a) = list.first() {
-            match client.album_detail(&a.id).await {
-                Ok(detail) => {
-                    let songs = detail.songs();
-                    println!("ok   an album: {} songs", songs.len());
-                    if let Some(s) = songs.first() {
-                        report(
-                            "its first song's lyrics",
-                            client
-                                .lyrics(&s.id)
-                                .await
-                                .map(|l| format!("{} sets", l.len()))
-                                .map_err(|e| e.to_string()),
-                        );
-                        report(
-                            "similar songs",
-                            client
-                                .similar_songs(&s.id, 5)
-                                .await
-                                .map(|v| format!("{}", v.len()))
-                                .map_err(|e| e.to_string()),
-                        );
-                    }
+    if let Ok(list) = &albums
+        && let Some(a) = list.first()
+    {
+        match client.album_detail(&a.id).await {
+            Ok(detail) => {
+                let songs = detail.songs();
+                println!("ok   an album: {} songs", songs.len());
+                if let Some(s) = songs.first() {
+                    report(
+                        "its first song's lyrics",
+                        client
+                            .lyrics(&s.id)
+                            .await
+                            .map(|l| format!("{} sets", l.len()))
+                            .map_err(|e| e.to_string()),
+                    );
+                    report(
+                        "similar songs",
+                        client
+                            .similar_songs(&s.id, 5)
+                            .await
+                            .map(|v| format!("{}", v.len()))
+                            .map_err(|e| e.to_string()),
+                    );
                 }
-                Err(e) => println!("FAIL an album: {e}"),
             }
+            Err(e) => println!("FAIL an album: {e}"),
         }
     }
 }

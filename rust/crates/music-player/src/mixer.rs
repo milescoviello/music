@@ -419,23 +419,20 @@ impl MixerState {
         }
         if is_current {
             self.is_stalled = stalled;
-            if stalled {
-                if let Some(source) = voice.sources.first() {
-                    self.timeline.append(
-                        self.written_frames + (offset + produced) as i64,
-                        Some(source),
-                        source.position(),
-                        0.0,
-                    );
-                }
+            if stalled && let Some(source) = voice.sources.first() {
+                self.timeline.append(
+                    self.written_frames + (offset + produced) as i64,
+                    Some(source),
+                    source.position(),
+                    0.0,
+                );
             }
-            if produced > 0 {
-                if let Some(spectrum) = self.spectrum.as_ref() {
-                    if let Ok(mut buffer) = spectrum.try_lock() {
-                        buffer.sample_rate = self.rate as f64;
-                        buffer.write(&self.voice_left[..produced]);
-                    }
-                }
+            if produced > 0
+                && let Some(spectrum) = self.spectrum.as_ref()
+                && let Ok(mut buffer) = spectrum.try_lock()
+            {
+                buffer.sample_rate = self.rate as f64;
+                buffer.write(&self.voice_left[..produced]);
             }
         }
         let (vl, vr) = (&self.voice_left[..count], &self.voice_right[..count]);
@@ -453,7 +450,7 @@ impl MixerState {
             return Some(beats.start);
         }
         let duration = source.duration();
-        (duration > 0.0).then(|| duration - plan.overlap)
+        (duration > 0.0).then_some(duration - plan.overlap)
     }
 
     /// Frames of the active voice until its fade is due, so a buffer can be split there.
@@ -491,14 +488,14 @@ impl MixerState {
             return false;
         }
         let mut plan = plan;
-        if let Some(beats) = plan.beats.clone() {
-            if let Some(reason) = self.beat_match_problem(&beats, &source) {
-                // The plain fade goes ahead in its place, at its own point.
-                self.notes.push(format!("beat-matched start skipped: {reason}"));
-                plan.beats = None;
-                self.plan = Some(plan);
-                return true;
-            }
+        if let Some(beats) = plan.beats.clone()
+            && let Some(reason) = self.beat_match_problem(&beats, &source)
+        {
+            // The plain fade goes ahead in its place, at its own point.
+            self.notes.push(format!("beat-matched start skipped: {reason}"));
+            plan.beats = None;
+            self.plan = Some(plan);
+            return true;
         }
         let mut incoming = self.incoming.take().expect("checked above");
         let mut active = self.active.take().expect("checked above");

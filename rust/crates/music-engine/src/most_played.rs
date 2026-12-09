@@ -289,7 +289,7 @@ impl MostPlayed {
         }
         let a = app.clone();
         app.runtime.spawn(async move {
-            let client = a.client.read().unwrap().clone_for_tasks();
+            let client = a.tasks_client();
             let mut songs = Vec::new();
             for id in &next {
                 if let Ok(song) = client.song(id).await {

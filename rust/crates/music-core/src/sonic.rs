@@ -29,10 +29,10 @@ impl SeekbarShape {
                 if value.is_finite() { value } else { 3.0 }
             })
             .collect();
-        if let Some(top) = values.iter().copied().reduce(f32::max) {
-            if top != 0.0 {
-                values = values.iter().map(|v| v * (90.0 / 2.2) / top).collect();
-            }
+        if let Some(top) = values.iter().copied().reduce(f32::max)
+            && top != 0.0
+        {
+            values = values.iter().map(|v| v * (90.0 / 2.2) / top).collect();
         }
         let curved: Vec<f32> = values.iter().map(|v| v.powf(1.2) / 2.4).collect();
         let peak = curved.iter().copied().reduce(f32::max);

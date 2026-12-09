@@ -125,7 +125,7 @@ pub async fn run_if_due(app: &Arc<App>) {
             moved_albums.entry(album_id).or_default().insert(play.song_id.clone());
         }
     }
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let mut links: HashMap<String, Link> = HashMap::new();
     for (album_id, ids) in &moved_albums {
         let Ok(detail) = client.album_detail(album_id).await else {
@@ -150,13 +150,13 @@ pub async fn run_if_due(app: &Arc<App>) {
     let (mut found, mut found_by_hand, mut searched) = (0usize, 0usize, 0usize);
     let mut not_found: Vec<&Play> = Vec::new();
     for play in &gone {
-        if let Some(id) = by_hand.get(&play.song_id) {
-            if let Ok(song) = client.song(id).await {
-                links.insert(play.song_id.clone(), link_of(&song));
-                found += 1;
-                found_by_hand += 1;
-                continue;
-            }
+        if let Some(id) = by_hand.get(&play.song_id)
+            && let Ok(song) = client.song(id).await
+        {
+            links.insert(play.song_id.clone(), link_of(&song));
+            found += 1;
+            found_by_hand += 1;
+            continue;
         }
         if searched >= SEARCH_LIMIT {
             continue;

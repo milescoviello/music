@@ -242,7 +242,9 @@ impl SelectionCheck {
         };
         let c = check.clone();
         check.root.connect_toggled(move |b| {
-            let Some(id) = c.id.borrow().clone() else { return };
+            let Some(id) = c.id.borrow().clone() else {
+                return;
+            };
             let on = b.is_active();
             if c.selection.0.with(|s| s.chosen.contains(&id)) != on {
                 c.selection.set(&id, on);

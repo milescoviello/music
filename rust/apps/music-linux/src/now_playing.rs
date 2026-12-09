@@ -308,7 +308,9 @@ impl NowPlaying {
         let weak = Rc::downgrade(&view);
         let seen = Cell::new(u64::MAX);
         env.hub.observe(move |hub| {
-            let Some(v) = weak.upgrade() else { return false };
+            let Some(v) = weak.upgrade() else {
+                return false;
+            };
             if seen.replace(hub.video) != hub.video {
                 v.refresh_mode();
             }
@@ -1035,13 +1037,13 @@ impl NowPlaying {
         };
         let menu_button = || -> gtk::MenuButton {
             let weak = self.weak();
-            let b = menus::menu_button(
+
+            menus::menu_button(
                 "view-more-horizontal-symbolic",
                 &["flat", "np-small"],
                 "More",
                 move || weak.upgrade().map(|v| v.menu()).unwrap_or_default(),
-            );
-            b
+            )
         };
         let close_button = || -> gtk::Button {
             let b = small_button("go-down-symbolic", "Close Player");

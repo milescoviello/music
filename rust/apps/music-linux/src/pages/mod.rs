@@ -1,7 +1,6 @@
 //! Every page the app can show. (Swift: `Pages`.)
 
 use gtk4 as gtk;
-use gtk4::prelude::*;
 
 use crate::env::{Destination, Env};
 use crate::page::{self, Page, PageOptions};
@@ -74,8 +73,10 @@ pub fn make(destination: &Destination, env: &Env) -> Page {
                 },
             );
         }
-        Destination::Rank(scope) => return opinions::compare_page(env, opinions::RankScope::from_raw(scope)),
-        Destination::Stats | Destination::Charts => return stats::stats_page(env),
+        Destination::Rank(scope) => {
+            return opinions::compare_page(env, opinions::RankScope::from_raw(scope));
+        }
+        Destination::Stats => return stats::stats_page(env),
         Destination::Listening(subject) => return stats::listening_page(env, (**subject).clone()),
         Destination::ListeningDay(at) => {
             return stats::day_page(
@@ -101,16 +102,16 @@ pub fn make(destination: &Destination, env: &Env) -> Page {
         Destination::GrabRequest(id) => return requests::request_page(env, id),
         Destination::Soulseek => return requests::soulseek_page(env),
         Destination::Albums(sort) => return library::album_list(env, sort, None, None),
-        Destination::Decade(start) => return library::album_list(env, "newest", None, Some(*start)),
-        Destination::Artists => return library::artist_list(env),
-        Destination::Playlists => return library::playlist_list(env),
-        Destination::Genres => return library::genre_list(env),
+        Destination::Decade(start) => {
+            return library::album_list(env, "newest", None, Some(*start));
+        }
         Destination::Genre(name) => return library::genre_page(env, name),
         Destination::Favorites => return library::favorites(env),
         Destination::Folder(folder) => return library::folder_page(env, folder.clone()),
-        Destination::Tracks => return library::tracks_page(env),
         Destination::LibraryFacet(facet) => return library::facet_page(env, facet),
-        Destination::AlbumCollection { title, albums } => return library::album_collection(env, title, albums),
+        Destination::AlbumCollection { title, albums } => {
+            return library::album_collection(env, title, albums);
+        }
         Destination::DailyMixes => return mixes::list_page(env),
         Destination::DailyMix(id) => return mixes::mix_page(env, id),
         Destination::Stations => return mixes::stations_page(env),
@@ -126,5 +127,3 @@ pub fn make(destination: &Destination, env: &Env) -> Page {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page::make(&title, &content, PageOptions::default())
 }
-
-pub fn unused(_: &gtk::Widget) {}

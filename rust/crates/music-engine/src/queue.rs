@@ -21,6 +21,7 @@ pub type Ordering<'a> = Option<&'a dyn Fn(&[usize], &[Song]) -> Vec<usize>>;
 /// the same after a save/load round trip. The store and the sync both compare it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(Default)]
 pub struct PlaybackQueue {
     /// Always the original, unshuffled order.
     pub tracks: Vec<Song>,
@@ -44,22 +45,6 @@ pub struct PlaybackQueue {
     /// to Queue, picks -- which is what lets shuffling leave them where they were put.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_count: Option<usize>,
-}
-
-impl Default for PlaybackQueue {
-    fn default() -> Self {
-        Self {
-            tracks: Vec::new(),
-            order: Vec::new(),
-            position: 0,
-            repeat_mode: RepeatMode::default(),
-            is_shuffled: false,
-            source_description: String::new(),
-            last_added_track_index: None,
-            station: None,
-            base_count: None,
-        }
-    }
 }
 
 impl PartialEq for PlaybackQueue {
@@ -242,20 +227,18 @@ impl PlaybackQueue {
             return;
         }
         let current_track_index = self.order.get(self.position).copied();
-        if keeping_current {
-            if let Some(current) = current_track_index {
-                let mut kept = vec![current];
-                kept.extend(self.added_up_next());
-                let kept_set: std::collections::HashSet<usize> = kept.iter().copied().collect();
-                let rest: Vec<usize> = (0..self.tracks.len()).filter(|i| !kept_set.contains(i)).collect();
-                let arranged = arrange(rest, &self.tracks, ordering);
-                let mut order = kept;
-                order.extend(arranged);
-                self.order = order;
-                self.position = 0;
-                self.is_shuffled = true;
-                return;
-            }
+        if keeping_current && let Some(current) = current_track_index {
+            let mut kept = vec![current];
+            kept.extend(self.added_up_next());
+            let kept_set: std::collections::HashSet<usize> = kept.iter().copied().collect();
+            let rest: Vec<usize> = (0..self.tracks.len()).filter(|i| !kept_set.contains(i)).collect();
+            let arranged = arrange(rest, &self.tracks, ordering);
+            let mut order = kept;
+            order.extend(arranged);
+            self.order = order;
+            self.position = 0;
+            self.is_shuffled = true;
+            return;
         }
         let all: Vec<usize> = (0..self.tracks.len()).collect();
         self.order = arrange(all, &self.tracks, ordering);
@@ -342,11 +325,12 @@ impl PlaybackQueue {
         let mut placed: Vec<usize> = Vec::new();
         for song in songs {
             let recording = crate::models::recording_key(song);
-            if let Some(&first) = first_by_recording.get(&recording) {
-                if kept[first].id != song.id && crate::models::is_same_recording(&kept[first], song) {
-                    placed.push(first);
-                    continue;
-                }
+            if let Some(&first) = first_by_recording.get(&recording)
+                && kept[first].id != song.id
+                && crate::models::is_same_recording(&kept[first], song)
+            {
+                placed.push(first);
+                continue;
             }
             first_by_recording.entry(recording).or_insert(kept.len());
             placed.push(kept.len());
@@ -402,7 +386,7 @@ impl PlaybackQueue {
         let matches = |index: usize| {
             self.order
                 .get(index)
-                .map_or(false, |&t| self.tracks.get(t).map_or(false, |s| s.id == song_id))
+                .is_some_and(|&t| self.tracks.get(t).is_some_and(|s| s.id == song_id))
         };
         let after = if self.order.indices().contains(&self.position) {
             self.position + 1
@@ -489,7 +473,7 @@ impl PlaybackQueue {
                 .order
                 .get(index)
                 .and_then(|&t| self.tracks.get(t))
-                .map_or(false, |song| ids.contains(song.id.as_str()));
+                .is_some_and(|song| ids.contains(song.id.as_str()));
             if remove {
                 self.remove_at_order_index(index);
             }
@@ -532,10 +516,10 @@ impl PlaybackQueue {
         }
         self.tracks.remove(track_index);
         // One fewer of the original songs, so what was added still starts where it did.
-        if let Some(base) = self.base_count {
-            if track_index < base {
-                self.base_count = Some(base - 1);
-            }
+        if let Some(base) = self.base_count
+            && track_index < base
+        {
+            self.base_count = Some(base - 1);
         }
 
         // Every remaining index above the removed one now points one slot too high.
@@ -569,7 +553,9 @@ impl PlaybackQueue {
     /// Whatever is playing stays playing: `position` follows its track if the move
     /// passes it, instead of pointing at whichever track lands in its slot.
     pub fn move_in_queue(&mut self, source: usize, destination: usize) {
-        let Some(&value) = self.order.get(source) else { return };
+        let Some(&value) = self.order.get(source) else {
+            return;
+        };
         let playing = self.order.get(self.position).copied();
         self.order.remove(source);
         let insert_at = if destination > source {
@@ -579,10 +565,10 @@ impl PlaybackQueue {
         };
         let insert_at = insert_at.min(self.order.len());
         self.order.insert(insert_at, value);
-        if let Some(playing) = playing {
-            if let Some(index) = self.order.iter().position(|&v| v == playing) {
-                self.position = index;
-            }
+        if let Some(playing) = playing
+            && let Some(index) = self.order.iter().position(|&v| v == playing)
+        {
+            self.position = index;
         }
     }
 }

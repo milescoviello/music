@@ -14,7 +14,9 @@ use std::sync::Arc;
 use crate::dates::Date;
 use crate::models::Song;
 
+#[derive(Default)]
 pub enum Mode {
+    #[default]
     Off,
     At(Date),
     /// Stop when the track that is playing now finishes.
@@ -22,12 +24,6 @@ pub enum Mode {
     /// Stop when the album playing runs out -- the next track is from another album,
     /// or there is no next track.
     EndOfAlbum(String),
-}
-
-impl Default for Mode {
-    fn default() -> Self {
-        Self::Off
-    }
 }
 
 pub struct SleepTimer {
@@ -98,14 +94,14 @@ impl SleepTimer {
 
     /// The deadline passing: what the controller's tick calls. One fire, then off.
     pub fn check(&mut self, now: Date) -> bool {
-        if let Mode::At(deadline) = self.mode {
-            if now.0 >= deadline.0 {
-                self.stop();
-                if let Some(on_fire) = &self.on_fire {
-                    on_fire();
-                }
-                return true;
+        if let Mode::At(deadline) = self.mode
+            && now.0 >= deadline.0
+        {
+            self.stop();
+            if let Some(on_fire) = &self.on_fire {
+                on_fire();
             }
+            return true;
         }
         false
     }

@@ -138,10 +138,10 @@ pub async fn release(peer: &RemotePeer, to: &str) -> bool {
             .body(body.clone())
             .send()
             .await;
-        if let Ok(response) = sent {
-            if response.status().is_success() {
-                return true;
-            }
+        if let Ok(response) = sent
+            && response.status().is_success()
+        {
+            return true;
         }
     }
     false
@@ -219,13 +219,12 @@ pub async fn bring(player: &dyn Player, answer: Answer, play: bool, own_name: &s
     };
     // A long queue takes a while to come: where the other has got to, once more.
     let mut position = queue.position;
-    if position != now.state.position || Date::now().time_interval_since(at) > 1.0 {
-        if let Some(again) = ask(&peer, ASK).await {
-            if again.now.list_id == queue.list_id {
-                now = again.now;
-                position = now.state.position;
-            }
-        }
+    if (position != now.state.position || Date::now().time_interval_since(at) > 1.0)
+        && let Some(again) = ask(&peer, ASK).await
+        && again.now.list_id == queue.list_id
+    {
+        now = again.now;
+        position = now.state.position;
     }
     let Some(current_id) = queue.songs.get(position).map(|song| song.id.clone()) else {
         if play {

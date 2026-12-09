@@ -275,10 +275,10 @@ impl VideoService {
     pub async fn find(&self, app: &App, song: &Song, warm: bool) -> Lookup {
         {
             let mut inner = self.inner.lock().unwrap();
-            if let Some(known) = inner.lookups.get(&song.id) {
-                if !matches!(known, Lookup::Looking | Lookup::Failed) {
-                    return known.clone();
-                }
+            if let Some(known) = inner.lookups.get(&song.id)
+                && !matches!(known, Lookup::Looking | Lookup::Failed)
+            {
+                return known.clone();
             }
             if inner.running.contains_key(&song.id) {
                 return Lookup::Looking;
@@ -538,10 +538,9 @@ impl VideoService {
                     .video
                     .open(&app, &video, (seconds + offset).max(0.0), playing_now)
                     .await
+                    && app.video.is_generation(generation, &song.id)
                 {
-                    if app.video.is_generation(generation, &song.id) {
-                        app.video.failed(&app, &message);
-                    }
+                    app.video.failed(&app, &message);
                 }
             });
         }
@@ -986,10 +985,10 @@ impl VideoService {
             (video, seconds.max(0.0).min(cap.max(0.0)))
         };
         let playing = self.inner.lock().unwrap().progress.is_playing;
-        if let Err(message) = self.open(app, &video, at, playing).await {
-            if self.inner.lock().unwrap().song_id.is_some() {
-                self.failed(app, &message);
-            }
+        if let Err(message) = self.open(app, &video, at, playing).await
+            && self.inner.lock().unwrap().song_id.is_some()
+        {
+            self.failed(app, &message);
         }
     }
 

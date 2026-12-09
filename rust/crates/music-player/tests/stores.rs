@@ -9,8 +9,10 @@ use music_player::stores::{
 };
 
 /// A stand-in for the sonic service: answers per song, and a record of what was asked.
+type Answers = std::collections::HashMap<String, Result<Option<Vec<f32>>, StoreError>>;
+
 struct LevelsService {
-    answers: Mutex<std::collections::HashMap<String, Result<Option<Vec<f32>>, StoreError>>>,
+    answers: Mutex<Answers>,
     asked: Mutex<Vec<String>>,
 }
 

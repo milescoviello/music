@@ -261,11 +261,11 @@ fn proc_address(name: &str) -> *const std::ffi::c_void {
         ] {
             // SAFETY: loading the system's own GL loader libraries, which GTK has loaded already.
             unsafe {
-                if let Ok(lib) = libloading::Library::new(library) {
-                    if let Ok(get) = lib.get::<GetProc>(symbol) {
-                        let get = *get;
-                        found.push((lib, get));
-                    }
+                if let Ok(lib) = libloading::Library::new(library)
+                    && let Ok(get) = lib.get::<GetProc>(symbol)
+                {
+                    let get = *get;
+                    found.push((lib, get));
                 }
             }
         }
@@ -637,10 +637,10 @@ impl VisualizerPane {
         let click = gtk::GestureClick::new();
         let weak = Rc::downgrade(&pane);
         click.connect_released(move |_, _, _, _| {
-            if let Some(p) = weak.upgrade() {
-                if let Some(f) = p.on_close.borrow().as_ref() {
-                    f();
-                }
+            if let Some(p) = weak.upgrade()
+                && let Some(f) = p.on_close.borrow().as_ref()
+            {
+                f();
             }
         });
         pane.root.add_controller(click);
@@ -691,10 +691,10 @@ impl VisualizerPane {
                 let Some(p) = weak.upgrade() else { return };
                 let program = chosen(&p.env);
                 p.feed.borrow_mut().select(&program.data);
-                if let Some(shown) = p.shown_program.get() {
-                    if shown != program.name {
-                        p.flash_name(program.name);
-                    }
+                if let Some(shown) = p.shown_program.get()
+                    && shown != program.name
+                {
+                    p.flash_name(program.name);
                 }
                 p.shown_program.set(Some(program.name));
                 let playing = p.env.playback.with(|s| s.is_playing);
@@ -841,12 +841,12 @@ impl VisualizerPane {
             };
             let (id, resolution, time, progress, crossfade, pixel_ratio, history_index) = (
                 shader.program,
-                shader.resolution.clone(),
-                shader.time.clone(),
-                shader.progress.clone(),
-                shader.crossfade.clone(),
-                shader.pixel_ratio.clone(),
-                shader.history_index.clone(),
+                shader.resolution,
+                shader.time,
+                shader.progress,
+                shader.crossfade,
+                shader.pixel_ratio,
+                shader.history_index,
             );
             let logical = area.width().max(1);
             let ratio = crate::now_playing::ZOOM * width as f64 / logical as f64;
@@ -889,10 +889,11 @@ impl VisualizerPane {
                 None => glib::ControlFlow::Break,
             });
             *self.animator.borrow_mut() = Some(id);
-        } else if !wanted && running {
-            if let Some(id) = self.animator.borrow_mut().take() {
-                id.remove();
-            }
+        } else if !wanted
+            && running
+            && let Some(id) = self.animator.borrow_mut().take()
+        {
+            id.remove();
         }
     }
 
@@ -934,10 +935,10 @@ impl VisualizerPane {
         let swipe = gtk::GestureSwipe::new();
         let weak = Rc::downgrade(self);
         swipe.connect_swipe(move |_, vx, _| {
-            if vx.abs() > 400.0 {
-                if let Some(p) = weak.upgrade() {
-                    p.cycle(vx < 0.0);
-                }
+            if vx.abs() > 400.0
+                && let Some(p) = weak.upgrade()
+            {
+                p.cycle(vx < 0.0);
             }
         });
         self.root.add_controller(swipe);
@@ -988,10 +989,10 @@ impl VisualizerPane {
         self.name_generation.set(generation);
         let weak = Rc::downgrade(self);
         glib::timeout_add_local_once(Duration::from_millis(1400), move || {
-            if let Some(p) = weak.upgrade() {
-                if p.name_generation.get() == generation {
-                    p.name_revealer.set_reveal_child(false);
-                }
+            if let Some(p) = weak.upgrade()
+                && p.name_generation.get() == generation
+            {
+                p.name_revealer.set_reveal_child(false);
             }
         });
     }

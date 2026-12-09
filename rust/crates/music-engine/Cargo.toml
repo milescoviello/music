@@ -44,3 +44,6 @@ avahi = ["dep:zbus"]
 [dev-dependencies]
 # The playlist-cover ask's test writes a real image and checks it decodes.
 image = "0.15"
+
+[lints]
+workspace = true

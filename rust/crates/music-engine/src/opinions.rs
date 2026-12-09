@@ -496,7 +496,7 @@ impl Ranking {
     ) -> Ranking {
         let mut index: HashMap<Subject, usize> = HashMap::new();
         let mut subjects: Vec<Subject> = Vec::new();
-        let mut number = |s: &Subject, index: &mut HashMap<Subject, usize>, subjects: &mut Vec<Subject>| -> usize {
+        let number = |s: &Subject, index: &mut HashMap<Subject, usize>, subjects: &mut Vec<Subject>| -> usize {
             if let Some(found) = index.get(s) {
                 return *found;
             }
@@ -958,8 +958,12 @@ pub fn summary(
             .filter(|(k, e)| e.guess.is_some() && k.about == About::Song)
             .map(|(k, _)| k.clone()),
     );
-    let mut albums: HashMap<String, (String, Option<String>, Option<String>, f64, usize)> = HashMap::new();
-    let mut artists: HashMap<String, (String, Option<String>, f64, usize)> = HashMap::new();
+    // Name, artist, cover; the sum of scores and how many.
+    type AlbumTally = (String, Option<String>, Option<String>, f64, usize);
+    // Name, cover; the sum of scores and how many.
+    type ArtistTally = (String, Option<String>, f64, usize);
+    let mut albums: HashMap<String, AlbumTally> = HashMap::new();
+    let mut artists: HashMap<String, ArtistTally> = HashMap::new();
     let (mut total, mut counted) = (0.0, 0usize);
     for subject in &songs {
         let Some(score) = score_of(subject, ledger, ranking, stars.get(subject).map(|x| x.0).unwrap_or(0)) else {

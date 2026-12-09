@@ -3,7 +3,6 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -14,14 +13,8 @@ use crate::components;
 use crate::env::{Destination, Env};
 use crate::page::{self, Page, PageOptions};
 
-/// The most-played keys, as rs-extras finalised them. My pass renders and writes the raw
-/// key; the engine's reconcile (the most_played module) notices on the next refresh, so
-/// nothing here duplicates it.
-const MOST_PLAYED_COUNT_KEY: &str = "downloads.mostPlayed.count";
 /// The sizes offered; 0 is off. Matches rs-extras' `CHOICES`.
 const MOST_PLAYED_CHOICES: [i64; 5] = [0, 100, 300, 500, 1_000];
-/// The default the engine reads when the key is absent.
-const MOST_PLAYED_DEFAULT: i64 = 300;
 
 /// The value a most-played choice reads as, matching rs-extras' `label`.
 /// A settings page as Swift's `SettingsPages.preferencesPage` makes it: an
@@ -50,14 +43,6 @@ pub(crate) fn preferences_page(title: &str, column: &gtk::Box) -> Page {
         page,
         header: bar,
         scroller: None,
-    }
-}
-
-fn most_played_label(count: i64) -> String {
-    if count == 0 {
-        "off".to_string()
-    } else {
-        format!("{count} songs")
     }
 }
 
@@ -146,7 +131,7 @@ fn server_group(env: &Env) -> Option<adw::PreferencesGroup> {
         let (app, result, env) = (app.clone(), result.clone(), env.clone());
         test.connect_activated(move |_| {
             result.set_text("");
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             let result = result.clone();
             env.load(
                 async move {
@@ -192,9 +177,9 @@ pub fn root(env: &Env) -> Page {
     let scope_row = adw::ComboRow::new();
     scope_row.set_title("Show");
     library.add(&scope_row);
-    let refresh_scope: Arc<dyn Fn()> = {
+    let refresh_scope: Rc<dyn Fn()> = {
         let (app, scope_row) = (app.clone(), scope_row.clone());
-        Arc::new(move || {
+        Rc::new(move || {
             let options = app.scope.options();
             let labels: Vec<String> = options.iter().map(|o| o.short_name()).collect();
             let refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
@@ -270,7 +255,9 @@ pub fn root(env: &Env) -> Page {
             Destination::SonicSettings,
             move || match app.sonic.status() {
                 None => "Not connected".into(),
-                Some(status) if status.analysed < status.tracks => format!("{} of {}", status.analysed, status.tracks),
+                Some(status) if status.analysed < status.tracks => {
+                    format!("{} of {}", status.analysed, status.tracks)
+                }
                 Some(_) => "Ready".into(),
             },
         ));
@@ -634,7 +621,9 @@ pub fn streaming(env: &Env) -> Page {
         "Keep Downloaded",
         MOST_PLAYED_CHOICES.to_vec(),
         MostPlayed::count(&app),
-        |n| if n == 0 { "Off".into() } else { format!("Top {n}") },
+        |n| {
+            if n == 0 { "Off".into() } else { format!("Top {n}") }
+        },
         {
             let app = app.clone();
             move |n| MostPlayed::set_count(&app, n)
@@ -710,14 +699,6 @@ fn preamp_label(value: f64) -> String {
     } else {
         text
     }
-}
-
-/// One output's own curve, in a line: off, or its preset and preamp.
-fn curve_summary(entry: &music_player::profiles::Entry) -> String {
-    if !entry.curve.is_on {
-        return "off".to_string();
-    }
-    format!("{} · {:+.1} dB", entry.curve.preset_name, entry.curve.preamp)
 }
 
 /// Playback: loudness leveling, the fades, and the equalizer's door.
@@ -908,7 +889,7 @@ pub fn sonic(env: &Env) -> Page {
     let configuration = app.sonic.configuration();
     let address = adw::EntryRow::new();
     address.set_title("Address");
-    address.set_text(&configuration.base_url.as_str());
+    address.set_text(configuration.base_url.as_str());
     let token = adw::PasswordEntryRow::new();
     token.set_title("Token (optional)");
     if let Some(saved) = &configuration.token {
@@ -922,7 +903,9 @@ pub fn sonic(env: &Env) -> Page {
         let (app, address, token, env) = (app.clone(), address.clone(), token.clone(), env.clone());
         save.connect_activated(move |_| {
             let text = address.text().trim().to_string();
-            let Ok(url) = text.parse::<url::Url>() else { return };
+            let Ok(url) = text.parse::<url::Url>() else {
+                return;
+            };
             let secret = token.text().to_string();
             let token = if secret.is_empty() { None } else { Some(secret) };
             let configuration = music_core::sonic::Configuration { base_url: url, token };
@@ -1071,7 +1054,7 @@ pub fn offline(env: &Env) -> Page {
             let poll = env.clone();
             env.load(
                 async move {
-                    let client = app.client.read().unwrap().clone_for_tasks();
+                    let client = app.tasks_client();
                     client.start_scan().await.ok()
                 },
                 move |scan| {
@@ -1086,7 +1069,7 @@ pub fn offline(env: &Env) -> Page {
                             let k = keep.clone();
                             poll2.load(
                                 async move {
-                                    let client = app.client.read().unwrap().clone_for_tasks();
+                                    let client = app.tasks_client();
                                     client.scan_status().await.ok()
                                 },
                                 move |scan| {
@@ -1109,7 +1092,7 @@ pub fn offline(env: &Env) -> Page {
         let (app, show) = (app.clone(), show_scan.clone());
         env.load(
             async move {
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 client.scan_status().await.ok()
             },
             move |scan| show(scan),
@@ -1836,10 +1819,10 @@ pub fn equalizer(env: &Env) -> Page {
                 crate::dialogs::window().as_ref(),
                 gtk::gio::Cancellable::NONE,
                 move |result| {
-                    if let Ok(path) = result.map(|f| f.path()) {
-                        if let Some(path) = path {
-                            let _ = std::fs::write(path, &text);
-                        }
+                    if let Ok(path) = result.map(|f| f.path())
+                        && let Some(path) = path
+                    {
+                        let _ = std::fs::write(path, &text);
                     }
                 },
             );

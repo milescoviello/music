@@ -10,3 +10,6 @@ publish.workspace = true
 # it reads the metadata out of the phone's (or the simulator's) library as built.
 [dependencies]
 uniffi = { version = "0.33", features = ["cli"] }
+
+[lints]
+workspace = true

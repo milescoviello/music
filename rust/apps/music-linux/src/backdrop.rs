@@ -312,11 +312,12 @@ impl Backdrop {
         });
         let weak = Rc::downgrade(&backdrop);
         sizer.connect_resize(move |_, width, height| {
-            if let Some(b) = weak.upgrade() {
-                if width > 0 && height > 0 {
-                    b.aspect.set(width as f64 / height as f64);
-                    b.draw();
-                }
+            if let Some(b) = weak.upgrade()
+                && width > 0
+                && height > 0
+            {
+                b.aspect.set(width as f64 / height as f64);
+                b.draw();
             }
         });
         let weak = Rc::downgrade(&backdrop);

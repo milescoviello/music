@@ -163,7 +163,7 @@ impl QueueSync {
     /// this device's own save or has no songs. (Swift: `QueueSync.newest(within:)`.)
     pub async fn newest(app: &Arc<App>, timeout: Duration) -> Option<Remote> {
         let own = Self::upload_name(app);
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         match tokio::time::timeout(timeout, client.saved_queue()).await {
             Ok(Ok(saved)) => {
                 let songs = saved.entry?;
@@ -208,7 +208,7 @@ impl QueueSync {
                 if app.queue_sync.ticket.load(Ordering::SeqCst) != ticket {
                     return;
                 }
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 let name = Self::upload_name(&app);
                 // A failed sync is not worth surfacing: the queue is kept on disk, and the
                 // next transition retries.

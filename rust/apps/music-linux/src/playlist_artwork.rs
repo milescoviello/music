@@ -31,7 +31,9 @@ pub fn has_custom(env: &Env, playlist_id: &str) -> bool {
 }
 
 pub fn set_image(env: &Env, data: &[u8], playlist_id: &str) {
-    let Some(jpeg) = squared_jpeg(data) else { return };
+    let Some(jpeg) = squared_jpeg(data) else {
+        return;
+    };
     let p = path(env, playlist_id);
     let _ = std::fs::create_dir_all(&env.app.paths.artwork);
     let temporary = p.with_extension("jpg.new");

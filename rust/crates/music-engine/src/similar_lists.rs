@@ -58,7 +58,7 @@ impl SimilarKind {
 }
 
 pub async fn lists(app: &App, song: &Song, limit: usize) -> Vec<(SimilarKind, Vec<Song>)> {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let (sonic, distant, related) = tokio::join!(
         app.sonic.similar_songs(app, song, limit as i64, false, None),
         app.sonic.distant_songs(app, song, limit as i64),

@@ -268,7 +268,7 @@ pub fn make(env: &Env, artist: ArtistRef) -> Page {
     let id = artist.id.clone();
     env.load(
         async move {
-            let client = a3.client.read().unwrap().clone_for_tasks();
+            let client = a3.tasks_client();
             let id2 = id.clone();
             let c2 = client.clone_for_tasks();
             a3.cached::<ArtistDetail, _, _>(&CacheKey::artist(&id), move || {
@@ -314,7 +314,7 @@ fn load_songs(
     let (e, a) = (env.clone(), artist.clone());
     env.load(
         async move {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             let (id2, c2) = (id.clone(), client.clone_for_tasks());
             let key = CacheKey::artist_songs(&id);
             let catalogue = app.cached::<Vec<Song>, _, _>(&key, move || {
@@ -342,7 +342,7 @@ fn load_more(env: &Env, artist: &Rc<ArtistRef>, own: HashSet<String>, shelves: g
     let (e, a) = (env.clone(), artist.clone());
     env.load(
         async move {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             let (info, found, sonic, record) = tokio::join!(
                 client.artist_info(&id, 15),
                 client.search_in(&name, 0, 0, 200, &music_core::cache::LibraryScope::All),
@@ -396,7 +396,8 @@ fn load_more(env: &Env, artist: &Rc<ArtistRef>, own: HashSet<String>, shelves: g
                 let text = label(&biography, &["dim"]);
                 text.set_wrap(true);
                 text.set_selectable(true);
-                for m in [&text] {
+                {
+                    let m = &text;
                     m.set_margin_start(12);
                     m.set_margin_end(12);
                     m.set_margin_top(12);
@@ -506,15 +507,14 @@ fn show_popular(env: &Env, songs: &[Song], artist: &str, container: &gtk::Box) {
                 .map(|r| r.height() as f64)
                 .sum();
             s(POPULAR_STEP);
-            if removed > 0.0 {
-                if let Some(page) = l
+            if removed > 0.0
+                && let Some(page) = l
                     .parent()
                     .and_then(|p| p.ancestor(gtk::ScrolledWindow::static_type()))
                     .and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok())
-                {
-                    let a = page.vadjustment();
-                    a.set_value((a.value() - removed).max(0.0));
-                }
+            {
+                let a = page.vadjustment();
+                a.set_value((a.value() - removed).max(0.0));
             }
         } else {
             s(sh.get() + POPULAR_STEP);

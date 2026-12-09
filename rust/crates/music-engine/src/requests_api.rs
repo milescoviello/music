@@ -197,7 +197,7 @@ fn find(app: &App, id: &str) -> Result<GrabRequest, SonicError> {
         .requests()
         .into_iter()
         .find(|request| request.id == id)
-        .ok_or_else(|| SonicError {
+        .ok_or(SonicError {
             kind: SonicErrorKind::NotFound,
         })
 }

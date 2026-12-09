@@ -279,10 +279,10 @@ impl DownloadFolders {
             let mut seen = HashSet::new();
             let mut members: Vec<Item> = Vec::new();
             for id in playlist_orders.get(key).into_iter().flatten() {
-                if let Some(item) = items.get(id) {
-                    if seen.insert(id.clone()) {
-                        members.push(item.clone());
-                    }
+                if let Some(item) = items.get(id)
+                    && seen.insert(id.clone())
+                {
+                    members.push(item.clone());
                 }
             }
             for item in arrived {

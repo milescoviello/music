@@ -290,7 +290,9 @@ pub mod rules {
     pub const BATCH_SIZE: usize = 25;
 
     pub fn needs_refill(queue: &PlaybackQueue) -> bool {
-        let Some(station) = &queue.station else { return false };
+        let Some(station) = &queue.station else {
+            return false;
+        };
         if !station.is_endless() {
             return false;
         }
@@ -307,8 +309,8 @@ pub mod rules {
     }
 
     /// Deep Cuts: the least-played first, never-played above all. Ties keep their order.
-    pub fn deep_cuts<'a>(songs: &'a [Song], limit: usize) -> Vec<&'a Song> {
-        let mut ranked: Vec<(usize, &Song)> = songs.iter().enumerate().map(|(offset, song)| (offset, song)).collect();
+    pub fn deep_cuts(songs: &[Song], limit: usize) -> Vec<&Song> {
+        let mut ranked: Vec<(usize, &Song)> = songs.iter().enumerate().collect();
         ranked.sort_by_key(|(offset, song)| (song.play_count.unwrap_or(0), *offset));
         ranked.into_iter().take(limit).map(|(_, song)| song).collect()
     }

@@ -111,10 +111,10 @@ pub async fn browse(
                 };
                 let mut id = None;
                 for entry in txt {
-                    if let Ok(text) = String::from_utf8(entry) {
-                        if let Some(rest) = text.strip_prefix("id=") {
-                            id = Some(rest.to_string());
-                        }
+                    if let Ok(text) = String::from_utf8(entry)
+                        && let Some(rest) = text.strip_prefix("id=")
+                    {
+                        id = Some(rest.to_string());
                     }
                 }
                 let Some(id) = id else { continue };

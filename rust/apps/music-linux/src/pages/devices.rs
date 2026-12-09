@@ -177,7 +177,9 @@ pub fn remote_control(env: &Env) -> Page {
         let shown = shown.clone();
         area.set_draw_func(move |_, cairo, width, height| {
             let shown = shown.borrow();
-            let Some((_, code)) = shown.as_ref() else { return };
+            let Some((_, code)) = shown.as_ref() else {
+                return;
+            };
             let size = code.width();
             let colors = code.to_colors();
             // White behind, with the four-module margin the standard asks for.
@@ -360,7 +362,9 @@ fn link_group(env: &Env) -> adw::PreferencesGroup {
     let listed: Rc<RefCell<Option<Vec<String>>>> = Rc::new(RefCell::new(None));
     let env = env.clone();
     every_second(&group, move || {
-        let Some(remote) = env.remote.as_ref() else { return };
+        let Some(remote) = env.remote.as_ref() else {
+            return;
+        };
         status_value.set_text(&match remote.link.status() {
             Status::Off => "Off".to_string(),
             Status::Linking => "Linking…".to_string(),
@@ -470,7 +474,9 @@ pub fn server_api(env: &Env) -> Page {
     let reload: Rc<dyn Fn()> = {
         let (env, state, fill) = (env.clone(), state.clone(), fill.clone());
         Rc::new(move || {
-            let Some(remote) = env.remote.as_ref() else { return };
+            let Some(remote) = env.remote.as_ref() else {
+                return;
+            };
             let link = remote.link.clone();
             let (state, fill) = (state.clone(), fill.clone());
             env.load(async move { link.keys().await.map_err(|e| e.0) }, move |result| {
@@ -533,7 +539,9 @@ pub fn server_api(env: &Env) -> Page {
                                 if response != "revoke" {
                                     return;
                                 }
-                                let Some(remote) = env.remote.as_ref() else { return };
+                                let Some(remote) = env.remote.as_ref() else {
+                                    return;
+                                };
                                 let link = remote.link.clone();
                                 let id = key.id.clone();
                                 let (state, reload) = (state.clone(), reload.clone());
@@ -564,7 +572,9 @@ pub fn server_api(env: &Env) -> Page {
         let env = env.clone();
         let status_value = status_value.clone();
         every_second(&status, move || {
-            let Some(remote) = env.remote.as_ref() else { return };
+            let Some(remote) = env.remote.as_ref() else {
+                return;
+            };
             status_value.set_text(&match remote.link.status() {
                 Status::Linked => remote
                     .link
@@ -656,7 +666,9 @@ pub fn server_api(env: &Env) -> Page {
                 }
                 return;
             }
-            let Some(remote) = env.remote.as_ref() else { return };
+            let Some(remote) = env.remote.as_ref() else {
+                return;
+            };
             let link = remote.link.clone();
             let scopes = chosen.borrow().clone();
             let (name, state, reload, list) = (name.clone(), state.clone(), reload.clone(), list.clone());

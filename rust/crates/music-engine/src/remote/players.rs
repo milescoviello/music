@@ -55,7 +55,9 @@ impl Computer {
 
     /// Where to try, the last address that answered first.
     pub fn candidates(&self) -> Vec<String> {
-        let Some(port) = self.port else { return Vec::new() };
+        let Some(port) = self.port else {
+            return Vec::new();
+        };
         self.hosts().iter().map(|host| base_of(host, port)).collect()
     }
 
@@ -181,12 +183,12 @@ impl Players {
                     }
                     // An address can change with every lease, so it is taken each time it
                     // is seen, and remembered for when it is not.
-                    if let (Some(host), Some(port)) = (&sighting.host, sighting.port) {
-                        if computer.host.as_ref() != Some(host) || computer.port != Some(port) {
-                            computer.host = Some(host.clone());
-                            computer.port = Some(port);
-                            changed = true;
-                        }
+                    if let (Some(host), Some(port)) = (&sighting.host, sighting.port)
+                        && (computer.host.as_ref() != Some(host) || computer.port != Some(port))
+                    {
+                        computer.host = Some(host.clone());
+                        computer.port = Some(port);
+                        changed = true;
                     }
                 }
                 None => {
@@ -227,14 +229,14 @@ impl Players {
                         computer.port = port;
                         changed = true;
                     }
-                    if let Some(addresses) = device.addresses.as_ref().filter(|a| !a.is_empty()) {
-                        if computer.addresses.as_ref() != Some(addresses) {
-                            computer.addresses = Some(addresses.clone());
-                            if computer.host.is_none() {
-                                computer.host = addresses.first().cloned();
-                            }
-                            changed = true;
+                    if let Some(addresses) = device.addresses.as_ref().filter(|a| !a.is_empty())
+                        && computer.addresses.as_ref() != Some(addresses)
+                    {
+                        computer.addresses = Some(addresses.clone());
+                        if computer.host.is_none() {
+                            computer.host = addresses.first().cloned();
                         }
+                        changed = true;
                     }
                     if computer.via_account != Some(true) {
                         computer.via_account = Some(true);

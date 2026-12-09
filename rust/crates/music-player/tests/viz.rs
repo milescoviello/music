@@ -141,7 +141,7 @@ fn quiet_is_silence_and_the_loudest_is_normalised() {
     assert_eq!(texels.len(), viz::LOUDNESS_TEXELS);
     assert_eq!(texels[0], 0.0);
     // Both ends survive the resampling exactly, and the loudest is the last.
-    let loudest: f32 = 40.909088 / 50.0;
+    let loudest: f32 = 40.909_09 / 50.0;
     let last = texels[viz::LOUDNESS_TEXELS - 1];
     assert!((last - loudest).abs() < 1e-6);
 }

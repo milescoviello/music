@@ -81,10 +81,10 @@ pub fn penalties(skips: &[Skip], plays: &[(String, Date)], now: Date) -> HashMap
     let mut totals: HashMap<String, f64> = HashMap::new();
     for skip in skips {
         let key = mix::identity(&skip.title, Some(&skip.artist));
-        if let Some(played) = last_play.get(key.as_str()) {
-            if played > &skip.at {
-                continue;
-            }
+        if let Some(played) = last_play.get(key.as_str())
+            && played > &skip.at
+        {
+            continue;
         }
         let days = (now.time_interval_since(skip.at) / 86_400.0).max(0.0);
         *totals.entry(key).or_default() += 0.5f64.powf(days / mix::HALF_LIFE_DAYS);
@@ -134,7 +134,9 @@ impl SkipLog {
 
     /// Reads `skips.json`, repairing any date a bad write pushed into the future.
     pub fn load(&mut self) {
-        let Ok(data) = std::fs::read(&self.url) else { return };
+        let Ok(data) = std::fs::read(&self.url) else {
+            return;
+        };
         let Ok(stored) = serde_json::from_slice::<Vec<Skip>>(&data) else {
             return;
         };
@@ -352,7 +354,7 @@ mod tests {
             &[(key.clone(), now().adding(-86_400.0))],
             now(),
         );
-        assert!(penalties.get(&key).is_none());
+        assert!(!penalties.contains_key(&key));
     }
 
     #[test]

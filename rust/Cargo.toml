@@ -11,6 +11,11 @@ members = [
     "apps/music-linux",
 ]
 
+# Warnings are errors (tools/check.sh runs clippy with -D warnings). Off: index loops, which read
+# better than zipped iterators where one index walks several arrays, as in the audio code.
+[workspace.lints.clippy]
+needless_range_loop = "allow"
+
 [workspace.package]
 edition = "2024"
 version = "0.2.0"

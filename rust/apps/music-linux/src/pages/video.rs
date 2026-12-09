@@ -100,7 +100,8 @@ pub fn video_row(
         check.set_valign(gtk::Align::Center);
         row.append(&check);
     }
-    for m in [&row] {
+    {
+        let m = &row;
         m.set_margin_start(6);
         m.set_margin_end(6);
         m.set_margin_top(4);
@@ -182,7 +183,7 @@ pub fn youtube_results(env: &Env, query: &str, found: Option<Vec<Video>>) -> gtk
         });
         // Playing a result: the search is noted, the watch started, and the video window
         // opened once the watch holds the video.
-        let row = video_row(&env, &video, false, None, Some(add.upcast()), {
+        let row = video_row(env, &video, false, None, Some(add.upcast()), {
             let (env, query, video) = (env.clone(), query.to_string(), video.clone());
             move || {
                 SearchService::record(&env.app, &query);
@@ -362,7 +363,8 @@ pub fn change_video(env: &Env, song: &Song) {
     };
     entry.connect_search_changed(move |e| load(e.text().to_string()));
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    for m in [&body] {
+    {
+        let m = &body;
         m.set_margin_start(16);
         m.set_margin_end(16);
         m.set_margin_top(16);

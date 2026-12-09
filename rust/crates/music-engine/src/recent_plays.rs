@@ -95,21 +95,22 @@ impl PlayOrigin {
                 cover_art: first.cover_art.clone(),
             });
         }
-        if let Some(album_id) = &first.album_id {
-            if songs.iter().all(|s| s.album_id.as_ref() == Some(album_id)) && Some(source) == first.album.as_deref() {
-                let artist = first
-                    .album_artists
-                    .as_ref()
-                    .and_then(|a| a.first())
-                    .map(|a| a.name.clone())
-                    .or_else(|| first.artist.clone());
-                return Some(PlayOrigin::Album {
-                    id: album_id.clone(),
-                    name: source.into(),
-                    artist,
-                    cover_art: first.cover_art.clone(),
-                });
-            }
+        if let Some(album_id) = &first.album_id
+            && songs.iter().all(|s| s.album_id.as_ref() == Some(album_id))
+            && Some(source) == first.album.as_deref()
+        {
+            let artist = first
+                .album_artists
+                .as_ref()
+                .and_then(|a| a.first())
+                .map(|a| a.name.clone())
+                .or_else(|| first.artist.clone());
+            return Some(PlayOrigin::Album {
+                id: album_id.clone(),
+                name: source.into(),
+                artist,
+                cover_art: first.cover_art.clone(),
+            });
         }
         if let Some(p) = playlists.iter().find(|p| p.name == source) {
             return Some(PlayOrigin::Playlist {

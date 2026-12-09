@@ -169,10 +169,10 @@ impl OpinionStore {
         }
         let mut anchors: HashMap<Subject, (f64, f64)> = HashMap::new();
         for (subject, (count, _)) in &stars {
-            if subject.about == About::Song {
-                if let Some(guess) = opinions::guess_from_stars(*count) {
-                    anchors.insert(subject.clone(), (guess, 1.0));
-                }
+            if subject.about == About::Song
+                && let Some(guess) = opinions::guess_from_stars(*count)
+            {
+                anchors.insert(subject.clone(), (guess, 1.0));
             }
         }
         for (subject, given) in &ledger.scores {
@@ -616,7 +616,7 @@ fn most_played(app: &App, limit: usize) -> Vec<Item> {
         e.0 += 1;
     }
     let mut ranked: Vec<(usize, crate::history::Play)> = counts.into_values().collect();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+    ranked.sort_by_key(|item| std::cmp::Reverse(item.0));
     ranked
         .into_iter()
         .take(limit)

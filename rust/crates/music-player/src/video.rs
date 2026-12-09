@@ -70,10 +70,11 @@ struct State {
 impl State {
     /// The time being heard now. (Called with the lock held.)
     fn current_clock(&self) -> f64 {
-        if self.clock_moving && self.playing {
-            if let Some(stamp) = self.clock_stamp {
-                return self.clock_at + stamp.elapsed().as_secs_f64();
-            }
+        if self.clock_moving
+            && self.playing
+            && let Some(stamp) = self.clock_stamp
+        {
+            return self.clock_at + stamp.elapsed().as_secs_f64();
         }
         self.clock_at
     }
@@ -239,8 +240,8 @@ impl VideoSession {
 fn open_input(url: &str, cancelled: &Arc<AtomicBool>) -> Result<ffmpeg::format::context::Input, ffmpeg::Error> {
     let cancelled = cancelled.clone();
     let mut options = ffmpeg::Dictionary::new();
-    let _ = options.set("rw_timeout", "15000000");
-    let _ = options.set("user_agent", "Music (Linux)");
+    options.set("rw_timeout", "15000000");
+    options.set("user_agent", "Music (Linux)");
     ffmpeg::format::input_with_interrupt_and_dictionary(url, move || cancelled.load(Ordering::Relaxed), options)
 }
 
@@ -379,7 +380,9 @@ fn next_chunk(
                 resampler.run(decoded, output)?;
                 let data = output.data(0);
                 let samples: Vec<f32> = data
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|half| f32::from_le_bytes([half[0], half[1], half[2], half[3]]))
                     .collect();
                 return Ok(Some(samples));
@@ -389,7 +392,7 @@ fn next_chunk(
                 // The decoder is empty: feed it the next packet for this stream. When
                 // there are none, signal the end and let the receive below answer it.
                 let mut fed = false;
-                while let Some((_stream, packet)) = packets.next() {
+                for (_stream, packet) in packets.by_ref() {
                     if packet.stream() != stream_index {
                         continue;
                     }
@@ -537,7 +540,7 @@ fn next_frame(
                 // The decoder is empty: feed it the next packet for this stream. When
                 // there are none, signal the end and let the receive below answer it.
                 let mut fed = false;
-                while let Some((_stream, packet)) = packets.next() {
+                for (_stream, packet) in packets.by_ref() {
                     if packet.stream() != stream_index {
                         continue;
                     }

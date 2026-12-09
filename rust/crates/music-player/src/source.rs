@@ -403,7 +403,7 @@ fn run(shared: Arc<Shared>, location: MediaLocation, rate: u32, title: String) {
 
         let mut lost_server = false;
         let mut failed_reason = None;
-        let chunk = match decoder.next() {
+        let chunk = match decoder.next_chunk() {
             Ok(Some(chunk)) => Some((chunk.left.to_vec(), chunk.right.to_vec())),
             Ok(None) => None,
             Err(failure) => {

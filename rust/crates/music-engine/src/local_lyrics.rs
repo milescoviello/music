@@ -264,17 +264,17 @@ pub async fn page_for(app: &Arc<App>, route_text: &str) -> Option<Value> {
         .enumerate()
         .map(|(index, line)| {
             let mut under = Vec::new();
-            if settings.romanizes_lyrics {
-                if let Some(value) = at(&state.romanized, index) {
-                    under.push(value);
-                }
+            if settings.romanizes_lyrics
+                && let Some(value) = at(&state.romanized, index)
+            {
+                under.push(value);
             }
-            if settings.translates_lyrics {
-                if let Some(value) = at(&state.translations, index) {
-                    under.push(value);
-                    if let Some(note) = at(&state.notes, index) {
-                        under.push(note);
-                    }
+            if settings.translates_lyrics
+                && let Some(value) = at(&state.translations, index)
+            {
+                under.push(value);
+                if let Some(note) = at(&state.notes, index) {
+                    under.push(note);
                 }
             }
             let start = line.start.map(|s| (s + offset) as f64 / 1000.0);
@@ -292,10 +292,10 @@ pub async fn page_for(app: &Arc<App>, route_text: &str) -> Option<Value> {
 }
 
 fn with_timing(f: impl FnOnce(&mut LyricsTiming)) {
-    if let Some(state) = shown().lock().unwrap().as_mut() {
-        if let Some(timing) = state.timing.as_mut() {
-            f(timing);
-        }
+    if let Some(state) = shown().lock().unwrap().as_mut()
+        && let Some(timing) = state.timing.as_mut()
+    {
+        f(timing);
     }
 }
 

@@ -32,7 +32,7 @@ pub fn grouped(n: i64) -> String {
     let s = n.abs().to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -479,18 +479,18 @@ pub fn listening_page(env: &Env, subject: ListeningSubject) -> Page {
         move |plays| insights::focus(&s3, plays),
         move |focus| {
             clear(&c);
-            if s2.kind == SubjectKind::Song {
-                if let (Some(id), Some(name)) = (focus.album_id.clone(), focus.album.clone()) {
-                    let (e2, a, cover) = (e.clone(), s2.artist.clone(), s2.cover_art.clone());
-                    l.append(&pill("Go to Album", "media-optical-symbolic", &["pill"], move || {
-                        e2.open(Destination::Album {
-                            id: id.clone(),
-                            name: name.clone(),
-                            artist: a.clone(),
-                            cover_art: cover.clone(),
-                        })
-                    }));
-                }
+            if s2.kind == SubjectKind::Song
+                && let (Some(id), Some(name)) = (focus.album_id.clone(), focus.album.clone())
+            {
+                let (e2, a, cover) = (e.clone(), s2.artist.clone(), s2.cover_art.clone());
+                l.append(&pill("Go to Album", "media-optical-symbolic", &["pill"], move || {
+                    e2.open(Destination::Album {
+                        id: id.clone(),
+                        name: name.clone(),
+                        artist: a.clone(),
+                        cover_art: cover.clone(),
+                    })
+                }));
             }
             if focus.plays == 0 {
                 c.append(&label("Not in your play log yet.", &["dim"]));
@@ -1226,13 +1226,13 @@ pub fn stats_page(env: &Env) -> Page {
                     &s.album.as_ref().map(|v| v.len()).unwrap_or(0).to_string(),
                 );
             }
-            if let Some(last) = scan.as_ref().and_then(|s| s.last_scan.clone()) {
-                if let Some(d) = music_core::server_date::ServerDate::parse(Some(&last)) {
-                    value(
-                        "Last scan",
-                        &d.with_timezone(&Local).format("%b %-d, %Y at %-I:%M %p").to_string(),
-                    );
-                }
+            if let Some(last) = scan.as_ref().and_then(|s| s.last_scan.clone())
+                && let Some(d) = music_core::server_date::ServerDate::parse(Some(&last))
+            {
+                value(
+                    "Last scan",
+                    &d.with_timezone(&Local).format("%b %-d, %Y at %-I:%M %p").to_string(),
+                );
             }
             sv.append(&library);
             let storage = adw::PreferencesGroup::new();
@@ -1372,10 +1372,10 @@ fn export_history(env: &Env) {
         crate::dialogs::window().as_ref(),
         gtk::gio::Cancellable::NONE,
         move |result| {
-            if let Ok(file) = result {
-                if let Some(path) = file.path() {
-                    let _ = std::fs::write(path, &csv);
-                }
+            if let Ok(file) = result
+                && let Some(path) = file.path()
+            {
+                let _ = std::fs::write(path, &csv);
             }
         },
     );

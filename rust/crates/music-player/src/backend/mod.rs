@@ -111,10 +111,10 @@ impl ManualBackend {
     /// silence while paused.
     pub fn pull(&self, frames: usize) -> Vec<f32> {
         let mut out = vec![0f32; frames * 2];
-        if self.is_playing() {
-            if let Some(render) = self.render.lock().unwrap().as_mut() {
-                render(&mut out, frames);
-            }
+        if self.is_playing()
+            && let Some(render) = self.render.lock().unwrap().as_mut()
+        {
+            render(&mut out, frames);
         }
         out
     }
