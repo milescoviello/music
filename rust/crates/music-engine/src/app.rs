@@ -119,6 +119,21 @@ pub enum Event {
     Network,
 }
 
+/// The player's plays and skips, for a side that keeps its own history (the phone's).
+pub trait PlayHooks: Send + Sync {
+    /// A play counted, at `at_unix`.
+    fn played(&self, song: &Song, at_unix: f64);
+    /// A skip by hand, `position` seconds into the song.
+    fn skipped(&self, song: &Song, position: f64);
+}
+
+/// Whether this engine runs the app's background syncs itself: Taste sync, opinions, the
+/// download center, playlist sync, the downloads' lyrics sweep, history repair. The desktop's
+/// does. On the phone the Swift side still runs its own (its stores, its URLSession
+/// downloads, its Taste sync) and the engine only plays: with both, the phone sent its whole
+/// play history every fifteen minutes and two sides wrote the same files.
+pub const RUNS_BACKGROUND_SYNC: bool = !cfg!(target_os = "ios");
+
 /// A panic on any thread, into the log as well as onto stderr: a thread that dies (the
 /// engine's, a ticker's) stops what it was doing with nothing else to say why, and the log is
 /// what reaches the server. Once per process; the default report still follows.
@@ -213,6 +228,10 @@ pub struct App {
     /// Where the player's video hooks go instead of `video`: the phone's own video side
     /// (AVPlayer, in Swift), set through the bridge. Unset on the desktop.
     pub video_hooks: RwLock<Option<Box<dyn crate::video_service::VideoHooks>>>,
+    /// Where the plays and skips the player counts go instead of this engine's own history
+    /// and skip log: the phone's Swift side, whose stores its Stats, mixes and Taste sync
+    /// read and which owns those files there. Unset on the desktop.
+    pub play_hooks: RwLock<Option<Box<dyn PlayHooks>>>,
     pub about_flags: crate::about::AboutFlags,
     pub seekbar_levels: crate::seekbar_levels::SeekbarLevels,
     /// Settings > Updates: this build and the newest, and one press to install it.
@@ -326,6 +345,7 @@ impl App {
             now_playing_hook: Mutex::new(None),
             on_phase: Mutex::new(None),
             video_hooks: RwLock::new(None),
+            play_hooks: RwLock::new(None),
             flushing: AtomicBool::new(false),
         });
         {
@@ -365,8 +385,10 @@ impl App {
                         // Back: what moved on meanwhile (Swift's `catchUp`), and what the
                         // downloads' sweep held up while the server said nothing.
                         if event == Event::ServerReturned {
-                            crate::playlist_sync::PlaylistSync::sync_soon(&app, 0);
-                            crate::download_extras::DownloadExtras::server_answered(&app);
+                            if RUNS_BACKGROUND_SYNC {
+                                crate::playlist_sync::PlaylistSync::sync_soon(&app, 0);
+                                crate::download_extras::DownloadExtras::server_answered(&app);
+                            }
                             // The queue as it is now, which waited (`QueueSync.isHeld`).
                             app.engine_send(|e| e.playback.catch_up());
                         }
@@ -377,14 +399,16 @@ impl App {
         app.restore();
         // The switch-over's cancellation, once the catalog is there (Swift:
         // `DownloadCenter` -> `PlaylistSync.catalogLoaded`).
-        crate::playlist_sync::PlaylistSync::catalog_loaded(&app);
+        if RUNS_BACKGROUND_SYNC {
+            crate::playlist_sync::PlaylistSync::catalog_loaded(&app);
+        }
         let a = app.clone();
         app.runtime.spawn(async move { a.sonic.refresh_status(&a, true).await });
         // Once signed in and settled, the launch's catching up (Swift's `finishLaunch`).
         let a = app.clone();
         app.runtime.spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            if a.phase() == Phase::Ready && !a.is_server_silent() {
+            if RUNS_BACKGROUND_SYNC && a.phase() == Phase::Ready && !a.is_server_silent() {
                 // Before any sync: files a lost catalog left behind come back as downloads.
                 crate::downloads::DownloadCenter::readopt_untracked(&a).await;
                 // What downloads still lack -- lyrics, a translation, covers -- once there
@@ -395,10 +419,12 @@ impl App {
                 crate::history_repair::run_if_due(&a).await;
             }
         });
-        crate::downloads::DownloadCenter::start(&app);
-        crate::opinion_store::OpinionStore::start(&app);
-        // Besides launch and coming back: a desktop app stays open for days.
-        crate::taste_sync::TasteSync::start(&app);
+        if RUNS_BACKGROUND_SYNC {
+            crate::downloads::DownloadCenter::start(&app);
+            crate::opinion_store::OpinionStore::start(&app);
+            // Besides launch and coming back: a desktop app stays open for days.
+            crate::taste_sync::TasteSync::start(&app);
+        }
         app
     }
 
@@ -1206,10 +1232,17 @@ impl AppContext for EngineContext {
     }
 
     fn top_up_mixes_while_listening(&self) {
-        crate::daily_mixes::DailyMixes::top_up_while_listening(&self.0, self.0.scope.mix_scope());
+        // The phone's mixes are its Swift side's, which grow them itself.
+        if RUNS_BACKGROUND_SYNC {
+            crate::daily_mixes::DailyMixes::top_up_while_listening(&self.0, self.0.scope.mix_scope());
+        }
     }
 
     fn record_skip(&self, song: &Song, at: f64) {
+        if let Some(hooks) = self.0.play_hooks.read().unwrap().as_ref() {
+            hooks.skipped(song, at);
+            return;
+        }
         self.0.record_skip(song, at);
     }
 
@@ -1242,6 +1275,10 @@ impl AppContext for EngineContext {
     }
 
     fn record_play(&self, song: &Song, at: Date) {
+        if let Some(hooks) = self.0.play_hooks.read().unwrap().as_ref() {
+            hooks.played(song, at.unix());
+            return;
+        }
         self.0.history.record(song, SwiftDate(at.0));
     }
 
