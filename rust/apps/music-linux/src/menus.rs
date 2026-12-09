@@ -16,8 +16,17 @@ pub enum Item {
     /// An action that removes something (GTK menus draw it like any other).
     Destructive(String, Rc<dyn Fn()>),
     /// One of several, the chosen one marked.
-    Choice { title: String, options: Vec<(String, String)>, selected: String, pick: Rc<dyn Fn(String)> },
-    Toggle { title: String, on: bool, set: Rc<dyn Fn(bool)> },
+    Choice {
+        title: String,
+        options: Vec<(String, String)>,
+        selected: String,
+        pick: Rc<dyn Fn(String)>,
+    },
+    Toggle {
+        title: String,
+        on: bool,
+        set: Rc<dyn Fn(bool)>,
+    },
     Submenu(String, Vec<Vec<Item>>),
 }
 
@@ -26,11 +35,20 @@ pub fn action(title: &str, f: impl Fn() + 'static) -> Item {
 }
 
 pub fn choice(title: &str, options: Vec<(String, String)>, selected: &str, pick: impl Fn(String) + 'static) -> Item {
-    Item::Choice { title: title.to_string(), options, selected: selected.to_string(), pick: Rc::new(pick) }
+    Item::Choice {
+        title: title.to_string(),
+        options,
+        selected: selected.to_string(),
+        pick: Rc::new(pick),
+    }
 }
 
 pub fn toggle(title: &str, on: bool, set: impl Fn(bool) + 'static) -> Item {
-    Item::Toggle { title: title.to_string(), on, set: Rc::new(set) }
+    Item::Toggle {
+        title: title.to_string(),
+        on,
+        set: Rc::new(set),
+    }
 }
 
 /// The menu model for `sections`, its actions put in `group`.
@@ -60,8 +78,14 @@ fn fill(menu: &gio::Menu, sections: Vec<Vec<Item>>, group: &gio::SimpleActionGro
                     group.add_action(&a);
                     part.append(Some(&title), Some(&format!("m.{name}")));
                 }
-                Item::Choice { title, options, selected, pick } => {
-                    let a = gio::SimpleAction::new_stateful(&name, Some(glib::VariantTy::STRING), &selected.to_variant());
+                Item::Choice {
+                    title,
+                    options,
+                    selected,
+                    pick,
+                } => {
+                    let a =
+                        gio::SimpleAction::new_stateful(&name, Some(glib::VariantTy::STRING), &selected.to_variant());
                     a.connect_activate(move |a, value| {
                         if let Some(key) = value.and_then(|v| v.get::<String>()) {
                             a.set_state(&key.to_variant());
@@ -103,7 +127,12 @@ fn fill(menu: &gio::Menu, sections: Vec<Vec<Item>>, group: &gio::SimpleActionGro
 }
 
 /// A button showing a menu built afresh each time it opens.
-pub fn menu_button(icon: &str, classes: &[&str], tooltip: &str, sections: impl Fn() -> Vec<Vec<Item>> + 'static) -> gtk::MenuButton {
+pub fn menu_button(
+    icon: &str,
+    classes: &[&str],
+    tooltip: &str,
+    sections: impl Fn() -> Vec<Vec<Item>> + 'static,
+) -> gtk::MenuButton {
     let button = gtk::MenuButton::new();
     button.set_icon_name(icon);
     for c in classes {

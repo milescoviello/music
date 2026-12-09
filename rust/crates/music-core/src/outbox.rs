@@ -86,8 +86,16 @@ pub fn waiting_text(counts: &BTreeMap<Kind, usize>) -> Option<String> {
     let count = |kinds: &[Kind]| kinds.iter().map(|k| counts.get(k).copied().unwrap_or(0)).sum::<usize>();
     let parts: Vec<String> = [
         (count(&[Kind::Scrobble]), "play", "plays"),
-        (count(&[Kind::Star, Kind::Unstar, Kind::Rating]), "favourite or rating", "favourites and ratings"),
-        (count(&[Kind::PlaylistAdd, Kind::PlaylistRemove]), "playlist change", "playlist changes"),
+        (
+            count(&[Kind::Star, Kind::Unstar, Kind::Rating]),
+            "favourite or rating",
+            "favourites and ratings",
+        ),
+        (
+            count(&[Kind::PlaylistAdd, Kind::PlaylistRemove]),
+            "playlist change",
+            "playlist changes",
+        ),
         (count(&[Kind::Bookmark]), "resume position", "resume positions"),
     ]
     .into_iter()
@@ -97,7 +105,11 @@ pub fn waiting_text(counts: &BTreeMap<Kind, usize>) -> Option<String> {
     if parts.is_empty() {
         return None;
     }
-    let list = if parts.len() == 1 { parts[0].clone() } else { format!("{} and {}", parts[..parts.len() - 1].join(", "), parts[parts.len() - 1]) };
+    let list = if parts.len() == 1 {
+        parts[0].clone()
+    } else {
+        format!("{} and {}", parts[..parts.len() - 1].join(", "), parts[parts.len() - 1])
+    };
     Some(format!("{list} waiting to sync"))
 }
 
@@ -112,7 +124,11 @@ pub struct ServerOutbox {
 impl ServerOutbox {
     pub fn new(directory: PathBuf, log: impl Fn(&str) + Send + Sync + 'static) -> Self {
         let _ = std::fs::create_dir_all(&directory);
-        ServerOutbox { directory, flushing: Mutex::new(false), log: Box::new(log) }
+        ServerOutbox {
+            directory,
+            flushing: Mutex::new(false),
+            log: Box::new(log),
+        }
     }
 
     fn files(&self) -> Vec<PathBuf> {
@@ -154,7 +170,11 @@ impl ServerOutbox {
         if std::fs::write(&temporary, data).is_ok() {
             let _ = std::fs::rename(&temporary, &path);
         }
-        let note = if pending.unconfirmed == Some(true) { ", sent once but unanswered" } else { "" };
+        let note = if pending.unconfirmed == Some(true) {
+            ", sent once but unanswered"
+        } else {
+            ""
+        };
         (self.log)(&format!("waiting to send: {:?} of {}{note}", pending.kind(), pending.song_id).to_lowercase());
     }
 
@@ -203,7 +223,10 @@ impl ServerOutbox {
     }
 
     pub fn has_playlist_edits(&self) -> bool {
-        self.files().iter().filter_map(|f| Self::read(f)).any(|p| matches!(p.kind(), Kind::PlaylistAdd | Kind::PlaylistRemove))
+        self.files()
+            .iter()
+            .filter_map(|f| Self::read(f))
+            .any(|p| matches!(p.kind(), Kind::PlaylistAdd | Kind::PlaylistRemove))
     }
 
     pub fn discard(&self, id: &str, kinds: &[Kind]) {
@@ -236,7 +259,14 @@ impl ServerOutbox {
             };
             let result = async {
                 if pending.unconfirmed == Some(true) && self.is_on_server(&pending, client).await? {
-                    (self.log)(&format!("{:?} of {} was on the server already; not sent again", pending.kind(), pending.song_id).to_lowercase());
+                    (self.log)(
+                        &format!(
+                            "{:?} of {} was on the server already; not sent again",
+                            pending.kind(),
+                            pending.song_id
+                        )
+                        .to_lowercase(),
+                    );
                     return Ok(());
                 }
                 Self::submit(&pending, client).await
@@ -253,7 +283,15 @@ impl ServerOutbox {
                         pending.unconfirmed = Some(true);
                     }
                     if pending.attempts() >= MAXIMUM_ATTEMPTS {
-                        (self.log)(&format!("gave up on {:?} of {} after {} tries: {error}", pending.kind(), pending.song_id, pending.attempts()).to_lowercase());
+                        (self.log)(
+                            &format!(
+                                "gave up on {:?} of {} after {} tries: {error}",
+                                pending.kind(),
+                                pending.song_id,
+                                pending.attempts()
+                            )
+                            .to_lowercase(),
+                        );
                         let _ = std::fs::remove_file(&file);
                     } else if let Ok(data) = serde_json::to_vec(&pending) {
                         let _ = std::fs::write(&file, data);
@@ -278,7 +316,9 @@ impl ServerOutbox {
             return Ok(false);
         }
         let song = client.song(&pending.song_id).await?;
-        Ok(song.last_played_at().is_some_and(|played| (played.timestamp() as f64 - pending.listened_at.unix()).abs() < 2.0))
+        Ok(song
+            .last_played_at()
+            .is_some_and(|played| (played.timestamp() as f64 - pending.listened_at.unix()).abs() < 2.0))
     }
 
     async fn submit(pending: &Pending, client: &SubsonicClient) -> Result<(), ClientError> {
@@ -288,7 +328,15 @@ impl ServerOutbox {
             _ => StarKind::Song,
         };
         match pending.kind() {
-            Kind::Scrobble => client.scrobble(&pending.song_id, true, Some((pending.listened_at.unix() * 1000.0) as i64)).await,
+            Kind::Scrobble => {
+                client
+                    .scrobble(
+                        &pending.song_id,
+                        true,
+                        Some((pending.listened_at.unix() * 1000.0) as i64),
+                    )
+                    .await
+            }
             Kind::Star => client.star(&pending.song_id, star_kind()).await,
             Kind::Unstar => client.unstar(&pending.song_id, star_kind()).await,
             Kind::Rating => client.set_rating(&pending.song_id, pending.rating.unwrap_or(0)).await,
@@ -297,15 +345,21 @@ impl ServerOutbox {
                 None => client.delete_bookmark(&pending.song_id).await,
             },
             Kind::PlaylistAdd => {
-                let Some(playlist) = pending.target.as_deref() else { return Ok(()) };
+                let Some(playlist) = pending.target.as_deref() else {
+                    return Ok(());
+                };
                 let present = client.playlist_detail(playlist).await?;
                 if present.songs().iter().any(|s| s.id == pending.song_id) {
                     return Ok(());
                 }
-                client.add_to_playlist(playlist, std::slice::from_ref(&pending.song_id)).await
+                client
+                    .add_to_playlist(playlist, std::slice::from_ref(&pending.song_id))
+                    .await
             }
             Kind::PlaylistRemove => {
-                let Some(playlist) = pending.target.as_deref() else { return Ok(()) };
+                let Some(playlist) = pending.target.as_deref() else {
+                    return Ok(());
+                };
                 let detail = client.playlist_detail(playlist).await?;
                 let shown = pending.index.unwrap_or(0);
                 let position = detail
@@ -338,17 +392,27 @@ mod tests {
         let summary = outbox.summary();
         assert_eq!(summary.get(&Kind::Unstar), Some(&1));
         assert_eq!(summary.get(&Kind::Star), None);
-        assert_eq!(waiting_text(&summary).as_deref(), Some("1 play and 1 favourite or rating waiting to sync"));
+        assert_eq!(
+            waiting_text(&summary).as_deref(),
+            Some("1 play and 1 favourite or rating waiting to sync")
+        );
         let first = outbox.files().first().cloned().unwrap();
-        assert_eq!(ServerOutbox::read(&first).unwrap().kind(), Kind::Scrobble, "the oldest first");
+        assert_eq!(
+            ServerOutbox::read(&first).unwrap().kind(),
+            Kind::Scrobble,
+            "the oldest first"
+        );
     }
 
     #[test]
     fn reads_the_swift_files() {
-        let p: Pending = serde_json::from_str(r#"{"songID":"s9","listenedAt":816970760.5,"unconfirmed":true}"#).unwrap();
+        let p: Pending =
+            serde_json::from_str(r#"{"songID":"s9","listenedAt":816970760.5,"unconfirmed":true}"#).unwrap();
         assert_eq!(p.kind(), Kind::Scrobble);
         assert_eq!(p.unconfirmed, Some(true));
-        let star: Pending = serde_json::from_str(r#"{"kind":"playlistAdd","songID":"s9","listenedAt":1,"target":"pl","attempts":3}"#).unwrap();
+        let star: Pending =
+            serde_json::from_str(r#"{"kind":"playlistAdd","songID":"s9","listenedAt":1,"target":"pl","attempts":3}"#)
+                .unwrap();
         assert_eq!(star.kind(), Kind::PlaylistAdd);
         assert_eq!(star.attempts(), 3);
     }

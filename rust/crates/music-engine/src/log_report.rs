@@ -39,10 +39,20 @@ impl App {
                 let song = s.current.as_ref().unwrap();
                 let artist = song.artist.as_ref().map(|a| format!(" — {a}")).unwrap_or_default();
                 playback.push(Row::new("Song", &format!("{}{artist} ({})", song.title, song.id)));
-                let state = if s.is_buffering { "Buffering" } else if s.is_playing { "Playing" } else { "Paused" };
+                let state = if s.is_buffering {
+                    "Buffering"
+                } else if s.is_playing {
+                    "Playing"
+                } else {
+                    "Paused"
+                };
                 playback.push(Row::new(
                     "State",
-                    &format!("{state} at {} of {}", LogReport::clock(s.elapsed), LogReport::clock(s.duration)),
+                    &format!(
+                        "{state} at {} of {}",
+                        LogReport::clock(s.elapsed),
+                        LogReport::clock(s.duration)
+                    ),
                 ));
                 let order = if s.is_shuffled { "shuffled" } else { "in order" };
                 let repeat = match s.repeat {
@@ -50,7 +60,10 @@ impl App {
                     crate::models::RepeatMode::All => "all",
                     crate::models::RepeatMode::One => "one",
                 };
-                playback.push(Row::new("Queue", &format!("{} of {}, {order}, repeat {repeat}", s.position + 1, s.count)));
+                playback.push(Row::new(
+                    "Queue",
+                    &format!("{} of {}, {order}, repeat {repeat}", s.position + 1, s.count),
+                ));
                 if !s.source.is_empty() {
                     playback.push(Row::new("From", &s.source));
                 }
@@ -71,7 +84,10 @@ impl App {
             };
             playback.push(Row::new("Wouldn't play", &format!("{}, {step}", trouble.song_id)));
         }
-        let remote = self.engine().and_then(|e| e.ask(|engine| engine.playback.remote.is_some())).unwrap_or(false);
+        let remote = self
+            .engine()
+            .and_then(|e| e.ask(|engine| engine.playback.remote.is_some()))
+            .unwrap_or(false);
         if remote {
             playback.push(Row::new("Playing to", "Another device"));
         }
@@ -94,8 +110,16 @@ impl App {
         let connection = vec![
             Row::new("Server", &host),
             Row::new("Network", &network_line),
-            Row::new("Showing cached data", if self.is_showing_cached_data() { "Yes" } else { "No" }),
-            Row::new("Server answering", &silent.map(|s| format!("No, since {s}")).unwrap_or_else(|| "Yes".to_string())),
+            Row::new(
+                "Showing cached data",
+                if self.is_showing_cached_data() { "Yes" } else { "No" },
+            ),
+            Row::new(
+                "Server answering",
+                &silent
+                    .map(|s| format!("No, since {s}"))
+                    .unwrap_or_else(|| "Yes".to_string()),
+            ),
             Row::new(
                 "Sonic",
                 &match (&sonic_status, &sonic_last) {
@@ -119,7 +143,10 @@ impl App {
             .last_pushed_at()
             .and_then(|at| chrono::DateTime::<chrono::Utc>::try_from(at).ok())
             .map(log_time);
-        sync.push(Row::new("Queue uploaded", &pushed.unwrap_or_else(|| "Not yet".to_string())));
+        sync.push(Row::new(
+            "Queue uploaded",
+            &pushed.unwrap_or_else(|| "Not yet".to_string()),
+        ));
         {
             let mut store = self.downloads.lock().unwrap();
             let count = store.catalog().entries.len();
@@ -152,13 +179,41 @@ impl App {
         let on = |flag: bool| if flag { "on" } else { "off" };
         let state = self.audio.state();
         let settings = vec![
-            Row::new("On Wi-Fi", &format!("{}, cache ahead {}", policy.wifi_quality.label(), policy.wifi_cache_ahead)),
-            Row::new("On cellular", &format!("{}, cache ahead {}", policy.cellular_quality.label(), policy.cellular_cache_ahead)),
+            Row::new(
+                "On Wi-Fi",
+                &format!(
+                    "{}, cache ahead {}",
+                    policy.wifi_quality.label(),
+                    policy.wifi_cache_ahead
+                ),
+            ),
+            Row::new(
+                "On cellular",
+                &format!(
+                    "{}, cache ahead {}",
+                    policy.cellular_quality.label(),
+                    policy.cellular_cache_ahead
+                ),
+            ),
             Row::new("Cache size", &format!("{} MB", policy.cache_megabytes)),
             Row::new("Prefer downloads", policy.prefer_downloads.label()),
-            Row::new("Sweet Fades", &format!("{}, beat-matched {}", on(state.sweet_fades), on(state.beat_matched_fades))),
+            Row::new(
+                "Sweet Fades",
+                &format!(
+                    "{}, beat-matched {}",
+                    on(state.sweet_fades),
+                    on(state.beat_matched_fades)
+                ),
+            ),
             Row::new("Loudness leveling", on(state.loudness_leveling)),
-            Row::new("Equalizer", &if state.equalizer { format!("on, {}", state.preset_name) } else { "off".to_string() }),
+            Row::new(
+                "Equalizer",
+                &if state.equalizer {
+                    format!("on, {}", state.preset_name)
+                } else {
+                    "off".to_string()
+                },
+            ),
             Row::new("Autoplay", on(self.autoplay.is_enabled())),
             Row::new("Made for You", &self.scope.mix_scope().log_name()),
             Row::new("Browsing", &self.scope.scope().log_name()),
@@ -187,7 +242,12 @@ impl App {
         use music_core::download_catalog::REFERENCE_OFFSET;
         let mut store = self.downloads.lock().unwrap();
         let mut pending: Vec<_> = store.catalog().pending.values().collect();
-        pending.sort_by(|a, b| a.added_at.0.partial_cmp(&b.added_at.0).unwrap_or(std::cmp::Ordering::Equal));
+        pending.sort_by(|a, b| {
+            a.added_at
+                .0
+                .partial_cmp(&b.added_at.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         let now = chrono::Utc::now().timestamp() as f64 - REFERENCE_OFFSET;
         pending
             .iter()
@@ -212,7 +272,10 @@ impl App {
             Ok(name) => Ok(name),
             Err(error) => {
                 unsent.keep(&report.text(music_core::log_report::default_zone()));
-                self.diagnostics.record("logs", &format!("could not send ({}): kept to send later", LogReport::failure(&error)));
+                self.diagnostics.record(
+                    "logs",
+                    &format!("could not send ({}): kept to send later", LogReport::failure(&error)),
+                );
                 Err(error)
             }
         }
@@ -226,13 +289,16 @@ impl App {
 
     /// The report, to the service as it is.
     async fn send_logs(&self, report: &LogReport) -> Result<String, SonicError> {
-        self.send_logs_text(&report.text(music_core::log_report::default_zone())).await
+        self.send_logs_text(&report.text(music_core::log_report::default_zone()))
+            .await
     }
 
     /// The text, to the service under its own source name.
     async fn send_logs_text(&self, text: &str) -> Result<String, SonicError> {
         let client = music_core::sonic::SonicClient::new(self.sonic.configuration());
-        client.send_logs(text, &LogReport::source(), std::time::Duration::from_secs(20)).await
+        client
+            .send_logs(text, &LogReport::source(), std::time::Duration::from_secs(20))
+            .await
     }
 }
 
@@ -240,7 +306,9 @@ impl App {
 /// the rest would only fail the same way. (Swift: `AppState.flushUnsentLogs`, called from
 /// `flushOutbox` -- so a failed send goes up with the next flush.)
 pub async fn flush_unsent_logs(settings: &music_core::settings::Settings, root: &std::path::Path) {
-    let configuration = settings.json::<music_core::sonic::Configuration>(crate::sonic_service::CONFIGURATION_KEY).unwrap_or_default();
+    let configuration = settings
+        .json::<music_core::sonic::Configuration>(crate::sonic_service::CONFIGURATION_KEY)
+        .unwrap_or_default();
     let client = music_core::sonic::SonicClient::new(configuration);
     let unsent = UnsentLogs::new(root);
     for file in unsent.waiting() {
@@ -253,7 +321,10 @@ pub async fn flush_unsent_logs(settings: &music_core::settings::Settings, root: 
             chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ"),
             text
         );
-        match client.send_logs(&late, &LogReport::source(), std::time::Duration::from_secs(20)).await {
+        match client
+            .send_logs(&late, &LogReport::source(), std::time::Duration::from_secs(20))
+            .await
+        {
             Ok(name) => {
                 unsent.remove(&file);
                 music_core::diagnostics::record_shared("logs", &format!("sent a kept report: {name}"));

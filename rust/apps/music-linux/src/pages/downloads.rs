@@ -12,19 +12,22 @@ use music_engine::download_folders::{Folder, Kind, Sort};
 use music_engine::downloads::DownloadCenter;
 
 use crate::artwork::{ArtworkView, Shape, Size};
-use crate::components::{ellipsized, icon_button, label, song_list, RowStyle, SongRowView};
+use crate::components::{RowStyle, SongRowView, ellipsized, icon_button, label, song_list};
 use crate::env::{Destination, Env};
-use crate::menus::{self, action, Item};
-use crate::page::{self, status, Page, PageOptions};
+use crate::menus::{self, Item, action};
+use crate::page::{self, Page, PageOptions, status};
 use crate::pages::album::pill;
 use crate::pages::library::long_duration;
 
 const SORT_KEY: &str = "downloads.sort";
 const ASCENDING_KEY: &str = "downloads.sortAscending";
 
-
 fn sort_of(env: &Env) -> (Sort, bool) {
-    let sort = if env.app.settings.string(SORT_KEY).as_deref() == Some("name") { Sort::Name } else { Sort::AddedAt };
+    let sort = if env.app.settings.string(SORT_KEY).as_deref() == Some("name") {
+        Sort::Name
+    } else {
+        Sort::AddedAt
+    };
     (sort, env.app.settings.bool_or(ASCENDING_KEY, true))
 }
 
@@ -35,7 +38,13 @@ fn track_count_text(f: &Folder) -> String {
 
 fn cover_of(env: &Env, folder: &Folder) -> Option<String> {
     if folder.kind == Kind::Playlist {
-        if let Some(p) = env.app.playlist_store.playlists().into_iter().find(|p| p.id == folder.key) {
+        if let Some(p) = env
+            .app
+            .playlist_store
+            .playlists()
+            .into_iter()
+            .find(|p| p.id == folder.key)
+        {
             if p.cover_art.is_some() {
                 return p.cover_art;
             }
@@ -77,20 +86,36 @@ pub fn make(env: &Env) -> Page {
             let (sort, ascending) = sort_of(&env);
             let query = entry.text().trim().to_string();
             if folders.is_empty() {
-                content.append(&status("folder-download-symbolic", "No Downloads", Some("Download an album, playlist or song to keep it on this computer.")));
+                content.append(&status(
+                    "folder-download-symbolic",
+                    "No Downloads",
+                    Some("Download an album, playlist or song to keep it on this computer."),
+                ));
                 return;
             }
             if !query.is_empty() {
                 let results = folders.search(&query);
                 if results.is_empty() {
-                    content.append(&status("system-search-symbolic", "No Results", Some(&format!("Nothing downloaded matches \u{201C}{query}\u{201D}."))));
+                    content.append(&status(
+                        "system-search-symbolic",
+                        "No Results",
+                        Some(&format!("Nothing downloaded matches \u{201C}{query}\u{201D}.")),
+                    ));
                     return;
                 }
                 if !results.albums.is_empty() {
-                    content.append(&section(&env, "Albums", &folders.sorted(&results.albums, sort, ascending)));
+                    content.append(&section(
+                        &env,
+                        "Albums",
+                        &folders.sorted(&results.albums, sort, ascending),
+                    ));
                 }
                 if !results.playlists.is_empty() {
-                    content.append(&section(&env, "Playlists", &folders.sorted(&results.playlists, sort, ascending)));
+                    content.append(&section(
+                        &env,
+                        "Playlists",
+                        &folders.sorted(&results.playlists, sort, ascending),
+                    ));
                 }
                 if !results.songs.is_empty() {
                     content.append(&label("Songs", &["heading"]));
@@ -104,14 +129,23 @@ pub fn make(env: &Env) -> Page {
             }
             let summary = gtk::Box::new(gtk::Orientation::Vertical, 2);
             let n = folders.songs.len();
-            summary.append(&label(&format!("{n} {}", if n == 1 { "track" } else { "tracks" }), &["heading"]));
+            summary.append(&label(
+                &format!("{n} {}", if n == 1 { "track" } else { "tracks" }),
+                &["heading"],
+            ));
             summary.append(&label(&totals.join(" · "), &["caption", "dim"]));
             if app.network() == music_engine::context::Network::Offline {
                 summary.append(&label("Offline — playing from this computer", &["caption", "accent"]));
             }
             let arriving = app.downloads_center.active_count();
             if app.is_server_unreachable() && arriving > 0 {
-                summary.append(&label(&format!("{arriving} {} waiting for the server", if arriving == 1 { "download" } else { "downloads" }), &["caption", "dim"]));
+                summary.append(&label(
+                    &format!(
+                        "{arriving} {} waiting for the server",
+                        if arriving == 1 { "download" } else { "downloads" }
+                    ),
+                    &["caption", "dim"],
+                ));
             }
             content.append(&summary);
             let albums = folders.sorted(&folders.albums, sort, ascending);
@@ -149,12 +183,30 @@ pub fn make(env: &Env) -> Page {
             }
         };
         if folders.is_empty() {
-            sections.push(vec![Item::Disabled("Play All".into()), Item::Disabled("Shuffle All".into())]);
+            sections.push(vec![
+                Item::Disabled("Play All".into()),
+                Item::Disabled("Shuffle All".into()),
+            ]);
         } else {
-            sections.push(vec![action("Play All", play_all(false)), action("Shuffle All", play_all(true))]);
+            sections.push(vec![
+                action("Play All", play_all(false)),
+                action("Shuffle All", play_all(true)),
+            ]);
         }
         let (e2, f2) = (e.clone(), f.clone());
-        let options: Vec<(String, String)> = [Sort::AddedAt, Sort::Name].iter().map(|o| (o.raw().to_string(), if *o == sort { format!("{} {}", o.title(), if ascending { "↑" } else { "↓" }) } else { o.title().to_string() })).collect();
+        let options: Vec<(String, String)> = [Sort::AddedAt, Sort::Name]
+            .iter()
+            .map(|o| {
+                (
+                    o.raw().to_string(),
+                    if *o == sort {
+                        format!("{} {}", o.title(), if ascending { "↑" } else { "↓" })
+                    } else {
+                        o.title().to_string()
+                    },
+                )
+            })
+            .collect();
         sections.push(vec![menus::choice("Sort By", options, sort.raw(), move |raw| {
             if raw == sort.raw() {
                 e2.app.settings.set(ASCENDING_KEY, !ascending);
@@ -167,32 +219,57 @@ pub fn make(env: &Env) -> Page {
             sections.push(vec![Item::Disabled("Remove All…".into())]);
         } else {
             let (e2, total) = (e.clone(), folders.total_bytes);
-            sections.push(vec![Item::Destructive("Remove All…".into(), Rc::new(move || {
-                let a = e2.app.clone();
-                crate::dialogs::alert(
-                    "Remove all downloads?",
-                    Some("The music stays on your server. Only the copies on this computer are deleted."),
-                    &[("cancel", "Cancel", adw::ResponseAppearance::Default), ("remove", &format!("Remove {}", crate::components::file_size(total)), adw::ResponseAppearance::Destructive)],
-                    None,
-                    None,
-                    move |r| {
-                        if r == "remove" {
-                            DownloadCenter::remove_all(&a);
-                        }
-                    },
-                );
-            }))]);
+            sections.push(vec![Item::Destructive(
+                "Remove All…".into(),
+                Rc::new(move || {
+                    let a = e2.app.clone();
+                    crate::dialogs::alert(
+                        "Remove all downloads?",
+                        Some("The music stays on your server. Only the copies on this computer are deleted."),
+                        &[
+                            ("cancel", "Cancel", adw::ResponseAppearance::Default),
+                            (
+                                "remove",
+                                &format!("Remove {}", crate::components::file_size(total)),
+                                adw::ResponseAppearance::Destructive,
+                            ),
+                        ],
+                        None,
+                        None,
+                        move |r| {
+                            if r == "remove" {
+                                DownloadCenter::remove_all(&a);
+                            }
+                        },
+                    );
+                }),
+            )]);
         }
         sections
     });
-    let page = page::make("Downloads", &body, PageOptions { scrolls: true, clamp: Some(1600), heading: true, tag: Some("downloads".into()) });
+    let page = page::make(
+        "Downloads",
+        &body,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(1600),
+            heading: true,
+            tag: Some("downloads".into()),
+        },
+    );
     // Music being got from Soulseek: the other way songs arrive. Shown while it can be
     // asked for or anything is still open, with the count in its words.
     let view = env.app.grab.view();
     if view.is_available || !view.requests.is_empty() {
-        let tooltip = if view.open_count > 0 { format!("Requests: {} open", view.open_count) } else { "Requests".to_string() };
+        let tooltip = if view.open_count > 0 {
+            format!("Requests: {} open", view.open_count)
+        } else {
+            "Requests".to_string()
+        };
         let e = env.clone();
-        let button = icon_button("folder-download-symbolic", &["flat"], &tooltip, move || e.open(Destination::Requests));
+        let button = icon_button("folder-download-symbolic", &["flat"], &tooltip, move || {
+            e.open(Destination::Requests)
+        });
         page.header.pack_end(&button);
     }
     page.header.pack_end(&menu);
@@ -258,14 +335,37 @@ fn folder_row(env: &Env, folder: &Folder) -> gtk::Widget {
         cover.add_overlay(&ring);
     }
     let detail = if folder.is_downloading() {
-        if folder.songs.is_empty() { "Waiting…".to_string() } else { format!("{} of {} · {}", folder.songs.len(), folder.track_count(), crate::components::file_size(folder.byte_count)) }
+        if folder.songs.is_empty() {
+            "Waiting…".to_string()
+        } else {
+            format!(
+                "{} of {} · {}",
+                folder.songs.len(),
+                folder.track_count(),
+                crate::components::file_size(folder.byte_count)
+            )
+        }
     } else {
-        format!("{} · {}", crate::components::file_size(folder.byte_count), long_duration(folder.duration))
+        format!(
+            "{} · {}",
+            crate::components::file_size(folder.byte_count),
+            long_duration(folder.duration)
+        )
     };
     let names = gtk::Box::new(gtk::Orientation::Vertical, 2);
     names.append(&ellipsized(&folder.name, &[]));
-    names.append(&ellipsized(&folder.artist.clone().unwrap_or_else(|| track_count_text(folder)), &["caption", "dim"]));
-    names.append(&ellipsized(&detail, &["caption", if folder.is_downloading() { "accent" } else { "dimmer" }, "numeric"]));
+    names.append(&ellipsized(
+        &folder.artist.clone().unwrap_or_else(|| track_count_text(folder)),
+        &["caption", "dim"],
+    ));
+    names.append(&ellipsized(
+        &detail,
+        &[
+            "caption",
+            if folder.is_downloading() { "accent" } else { "dimmer" },
+            "numeric",
+        ],
+    ));
     names.set_valign(gtk::Align::Center);
     names.set_hexpand(true);
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -286,7 +386,10 @@ pub fn confirm_removal(env: &Env, folder: &Folder, removed: Rc<dyn Fn()>) {
     crate::dialogs::alert(
         &format!("Remove \u{201C}{}\u{201D} from this computer?", folder.name),
         Some("It stays on your server."),
-        &[("cancel", "Cancel", adw::ResponseAppearance::Default), ("remove", "Remove Download", adw::ResponseAppearance::Destructive)],
+        &[
+            ("cancel", "Cancel", adw::ResponseAppearance::Default),
+            ("remove", "Remove Download", adw::ResponseAppearance::Destructive),
+        ],
         None,
         None,
         move |response| {
@@ -295,7 +398,12 @@ pub fn confirm_removal(env: &Env, folder: &Folder, removed: Rc<dyn Fn()>) {
             }
             let folders = app.folders();
             let current = folders.folder(&f.id).cloned().unwrap_or_else(|| f.clone());
-            let downloaded_as = app.downloads.lock().unwrap().catalog().song_ids_downloaded_as(&current.key);
+            let downloaded_as = app
+                .downloads
+                .lock()
+                .unwrap()
+                .catalog()
+                .song_ids_downloaded_as(&current.key);
             if downloaded_as.is_empty() {
                 DownloadCenter::remove(&app, &folders.song_ids_to_remove(&current));
             } else {
@@ -311,11 +419,21 @@ pub fn folder_menu(env: &Env, folder: &Folder, removed: Rc<dyn Fn()>) -> Vec<Vec
     if !folder.songs.is_empty() {
         let (e1, s1, n1) = (env.clone(), folder.songs.clone(), folder.name.clone());
         let (e2, s2, n2) = (env.clone(), folder.songs.clone(), folder.name.clone());
-        sections.push(vec![action("Play", move || e1.play(s1.clone(), 0, &n1, false)), action("Shuffle", move || e2.play(s2.clone(), 0, &n2, true))]);
+        sections.push(vec![
+            action("Play", move || e1.play(s1.clone(), 0, &n1, false)),
+            action("Shuffle", move || e2.play(s2.clone(), 0, &n2, true)),
+        ]);
         sections.push(crate::actions::queue_items(env, &folder.songs));
     }
     let (e, f) = (env.clone(), folder.clone());
-    sections.push(vec![Item::Destructive(if folder.is_downloading() { "Cancel and Remove".into() } else { "Remove Download".into() }, Rc::new(move || confirm_removal(&e, &f, removed.clone())))]);
+    sections.push(vec![Item::Destructive(
+        if folder.is_downloading() {
+            "Cancel and Remove".into()
+        } else {
+            "Remove Download".into()
+        },
+        Rc::new(move || confirm_removal(&e, &f, removed.clone())),
+    )]);
     sections
 }
 
@@ -323,14 +441,23 @@ fn library_destination(folder: &Folder) -> Option<Destination> {
     match folder.kind {
         Kind::Album => {
             folder.songs.first().or(folder.waiting.first())?.album_id.as_ref()?;
-            Some(Destination::Album { id: folder.key.clone(), name: folder.name.clone(), artist: folder.artist.clone(), cover_art: folder.cover_art.clone() })
+            Some(Destination::Album {
+                id: folder.key.clone(),
+                name: folder.name.clone(),
+                artist: folder.artist.clone(),
+                cover_art: folder.cover_art.clone(),
+            })
         }
         Kind::Playlist => Some(if folder.key == "favourites" {
             Destination::Favorites
         } else if let Some(mix) = folder.key.strip_prefix("mix-") {
             Destination::DailyMix(mix.to_string())
         } else {
-            Destination::Playlist { id: folder.key.clone(), name: folder.name.clone(), cover_art: folder.cover_art.clone() }
+            Destination::Playlist {
+                id: folder.key.clone(),
+                name: folder.name.clone(),
+                cover_art: folder.cover_art.clone(),
+            }
         }),
     }
 }
@@ -338,7 +465,12 @@ fn library_destination(folder: &Folder) -> Option<Destination> {
 /// One downloaded album or playlist.
 pub fn folder_page(env: &Env, id: &str) -> Page {
     let slot = adw::Bin::new();
-    let title = env.app.folders().folder(id).map(|f| f.name.clone()).unwrap_or_else(|| "Download".into());
+    let title = env
+        .app
+        .folders()
+        .folder(id)
+        .map(|f| f.name.clone())
+        .unwrap_or_else(|| "Download".into());
     let (e, i) = (env.clone(), id.to_string());
     let last = Rc::new(std::cell::Cell::new(u64::MAX));
     env.hub.watch(&slot, move |s, hub| {
@@ -347,37 +479,72 @@ pub fn folder_page(env: &Env, id: &str) -> Page {
         }
         match e.app.folders().folder(&i) {
             Some(folder) => s.set_child(Some(&folder_content(&e, folder))),
-            None => s.set_child(Some(&status("folder-download-symbolic", "Not on This Computer", Some("This is no longer in your downloads.")))),
+            None => s.set_child(Some(&status(
+                "folder-download-symbolic",
+                "Not on This Computer",
+                Some("This is no longer in your downloads."),
+            ))),
         }
     });
     // A playlist's order from the server, kept for when there is none.
     if let Some(folder) = env.app.folders().folder(id).cloned() {
-        if folder.kind == Kind::Playlist && folder.key != "favourites" && !folder.key.starts_with("mix-") && !env.app.is_server_unreachable() {
+        if folder.kind == Kind::Playlist
+            && folder.key != "favourites"
+            && !folder.key.starts_with("mix-")
+            && !env.app.is_server_unreachable()
+        {
             let (client, key, app) = (env.client(), folder.key.clone(), env.app.clone());
-            env.load(async move { client.playlist_detail(&key).await.ok().map(|d| (key, d)) }, move |found| {
-                if let Some((key, detail)) = found {
-                    app.cache.store(&detail, &CacheKey::playlist(&key));
-                    app.download_folders.update_order(&key, detail.entry.unwrap_or_default().into_iter().map(|s| s.id).collect());
-                    app.emit(music_engine::app::Event::Downloads);
-                }
-            });
+            env.load(
+                async move { client.playlist_detail(&key).await.ok().map(|d| (key, d)) },
+                move |found| {
+                    if let Some((key, detail)) = found {
+                        app.cache.store(&detail, &CacheKey::playlist(&key));
+                        app.download_folders.update_order(
+                            &key,
+                            detail.entry.unwrap_or_default().into_iter().map(|s| s.id).collect(),
+                        );
+                        app.emit(music_engine::app::Event::Downloads);
+                    }
+                },
+            );
         }
     }
     let (e, i) = (env.clone(), id.to_string());
     let menu = menus::menu_button("view-more-symbolic", &["flat"], "", move || {
-        let Some(folder) = e.app.folders().folder(&i).cloned() else { return Vec::new() };
+        let Some(folder) = e.app.folders().folder(&i).cloned() else {
+            return Vec::new();
+        };
         let e2 = e.clone();
         let mut sections = folder_menu(&e, &folder, Rc::new(move || e2.go_back()));
         if !e.app.is_server_unreachable() {
             if let Some(destination) = library_destination(&folder) {
                 let e3 = e.clone();
                 let at = sections.len() - 1;
-                sections.insert(at, vec![action(if folder.kind == Kind::Album { "Go to Album" } else { "Go to Playlist" }, move || e3.open(destination.clone()))]);
+                sections.insert(
+                    at,
+                    vec![action(
+                        if folder.kind == Kind::Album {
+                            "Go to Album"
+                        } else {
+                            "Go to Playlist"
+                        },
+                        move || e3.open(destination.clone()),
+                    )],
+                );
             }
         }
         sections
     });
-    let page = page::make(&title, &slot, PageOptions { scrolls: true, clamp: Some(1600), heading: false, tag: None });
+    let page = page::make(
+        &title,
+        &slot,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(1600),
+            heading: false,
+            tag: None,
+        },
+    );
     page.header.pack_end(&menu);
     page
 }
@@ -391,9 +558,19 @@ fn folder_content(env: &Env, folder: &Folder) -> gtk::Widget {
     }
     summary.push(crate::components::file_size(folder.byte_count));
     let (e, s, n) = (env.clone(), folder.songs.clone(), folder.name.clone());
-    let play = pill("Play", "media-playback-start-symbolic", &["suggested-action", "pill"], move || e.play(s.clone(), 0, &n, false));
+    let play = pill(
+        "Play",
+        "media-playback-start-symbolic",
+        &["suggested-action", "pill"],
+        move || e.play(s.clone(), 0, &n, false),
+    );
     let (e, s, n) = (env.clone(), folder.songs.clone(), folder.name.clone());
-    let shuffle = pill("Shuffle", "media-playlist-shuffle-symbolic", &["pill", "glass-pill"], move || e.play(s.clone(), 0, &n, true));
+    let shuffle = pill(
+        "Shuffle",
+        "media-playlist-shuffle-symbolic",
+        &["pill", "glass-pill"],
+        move || e.play(s.clone(), 0, &n, true),
+    );
     play.set_sensitive(!folder.songs.is_empty());
     shuffle.set_sensitive(!folder.songs.is_empty());
     let words = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -417,8 +594,16 @@ fn folder_content(env: &Env, folder: &Folder) -> gtk::Widget {
     let (h, art) = (header.clone(), artwork.root.clone());
     let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
     body.append(&crate::widths::sizer(move |width| {
-        h.set_orientation(if width < 560 { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal });
-        art.set_halign(if width < 560 { gtk::Align::Center } else { gtk::Align::Fill });
+        h.set_orientation(if width < 560 {
+            gtk::Orientation::Vertical
+        } else {
+            gtk::Orientation::Horizontal
+        });
+        art.set_halign(if width < 560 {
+            gtk::Align::Center
+        } else {
+            gtk::Align::Fill
+        });
     }));
     body.append(&header);
     match folder.kind {
@@ -439,7 +624,12 @@ fn folder_content(env: &Env, folder: &Folder) -> gtk::Widget {
                 for index in indices {
                     let song = &songs[index];
                     let row = SongRowView::new(env, RowStyle::Numbered);
-                    row.bind(song, Some(song.track.map(|t| t as usize).unwrap_or(index + 1)), None, None);
+                    row.bind(
+                        song,
+                        Some(song.track.map(|t| t as usize).unwrap_or(index + 1)),
+                        None,
+                        None,
+                    );
                     let item = gtk::ListBoxRow::new();
                     item.set_child(Some(&row.root));
                     let (e, s, n) = (env.clone(), songs.clone(), folder.name.clone());
@@ -453,7 +643,10 @@ fn folder_content(env: &Env, folder: &Folder) -> gtk::Widget {
         Kind::Playlist => body.append(&song_list(env, &folder.songs, &folder.name, RowStyle::Artwork, None)),
     }
     if !folder.waiting.is_empty() {
-        body.append(&label(&format!("Still to Download · {}", folder.waiting.len()), &["heading"]));
+        body.append(&label(
+            &format!("Still to Download · {}", folder.waiting.len()),
+            &["heading"],
+        ));
         let list = gtk::ListBox::new();
         list.add_css_class("boxed-list");
         list.set_selection_mode(gtk::SelectionMode::None);

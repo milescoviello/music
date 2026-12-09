@@ -79,19 +79,27 @@ impl PlayTracker {
         if step <= 0.0 || step > MAX_PLAUSIBLE_STEP {
             return reports;
         }
-        let Some(song_id) = self.song_id.clone() else { return reports };
+        let Some(song_id) = self.song_id.clone() else {
+            return reports;
+        };
         // Announced on real movement rather than on selection, so restoring a saved queue
         // paused at launch does not tell the server you are listening -- and stamped here,
         // so a queue resumed two hours later is recorded at the hour play was pressed.
         if !self.has_announced {
             self.has_announced = true;
             self.started_at = Date::now();
-            reports.push(Report::NowPlaying(Event { song_id: song_id.clone(), listened_at: self.started_at }));
+            reports.push(Report::NowPlaying(Event {
+                song_id: song_id.clone(),
+                listened_at: self.started_at,
+            }));
         }
         self.accumulated += step;
         if !self.has_counted && self.accumulated >= self.threshold() {
             self.has_counted = true;
-            reports.push(Report::PlayCounted(Event { song_id, listened_at: self.started_at }));
+            reports.push(Report::PlayCounted(Event {
+                song_id,
+                listened_at: self.started_at,
+            }));
         }
         reports
     }
@@ -113,7 +121,11 @@ mod tests {
     use super::*;
 
     fn song(id: &str) -> Song {
-        Song { id: id.into(), title: "T".into(), ..Default::default() }
+        Song {
+            id: id.into(),
+            title: "T".into(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -127,7 +139,10 @@ mod tests {
             reports.extend(t.advanced(e));
         }
         assert!(matches!(reports[0], Report::NowPlaying(_)));
-        assert_eq!(reports.iter().filter(|r| matches!(r, Report::PlayCounted(_))).count(), 1);
+        assert_eq!(
+            reports.iter().filter(|r| matches!(r, Report::PlayCounted(_))).count(),
+            1
+        );
 
         let mut long = PlayTracker::new();
         long.track_changed(Some(&song("b")), 3600.0, true);

@@ -63,7 +63,12 @@ fn main() {
     diff("", &original, &again, &mut out);
     out.sort();
     out.dedup();
-    println!("{} entries, {} pending, {} kinds of difference", catalog.entries.len(), catalog.pending.len(), out.len());
+    println!(
+        "{} entries, {} pending, {} kinds of difference",
+        catalog.entries.len(),
+        catalog.pending.len(),
+        out.len()
+    );
     for line in out.iter().take(30) {
         println!("  {line}");
     }

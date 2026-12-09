@@ -37,7 +37,10 @@ pub const REFERENCE_OFFSET: f64 = 978_307_200.0;
 
 impl SwiftDate {
     pub fn now() -> Self {
-        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
         SwiftDate(unix - REFERENCE_OFFSET)
     }
 
@@ -117,7 +120,10 @@ pub struct Membership {
 
 impl Membership {
     pub fn own() -> Self {
-        Membership { id: String::new(), name: None }
+        Membership {
+            id: String::new(),
+            name: None,
+        }
     }
 
     pub fn is_own(&self) -> bool {
@@ -144,7 +150,10 @@ pub struct Entry {
 
 impl Entry {
     pub fn quality(&self) -> DownloadQuality {
-        self.quality_raw.as_deref().and_then(DownloadQuality::from_raw).unwrap_or_default()
+        self.quality_raw
+            .as_deref()
+            .and_then(DownloadQuality::from_raw)
+            .unwrap_or_default()
     }
 
     pub fn path(&self, paths: &Paths) -> PathBuf {
@@ -155,7 +164,10 @@ impl Entry {
     pub fn memberships(&self) -> Vec<Membership> {
         self.memberships_stored.clone().unwrap_or_else(|| {
             vec![match &self.group_id {
-                Some(id) => Membership { id: id.clone(), name: self.group_name.clone() },
+                Some(id) => Membership {
+                    id: id.clone(),
+                    name: self.group_name.clone(),
+                },
                 None => Membership::own(),
             }]
         })
@@ -170,7 +182,9 @@ impl Entry {
 
     /// A member of `group_id`: downloaded as it, or on its own as part of its album.
     pub fn is_member_of(&self, group_id: &str) -> bool {
-        self.memberships().iter().any(|m| m.id == group_id || (m.is_own() && self.song.album_id.as_deref() == Some(group_id)))
+        self.memberships()
+            .iter()
+            .any(|m| m.id == group_id || (m.is_own() && self.song.album_id.as_deref() == Some(group_id)))
     }
 
     pub fn leaving(&self, group_id: &str) -> Option<Entry> {
@@ -225,7 +239,11 @@ pub struct DownloadCatalog {
 
 impl Default for DownloadCatalog {
     fn default() -> Self {
-        DownloadCatalog { version: CURRENT_VERSION, entries: BTreeMap::new(), pending: BTreeMap::new() }
+        DownloadCatalog {
+            version: CURRENT_VERSION,
+            entries: BTreeMap::new(),
+            pending: BTreeMap::new(),
+        }
     }
 }
 
@@ -245,7 +263,11 @@ impl DownloadCatalog {
 
     /// Takes `group_id` off its songs (or only off `song_ids`); a song in no other group goes.
     pub fn leave(&mut self, group_id: &str, song_ids: Option<&HashSet<String>>) -> (Vec<Entry>, Vec<Entry>) {
-        fn sweep(table: &mut BTreeMap<String, Entry>, group_id: &str, song_ids: Option<&HashSet<String>>) -> Vec<Entry> {
+        fn sweep(
+            table: &mut BTreeMap<String, Entry>,
+            group_id: &str,
+            song_ids: Option<&HashSet<String>>,
+        ) -> Vec<Entry> {
             let mut gone = Vec::new();
             let ids: Vec<String> = table.keys().cloned().collect();
             for id in ids {
@@ -303,7 +325,10 @@ impl DownloadCatalog {
         let mut by_album: HashMap<String, (Album, f64, i64)> = HashMap::new();
         for entry in self.entries.values() {
             let song = &entry.song;
-            let id = song.album_id.clone().unwrap_or_else(|| format!("album-{}", song.album.clone().unwrap_or_else(|| song.id.clone())));
+            let id = song
+                .album_id
+                .clone()
+                .unwrap_or_else(|| format!("album-{}", song.album.clone().unwrap_or_else(|| song.id.clone())));
             match by_album.get_mut(&id) {
                 Some(existing) => {
                     existing.2 += 1;
@@ -338,7 +363,11 @@ impl DownloadCatalog {
     /// enough downloaded to measure.
     pub fn measured_bytes_per_second(&self) -> f64 {
         let (mut bytes, mut seconds) = (0.0, 0.0);
-        for entry in self.entries.values().filter(|e| e.quality() == DownloadQuality::Original) {
+        for entry in self
+            .entries
+            .values()
+            .filter(|e| e.quality() == DownloadQuality::Original)
+        {
             if let Some(d) = entry.song.duration.filter(|d| *d > 0) {
                 if entry.byte_count > 0 {
                     bytes += entry.byte_count as f64;
@@ -349,11 +378,23 @@ impl DownloadCatalog {
         if seconds > 60.0 { bytes / seconds } else { 1_000_000.0 }
     }
 
-    pub fn collection_state(&self, song_ids: &[String], group_id: &str, progress: &HashMap<String, f64>, asked: bool) -> CollectionState {
+    pub fn collection_state(
+        &self,
+        song_ids: &[String],
+        group_id: &str,
+        progress: &HashMap<String, f64>,
+        asked: bool,
+    ) -> CollectionState {
         if song_ids.is_empty() {
             return CollectionState::None;
         }
-        let is_own = asked || song_ids.iter().any(|id| self.entries.get(id).or(self.pending.get(id)).is_some_and(|e| e.is_member_of(group_id)));
+        let is_own = asked
+            || song_ids.iter().any(|id| {
+                self.entries
+                    .get(id)
+                    .or(self.pending.get(id))
+                    .is_some_and(|e| e.is_member_of(group_id))
+            });
         if !is_own {
             return CollectionState::None;
         }
@@ -373,7 +414,11 @@ impl DownloadCatalog {
             // jumps backwards at every song.
             return CollectionState::Working((downloaded as f64 + transferred) / song_ids.len() as f64);
         }
-        if downloaded == song_ids.len() { CollectionState::Complete } else { CollectionState::None }
+        if downloaded == song_ids.len() {
+            CollectionState::Complete
+        } else {
+            CollectionState::None
+        }
     }
 }
 
@@ -388,7 +433,12 @@ pub struct DownloadCatalogStore {
 
 impl DownloadCatalogStore {
     pub fn new(paths: Paths) -> Self {
-        DownloadCatalogStore { paths, catalog: DownloadCatalog::default(), loaded: false, dirty_since: None }
+        DownloadCatalogStore {
+            paths,
+            catalog: DownloadCatalog::default(),
+            loaded: false,
+            dirty_since: None,
+        }
     }
 
     pub fn load(&mut self) -> &DownloadCatalog {
@@ -496,7 +546,11 @@ impl DownloadCatalogStore {
             self.remove_kept_lyrics(&entry.song.id);
         }
         self.save();
-        finished.iter().chain(waiting.iter()).map(|e| e.song.id.clone()).collect()
+        finished
+            .iter()
+            .chain(waiting.iter())
+            .map(|e| e.song.id.clone())
+            .collect()
     }
 
     pub fn remove_all(&mut self) {
@@ -516,12 +570,16 @@ impl DownloadCatalogStore {
 
     /// A server error saved as a track (a small JSON or HTML body): it would "play" as silence.
     pub fn is_error_body(path: &Path) -> bool {
-        let Ok(meta) = std::fs::metadata(path) else { return false };
+        let Ok(meta) = std::fs::metadata(path) else {
+            return false;
+        };
         if meta.len() >= 8_192 {
             return false;
         }
         let Ok(bytes) = std::fs::read(path) else { return false };
-        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(64)]).trim().to_string();
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(64)])
+            .trim()
+            .to_string();
         head.starts_with('{') || head.starts_with('<')
     }
 
@@ -569,7 +627,13 @@ impl DownloadCatalogStore {
     /// Files in the media folder the catalog does not know: `<songID>.<ext>`.
     pub fn untracked_media(&mut self) -> Vec<(String, PathBuf)> {
         self.load();
-        let known: HashSet<&String> = self.catalog.entries.values().chain(self.catalog.pending.values()).map(|e| &e.filename).collect();
+        let known: HashSet<&String> = self
+            .catalog
+            .entries
+            .values()
+            .chain(self.catalog.pending.values())
+            .map(|e| &e.filename)
+            .collect();
         let mut found: Vec<(String, PathBuf)> = std::fs::read_dir(&self.paths.media)
             .into_iter()
             .flatten()
@@ -604,7 +668,10 @@ impl DownloadCatalogStore {
         if size <= 0 {
             return;
         }
-        let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let ext = file
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
         let quality = if ext == song.suffix.clone().unwrap_or_default().to_lowercase() {
             DownloadQuality::Original
         } else {
@@ -618,7 +685,10 @@ impl DownloadCatalogStore {
             song.id.clone(),
             Entry {
                 song: song.clone(),
-                filename: file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                filename: file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
                 byte_count: size,
                 added_at: SwiftDate::now(),
                 group_id: None,
@@ -650,13 +720,21 @@ mod tests {
         let again = serde_json::to_value(&catalog).unwrap();
         let original: serde_json::Value = serde_json::from_str(SWIFT_ENTRY).unwrap();
         let song_keys = |v: &serde_json::Value| -> Vec<String> {
-            let mut k: Vec<String> = v["entries"]["s1"]["song"].as_object().unwrap().keys().cloned().collect();
+            let mut k: Vec<String> = v["entries"]["s1"]["song"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
             k.sort();
             k
         };
         assert_eq!(song_keys(&again), song_keys(&original), "every song key survives");
         assert_eq!(again["entries"]["s1"]["addedAt"], original["entries"]["s1"]["addedAt"]);
-        assert_eq!(again["entries"]["s1"]["memberships_"], original["entries"]["s1"]["memberships_"]);
+        assert_eq!(
+            again["entries"]["s1"]["memberships_"],
+            original["entries"]["s1"]["memberships_"]
+        );
         let entry = &catalog.entries["s1"];
         assert!(entry.is_member_of("pl1"));
         assert!(entry.is_member_of("al1"), "on its own as part of its album");
@@ -678,7 +756,13 @@ mod tests {
         let ids = vec!["s1".to_string(), "s2".to_string()];
         let mut progress = HashMap::new();
         progress.insert("s2".to_string(), 0.5);
-        assert_eq!(catalog.collection_state(&ids, "pl1", &progress, false), CollectionState::Working(0.75));
-        assert_eq!(catalog.collection_state(&ids[..1], "pl1", &HashMap::new(), false), CollectionState::Complete);
+        assert_eq!(
+            catalog.collection_state(&ids, "pl1", &progress, false),
+            CollectionState::Working(0.75)
+        );
+        assert_eq!(
+            catalog.collection_state(&ids[..1], "pl1", &HashMap::new(), false),
+            CollectionState::Complete
+        );
     }
 }

@@ -53,7 +53,10 @@ pub mod variety {
         keyed.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         keyed.truncate(count);
         let jitter = count as f64 / 2.0;
-        let mut placed: Vec<(usize, f64)> = keyed.into_iter().map(|(rank, _)| (rank, rank as f64 + random() * jitter)).collect();
+        let mut placed: Vec<(usize, f64)> = keyed
+            .into_iter()
+            .map(|(rank, _)| (rank, rank as f64 + random() * jitter))
+            .collect();
         placed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
         placed.into_iter().map(|(rank, _)| ranked[rank].clone()).collect()
     }
@@ -157,11 +160,23 @@ impl SonicService {
         (!result.is_empty()).then_some(result)
     }
 
-    pub async fn similar_songs(&self, app: &App, song: &Song, limit: i64, excluding_artist: bool, max_distance: Option<f64>) -> Option<Vec<Song>> {
+    pub async fn similar_songs(
+        &self,
+        app: &App,
+        song: &Song,
+        limit: i64,
+        excluding_artist: bool,
+        max_distance: Option<f64>,
+    ) -> Option<Vec<Song>> {
         if !self.is_available() {
             return None;
         }
-        let mut hits = self.client(app).similar_tracks(&song.id, limit, excluding_artist).await.ok().filter(|h| !h.is_empty())?;
+        let mut hits = self
+            .client(app)
+            .similar_tracks(&song.id, limit, excluding_artist)
+            .await
+            .ok()
+            .filter(|h| !h.is_empty())?;
         if let Some(max) = max_distance {
             hits.retain(|h| h.distance <= max);
         }
@@ -173,20 +188,37 @@ impl SonicService {
         if !self.is_available() {
             return None;
         }
-        let hits = self.client(app).distant_tracks(&song.id, limit).await.ok().filter(|h| !h.is_empty())?;
+        let hits = self
+            .client(app)
+            .distant_tracks(&song.id, limit)
+            .await
+            .ok()
+            .filter(|h| !h.is_empty())?;
         let ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
         self.hydrate(&api(app), &ids).await
     }
 
     /// A radio around `seeds`. `varied`: drawn from a pool four times the size, leaning to
     /// the nearest, so the same seeds do not give the same list every time.
-    pub async fn radio(&self, app: &App, seeds: &[String], excluding: &[String], limit: usize, varied: bool) -> Option<Vec<Song>> {
+    pub async fn radio(
+        &self,
+        app: &App,
+        seeds: &[String],
+        excluding: &[String],
+        limit: usize,
+        varied: bool,
+    ) -> Option<Vec<Song>> {
         if !self.is_available() || seeds.is_empty() {
             return None;
         }
         let asked = if varied { variety::pool_size(limit) } else { limit };
         let excluded: Vec<String> = excluding.iter().rev().take(MAXIMUM_EXCLUDED).rev().cloned().collect();
-        let hits = self.client(app).radio(seeds, &excluded, asked as i64).await.ok().filter(|h| !h.is_empty())?;
+        let hits = self
+            .client(app)
+            .radio(seeds, &excluded, asked as i64)
+            .await
+            .ok()
+            .filter(|h| !h.is_empty())?;
         let mut ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
         if varied {
             ids = variety::draw(&ids, limit, &mut random_unit);
@@ -198,7 +230,12 @@ impl SonicService {
         if !self.is_available() {
             return None;
         }
-        let hits = self.client(app).path(&start.id, &end.id, steps).await.ok().filter(|h| !h.is_empty())?;
+        let hits = self
+            .client(app)
+            .path(&start.id, &end.id, steps)
+            .await
+            .ok()
+            .filter(|h| !h.is_empty())?;
         let ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
         self.hydrate(&api(app), &ids).await
     }
@@ -207,7 +244,12 @@ impl SonicService {
         if !self.is_available() {
             return None;
         }
-        let hits = self.client(app).tagged(tag, limit).await.ok().filter(|h| !h.is_empty())?;
+        let hits = self
+            .client(app)
+            .tagged(tag, limit)
+            .await
+            .ok()
+            .filter(|h| !h.is_empty())?;
         let ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
         self.hydrate(&api(app), &ids).await
     }
@@ -227,15 +269,34 @@ impl SonicService {
         let ids: Vec<String> = hits.iter().map(|h| h.id.clone()).collect();
         let songs = self.hydrate(&api(app), &ids).await.unwrap_or_default();
         let by_id: HashMap<&str, &Song> = songs.iter().map(|s| (s.id.as_str(), s)).collect();
-        Some(hits.into_iter().filter_map(|h| by_id.get(h.id.as_str()).map(|s| LyricMatch { song: (*s).clone(), line: h.line })).collect())
+        Some(
+            hits.into_iter()
+                .filter_map(|h| {
+                    by_id.get(h.id.as_str()).map(|s| LyricMatch {
+                        song: (*s).clone(),
+                        line: h.line,
+                    })
+                })
+                .collect(),
+        )
     }
 
     /// Albums that sound like one, with the song when an album is a single.
-    pub async fn similar_albums_with_singles(&self, app: &App, album_id: &str, limit: i64) -> Option<Vec<(Album, Option<Song>)>> {
+    pub async fn similar_albums_with_singles(
+        &self,
+        app: &App,
+        album_id: &str,
+        limit: i64,
+    ) -> Option<Vec<(Album, Option<Song>)>> {
         if !self.is_available() {
             return None;
         }
-        let hits = self.client(app).similar_albums(album_id, limit).await.ok().filter(|h| !h.is_empty())?;
+        let hits = self
+            .client(app)
+            .similar_albums(album_id, limit)
+            .await
+            .ok()
+            .filter(|h| !h.is_empty())?;
         let client = api(app);
         let found = futures::future::join_all(hits.iter().map(|h| {
             let client = client.clone_for_tasks();
@@ -256,14 +317,26 @@ impl SonicService {
         if !self.is_available() {
             return None;
         }
-        let hits = self.client(app).similar_artists(artist_id, limit).await.ok().filter(|h| !h.is_empty())?;
+        let hits = self
+            .client(app)
+            .similar_artists(artist_id, limit)
+            .await
+            .ok()
+            .filter(|h| !h.is_empty())?;
         let client = api(app);
         let found = futures::future::join_all(hits.iter().map(|h| {
             let client = client.clone_for_tasks();
             let id = h.id.clone();
             async move {
                 let detail = client.artist_detail(&id).await.ok()?;
-                Some(Artist { id: detail.id.clone(), name: detail.name.clone(), cover_art: detail.cover_art.clone(), album_count: detail.album_count, artist_image_url: None, starred: None })
+                Some(Artist {
+                    id: detail.id.clone(),
+                    name: detail.name.clone(),
+                    cover_art: detail.cover_art.clone(),
+                    album_count: detail.album_count,
+                    artist_image_url: None,
+                    starred: None,
+                })
             }
         }))
         .await;
@@ -290,13 +363,29 @@ impl SonicService {
         struct Answer {
             items: Vec<Standing>,
         }
-        let body = Body { artists: artists.iter().map(|(name, plays)| Artist { name: name.clone(), plays: *plays }).collect(), range };
+        let body = Body {
+            artists: artists
+                .iter()
+                .map(|(name, plays)| Artist {
+                    name: name.clone(),
+                    plays: *plays,
+                })
+                .collect(),
+            range,
+        };
         let client = self.client(app);
-        let Ok((data, status)) = client.post("v1/standing", &body, std::time::Duration::from_secs(60)).await else { return Vec::new() };
+        let Ok((data, status)) = client
+            .post("v1/standing", &body, std::time::Duration::from_secs(60))
+            .await
+        else {
+            return Vec::new();
+        };
         if !(200..300).contains(&status) {
             return Vec::new();
         }
-        serde_json::from_slice::<Answer>(&data).map(|a| a.items).unwrap_or_default()
+        serde_json::from_slice::<Answer>(&data)
+            .map(|a| a.items)
+            .unwrap_or_default()
     }
 
     /// New releases by the artists actually played, that the library does not have. Nil
@@ -308,7 +397,10 @@ impl SonicService {
 
     /// Nil when the service has no Ticketmaster key: no shelf. (Swift:
     /// `SonicClient.shows`.)
-    pub async fn shows(&self, app: &App) -> Result<Option<Vec<music_core::sonic::Show>>, music_core::sonic::SonicError> {
+    pub async fn shows(
+        &self,
+        app: &App,
+    ) -> Result<Option<Vec<music_core::sonic::Show>>, music_core::sonic::SonicError> {
         self.client(app).shows().await
     }
 
@@ -331,9 +423,20 @@ impl SonicService {
             year: i32,
             artists: Vec<Artist>,
         }
-        let body = Body { year, artists: artists.iter().map(|(name, plays)| Artist { name: name.clone(), plays: *plays }).collect() };
+        let body = Body {
+            year,
+            artists: artists
+                .iter()
+                .map(|(name, plays)| Artist {
+                    name: name.clone(),
+                    plays: *plays,
+                })
+                .collect(),
+        };
         let client = self.client(app);
-        let Ok((data, status)) = client.post("v1/twin", &body, std::time::Duration::from_secs(120)).await else { return None };
+        let Ok((data, status)) = client.post("v1/twin", &body, std::time::Duration::from_secs(120)).await else {
+            return None;
+        };
         if !(200..300).contains(&status) {
             return None;
         }
@@ -364,7 +467,10 @@ pub struct Standing {
 impl SonicService {
     /// Albums held in both libraries, each with its copies weakest first.
     /// (Swift: `SonicClient.duplicateAlbums`.)
-    pub async fn duplicate_albums(&self, app: &App) -> Result<Vec<music_core::sonic::DuplicateAlbum>, music_core::sonic::SonicError> {
+    pub async fn duplicate_albums(
+        &self,
+        app: &App,
+    ) -> Result<Vec<music_core::sonic::DuplicateAlbum>, music_core::sonic::SonicError> {
         self.client(app).duplicate_albums().await
     }
 

@@ -122,7 +122,11 @@ impl TrackSource {
                 changed: Condvar::new(),
                 cancelled: Arc::new(AtomicBool::new(false)),
             }),
-            render: Mutex::new(Render { chain, stretcher: None, declick: 0 }),
+            render: Mutex::new(Render {
+                chain,
+                stretcher: None,
+                declick: 0,
+            }),
         })
     }
 
@@ -197,7 +201,9 @@ impl TrackSource {
     /// Open, with half a second waiting, or already finished.
     pub fn is_ready(&self) -> bool {
         let ring = self.shared.ring.lock().unwrap();
-        ring.failed || ring.decoder_at_end || (ring.opened && ring.write_index - ring.read_index >= (self.rate / 2) as u64)
+        ring.failed
+            || ring.decoder_at_end
+            || (ring.opened && ring.write_index - ring.read_index >= (self.rate / 2) as u64)
     }
 
     pub fn is_opened(&self) -> bool {
@@ -235,7 +241,11 @@ impl TrackSource {
         let now = Instant::now();
         let ago = |t: Instant| format!("{:.2}s ago", now.duration_since(t).as_secs_f64());
         let mut parts = vec![format!("made {}", ago(self.made))];
-        parts.push(ring.opened_at.map(|t| format!("opened {}", ago(t))).unwrap_or_else(|| "not open yet".into()));
+        parts.push(
+            ring.opened_at
+                .map(|t| format!("opened {}", ago(t)))
+                .unwrap_or_else(|| "not open yet".into()),
+        );
         if let Some(t) = ring.first_pull_at {
             parts.push(format!("first heard {}", ago(t)));
         }
@@ -290,7 +300,9 @@ impl TrackSource {
                 |l, r| read_ring(shared, l, r),
                 || {
                     let ring = shared.ring.lock().unwrap();
-                    (ring.decoder_at_end || ring.failed) && ring.read_index == ring.write_index && ring.pending_seek.is_none()
+                    (ring.decoder_at_end || ring.failed)
+                        && ring.read_index == ring.write_index
+                        && ring.pending_seek.is_none()
                 },
             );
             let latency = stretcher.latency_seconds(tempo);
@@ -333,7 +345,9 @@ fn read_ring(shared: &Shared, left: &mut [f32], right: &mut [f32]) -> usize {
     let mut copied = 0;
     while copied < count && ring.read_index < ring.write_index {
         let start = (ring.read_index % ring.capacity as u64) as usize;
-        let run = (count - copied).min((ring.write_index - ring.read_index) as usize).min(ring.capacity - start);
+        let run = (count - copied)
+            .min((ring.write_index - ring.read_index) as usize)
+            .min(ring.capacity - start);
         left[copied..copied + run].copy_from_slice(&ring.left[start..start + run]);
         right[copied..copied + run].copy_from_slice(&ring.right[start..start + run]);
         ring.read_index += run as u64;
@@ -348,7 +362,9 @@ fn read_ring(shared: &Shared, left: &mut [f32], right: &mut [f32]) -> usize {
 // MARK: - Decoding thread
 
 fn run(shared: Arc<Shared>, location: MediaLocation, rate: u32, title: String) {
-    let Some(mut decoder) = open(&shared, &location, rate, &title) else { return };
+    let Some(mut decoder) = open(&shared, &location, rate, &title) else {
+        return;
+    };
     loop {
         let mut ring = shared.ring.lock().unwrap();
         if ring.cancelled {
@@ -360,7 +376,9 @@ fn run(shared: Arc<Shared>, location: MediaLocation, rate: u32, title: String) {
             if !decoder.seek(target) {
                 // Not seekable: opened again and decoded forward to the target, which is
                 // slow but right.
-                let Some(again) = open(&shared, &location, rate, &title) else { return };
+                let Some(again) = open(&shared, &location, rate, &title) else {
+                    return;
+                };
                 decoder = again;
                 decoder.skip_forward(target);
             }
@@ -457,7 +475,10 @@ fn write(shared: &Shared, mut ring: std::sync::MutexGuard<'_, Ring>, left: &[f32
     let count = left.len();
     let mut offset = 0;
     while offset < count {
-        while !ring.cancelled && current == ring.generation && ring.capacity as u64 == ring.write_index - ring.read_index {
+        while !ring.cancelled
+            && current == ring.generation
+            && ring.capacity as u64 == ring.write_index - ring.read_index
+        {
             ring = shared.changed.wait(ring).unwrap();
         }
         if ring.cancelled || current != ring.generation {

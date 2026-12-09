@@ -21,7 +21,12 @@ pub struct ItemList<T: Clone + 'static> {
 
 impl<T: Clone + 'static> Clone for ItemList<T> {
     fn clone(&self) -> Self {
-        ItemList { view: self.view.clone(), items: self.items.clone(), strings: self.strings.clone(), is_grid: self.is_grid }
+        ItemList {
+            view: self.view.clone(),
+            items: self.items.clone(),
+            strings: self.strings.clone(),
+            is_grid: self.is_grid,
+        }
     }
 }
 
@@ -41,17 +46,31 @@ impl<T: Clone + 'static> ItemList<T> {
         let cells: Rc<RefCell<Vec<(gtk::Widget, Rc<C>)>>> = Rc::new(RefCell::new(Vec::new()));
         let c = cells.clone();
         factory.connect_setup(move |_, item| {
-            let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+                return;
+            };
             let (widget, cell) = setup();
             item.set_child(Some(&widget));
             c.borrow_mut().push((widget, Rc::new(cell)));
         });
         let (c, i) = (cells.clone(), items.clone());
         factory.connect_bind(move |_, item| {
-            let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+                return;
+            };
             let Some(child) = item.child() else { return };
-            let Some(index) = item.item().and_then(|o| o.downcast::<gtk::StringObject>().ok()).and_then(|s| s.string().parse::<usize>().ok()) else { return };
-            let cell = c.borrow().iter().find(|(w, _)| *w == child).map(|(_, cell)| cell.clone());
+            let Some(index) = item
+                .item()
+                .and_then(|o| o.downcast::<gtk::StringObject>().ok())
+                .and_then(|s| s.string().parse::<usize>().ok())
+            else {
+                return;
+            };
+            let cell = c
+                .borrow()
+                .iter()
+                .find(|(w, _)| *w == child)
+                .map(|(_, cell)| cell.clone());
             let Some(cell) = cell else { return };
             let value = i.borrow().get(index).cloned();
             if let Some(value) = value {
@@ -60,7 +79,9 @@ impl<T: Clone + 'static> ItemList<T> {
         });
         let c = cells.clone();
         factory.connect_teardown(move |_, item| {
-            let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+                return;
+            };
             if let Some(child) = item.child() {
                 c.borrow_mut().retain(|(w, _)| *w != child);
             }
@@ -80,7 +101,10 @@ impl<T: Clone + 'static> ItemList<T> {
                 }
                 (v.upcast(), false)
             }
-            Layout::Grid { min_columns, max_columns } => {
+            Layout::Grid {
+                min_columns,
+                max_columns,
+            } => {
                 let v = gtk::GridView::new(Some(selection), Some(factory));
                 v.set_min_columns(min_columns);
                 v.set_max_columns(max_columns);
@@ -97,7 +121,12 @@ impl<T: Clone + 'static> ItemList<T> {
                 (v.upcast(), true)
             }
         };
-        ItemList { view, items, strings, is_grid }
+        ItemList {
+            view,
+            items,
+            strings,
+            is_grid,
+        }
     }
 
     pub fn items(&self) -> Vec<T> {

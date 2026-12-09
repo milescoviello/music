@@ -17,7 +17,11 @@ fn main() {
             PlayOrigin::Station { .. } => "station",
         })
         .collect();
-    println!("recentPlays: {raw} bytes stored, {} origins read: {:?}", recent.origins.len(), kinds);
+    println!(
+        "recentPlays: {raw} bytes stored, {} origins read: {:?}",
+        recent.origins.len(),
+        kinds
+    );
     let paths = music_core::paths::Paths::new(None, None);
     let began = std::time::Instant::now();
     let history = music_engine::history::ListeningHistory::new(&paths.root);
@@ -33,18 +37,34 @@ fn main() {
         plays.len(),
         raw_count,
         began.elapsed().as_secs_f64(),
-        plays.first().map(|p| p.local().format("%Y-%m").to_string()).unwrap_or_default(),
-        plays.last().map(|p| p.local().format("%Y-%m-%d").to_string()).unwrap_or_default(),
-        { drop(plays); history.streak() }
+        plays
+            .first()
+            .map(|p| p.local().format("%Y-%m").to_string())
+            .unwrap_or_default(),
+        plays
+            .last()
+            .map(|p| p.local().format("%Y-%m-%d").to_string())
+            .unwrap_or_default(),
+        {
+            drop(plays);
+            history.streak()
+        }
     );
     let back = serde_json::to_value(&*history.plays()).unwrap();
-    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(paths.root.join("history.json")).unwrap_or_default()).unwrap_or_default();
-    let differing = back.as_array().zip(stored.as_array()).map(|(a, b)| a.iter().zip(b).filter(|(x, y)| x != y).count()).unwrap_or(usize::MAX);
+    let stored: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(paths.root.join("history.json")).unwrap_or_default()).unwrap_or_default();
+    let differing = back
+        .as_array()
+        .zip(stored.as_array())
+        .map(|(a, b)| a.iter().zip(b).filter(|(x, y)| x != y).count())
+        .unwrap_or(usize::MAX);
     println!("history: {differing} plays differ when written back");
     let mut why: std::collections::BTreeMap<String, usize> = Default::default();
     if let (Some(a), Some(b)) = (back.as_array(), stored.as_array()) {
         for (x, y) in a.iter().zip(b) {
-            if x == y { continue; }
+            if x == y {
+                continue;
+            }
             let (xo, yo) = (x.as_object().unwrap(), y.as_object().unwrap());
             for k in xo.keys().chain(yo.keys()) {
                 let (xv, yv) = (xo.get(k), yo.get(k));
@@ -52,7 +72,9 @@ fn main() {
                     let kind = match (xv, yv) {
                         (None, Some(v)) => format!("{k}: dropped ({})", if v.is_null() { "null" } else { "value" }),
                         (Some(_), None) => format!("{k}: added"),
-                        (Some(a), Some(b)) if a.is_number() && b.is_number() => format!("{k}: number {:.3e}", (a.as_f64().unwrap() - b.as_f64().unwrap()).abs()),
+                        (Some(a), Some(b)) if a.is_number() && b.is_number() => {
+                            format!("{k}: number {:.3e}", (a.as_f64().unwrap() - b.as_f64().unwrap()).abs())
+                        }
                         _ => format!("{k}: changed"),
                     };
                     *why.entry(kind).or_insert(0) += 1;
@@ -60,10 +82,18 @@ fn main() {
             }
         }
     }
-    for (k, n) in why.iter().take(12) { println!("history diff: {k} x{n}"); }
+    for (k, n) in why.iter().take(12) {
+        println!("history diff: {k} x{n}");
+    }
     let mut store = music_engine::queue_store::PlaybackQueueStore::new(&paths.root, Some(paths.queue.clone()));
     match store.load_or_legacy() {
-        Some(s) => println!("queue: {} tracks, position {}, at {:.0} s, station {}", s.queue.tracks.len(), s.queue.position, s.position_seconds, s.queue.station.is_some()),
+        Some(s) => println!(
+            "queue: {} tracks, position {}, at {:.0} s, station {}",
+            s.queue.tracks.len(),
+            s.queue.position,
+            s.position_seconds,
+            s.queue.station.is_some()
+        ),
         None => println!("queue: none read"),
     }
 }

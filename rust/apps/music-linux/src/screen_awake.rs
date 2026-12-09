@@ -18,7 +18,8 @@ fn application() -> Option<gtk::Application> {
 }
 
 pub fn set(env: &Env, on: bool) {
-    env.app.change_player_setting(music_engine::player_settings::Change::KeepsScreenOn(on));
+    env.app
+        .change_player_setting(music_engine::player_settings::Change::KeepsScreenOn(on));
     apply(env);
 }
 
@@ -28,7 +29,11 @@ pub fn apply(env: &Env) {
     let wanted = env.app.player_settings().keeps_screen_on;
     COOKIE.with(|cookie| {
         if wanted && cookie.get() == 0 {
-            cookie.set(app.inhibit(crate::dialogs::window().as_ref(), gtk::ApplicationInhibitFlags::IDLE, Some("Keeping the screen on")));
+            cookie.set(app.inhibit(
+                crate::dialogs::window().as_ref(),
+                gtk::ApplicationInhibitFlags::IDLE,
+                Some("Keeping the screen on"),
+            ));
         } else if !wanted && cookie.get() != 0 {
             app.uninhibit(cookie.get());
             cookie.set(0);

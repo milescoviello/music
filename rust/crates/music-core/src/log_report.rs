@@ -14,7 +14,10 @@ use crate::sonic::{SonicError, SonicErrorKind};
 
 /// The device's zone, as Swift's `.current`: from `TZ`, else UTC.
 pub fn default_zone() -> Tz {
-    std::env::var("TZ").ok().and_then(|zone| zone.parse::<Tz>().ok()).unwrap_or(Tz::UTC)
+    std::env::var("TZ")
+        .ok()
+        .and_then(|zone| zone.parse::<Tz>().ok())
+        .unwrap_or(Tz::UTC)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +28,10 @@ pub struct Row {
 
 impl Row {
     pub fn new(label: &str, value: &str) -> Self {
-        Self { label: label.to_string(), value: value.to_string() }
+        Self {
+            label: label.to_string(),
+            value: value.to_string(),
+        }
     }
 }
 
@@ -37,7 +43,10 @@ pub struct Section {
 
 impl Section {
     pub fn new(title: &str, rows: Vec<Row>) -> Self {
-        Self { title: title.to_string(), rows }
+        Self {
+            title: title.to_string(),
+            rows,
+        }
     }
 }
 
@@ -62,7 +71,11 @@ impl LogReport {
             .or_else(|| std::env::var("HOSTNAME").ok())
             .unwrap_or_default();
         let host = host.trim().split('.').next().unwrap_or("").to_string();
-        if host.is_empty() { "linux-unknown".to_string() } else { format!("linux-{host}") }
+        if host.is_empty() {
+            "linux-unknown".to_string()
+        } else {
+            format!("linux-{host}")
+        }
     }
 
     /// The platform and its version, as one line.
@@ -70,18 +83,28 @@ impl LogReport {
         let version = std::fs::read_to_string("/etc/os-release")
             .ok()
             .and_then(|text| {
-                text.lines()
-                    .find(|line| line.starts_with("PRETTY_NAME="))
-                    .map(|line| line.trim_start_matches("PRETTY_NAME=").trim_matches(|c| c == '"' || c == '\'').to_string())
+                text.lines().find(|line| line.starts_with("PRETTY_NAME=")).map(|line| {
+                    line.trim_start_matches("PRETTY_NAME=")
+                        .trim_matches(|c| c == '"' || c == '\'')
+                        .to_string()
+                })
             })
             .unwrap_or_default();
-        if version.is_empty() { "Linux".to_string() } else { format!("Linux {version}") }
+        if version.is_empty() {
+            "Linux".to_string()
+        } else {
+            format!("Linux {version}")
+        }
     }
 
     /// The report as it is sent. Times are the device's own, with its zone named once at
     /// the top; the failure log's times are in the same zone.
     pub fn text(&self, zone: Tz) -> String {
-        let sent = self.sent_at.with_timezone(&zone).format("%Y-%m-%d %H:%M:%S %Z").to_string();
+        let sent = self
+            .sent_at
+            .with_timezone(&zone)
+            .format("%Y-%m-%d %H:%M:%S %Z")
+            .to_string();
         let utc = self.sent_at.format("%Y-%m-%dT%H:%M:%SZ").to_string();
         let mut lines = vec![
             "Music logs".to_string(),
@@ -119,11 +142,17 @@ impl LogReport {
     /// Why a report didn't arrive, in words: `SonicError` on its own reads as "error 2".
     pub fn failure(error: &SonicError) -> String {
         match &error.kind {
-            SonicErrorKind::Status(404) => "The sonic service on the server needs updating before it can take logs.".to_string(),
-            SonicErrorKind::Status(401) => "The sonic service wants a token. Set it in Sonic Analysis settings.".to_string(),
+            SonicErrorKind::Status(404) => {
+                "The sonic service on the server needs updating before it can take logs.".to_string()
+            }
+            SonicErrorKind::Status(401) => {
+                "The sonic service wants a token. Set it in Sonic Analysis settings.".to_string()
+            }
             SonicErrorKind::Status(413) => "The report is too big for the server.".to_string(),
             SonicErrorKind::Status(code) => format!("The sonic service answered {code}."),
-            SonicErrorKind::BadURL => "The sonic service's address isn't valid. Check it in Sonic Analysis settings.".to_string(),
+            SonicErrorKind::BadURL => {
+                "The sonic service's address isn't valid. Check it in Sonic Analysis settings.".to_string()
+            }
             SonicErrorKind::Refused(said) => format!("The sonic service said: {said}"),
             SonicErrorKind::NotFound | SonicErrorKind::Transport(_) => error.to_string(),
         }
@@ -136,7 +165,11 @@ impl LogReport {
         }
         let whole = seconds as i64;
         let (hours, minutes, rest) = (whole / 3600, whole / 60 % 60, whole % 60);
-        if hours > 0 { format!("{hours}:{minutes:02}:{rest:02}") } else { format!("{minutes}:{rest:02}") }
+        if hours > 0 {
+            format!("{hours}:{minutes:02}:{rest:02}")
+        } else {
+            format!("{minutes}:{rest:02}")
+        }
     }
 }
 
@@ -152,7 +185,9 @@ pub struct UnsentLogs {
 
 impl UnsentLogs {
     pub fn new(root: &Path) -> Self {
-        Self { root: root.to_path_buf() }
+        Self {
+            root: root.to_path_buf(),
+        }
     }
 
     pub fn directory(&self) -> PathBuf {
@@ -169,7 +204,9 @@ impl UnsentLogs {
     }
 
     pub fn waiting(&self) -> Vec<PathBuf> {
-        let Ok(entries) = std::fs::read_dir(self.directory()) else { return Vec::new() };
+        let Ok(entries) = std::fs::read_dir(self.directory()) else {
+            return Vec::new();
+        };
         let mut files: Vec<PathBuf> = entries
             .filter_map(|entry| entry.ok())
             .map(|entry| entry.path())
@@ -259,7 +296,10 @@ mod tests {
     #[test]
     fn why_it_did_not_arrive_is_words() {
         assert!(LogReport::failure(&SonicError::status(404)).contains("needs updating"));
-        assert_eq!(LogReport::failure(&SonicError::status(500)), "The sonic service answered 500.");
+        assert_eq!(
+            LogReport::failure(&SonicError::status(500)),
+            "The sonic service answered 500."
+        );
     }
 
     #[test]

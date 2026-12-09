@@ -181,7 +181,10 @@ impl Resample {
             // Past the expected length is the zeros we fed: cut there.
             let over = self.frames_out.saturating_sub(expected) as usize;
             if over > 0 {
-                let new_len = out.len().saturating_sub(over * self.channels).max(before.min(out.len()));
+                let new_len = out
+                    .len()
+                    .saturating_sub(over * self.channels)
+                    .max(before.min(out.len()));
                 out.truncate(new_len);
                 self.frames_out = expected;
             }
@@ -267,7 +270,10 @@ impl Decoder {
             (Box::new(FlacPictureSkip::new(source)), seekable)
         };
         let stream = MediaSourceStream::new(source, MediaSourceStreamOptions { buffer_len: 64 * 1024 });
-        let options = FormatOptions { enable_gapless: true, ..Default::default() };
+        let options = FormatOptions {
+            enable_gapless: true,
+            ..Default::default()
+        };
         let probed = symphonia::default::get_probe()
             .format(&hint, stream, &options, &MetadataOptions::default())
             .map_err(failure_from)?;
@@ -348,7 +354,9 @@ impl Decoder {
             self.resampled.clear();
             let packet = match self.format.next_packet() {
                 Ok(p) => p,
-                Err(SymphoniaError::IoError(e)) if e.kind() == io::ErrorKind::UnexpectedEof && http::failure_of(&e).is_none() => {
+                Err(SymphoniaError::IoError(e))
+                    if e.kind() == io::ErrorKind::UnexpectedEof && http::failure_of(&e).is_none() =>
+                {
                     self.at_end = true;
                     if let Some(r) = self.resample.as_mut() {
                         r.finish(&mut self.resampled);
@@ -357,7 +365,10 @@ impl Decoder {
                         return Ok(None);
                     }
                     self.split_resampled();
-                    return Ok(Some(Chunk { left: &self.left, right: &self.right }));
+                    return Ok(Some(Chunk {
+                        left: &self.left,
+                        right: &self.right,
+                    }));
                 }
                 Err(SymphoniaError::ResetRequired) => {
                     self.decoder.reset();
@@ -379,7 +390,12 @@ impl Decoder {
             if frames == 0 {
                 continue;
             }
-            interleave(&mut self.sample_buffer, &mut self.interleaved, self.source_channels, decoded);
+            interleave(
+                &mut self.sample_buffer,
+                &mut self.interleaved,
+                self.source_channels,
+                decoded,
+            );
             let start_clock = self.clock;
             self.clock += frames as f64 / self.source_rate as f64;
 
@@ -410,7 +426,10 @@ impl Decoder {
                 continue;
             }
             self.split_resampled();
-            return Ok(Some(Chunk { left: &self.left, right: &self.right }));
+            return Ok(Some(Chunk {
+                left: &self.left,
+                right: &self.right,
+            }));
         }
     }
 
@@ -437,7 +456,13 @@ impl Decoder {
             return false;
         }
         let time = Time::new(target.trunc() as u64, target.fract());
-        let seeked = match self.format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(self.track_id) }) {
+        let seeked = match self.format.seek(
+            SeekMode::Accurate,
+            SeekTo::Time {
+                time,
+                track_id: Some(self.track_id),
+            },
+        ) {
             Ok(s) => s,
             Err(_) => return false,
         };
@@ -473,11 +498,18 @@ impl Decoder {
 }
 
 /// The decoded buffer as interleaved f32, folded to one or two channels.
-fn interleave(sample_buffer: &mut Option<SampleBuffer<f32>>, interleaved: &mut Vec<f32>, source_channels: usize, decoded: AudioBufferRef<'_>) {
+fn interleave(
+    sample_buffer: &mut Option<SampleBuffer<f32>>,
+    interleaved: &mut Vec<f32>,
+    source_channels: usize,
+    decoded: AudioBufferRef<'_>,
+) {
     let spec = *decoded.spec();
     let frames = decoded.frames();
     let capacity = decoded.capacity() as u64;
-    let needs_new = sample_buffer.as_ref().is_none_or(|b| b.capacity() < frames * spec.channels.count());
+    let needs_new = sample_buffer
+        .as_ref()
+        .is_none_or(|b| b.capacity() < frames * spec.channels.count());
     if needs_new {
         *sample_buffer = Some(SampleBuffer::<f32>::new(capacity.max(frames as u64), spec));
     }

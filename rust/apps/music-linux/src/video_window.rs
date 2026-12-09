@@ -35,7 +35,14 @@ fn feed_frames(app: &std::sync::Arc<music_engine::app::App>, picture: &gtk::Pict
     picture.add_tick_callback(move |picture, _| {
         if let Some(frame) = app.video.take_frame() {
             let bytes = glib::Bytes::from_owned(frame.pixels);
-            let texture: gdk::Texture = gdk::MemoryTexture::new(frame.width as i32, frame.height as i32, gdk::MemoryFormat::R8g8b8, &bytes, frame.stride).upcast();
+            let texture: gdk::Texture = gdk::MemoryTexture::new(
+                frame.width as i32,
+                frame.height as i32,
+                gdk::MemoryFormat::R8g8b8,
+                &bytes,
+                frame.stride,
+            )
+            .upcast();
             picture.set_paintable(Some(&texture));
         }
         glib::ControlFlow::Continue
@@ -61,10 +68,15 @@ pub fn song_video_pane(env: &Env) -> gtk::Widget {
     spinner.set_valign(gtk::Align::Center);
     spinner.set_can_target(false);
     root.add_overlay(&spinner);
-    let full = components::icon_button("view-fullscreen-symbolic", &["circular", "np-video-full"], "Full Screen", {
-        let env = env.clone();
-        move || present_song_video(&env)
-    });
+    let full = components::icon_button(
+        "view-fullscreen-symbolic",
+        &["circular", "np-video-full"],
+        "Full Screen",
+        {
+            let env = env.clone();
+            move || present_song_video(&env)
+        },
+    );
     full.set_halign(gtk::Align::End);
     full.set_valign(gtk::Align::End);
     root.add_overlay(&full);
@@ -90,10 +102,18 @@ pub fn song_video_pane(env: &Env) -> gtk::Widget {
             let id = picture.add_tick_callback(move |picture, _| {
                 if let Some(frame) = a.video.take_frame() {
                     let bytes = glib::Bytes::from_owned(frame.pixels);
-                    let texture: gdk::Texture = gdk::MemoryTexture::new(frame.width as i32, frame.height as i32, gdk::MemoryFormat::R8g8b8, &bytes, frame.stride).upcast();
+                    let texture: gdk::Texture = gdk::MemoryTexture::new(
+                        frame.width as i32,
+                        frame.height as i32,
+                        gdk::MemoryFormat::R8g8b8,
+                        &bytes,
+                        frame.stride,
+                    )
+                    .upcast();
                     picture.set_paintable(Some(&texture));
                 }
-                let waiting = a.video.progress().is_waiting || a.video.showing() == music_engine::video_service::Showing::Loading;
+                let waiting =
+                    a.video.progress().is_waiting || a.video.showing() == music_engine::video_service::Showing::Loading;
                 s.set_visible(waiting);
                 glib::ControlFlow::Continue
             });
@@ -212,11 +232,24 @@ fn open(env: &Env, video: &Video, song_video: bool) {
     let (back, forward) = if song_video {
         let (e1, e2) = (env.clone(), env.clone());
         (
-            components::icon_button("media-skip-backward-symbolic", &["flat", "circular"], "Previous", move || e1.engine.send(|e| e.playback.previous())),
-            components::icon_button("media-skip-forward-symbolic", &["flat", "circular"], "Next", move || e2.engine.send(|e| e.playback.next())),
+            components::icon_button(
+                "media-skip-backward-symbolic",
+                &["flat", "circular"],
+                "Previous",
+                move || e1.engine.send(|e| e.playback.previous()),
+            ),
+            components::icon_button(
+                "media-skip-forward-symbolic",
+                &["flat", "circular"],
+                "Next",
+                move || e2.engine.send(|e| e.playback.next()),
+            ),
         )
     } else {
-        (seek_button("media-seek-backward-symbolic", "Back 10 Seconds", -10.0), seek_button("media-seek-forward-symbolic", "Forward 10 Seconds", 10.0))
+        (
+            seek_button("media-seek-backward-symbolic", "Back 10 Seconds", -10.0),
+            seek_button("media-seek-forward-symbolic", "Forward 10 Seconds", 10.0),
+        )
     };
 
     // The ends: add to library, shrink into the player bar, close.
@@ -245,7 +278,11 @@ fn open(env: &Env, video: &Video, song_video: bool) {
         components::icon_button(
             "view-restore-symbolic",
             &["flat", "circular"],
-            if song_video { "Back to the Player" } else { "Shrink into the Player Bar" },
+            if song_video {
+                "Back to the Player"
+            } else {
+                "Shrink into the Player Bar"
+            },
             move || shrink(),
         )
     };
@@ -259,7 +296,12 @@ fn open(env: &Env, video: &Video, song_video: bool) {
     };
     let close_button = {
         let close = close.clone();
-        components::icon_button("window-close-symbolic", &["flat", "circular"], "Close Video", move || close())
+        components::icon_button(
+            "window-close-symbolic",
+            &["flat", "circular"],
+            "Close Video",
+            move || close(),
+        )
     };
 
     // Out of full screen is leaving, so one button back into the app -- and for a watched
@@ -338,11 +380,7 @@ fn open(env: &Env, video: &Video, song_video: bool) {
         })
     };
     let toggle_controls: Rc<dyn Fn()> = {
-        let (revealer, show_controls, hide_controls) = (
-            revealer.clone(),
-            show_controls.clone(),
-            hide_controls.clone(),
-        );
+        let (revealer, show_controls, hide_controls) = (revealer.clone(), show_controls.clone(), hide_controls.clone());
         Rc::new(move || {
             if revealer.reveals_child() {
                 hide_controls();
@@ -500,14 +538,26 @@ fn open(env: &Env, video: &Video, song_video: bool) {
             last_playing.clone(),
         );
         move || {
-
             let progress = app.video.progress();
             let _ = &picture;
             spinner.set_visible(progress.is_waiting && (song_video || app.video.watching().is_some()));
-            let playing = if song_video { env.playback.with(|s| s.is_playing) } else { progress.is_playing };
+            let playing = if song_video {
+                env.playback.with(|s| s.is_playing)
+            } else {
+                progress.is_playing
+            };
             if song_video {
-                title.set_label(&env.playback.with(|s| s.current.as_ref().map(|c| c.title.clone())).or_else(|| app.video.current().map(|v| v.title)).unwrap_or_default());
-                subtitle.set_label(&env.playback.with(|s| s.current.as_ref().and_then(|c| c.artist.clone())).unwrap_or_default());
+                title.set_label(
+                    &env.playback
+                        .with(|s| s.current.as_ref().map(|c| c.title.clone()))
+                        .or_else(|| app.video.current().map(|v| v.title))
+                        .unwrap_or_default(),
+                );
+                subtitle.set_label(
+                    &env.playback
+                        .with(|s| s.current.as_ref().and_then(|c| c.artist.clone()))
+                        .unwrap_or_default(),
+                );
             }
             play_button.set_icon_name(if playing {
                 "media-playback-pause-symbolic"
@@ -519,7 +569,14 @@ fn open(env: &Env, video: &Video, song_video: bool) {
             let total = progress.duration.max(1.0);
             scale.set_range(0.0, total);
             scale.set_value(progress.elapsed.min(total));
-            let message = if song_video { String::new() } else { app.video.watch_error().map(|why| format!("This video won't play.\n{why}")).unwrap_or_default() };
+            let message = if song_video {
+                String::new()
+            } else {
+                app.video
+                    .watch_error()
+                    .map(|why| format!("This video won't play.\n{why}"))
+                    .unwrap_or_default()
+            };
             error.set_label(&message);
             error.set_visible(!message.is_empty());
             if playing != last_playing.get() {
@@ -531,7 +588,14 @@ fn open(env: &Env, video: &Video, song_video: bool) {
                 }
             }
             // The song's video gave way to its track, or the watch ended: nothing to show.
-            let still = if song_video { app.video.is_standing_in() } else { app.video.watching().map(|watching| watching.id == video_id).unwrap_or(false) };
+            let still = if song_video {
+                app.video.is_standing_in()
+            } else {
+                app.video
+                    .watching()
+                    .map(|watching| watching.id == video_id)
+                    .unwrap_or(false)
+            };
             if !still {
                 if let Some(window) = slot.borrow().as_ref() {
                     window.close();

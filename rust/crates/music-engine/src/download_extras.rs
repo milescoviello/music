@@ -19,7 +19,7 @@ use music_core::lyrics;
 use music_core::models::Song;
 
 use crate::app::App;
-use crate::lyrics_service::{LyricsService, Mark, Place, Translation, Wants, LYRICS_RETRY};
+use crate::lyrics_service::{LYRICS_RETRY, LyricsService, Mark, Place, Translation, Wants};
 
 /// The desktop reads some scripts through the service; the phone reads them itself,
 /// offline as well (`DownloadExtras.readsOnServer`).
@@ -168,7 +168,12 @@ impl DownloadExtras {
         let songs: Vec<Song> = {
             let mut store = app.downloads.lock().unwrap();
             let catalog = store.catalog();
-            catalog.entries.values().chain(catalog.pending.values()).map(|e| e.song.clone()).collect()
+            catalog
+                .entries
+                .values()
+                .chain(catalog.pending.values())
+                .map(|e| e.song.clone())
+                .collect()
         };
         let candidates: Vec<Song> = {
             let state = app.download_extras.state.lock().unwrap();
@@ -220,7 +225,9 @@ impl DownloadExtras {
                 for song in &lacking {
                     state.queued.insert(song.id.clone());
                 }
-                state.waiting.extend(lacking.iter().cloned().map(|s| (s, Place::Download)));
+                state
+                    .waiting
+                    .extend(lacking.iter().cloned().map(|s| (s, Place::Download)));
             }
             Self::pump(app);
         }
@@ -246,7 +253,9 @@ impl DownloadExtras {
     async fn keep_covers(app: &Arc<App>, songs: &[Song]) {
         let mut seen = HashSet::new();
         for song in songs {
-            let Some(cover) = song.cover_art.as_ref().filter(|c| seen.insert((*c).clone())) else { continue };
+            let Some(cover) = song.cover_art.as_ref().filter(|c| seen.insert((*c).clone())) else {
+                continue;
+            };
             // Each would wait out its own timeout; the next sweep tries again.
             if app.is_server_silent() {
                 return;
@@ -500,14 +509,25 @@ impl DownloadExtras {
                 }
             }
             if let Some(album_id) = song.album_id.as_ref() {
-                if app.download_extras.state.lock().unwrap().about_albums.insert(album_id.clone()) {
+                if app
+                    .download_extras
+                    .state
+                    .lock()
+                    .unwrap()
+                    .about_albums
+                    .insert(album_id.clone())
+                {
                     let album_key = CacheKey::about("album", album_id);
                     if app.cache.load::<crate::about::SongAbout>(&album_key).is_none() {
                         if let Some(about) = crate::about::stored_album(
                             app,
                             album_id,
                             song.album.as_deref().unwrap_or(""),
-                            song.album_artists.as_ref().and_then(|a| a.first()).map(|a| a.name.as_str()).or(song.artist.as_deref()),
+                            song.album_artists
+                                .as_ref()
+                                .and_then(|a| a.first())
+                                .map(|a| a.name.as_str())
+                                .or(song.artist.as_deref()),
                         )
                         .await?
                         {
@@ -551,7 +571,10 @@ async fn persist(app: &Arc<App>, cover_id: &str, size: u32) {
     // caller; a failure leaves nothing behind and the next sweep tries again.
     if !cached.exists() {
         let Some(url) = app.cover_url(&safe, size) else {
-            persisting().lock().unwrap().remove(&destination.to_string_lossy().into_owned());
+            persisting()
+                .lock()
+                .unwrap()
+                .remove(&destination.to_string_lossy().into_owned());
             return;
         };
         let data = match reqwest::get(url).await.ok() {
@@ -559,14 +582,23 @@ async fn persist(app: &Arc<App>, cover_id: &str, size: u32) {
             None => None,
         };
         let Some(data) = data else {
-            persisting().lock().unwrap().remove(&destination.to_string_lossy().into_owned());
+            persisting()
+                .lock()
+                .unwrap()
+                .remove(&destination.to_string_lossy().into_owned());
             return;
         };
         if std::fs::write(&cached, data).is_err() {
-            persisting().lock().unwrap().remove(&destination.to_string_lossy().into_owned());
+            persisting()
+                .lock()
+                .unwrap()
+                .remove(&destination.to_string_lossy().into_owned());
             return;
         }
     }
     let _ = std::fs::copy(&cached, &destination);
-    persisting().lock().unwrap().remove(&destination.to_string_lossy().into_owned());
+    persisting()
+        .lock()
+        .unwrap()
+        .remove(&destination.to_string_lossy().into_owned());
 }

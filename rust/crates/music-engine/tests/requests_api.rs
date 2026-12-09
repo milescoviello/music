@@ -43,7 +43,9 @@ async fn fake_server(record: Arc<Mutex<Vec<String>>>, mode: Arc<AtomicU8>) -> Ur
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { break };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
             let record = record.clone();
             let mode = mode.clone();
             tokio::spawn(async move {
@@ -114,7 +116,13 @@ fn answer(method: &str, path: &str, mode: u8) -> (u16, &'static str) {
 fn app(base: Url) -> Arc<App> {
     let dir = std::env::temp_dir().join(format!("requests-api-{}", uuid::Uuid::new_v4()));
     let app = App::with(Paths::new(Some(dir.clone()), Some(dir)), Settings::memory());
-    app.sonic.set_configuration(&app, Configuration { base_url: base.clone(), token: None });
+    app.sonic.set_configuration(
+        &app,
+        Configuration {
+            base_url: base.clone(),
+            token: None,
+        },
+    );
     app
 }
 
@@ -221,13 +229,31 @@ async fn the_actions_ask_retry_and_cancel() {
     let asked = requests_api::request(&app, &ask).await.unwrap();
     assert_eq!(asked["title"], "Low Tide");
     settle(&record, 2).await;
-    assert!(record.lock().unwrap().iter().any(|line| line == "POST /v1/grab/requests"));
+    assert!(
+        record
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line == "POST /v1/grab/requests")
+    );
     requests_api::retry(&app, "a1").await.unwrap();
     settle(&record, 4).await;
-    assert!(record.lock().unwrap().iter().any(|line| line == "POST /v1/grab/requests/a1/retry"));
+    assert!(
+        record
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line == "POST /v1/grab/requests/a1/retry")
+    );
     requests_api::cancel(&app, "a1").await.unwrap();
     settle(&record, 6).await;
-    assert!(record.lock().unwrap().iter().any(|line| line == "POST /v1/grab/requests/a1/cancel"));
+    assert!(
+        record
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line == "POST /v1/grab/requests/a1/cancel")
+    );
     // An id the list doesn't know is refused, not guessed at.
     assert!(requests_api::cancel(&app, "nope").await.is_err());
 }
@@ -261,5 +287,11 @@ async fn a_test_copy_does_not_write() {
     // The retry goes through once the gate is off.
     requests_api::retry(&app, "a1").await.unwrap();
     settle(&record, 2).await;
-    assert!(record.lock().unwrap().iter().any(|line| line == "POST /v1/grab/requests/a1/retry"));
+    assert!(
+        record
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line == "POST /v1/grab/requests/a1/retry")
+    );
 }

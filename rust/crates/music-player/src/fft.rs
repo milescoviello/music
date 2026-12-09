@@ -27,11 +27,17 @@ impl Fft {
         let size = FFT_SIZE;
         let bits = (size as f64).log2() as usize;
         Fft {
-            window: (0..size).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos()).collect(),
+            window: (0..size)
+                .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos())
+                .collect(),
             real: vec![0.0; size],
             imaginary: vec![0.0; size],
-            cosines: (0..size / 2).map(|i| (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos()).collect(),
-            sines: (0..size / 2).map(|i| -(2.0 * std::f32::consts::PI * i as f32 / size as f32).sin()).collect(),
+            cosines: (0..size / 2)
+                .map(|i| (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos())
+                .collect(),
+            sines: (0..size / 2)
+                .map(|i| -(2.0 * std::f32::consts::PI * i as f32 / size as f32).sin())
+                .collect(),
             reversed: (0..size)
                 .map(|index| {
                     let mut value = 0;
@@ -105,15 +111,26 @@ mod tests {
         let mut magnitudes = vec![0.0f32; FFT_SIZE / 2];
         fft.magnitudes(&samples, &mut magnitudes);
         let bin = (hertz * FFT_SIZE as f32 / sample_rate).round() as usize;
-        let peak = magnitudes.iter().enumerate().map(|(bin, value)| (*value, bin)).max_by(|a, b| a.0.partial_cmp(&b.0).unwrap()).unwrap();
+        let peak = magnitudes
+            .iter()
+            .enumerate()
+            .map(|(bin, value)| (*value, bin))
+            .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap())
+            .unwrap();
         assert_eq!(peak.1, bin, "the energy landed in bin {}", peak.1);
         assert!(peak.0 > 0.4, "a full-scale sine should read near 0.5, read {}", peak.0);
         // The Hann window's main lobe: the sine reads 0.25 / 0.5 / 0.25 across its three
         // bins and nothing beyond -- the shape every visualiser is drawn from.
         let left = magnitudes[bin.saturating_sub(1)];
         let right = magnitudes[(bin + 1).min(magnitudes.len() - 1)];
-        assert!(left < 0.3 && right < 0.3, "the main lobe's shoulders read {left} / {right}");
-        assert!(peak.0 > (left.max(right)) * 1.8, "the peak should dominate its shoulders");
+        assert!(
+            left < 0.3 && right < 0.3,
+            "the main lobe's shoulders read {left} / {right}"
+        );
+        assert!(
+            peak.0 > (left.max(right)) * 1.8,
+            "the peak should dominate its shoulders"
+        );
     }
 
     /// Silence reads silence.

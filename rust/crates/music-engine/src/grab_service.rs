@@ -27,7 +27,9 @@ const LIBRARY_KEY: &str = "grab.lastLibrary";
 /// (PORT.md rule 5), as Swift's switch widened to all of them.
 fn write_gate() -> Result<(), SonicError> {
     if test_copy::is_on() {
-        Err(SonicError { kind: SonicErrorKind::Refused("A test copy doesn't write to the server.".into()) })
+        Err(SonicError {
+            kind: SonicErrorKind::Refused("A test copy doesn't write to the server.".into()),
+        })
     } else {
         Ok(())
     }
@@ -130,7 +132,10 @@ impl GrabService {
 
     /// The library chosen last in the Add sheet.
     pub fn last_library(&self, app: &App) -> Library {
-        app.settings.string(LIBRARY_KEY).and_then(|saved| Library::from_raw(&saved)).unwrap_or(Library::Music)
+        app.settings
+            .string(LIBRARY_KEY)
+            .and_then(|saved| Library::from_raw(&saved))
+            .unwrap_or(Library::Music)
     }
 
     /// At most once a minute unless forced, on launch and foreground like sonic's status;
@@ -188,7 +193,10 @@ impl GrabService {
         inner.pace.looked(changed);
         let first_look = inner.requests.is_empty() && inner.over.is_empty();
         let mut notes: Vec<GrabRequest> = Vec::new();
-        for request in fresh.iter().filter(|r| !r.state.is_active() && r.state != GrabState::Choosing) {
+        for request in fresh
+            .iter()
+            .filter(|r| !r.state.is_active() && r.state != GrabState::Choosing)
+        {
             if inner.over.insert(request.id.clone()) && !first_look {
                 notes.push(request.clone());
             }
@@ -234,7 +242,13 @@ impl GrabService {
         Ok(request)
     }
 
-    pub async fn choose(&self, app: &Arc<App>, request: &GrabRequest, target: &str, copy: i64) -> Result<GrabRequest, SonicError> {
+    pub async fn choose(
+        &self,
+        app: &Arc<App>,
+        request: &GrabRequest,
+        target: &str,
+        copy: i64,
+    ) -> Result<GrabRequest, SonicError> {
         write_gate()?;
         let fresh = app.sonic.client(app).choose(&request.id, target, copy).await?;
         self.replace(&fresh);
@@ -340,7 +354,11 @@ impl GrabService {
 
     fn note(&self, app: &Arc<App>, request: &GrabRequest) {
         // Swift awaits the diagnostics write; here it is a plain record.
-        let name = format!("\"{}\" by {}", request.title.as_deref().unwrap_or(""), request.artist.as_deref().unwrap_or(""));
+        let name = format!(
+            "\"{}\" by {}",
+            request.title.as_deref().unwrap_or(""),
+            request.artist.as_deref().unwrap_or("")
+        );
         match request.state {
             GrabState::Done => {
                 self.inner.lock().unwrap().landed = Some(request.clone());
@@ -364,7 +382,11 @@ impl GrabService {
 
     fn watch_state(&self) -> (bool, bool, bool) {
         let inner = self.inner.lock().unwrap();
-        (inner.in_front, inner.close_watchers > 0, inner.requests.iter().any(|r| r.state.is_active()))
+        (
+            inner.in_front,
+            inner.close_watchers > 0,
+            inner.requests.iter().any(|r| r.state.is_active()),
+        )
     }
 
     fn pace_wait(&self) -> f64 {

@@ -13,15 +13,15 @@
 
 use serde::{Deserialize, Serialize};
 
-pub mod bridge;
 #[cfg(feature = "avahi")]
 pub mod avahi;
+pub mod bridge;
 #[cfg(feature = "avahi")]
 pub mod browse;
 pub mod handoff;
 pub mod http;
-pub mod publish;
 pub mod players;
+pub mod publish;
 pub mod server;
 
 use crate::dates::Date;
@@ -55,7 +55,12 @@ pub struct RemoteInfo {
 
 impl RemoteInfo {
     pub fn new(id: &str, name: &str) -> Self {
-        Self { id: id.into(), name: name.into(), version: PROTOCOL_VERSION, addresses: None }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            version: PROTOCOL_VERSION,
+            addresses: None,
+        }
     }
 }
 
@@ -194,10 +199,20 @@ impl PairingLink {
                 None => items.push((decode(item), String::new())),
             }
         }
-        let value = |name: &str| items.iter().find(|(n, _)| n == name).map(|(_, v)| v).filter(|v| !v.is_empty());
+        let value = |name: &str| {
+            items
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v)
+                .filter(|v| !v.is_empty())
+        };
         let id = value("id")?;
         let key = value("k")?;
-        let addresses: Vec<String> = value("a")?.split(',').map(str::to_string).filter(|a| !a.is_empty()).collect();
+        let addresses: Vec<String> = value("a")?
+            .split(',')
+            .map(str::to_string)
+            .filter(|a| !a.is_empty())
+            .collect();
         if addresses.is_empty() {
             return None;
         }
@@ -281,20 +296,26 @@ pub enum HandoffChoice {
 pub fn choose(peers: &[RemoteNow], server_saved_at: Option<Date>, local_saved_at: Option<Date>) -> HandoffChoice {
     let candidates: Vec<&RemoteNow> = peers.iter().filter(|peer| peer.count > 0).collect();
     let saved = |peer: &RemoteNow| peer.saved_at.unwrap_or_else(Date::distant_past);
-    if let Some(playing) = candidates
-        .iter()
-        .filter(|peer| peer.state.is_playing)
-        .fold(None::<&&RemoteNow>, |best, peer| match best {
-            Some(best) if saved(best) >= saved(peer) => Some(best),
-            _ => Some(peer),
-        })
+    if let Some(playing) =
+        candidates
+            .iter()
+            .filter(|peer| peer.state.is_playing)
+            .fold(None::<&&RemoteNow>, |best, peer| match best {
+                Some(best) if saved(best) >= saved(peer) => Some(best),
+                _ => Some(peer),
+            })
     {
-        return HandoffChoice::TakeOver { peer: playing.id.clone() };
+        return HandoffChoice::TakeOver {
+            peer: playing.id.clone(),
+        };
     }
     let local = local_saved_at.unwrap_or_else(Date::distant_past);
     // The newest peer's saved time, first among equals.
     let mut newest_peer: Option<(String, Date)> = None;
-    for peer in candidates.iter().filter_map(|peer| peer.saved_at.map(|at| (peer.id.clone(), at))) {
+    for peer in candidates
+        .iter()
+        .filter_map(|peer| peer.saved_at.map(|at| (peer.id.clone(), at)))
+    {
         let better = newest_peer.as_ref().map_or(true, |(_, kept)| peer.1 > *kept);
         if better {
             newest_peer = Some(peer);
@@ -313,7 +334,9 @@ pub fn choose(peers: &[RemoteNow], server_saved_at: Option<Date>, local_saved_at
                 HandoffChoice::ContinueFrom { peer }
             }
         }
-        (true, false) => HandoffChoice::ContinueFrom { peer: newest_peer.unwrap().0 },
+        (true, false) => HandoffChoice::ContinueFrom {
+            peer: newest_peer.unwrap().0,
+        },
         (false, true) => HandoffChoice::Server,
         (false, false) => HandoffChoice::Here,
     }
@@ -426,19 +449,35 @@ impl RemoteCommand {
     }
 
     pub fn seek(to: f64) -> Self {
-        Self { action: Action::Seek, seconds: Some(to), ..Self::new(Action::Seek) }
+        Self {
+            action: Action::Seek,
+            seconds: Some(to),
+            ..Self::new(Action::Seek)
+        }
     }
 
     pub fn skip(by: f64) -> Self {
-        Self { action: Action::Skip, seconds: Some(by), ..Self::new(Action::Skip) }
+        Self {
+            action: Action::Skip,
+            seconds: Some(by),
+            ..Self::new(Action::Skip)
+        }
     }
 
     pub fn speed(value: f32) -> Self {
-        Self { action: Action::Speed, value: Some(value as f64), ..Self::new(Action::Speed) }
+        Self {
+            action: Action::Speed,
+            value: Some(value as f64),
+            ..Self::new(Action::Speed)
+        }
     }
 
     pub fn volume(value: f64) -> Self {
-        Self { action: Action::Volume, value: Some(value), ..Self::new(Action::Volume) }
+        Self {
+            action: Action::Volume,
+            value: Some(value),
+            ..Self::new(Action::Volume)
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -465,19 +504,36 @@ impl RemoteCommand {
     }
 
     pub fn songs(action: Action, songs: Vec<Song>) -> Self {
-        Self { action, songs: Some(songs), ..Self::new(action) }
+        Self {
+            action,
+            songs: Some(songs),
+            ..Self::new(action)
+        }
     }
 
     pub fn at(action: Action, index: usize, to: Option<usize>) -> Self {
-        Self { action, index: Some(index), to, ..Self::new(action) }
+        Self {
+            action,
+            index: Some(index),
+            to,
+            ..Self::new(action)
+        }
     }
 
     pub fn shuffle(on: bool) -> Self {
-        Self { action: Action::Shuffle, shuffled: Some(on), ..Self::new(Action::Shuffle) }
+        Self {
+            action: Action::Shuffle,
+            shuffled: Some(on),
+            ..Self::new(Action::Shuffle)
+        }
     }
 
     pub fn repeat(mode: RepeatMode) -> Self {
-        Self { action: Action::Repeat, repeat_mode: Some(mode), ..Self::new(Action::Repeat) }
+        Self {
+            action: Action::Repeat,
+            repeat_mode: Some(mode),
+            ..Self::new(Action::Repeat)
+        }
     }
 }
 
@@ -732,7 +788,9 @@ impl RemoteMirror {
     }
 
     fn local_position(position: usize, window: &RemoteQueue) -> usize {
-        position.saturating_sub(window.offset).min(window.songs.len().saturating_sub(1))
+        position
+            .saturating_sub(window.offset)
+            .min(window.songs.len().saturating_sub(1))
     }
 }
 
@@ -780,7 +838,10 @@ pub mod events {
             if let Some(value) = line.strip_prefix("data:") {
                 let value = value.strip_prefix(' ').unwrap_or(value);
                 let name = self.name.take().unwrap_or_else(|| "message".into());
-                return Some(Event { name, data: value.to_string() });
+                return Some(Event {
+                    name,
+                    data: value.to_string(),
+                });
             }
             None
         }
@@ -826,7 +887,12 @@ pub const PLACE_SLACK: f64 = 5.0;
 
 impl Place {
     pub fn is_off(&self, elapsed_now: f64, playing: bool, speed: f64, at: Date) -> bool {
-        let expected = self.elapsed + if playing { at.time_interval_since(self.at) * speed } else { 0.0 };
+        let expected = self.elapsed
+            + if playing {
+                at.time_interval_since(self.at) * speed
+            } else {
+                0.0
+            };
         (elapsed_now - expected).abs() > PLACE_SLACK
     }
 }
@@ -888,7 +954,9 @@ mod tests {
     use crate::models::song;
 
     fn songs(count: usize) -> Vec<Song> {
-        (0..count).map(|index| song(&format!("s{}", index), &format!("Track {}", index))).collect()
+        (0..count)
+            .map(|index| song(&format!("s{}", index), &format!("Track {}", index)))
+            .collect()
     }
 
     fn json(command: &RemoteCommand) -> serde_json::Value {
@@ -997,7 +1065,10 @@ mod tests {
     #[test]
     fn places_in_the_window_are_translated_back() {
         let mirror = mirror(1_000, 130);
-        assert_eq!(mirror.translate(RemoteCommand::at(Action::Jump, 35, None)), RemoteCommand::at(Action::Jump, 135, None));
+        assert_eq!(
+            mirror.translate(RemoteCommand::at(Action::Jump, 35, None)),
+            RemoteCommand::at(Action::Jump, 135, None)
+        );
         assert_eq!(
             mirror.translate(RemoteCommand::at(Action::Move, 31, Some(40))),
             RemoteCommand::at(Action::Move, 131, Some(140))
@@ -1114,9 +1185,18 @@ mod tests {
         assert_eq!(
             collected,
             vec![
-                events::Event { name: "state".into(), data: r#"{"isPlaying":true}"#.into() },
-                events::Event { name: "queue".into(), data: "{}".into() },
-                events::Event { name: "message".into(), data: "bare".into() },
+                events::Event {
+                    name: "state".into(),
+                    data: r#"{"isPlaying":true}"#.into()
+                },
+                events::Event {
+                    name: "queue".into(),
+                    data: "{}".into()
+                },
+                events::Event {
+                    name: "message".into(),
+                    data: "bare".into()
+                },
             ]
         );
     }
@@ -1125,9 +1205,17 @@ mod tests {
     fn a_frame_parses_back() {
         let data = serde_json::to_string(&RemoteState::default()).unwrap();
         let mut parser = events::Parser::new();
-        let collected: Vec<events::Event> =
-            events::frame("state", &data).split('\n').filter_map(|line| parser.feed(line)).collect();
-        assert_eq!(collected, vec![events::Event { name: "state".into(), data }]);
+        let collected: Vec<events::Event> = events::frame("state", &data)
+            .split('\n')
+            .filter_map(|line| parser.feed(line))
+            .collect();
+        assert_eq!(
+            collected,
+            vec![events::Event {
+                name: "state".into(),
+                data
+            }]
+        );
     }
 
     // MARK: - Handoff choice
@@ -1135,14 +1223,24 @@ mod tests {
     fn peer(id: &str, playing: bool, saved_at: Option<Date>, count: usize) -> RemoteNow {
         let mut state = RemoteState::default();
         state.is_playing = playing;
-        RemoteNow { id: id.into(), name: id.into(), list_id: format!("L-{}", id), count, state, saved_at }
+        RemoteNow {
+            id: id.into(),
+            name: id.into(),
+            list_id: format!("L-{}", id),
+            count,
+            state,
+            saved_at,
+        }
     }
 
     #[test]
     fn a_device_playing_is_taken_over_whatever_the_times() {
         let t0 = Date::from_unix(1_800_000_000.0);
         let choice = choose(
-            &[peer("phone", true, Some(t0), 10), peer("framework", false, Some(t0.adding(60.0)), 10)],
+            &[
+                peer("phone", true, Some(t0), 10),
+                peer("framework", false, Some(t0.adding(60.0)), 10),
+            ],
             Some(t0.adding(120.0)),
             Some(t0.adding(300.0)),
         );
@@ -1159,11 +1257,7 @@ mod tests {
     #[test]
     fn this_devices_own_newer_queue_stays() {
         let t0 = Date::from_unix(1_800_000_000.0);
-        let choice = choose(
-            &[peer("phone", false, Some(t0), 10)],
-            Some(t0),
-            Some(t0.adding(30.0)),
-        );
+        let choice = choose(&[peer("phone", false, Some(t0), 10)], Some(t0), Some(t0.adding(30.0)));
         assert_eq!(choice, HandoffChoice::Here);
     }
 
@@ -1232,7 +1326,11 @@ mod tests {
         let read = PairingLink::parse(&url).expect("parses back");
         assert_eq!(read, link);
         // As `URLComponents` writes it: commas and colons as they are, a space escaped.
-        let spaced = PairingLink { name: "Desk A&B".into(), addresses: vec!["192.0.2.1".into(), "100.64.0.2".into()], ..link };
+        let spaced = PairingLink {
+            name: "Desk A&B".into(),
+            addresses: vec!["192.0.2.1".into(), "100.64.0.2".into()],
+            ..link
+        };
         let url = spaced.url();
         assert!(url.contains("&a=192.0.2.1,100.64.0.2&"), "{url}");
         assert!(url.contains("n=Desk%20A%26B"), "{url}");
@@ -1242,8 +1340,14 @@ mod tests {
     #[test]
     fn refuses_other_links() {
         assert!(PairingLink::parse("https://example.com/pair?id=a&k=b&a=1.2.3.4").is_none());
-        assert!(PairingLink::parse("music-remote://pair?id=a&a=1.2.3.4").is_none(), "no key");
-        assert!(PairingLink::parse("music-remote://pair?id=a&k=b").is_none(), "nowhere to reach it");
+        assert!(
+            PairingLink::parse("music-remote://pair?id=a&a=1.2.3.4").is_none(),
+            "no key"
+        );
+        assert!(
+            PairingLink::parse("music-remote://pair?id=a&k=b").is_none(),
+            "nowhere to reach it"
+        );
     }
 
     #[test]

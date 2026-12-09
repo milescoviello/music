@@ -99,7 +99,12 @@ fn clear(container: &gtk::Box) {
 /// `0:12.34`.
 fn stamp(milliseconds: i64) -> String {
     let hundredths = milliseconds / 10;
-    format!("{}:{:02}.{:02}", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
+    format!(
+        "{}:{:02}.{:02}",
+        hundredths / 6000,
+        hundredths / 100 % 60,
+        hundredths % 100
+    )
 }
 
 fn shift_text(milliseconds: i64) -> String {
@@ -107,7 +112,11 @@ fn shift_text(milliseconds: i64) -> String {
         return "All lines".into();
     }
     let seconds = format!("{:.1}", milliseconds.abs() as f64 / 1000.0);
-    if milliseconds > 0 { format!("{seconds} s later") } else { format!("{seconds} s sooner") }
+    if milliseconds > 0 {
+        format!("{seconds} s later")
+    } else {
+        format!("{seconds} s sooner")
+    }
 }
 
 impl LyricsPane {
@@ -136,7 +145,11 @@ impl LyricsPane {
                 let b = gtk::Button::with_label(title);
                 b.add_css_class("flat");
                 let amount: String = title.chars().skip(1).collect();
-                b.set_tooltip_text(Some(&if *ms > 0 { format!("Every line {amount} s later") } else { format!("Every line {amount} s sooner") }));
+                b.set_tooltip_text(Some(&if *ms > 0 {
+                    format!("Every line {amount} s later")
+                } else {
+                    format!("Every line {amount} s sooner")
+                }));
                 b
             })
             .collect();
@@ -166,28 +179,37 @@ impl LyricsPane {
         let pane = Rc::new_cyclic(|weak: &Weak<LyricsPane>| {
             let w = weak.clone();
             let e = env.clone();
-            let menu = menus::menu_button("preferences-desktop-locale-symbolic", &["circular", "osd"], "Lyrics Options", move || {
-                let Some(pane) = w.upgrade() else { return Vec::new() };
-                let settings = e.app.player_settings();
-                let p = w.clone();
-                let fix = if pane.loaded_id.borrow().is_some() {
-                    menus::action("Fix Lyrics", move || {
-                        if let Some(p) = p.upgrade() {
-                            p.start_timing();
-                        }
-                    })
-                } else {
-                    Item::Disabled("Fix Lyrics".into())
-                };
-                let (a, b) = (e.app.clone(), e.app.clone());
-                vec![
-                    vec![fix],
+            let menu = menus::menu_button(
+                "preferences-desktop-locale-symbolic",
+                &["circular", "osd"],
+                "Lyrics Options",
+                move || {
+                    let Some(pane) = w.upgrade() else { return Vec::new() };
+                    let settings = e.app.player_settings();
+                    let p = w.clone();
+                    let fix = if pane.loaded_id.borrow().is_some() {
+                        menus::action("Fix Lyrics", move || {
+                            if let Some(p) = p.upgrade() {
+                                p.start_timing();
+                            }
+                        })
+                    } else {
+                        Item::Disabled("Fix Lyrics".into())
+                    };
+                    let (a, b) = (e.app.clone(), e.app.clone());
                     vec![
-                        menus::toggle("Romanize", settings.romanizes_lyrics, move |on| a.change_player_setting(Change::RomanizesLyrics(on))),
-                        menus::toggle("Translate to English", settings.translates_lyrics, move |on| b.change_player_setting(Change::TranslatesLyrics(on))),
-                    ],
-                ]
-            });
+                        vec![fix],
+                        vec![
+                            menus::toggle("Romanize", settings.romanizes_lyrics, move |on| {
+                                a.change_player_setting(Change::RomanizesLyrics(on))
+                            }),
+                            menus::toggle("Translate to English", settings.translates_lyrics, move |on| {
+                                b.change_player_setting(Change::TranslatesLyrics(on))
+                            }),
+                        ],
+                    ]
+                },
+            );
             menu.set_halign(gtk::Align::End);
             menu.set_valign(gtk::Align::Start);
             for m in [&menu] {
@@ -278,7 +300,12 @@ impl LyricsPane {
         let weak = Rc::downgrade(&pane);
         pane.scroller.connect_map(move |_| {
             if let Some(pane) = weak.upgrade() {
-                let index = pane.timing.borrow().as_ref().and_then(|t| t.next()).or(pane.active.get());
+                let index = pane
+                    .timing
+                    .borrow()
+                    .as_ref()
+                    .and_then(|t| t.next())
+                    .or(pane.active.get());
                 if let Some(index) = index {
                     pane.scroll_once_laid_out(index);
                 }
@@ -355,15 +382,19 @@ impl LyricsPane {
         let app = self.env.app.clone();
         let weak = self.weak();
         let wanted = song.clone();
-        self.env.load(async move { app.lyrics.fetch(&app, &wanted).await }, move |fetched| {
-            let Some(pane) = weak.upgrade() else { return };
-            if pane.load_generation.get() != generation || pane.timing.borrow().is_some() || pane.song_id.borrow().as_deref() != Some(song.id.as_str()) {
-                return;
-            }
-            *pane.lyrics.borrow_mut() = lyrics::shown(&fetched.sets, lyrics::preferred_language().as_deref());
-            *pane.shown_id.borrow_mut() = Some(fetched.kept_id.clone());
-            pane.show_loaded(&song, fetched.kept, fetched.kept_id, fetched.unanswered);
-        });
+        self.env
+            .load(async move { app.lyrics.fetch(&app, &wanted).await }, move |fetched| {
+                let Some(pane) = weak.upgrade() else { return };
+                if pane.load_generation.get() != generation
+                    || pane.timing.borrow().is_some()
+                    || pane.song_id.borrow().as_deref() != Some(song.id.as_str())
+                {
+                    return;
+                }
+                *pane.lyrics.borrow_mut() = lyrics::shown(&fetched.sets, lyrics::preferred_language().as_deref());
+                *pane.shown_id.borrow_mut() = Some(fetched.kept_id.clone());
+                pane.show_loaded(&song, fetched.kept, fetched.kept_id, fetched.unanswered);
+            });
     }
 
     fn show_loaded(self: &Rc<Self>, song: &Song, kept: Vec<StructuredLyrics>, kept_id: String, unanswered: bool) {
@@ -406,13 +437,20 @@ impl LyricsPane {
             let app = self.env.app.clone();
             let weak = self.weak();
             let id = song.id.clone();
-            self.env.load(async move { app.lyrics.refresh_kept(&app, &kept, &kept_id).await }, move |fresh| {
-                let Some(pane) = weak.upgrade() else { return };
-                if fresh.is_none() || pane.loaded_id.borrow().as_deref() != Some(id.as_str()) || pane.song_id.borrow().as_deref() != Some(id.as_str()) || pane.timing.borrow().is_some() {
-                    return;
-                }
-                pane.load(None);
-            });
+            self.env.load(
+                async move { app.lyrics.refresh_kept(&app, &kept, &kept_id).await },
+                move |fresh| {
+                    let Some(pane) = weak.upgrade() else { return };
+                    if fresh.is_none()
+                        || pane.loaded_id.borrow().as_deref() != Some(id.as_str())
+                        || pane.song_id.borrow().as_deref() != Some(id.as_str())
+                        || pane.timing.borrow().is_some()
+                    {
+                        return;
+                    }
+                    pane.load(None);
+                },
+            );
         }
     }
 
@@ -431,7 +469,12 @@ impl LyricsPane {
         let retry = gtk::Button::with_label("Try Again");
         retry.add_css_class("pill");
         retry.set_halign(gtk::Align::Center);
-        let page = Self::status_page("network-offline-symbolic", "Can't Reach the Music Server", "The lyrics show once it answers. Downloaded songs keep theirs for offline.", &retry);
+        let page = Self::status_page(
+            "network-offline-symbolic",
+            "Can't Reach the Music Server",
+            "The lyrics show once it answers. Downloaded songs keep theirs for offline.",
+            &retry,
+        );
         self.status.set_child(Some(&page));
         self.stack.set_visible_child_name("status");
         let weak = self.weak();
@@ -448,7 +491,12 @@ impl LyricsPane {
         find.add_css_class("suggested-action");
         find.add_css_class("pill");
         find.set_halign(gtk::Align::Center);
-        let page = Self::status_page("music-lyrics-symbolic", "No Lyrics", "There are no lyrics for this track.", &find);
+        let page = Self::status_page(
+            "music-lyrics-symbolic",
+            "No Lyrics",
+            "There are no lyrics for this track.",
+            &find,
+        );
         self.status.set_child(Some(&page));
         self.stack.set_visible_child_name("status");
         let weak = self.weak();
@@ -461,24 +509,25 @@ impl LyricsPane {
             let app = pane.env.app.clone();
             let wanted = id.clone();
             let (weak, f, p, id) = (weak.clone(), f.clone(), p.clone(), id.clone());
-            pane.env.load(async move { app.lyrics.find(&app, &wanted).await }, move |answer| {
-                let Some(pane) = weak.upgrade() else { return };
-                let said = match answer {
-                    Ok(FoundLyrics::Found(lyrics)) => {
-                        if pane.song_id.borrow().as_deref() == Some(id.as_str()) {
-                            pane.load(Some(lyrics));
+            pane.env
+                .load(async move { app.lyrics.find(&app, &wanted).await }, move |answer| {
+                    let Some(pane) = weak.upgrade() else { return };
+                    let said = match answer {
+                        Ok(FoundLyrics::Found(lyrics)) => {
+                            if pane.song_id.borrow().as_deref() == Some(id.as_str()) {
+                                pane.load(Some(lyrics));
+                            }
+                            return;
                         }
-                        return;
+                        Ok(FoundLyrics::NotFound) => "LRCLIB has no lyrics for this recording.".to_string(),
+                        Ok(FoundLyrics::Instrumental) => "LRCLIB lists this song as instrumental.".to_string(),
+                        Err(error) => error,
+                    };
+                    if pane.song_id.borrow().as_deref() == Some(id.as_str()) {
+                        p.set_description(Some(&said));
+                        f.set_sensitive(true);
                     }
-                    Ok(FoundLyrics::NotFound) => "LRCLIB has no lyrics for this recording.".to_string(),
-                    Ok(FoundLyrics::Instrumental) => "LRCLIB lists this song as instrumental.".to_string(),
-                    Err(error) => error,
-                };
-                if pane.song_id.borrow().as_deref() == Some(id.as_str()) {
-                    p.set_description(Some(&said));
-                    f.set_sensitive(true);
-                }
-            });
+                });
         });
     }
 
@@ -486,7 +535,11 @@ impl LyricsPane {
     fn show_lines(self: &Rc<Self>, shown: &[LyricLine], clickable: bool) {
         let mut rows = self.rows.borrow_mut();
         for (index, line) in shown.iter().enumerate() {
-            let text = if line.value.is_empty() { "♪" } else { line.value.as_str() };
+            let text = if line.value.is_empty() {
+                "♪"
+            } else {
+                line.value.as_str()
+            };
             let main = label(text, &["lyric-line"]);
             let romanized = label("", &["dim"]);
             let translated = label("", &["lyric-translation"]);
@@ -519,7 +572,13 @@ impl LyricsPane {
             let weak = self.weak();
             menus::context_menu(&row, move || weak.upgrade().and_then(|p| p.line_menu(index)));
             self.lines.append(&row);
-            rows.push(Row { line: main, romanized, translated, note, time });
+            rows.push(Row {
+                line: main,
+                romanized,
+                translated,
+                note,
+                time,
+            });
         }
     }
 
@@ -528,8 +587,12 @@ impl LyricsPane {
             return self.mark_line(index);
         }
         let lyrics = self.lyrics.borrow();
-        let Some(lyrics) = lyrics.as_ref().filter(|l| l.synced) else { return };
-        let Some(start) = lyrics.lines().get(index).and_then(|l| l.start) else { return };
+        let Some(lyrics) = lyrics.as_ref().filter(|l| l.synced) else {
+            return;
+        };
+        let Some(start) = lyrics.lines().get(index).and_then(|l| l.start) else {
+            return;
+        };
         let seconds = (start - lyrics.offset.unwrap_or(0)).max(0) as f64 / 1000.0;
         self.env.command(move |p| p.seek(seconds));
     }
@@ -545,7 +608,9 @@ impl LyricsPane {
         if self.timing.borrow().is_some() {
             return;
         }
-        let Some(lyrics) = self.lyrics.borrow().clone() else { return };
+        let Some(lyrics) = self.lyrics.borrow().clone() else {
+            return;
+        };
         if !self.env.app.player_settings().romanizes_lyrics {
             for row in self.rows.borrow().iter() {
                 row.romanized.set_visible(false);
@@ -559,18 +624,21 @@ impl LyricsPane {
         let app = self.env.app.clone();
         let place = LyricsService::place_for(&app, &kept_id);
         let weak = self.weak();
-        self.env.load(async move { LyricsService::romanize(&app, &text, language.as_deref(), &kept_id, place).await }, move |romanized| {
-            let Some(pane) = weak.upgrade() else { return };
-            let rows = pane.rows.borrow();
-            if *pane.song_id.borrow() != id || rows.len() != romanized.len() {
-                return;
-            }
-            let on = pane.env.app.player_settings().romanizes_lyrics;
-            for (row, value) in rows.iter().zip(romanized) {
-                row.romanized.set_text(value.as_deref().unwrap_or(""));
-                row.romanized.set_visible(value.is_some() && on);
-            }
-        });
+        self.env.load(
+            async move { LyricsService::romanize(&app, &text, language.as_deref(), &kept_id, place).await },
+            move |romanized| {
+                let Some(pane) = weak.upgrade() else { return };
+                let rows = pane.rows.borrow();
+                if *pane.song_id.borrow() != id || rows.len() != romanized.len() {
+                    return;
+                }
+                let on = pane.env.app.player_settings().romanizes_lyrics;
+                for (row, value) in rows.iter().zip(romanized) {
+                    row.romanized.set_text(value.as_deref().unwrap_or(""));
+                    row.romanized.set_visible(value.is_some() && on);
+                }
+            },
+        );
     }
 
     fn hide_translation(&self) {
@@ -591,7 +659,9 @@ impl LyricsPane {
         if self.timing.borrow().is_some() {
             return;
         }
-        let (Some(lyrics), Some(id)) = (self.lyrics.borrow().clone(), self.song_id.borrow().clone()) else { return };
+        let (Some(lyrics), Some(id)) = (self.lyrics.borrow().clone(), self.song_id.borrow().clone()) else {
+            return;
+        };
         if !self.env.app.player_settings().translates_lyrics {
             return self.hide_translation();
         }
@@ -600,7 +670,14 @@ impl LyricsPane {
         let wanted = lyrics::language::lines_to_translate(&text);
         if lyrics::language::is_english(language.as_deref()) || wanted.is_empty() {
             self.hide_translation();
-            self.env.app.log("lyrics", &format!("{id}: lyrics in {}, {} lines worth translating: none asked", language.as_deref().unwrap_or("an unknown language"), wanted.len()));
+            self.env.app.log(
+                "lyrics",
+                &format!(
+                    "{id}: lyrics in {}, {} lines worth translating: none asked",
+                    language.as_deref().unwrap_or("an unknown language"),
+                    wanted.len()
+                ),
+            );
             return;
         }
         let kept_id = self.shown_id.borrow().clone().unwrap_or(id.clone());
@@ -633,15 +710,37 @@ impl LyricsPane {
             let source: Vec<String> = wanted.iter().map(|i| text[*i].clone()).collect();
             let language_code = language.clone().unwrap_or_default();
             let ask = |made_only: bool| {
-                let (app, source, language_code, kept_id) = (app.clone(), source.clone(), language_code.clone(), kept_id.clone());
+                let (app, source, language_code, kept_id) =
+                    (app.clone(), source.clone(), language_code.clone(), kept_id.clone());
                 app.runtime.spawn({
                     let app = app.clone();
-                    async move { LyricsService::translate(&app, &source, &language_code, Some(&kept_id), Duration::from_secs(20), made_only).await }
+                    async move {
+                        LyricsService::translate(
+                            &app,
+                            &source,
+                            &language_code,
+                            Some(&kept_id),
+                            Duration::from_secs(20),
+                            made_only,
+                        )
+                        .await
+                    }
                 })
             };
             if let Some(kept) = app.lyrics.kept_translation(&app, &kept_id, &text) {
                 show(&kept.translations, &kept.notes);
-                app.log("lyrics", &format!("{id}: kept translation by {}{}", kept.engine.as_deref().unwrap_or("the service"), if kept.is_final() { "" } else { ", not final: asking for the whole-song one" }));
+                app.log(
+                    "lyrics",
+                    &format!(
+                        "{id}: kept translation by {}{}",
+                        kept.engine.as_deref().unwrap_or("the service"),
+                        if kept.is_final() {
+                            ""
+                        } else {
+                            ", not final: asking for the whole-song one"
+                        }
+                    ),
+                );
                 if app.is_server_silent() {
                     return;
                 }
@@ -653,8 +752,22 @@ impl LyricsPane {
                             return;
                         }
                         show(&lines, &notes);
-                        app.lyrics.save_translation(&app, &lines, Some(&notes), answer.engine.as_deref(), &text, &kept_id, keep);
-                        app.log("lyrics", &format!("{id}: whole-song translation by {} in place of the kept one", answer.engine.as_deref().unwrap_or("?")));
+                        app.lyrics.save_translation(
+                            &app,
+                            &lines,
+                            Some(&notes),
+                            answer.engine.as_deref(),
+                            &text,
+                            &kept_id,
+                            keep,
+                        );
+                        app.log(
+                            "lyrics",
+                            &format!(
+                                "{id}: whole-song translation by {} in place of the kept one",
+                                answer.engine.as_deref().unwrap_or("?")
+                            ),
+                        );
                     }
                 }
                 return;
@@ -662,7 +775,14 @@ impl LyricsPane {
             if app.is_server_silent() {
                 return say("Translations come from the music server, which isn't answering.");
             }
-            app.log("lyrics", &format!("{id}: asking for {} {} lines", source.len(), language.as_deref().unwrap_or("?")));
+            app.log(
+                "lyrics",
+                &format!(
+                    "{id}: asking for {} {} lines",
+                    source.len(),
+                    language.as_deref().unwrap_or("?")
+                ),
+            );
             say("Translating…");
             // Asked again every few seconds while the service works on it, for up to five
             // minutes.
@@ -682,7 +802,15 @@ impl LyricsPane {
                             ),
                         );
                         if !answer.draft {
-                            app.lyrics.save_translation(&app, &lines, Some(&notes), answer.engine.as_deref(), &text, &kept_id, keep);
+                            app.lyrics.save_translation(
+                                &app,
+                                &lines,
+                                Some(&notes),
+                                answer.engine.as_deref(),
+                                &text,
+                                &kept_id,
+                                keep,
+                            );
                             return;
                         }
                         say("A quick translation for now: a better one is on its way.");
@@ -715,32 +843,48 @@ impl LyricsPane {
     fn load_words(self: &Rc<Self>, id: &str, kept_id: &str, lyrics: &StructuredLyrics) {
         // Where each line is sung: its stamp less the set's offset.
         let offset = lyrics.offset.unwrap_or(0);
-        let sung: Vec<LyricLine> = lyrics.lines().iter().map(|l| LyricLine { start: l.start.map(|s| s - offset), value: l.value.clone() }).collect();
+        let sung: Vec<LyricLine> = lyrics
+            .lines()
+            .iter()
+            .map(|l| LyricLine {
+                start: l.start.map(|s| s - offset),
+                value: l.value.clone(),
+            })
+            .collect();
         let app = self.env.app.clone();
         let place = LyricsService::place_for(&app, kept_id);
         let kept_id = kept_id.to_string();
         let weak = self.weak();
         let id = id.to_string();
-        self.env.load(async move { app.lyrics.cues(&app, &kept_id, &sung, Some(place)).await }, move |found| {
-            let Some(pane) = weak.upgrade() else { return };
-            if pane.loaded_id.borrow().as_deref() != Some(id.as_str()) || pane.timing.borrow().is_some() {
-                return;
-            }
-            *pane.cues.borrow_mut() = found;
-            pane.active.set(None);
-            pane.follow();
-        });
+        self.env.load(
+            async move { app.lyrics.cues(&app, &kept_id, &sung, Some(place)).await },
+            move |found| {
+                let Some(pane) = weak.upgrade() else { return };
+                if pane.loaded_id.borrow().as_deref() != Some(id.as_str()) || pane.timing.borrow().is_some() {
+                    return;
+                }
+                *pane.cues.borrow_mut() = found;
+                pane.active.set(None);
+                pane.follow();
+            },
+        );
     }
 
     /// The line `index` lights up word by word while it is the one sung.
     fn start_words(self: &Rc<Self>, index: Option<usize>) {
         self.stop_words();
         let Some(index) = index else { return };
-        let Some(words) = self.cues.borrow().get(&index).cloned() else { return };
+        let Some(words) = self.cues.borrow().get(&index).cloned() else {
+            return;
+        };
         let lyrics = self.lyrics.borrow().clone();
         let Some(lyrics) = lyrics else { return };
-        let Some(start) = lyrics.lines().get(index).and_then(|l| l.start) else { return };
-        let Some(label) = self.rows.borrow().get(index).map(|r| r.line.clone()) else { return };
+        let Some(start) = lyrics.lines().get(index).and_then(|l| l.start) else {
+            return;
+        };
+        let Some(label) = self.rows.borrow().get(index).map(|r| r.line.clone()) else {
+            return;
+        };
         self.word_line.set(Some(index));
         let offset = lyrics.offset.unwrap_or(0);
         let shown = Rc::new(Cell::new(usize::MAX));
@@ -758,10 +902,20 @@ impl LyricsPane {
                 shown.set(count);
                 let done: String = words.iter().take(count).map(|w| w.text.as_str()).collect();
                 let rest: String = words.iter().skip(count).map(|w| w.text.as_str()).collect();
-                label.set_markup(&format!("{}<span alpha=\"45%\">{}</span>", glib::markup_escape_text(&done), glib::markup_escape_text(&rest)));
+                label.set_markup(&format!(
+                    "{}<span alpha=\"45%\">{}</span>",
+                    glib::markup_escape_text(&done),
+                    glib::markup_escape_text(&rest)
+                ));
             }
             // Every 60 ms only while the words move and can be seen.
-            let wait = if !label.is_mapped() { 1000 } else if pane.env.is_time_moving() { 60 } else { 300 };
+            let wait = if !label.is_mapped() {
+                1000
+            } else if pane.env.is_time_moving() {
+                60
+            } else {
+                300
+            };
             let t2 = t.clone();
             let source = glib::timeout_add_local_once(Duration::from_millis(wait), move || {
                 if let Some(f) = t2.borrow().as_ref() {
@@ -781,7 +935,10 @@ impl LyricsPane {
         }
         if let Some(index) = self.word_line.take() {
             let lyrics = self.lyrics.borrow();
-            if let (Some(row), Some(line)) = (self.rows.borrow().get(index), lyrics.as_ref().and_then(|l| l.lines().get(index))) {
+            if let (Some(row), Some(line)) = (
+                self.rows.borrow().get(index),
+                lyrics.as_ref().and_then(|l| l.lines().get(index)),
+            ) {
                 row.line.set_text(if line.value.is_empty() { "♪" } else { &line.value });
             }
         }
@@ -806,7 +963,9 @@ impl LyricsPane {
             return self.follow_timing();
         }
         let lyrics = self.lyrics.borrow().clone();
-        let Some(lyrics) = lyrics.filter(|l| l.synced) else { return };
+        let Some(lyrics) = lyrics.filter(|l| l.synced) else {
+            return;
+        };
         if self.rows.borrow().is_empty() || self.loaded_id.borrow().is_none() {
             return;
         }
@@ -838,7 +997,12 @@ impl LyricsPane {
     fn scroll(&self, index: usize) {
         let rows = self.rows.borrow();
         let Some(row) = rows.get(index) else { return };
-        let Some(point) = row.line.compute_point(&self.lines, &gtk::graphene::Point::new(0.0, 0.0)) else { return };
+        let Some(point) = row
+            .line
+            .compute_point(&self.lines, &gtk::graphene::Point::new(0.0, 0.0))
+        else {
+            return;
+        };
         let adjustment = self.scroller.vadjustment();
         let page = adjustment.page_size();
         let target = (point.y() as f64 + 120.0 - page * 0.32).max(0.0);
@@ -931,7 +1095,9 @@ impl LyricsPane {
         if self.timing.borrow().is_some() {
             return;
         }
-        let (Some(lyrics), Some(id)) = (self.lyrics.borrow().clone(), self.loaded_id.borrow().clone()) else { return };
+        let (Some(lyrics), Some(id)) = (self.lyrics.borrow().clone(), self.loaded_id.borrow().clone()) else {
+            return;
+        };
         let mut made = LyricsTiming::new(&lyrics);
         if made.was_synced {
             let now = (self.env.elapsed_now() * 1000.0) as i64;
@@ -1033,7 +1199,11 @@ impl LyricsPane {
         if !self.shows_playing_song() {
             return;
         }
-        let start = self.timing.borrow().as_ref().and_then(|t| t.lines().get(index).and_then(|l| l.start));
+        let start = self
+            .timing
+            .borrow()
+            .as_ref()
+            .and_then(|t| t.lines().get(index).and_then(|l| l.start));
         if let Some(start) = start {
             let seconds = (start - 3000).max(0) as f64 / 1000.0;
             self.env.command(move |p| p.seek(seconds));
@@ -1044,21 +1214,38 @@ impl LyricsPane {
         let timing = self.timing.borrow();
         let Some(timing) = timing.as_ref() else { return };
         for (index, row) in self.rows.borrow().iter().enumerate() {
-            let Some(line) = timing.lines().get(index) else { continue };
-            row.time.set_text(&line.start.map(stamp).unwrap_or_else(|| "Not timed".into()));
+            let Some(line) = timing.lines().get(index) else {
+                continue;
+            };
+            row.time
+                .set_text(&line.start.map(stamp).unwrap_or_else(|| "Not timed".into()));
             row.time.set_visible(true);
             set_css(&row.line, "lyric-marked", timing.next() == Some(index));
         }
         self.shift_label.set_text(&shift_text(timing.shift()));
-        self.progress_label.set_text(&if timing.is_timed() && !timing.is_complete() { format!("{} of {} timed", timing.timed_count(), timing.lines().len()) } else { String::new() });
+        self.progress_label
+            .set_text(&if timing.is_timed() && !timing.is_complete() {
+                format!("{} of {} timed", timing.timed_count(), timing.lines().len())
+            } else {
+                String::new()
+            });
         let playing = self.shows_playing_song();
-        self.timing_note.set_text(if playing { "Click a line to time it, right-click to change its words" } else { "This song has ended. Save, or play it again to keep timing." });
+        self.timing_note.set_text(if playing {
+            "Click a line to time it, right-click to change its words"
+        } else {
+            "This song has ended. Save, or play it again to keep timing."
+        });
         let saving = self.is_saving.get();
         for b in &self.nudges {
             b.set_sensitive(timing.is_timed() && !saving);
         }
-        self.now_button.set_label(if timing.next().is_none() { "Every Line Timed" } else { "Line Starts Now" });
-        self.now_button.set_sensitive(timing.next().is_some() && playing && !saving);
+        self.now_button.set_label(if timing.next().is_none() {
+            "Every Line Timed"
+        } else {
+            "Line Starts Now"
+        });
+        self.now_button
+            .set_sensitive(timing.next().is_some() && playing && !saving);
         self.undo_button.set_sensitive(timing.can_undo() && !saving);
         self.save_button.set_sensitive(timing.can_save() && !saving);
         self.cancel_button.set_sensitive(!saving);
@@ -1078,7 +1265,14 @@ impl LyricsPane {
             let timing = self.timing.borrow();
             let Some(timing) = timing.as_ref() else { return };
             let now = (self.env.playback.with(|s| s.elapsed) * 1000.0) as i64;
-            (if playing { LyricsTiming::current(now, timing.lines()) } else { None }, timing.next())
+            (
+                if playing {
+                    LyricsTiming::current(now, timing.lines())
+                } else {
+                    None
+                },
+                timing.next(),
+            )
         };
         if found == self.active.get() {
             return;
@@ -1094,7 +1288,13 @@ impl LyricsPane {
     }
 
     fn save(self: &Rc<Self>) {
-        let (Some(timing), Some(lyrics), Some(id)) = (self.timing.borrow().clone(), self.lyrics.borrow().clone(), self.timing_song_id.borrow().clone()) else { return };
+        let (Some(timing), Some(lyrics), Some(id)) = (
+            self.timing.borrow().clone(),
+            self.lyrics.borrow().clone(),
+            self.timing_song_id.borrow().clone(),
+        ) else {
+            return;
+        };
         if self.is_saving.get() {
             return;
         }
@@ -1102,18 +1302,21 @@ impl LyricsPane {
         self.refresh_timing();
         let app = self.env.app.clone();
         let weak = self.weak();
-        self.env.load(async move { app.lyrics.save_timed(&app, &timing, &lyrics, &id).await }, move |result| {
-            let Some(pane) = weak.upgrade() else { return };
-            pane.is_saving.set(false);
-            match result {
-                Ok(saved) => pane.end_timing(Some(saved)),
-                Err(error) => {
-                    pane.timing_error.set_text(&error);
-                    pane.timing_error.set_visible(true);
-                    pane.refresh_timing();
+        self.env.load(
+            async move { app.lyrics.save_timed(&app, &timing, &lyrics, &id).await },
+            move |result| {
+                let Some(pane) = weak.upgrade() else { return };
+                pane.is_saving.set(false);
+                match result {
+                    Ok(saved) => pane.end_timing(Some(saved)),
+                    Err(error) => {
+                        pane.timing_error.set_text(&error);
+                        pane.timing_error.set_visible(true);
+                        pane.refresh_timing();
+                    }
                 }
-            }
-        });
+            },
+        );
     }
 
     /// Back to reading: the lyrics as saved, or the song playing now when it moved on.
@@ -1127,7 +1330,11 @@ impl LyricsPane {
         self.active.set(None);
         let current = self.current_song().map(|s| s.id);
         *self.song_id.borrow_mut() = current.clone();
-        let showing = if id == current { saved.or_else(|| self.lyrics.borrow().clone()) } else { None };
+        let showing = if id == current {
+            saved.or_else(|| self.lyrics.borrow().clone())
+        } else {
+            None
+        };
         self.load(showing);
     }
 }

@@ -39,7 +39,10 @@ pub struct LibraryIndex {
 }
 
 fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 impl LibraryIndex {
@@ -66,7 +69,9 @@ impl LibraryIndex {
         loop {
             let waiting = {
                 let mut state = self.state.lock().unwrap();
-                if state.loaded_scope.as_deref() == Some(key.as_str()) && state.loaded_at.is_some_and(|at| now() - at < FRESH_FOR) {
+                if state.loaded_scope.as_deref() == Some(key.as_str())
+                    && state.loaded_at.is_some_and(|at| now() - at < FRESH_FOR)
+                {
                     return;
                 }
                 if state.loading {
@@ -112,7 +117,12 @@ impl LibraryIndex {
         let mut fetched: Vec<Album> = Vec::new();
         let mut offset = 0;
         loop {
-            let Ok(page) = client.albums_in("alphabeticalByName", PAGE_SIZE, offset, scope, None).await else { return };
+            let Ok(page) = client
+                .albums_in("alphabeticalByName", PAGE_SIZE, offset, scope, None)
+                .await
+            else {
+                return;
+            };
             let count = page.len() as i64;
             fetched.extend(page);
             if count != PAGE_SIZE {

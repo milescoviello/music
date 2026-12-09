@@ -31,7 +31,10 @@ pub const NOT_ANALYSED_RETRY: f64 = 10.0 * 60.0;
 pub const UNREACHABLE_RETRY: f64 = 2.0 * 60.0;
 
 fn epoch() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 /// The phone's own measurement of a track, if it has one.
@@ -72,12 +75,7 @@ pub struct SeekbarLevelsStore {
 }
 
 impl SeekbarLevelsStore {
-    pub fn new(
-        directory: PathBuf,
-        fetch: LevelsFetch,
-        measured: Measured,
-        now: Clock,
-    ) -> SeekbarLevelsStore {
+    pub fn new(directory: PathBuf, fetch: LevelsFetch, measured: Measured, now: Clock) -> SeekbarLevelsStore {
         SeekbarLevelsStore {
             fetched: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             measured,
@@ -97,7 +95,11 @@ impl SeekbarLevelsStore {
 
     /// Whatever is in memory, the service's first.
     pub fn levels(&self, song_id: &str) -> Option<Vec<f32>> {
-        self.fetched.lock().get(song_id).cloned().or_else(|| (self.measured)(song_id))
+        self.fetched
+            .lock()
+            .get(song_id)
+            .cloned()
+            .or_else(|| (self.measured)(song_id))
     }
 
     /// Fetches what is not already here. Returns at once for a track already here, being
@@ -168,11 +170,7 @@ impl SeekbarLevelsStore {
     fn read(&self, song_id: &str) -> Option<Vec<f32>> {
         let data = std::fs::read(self.file(song_id)).ok()?;
         let levels: Vec<f32> = serde_json::from_slice(&data).ok()?;
-        if levels.is_empty() {
-            None
-        } else {
-            Some(levels)
-        }
+        if levels.is_empty() { None } else { Some(levels) }
     }
 
     fn write(&self, song_id: &str) {

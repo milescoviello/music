@@ -55,11 +55,16 @@ impl ResumeStore {
             return self.clear(&song.id);
         }
         self.positions.insert(song.id.clone(), elapsed);
-        Some(BookmarkWrite::Set { id: song.id.clone(), position_ms: (elapsed * 1000.0) as i64 })
+        Some(BookmarkWrite::Set {
+            id: song.id.clone(),
+            position_ms: (elapsed * 1000.0) as i64,
+        })
     }
 
     pub fn clear(&mut self, song_id: &str) -> Option<BookmarkWrite> {
-        self.positions.remove(song_id).map(|_| BookmarkWrite::Delete { id: song_id.to_string() })
+        self.positions.remove(song_id).map(|_| BookmarkWrite::Delete {
+            id: song_id.to_string(),
+        })
     }
 }
 
@@ -68,15 +73,31 @@ mod tests {
     use super::*;
 
     fn long(id: &str) -> Song {
-        Song { id: id.into(), title: "Set".into(), duration: Some(3600), ..Default::default() }
+        Song {
+            id: id.into(),
+            title: "Set".into(),
+            duration: Some(3600),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn long_tracks_resume_short_ones_do_not() {
         let mut r = ResumeStore::new();
-        assert_eq!(r.note(Some(&long("a")), 1200.0), Some(BookmarkWrite::Set { id: "a".into(), position_ms: 1_200_000 }));
+        assert_eq!(
+            r.note(Some(&long("a")), 1200.0),
+            Some(BookmarkWrite::Set {
+                id: "a".into(),
+                position_ms: 1_200_000
+            })
+        );
         assert_eq!(r.resume_point(&long("a")), Some(1200.0));
-        let short = Song { id: "s".into(), title: "S".into(), duration: Some(200), ..Default::default() };
+        let short = Song {
+            id: "s".into(),
+            title: "S".into(),
+            duration: Some(200),
+            ..Default::default()
+        };
         assert_eq!(r.note(Some(&short), 100.0), None);
         assert_eq!(r.resume_point(&short), None);
     }
@@ -85,7 +106,10 @@ mod tests {
     fn near_either_end_clears() {
         let mut r = ResumeStore::new();
         r.note(Some(&long("a")), 1200.0);
-        assert_eq!(r.note(Some(&long("a")), 3590.0), Some(BookmarkWrite::Delete { id: "a".into() }));
+        assert_eq!(
+            r.note(Some(&long("a")), 3590.0),
+            Some(BookmarkWrite::Delete { id: "a".into() })
+        );
         assert_eq!(r.resume_point(&long("a")), None);
     }
 }

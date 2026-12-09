@@ -28,7 +28,12 @@ fn a_tone_lights_only_the_bands_around_it() {
     let mut bands = vec![0.0f32; 64];
     spectrum::bands(&magnitudes, 44_100, &mut bands);
 
-    let lit: Vec<usize> = bands.iter().enumerate().filter(|(_, b)| **b > 0.0).map(|(i, _)| i).collect();
+    let lit: Vec<usize> = bands
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b > 0.0)
+        .map(|(i, _)| i)
+        .collect();
     assert!(!lit.is_empty());
     assert!(lit.len() < 6, "lit: {lit:?}");
     // 20·log10(w × 0.1 × 2.5) + 61, over 129, with w the 468 gain near 1.7 kHz.

@@ -15,7 +15,9 @@ pub fn watch(widget: &impl IsA<gtk::Widget>, f: impl Fn(i32) + 'static) {
     let f = Rc::new(f);
     let last = Rc::new(Cell::new(-1));
     widget.as_ref().connect_realize(move |w| {
-        let Some(surface) = w.native().and_then(|n| n.surface()) else { return };
+        let Some(surface) = w.native().and_then(|n| n.surface()) else {
+            return;
+        };
         let (f2, last2) = (f.clone(), last.clone());
         surface.connect_layout(move |_, width, _| {
             if width > 0 && width != last2.get() {

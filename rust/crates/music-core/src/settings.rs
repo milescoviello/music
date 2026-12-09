@@ -32,7 +32,10 @@ impl PlistFile {
         let values = plist::from_file::<_, plist::Dictionary>(&path)
             .map(|d| d.into_iter().collect())
             .unwrap_or_default();
-        PlistFile { path, values: Mutex::new(values) }
+        PlistFile {
+            path,
+            values: Mutex::new(values),
+        }
     }
 
     /// `<XDG_CONFIG_HOME>/music.plist`, else `~/.config/music.plist`.
@@ -210,7 +213,10 @@ impl Settings {
     }
 
     pub fn set_strings(&self, key: &str, values: &[String]) {
-        self.0.set(key, Some(Value::Array(values.iter().cloned().map(Value::String).collect())));
+        self.0.set(
+            key,
+            Some(Value::Array(values.iter().cloned().map(Value::String).collect())),
+        );
     }
 
     pub fn remove(&self, key: &str) {

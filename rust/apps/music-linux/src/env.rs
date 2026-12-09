@@ -21,9 +21,22 @@ use crate::reactive::Observable;
 /// Where a page leads: every destination the app can show. (Swift: `Destination`.)
 #[derive(Debug, Clone, PartialEq)]
 pub enum Destination {
-    Album { id: String, name: String, artist: Option<String>, cover_art: Option<String> },
-    Artist { id: String, name: String, cover_art: Option<String> },
-    Playlist { id: String, name: String, cover_art: Option<String> },
+    Album {
+        id: String,
+        name: String,
+        artist: Option<String>,
+        cover_art: Option<String>,
+    },
+    Artist {
+        id: String,
+        name: String,
+        cover_art: Option<String>,
+    },
+    Playlist {
+        id: String,
+        name: String,
+        cover_art: Option<String>,
+    },
     Genre(String),
     /// Every album in one order: `AlbumSort`'s raw value ("newest", "recent", ...).
     Albums(String),
@@ -59,7 +72,10 @@ pub enum Destination {
     SonicAdventure(Box<Song>),
     /// `LibraryFacet`'s raw value: compilations, soundtracks, live, singles, labels, moods.
     LibraryFacet(String),
-    AlbumCollection { title: String, albums: Vec<music_core::models::Album> },
+    AlbumCollection {
+        title: String,
+        albums: Vec<music_core::models::Album>,
+    },
     Charts,
     Tracks,
     /// A folder of the server's file tree; `None` for its top.
@@ -68,11 +84,20 @@ pub enum Destination {
 
 impl Destination {
     pub fn album(album: &music_core::models::Album) -> Destination {
-        Destination::Album { id: album.id.clone(), name: album.name.clone(), artist: album.artist.clone(), cover_art: album.cover_art.clone() }
+        Destination::Album {
+            id: album.id.clone(),
+            name: album.name.clone(),
+            artist: album.artist.clone(),
+            cover_art: album.cover_art.clone(),
+        }
     }
 
     pub fn playlist(playlist: &Playlist) -> Destination {
-        Destination::Playlist { id: playlist.id.clone(), name: playlist.name.clone(), cover_art: playlist.cover_art.clone() }
+        Destination::Playlist {
+            id: playlist.id.clone(),
+            name: playlist.name.clone(),
+            cover_art: playlist.cover_art.clone(),
+        }
     }
 }
 
@@ -188,7 +213,10 @@ impl Env {
         // Where the sound is going: each output keeps its own equaliser.
         let for_output = app.clone();
         audio.set_on_output(Box::new(move |device| {
-            let device = music_player::profiles::OutputDevice { id: device.id, name: device.name };
+            let device = music_player::profiles::OutputDevice {
+                id: device.id,
+                name: device.name,
+            };
             music_engine::audio_settings::AudioSettings::output_changed(&for_output, device);
         }));
         let (events_tx, events_rx) = std::sync::mpsc::channel();
@@ -249,12 +277,15 @@ impl Env {
         let desktop_raise_tx = desktop_tx.clone();
         let desktop_quit_tx = desktop_tx.clone();
         let desktop_local_quit_tx = desktop_tx.clone();
-        let raise: Arc<dyn Fn() + Send + Sync> =
-            Arc::new(move || { let _ = desktop_raise_tx.send_blocking(DesktopAction::Raise); });
-        let quit: Arc<dyn Fn() + Send + Sync> =
-            Arc::new(move || { let _ = desktop_quit_tx.send_blocking(DesktopAction::Quit); });
-        let local_quit: Arc<dyn Fn() + Send + Sync> =
-            Arc::new(move || { let _ = desktop_local_quit_tx.send_blocking(DesktopAction::LocalQuit); });
+        let raise: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = desktop_raise_tx.send_blocking(DesktopAction::Raise);
+        });
+        let quit: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = desktop_quit_tx.send_blocking(DesktopAction::Quit);
+        });
+        let local_quit: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = desktop_local_quit_tx.send_blocking(DesktopAction::LocalQuit);
+        });
         let desktop_raise: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let desktop_quit: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let desktop_local_quit: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
@@ -300,7 +331,14 @@ impl Env {
             .filter(|v| !v.is_empty())
             .unwrap_or_else(crate::pages::settings::version_string);
         music_engine::auto_logs::AutoLogs::start(&app, &version);
-        let mpris = music_engine::mpris::Mpris::start(app.runtime.handle(), engine.clone(), &app.paths, set_volume, raise, quit);
+        let mpris = music_engine::mpris::Mpris::start(
+            app.runtime.handle(),
+            engine.clone(),
+            &app.paths,
+            set_volume,
+            raise,
+            quit,
+        );
         // The stream's volume, however it changes -- the slider, the desktop's Set, or the
         // backend's own callback (the desktop mixer, Pulse's on_volume) -- reaches the
         // published Volume and the phone's mirror, not only the slider's path.
@@ -379,7 +417,12 @@ impl Env {
         }));
         let pinned = Observable::new(app.settings.strings("playlists.pinned").unwrap_or_default());
         let playlists = Observable::new(Vec::<Playlist>::new());
-        let hub = Observable::new(Hub { server_silent: app.is_server_silent(), online: app.network() != Network::Offline, cached_data: app.is_showing_cached_data(), ..Default::default() });
+        let hub = Observable::new(Hub {
+            server_silent: app.is_server_silent(),
+            online: app.network() != Network::Offline,
+            cached_data: app.is_showing_cached_data(),
+            ..Default::default()
+        });
         let (events_tx, events_rx) = async_channel::unbounded::<music_engine::app::Event>();
         app.subscribe(move |event| {
             let _ = events_tx.send_blocking(event);
@@ -490,7 +533,12 @@ impl Env {
         let weak = env.weak();
         env.playback.observe(move |s| {
             let Some(env) = weak.upgrade() else { return false };
-            env.clock.set((s.elapsed, std::time::Instant::now(), s.is_playing && !s.is_buffering, s.speed));
+            env.clock.set((
+                s.elapsed,
+                std::time::Instant::now(),
+                s.is_playing && !s.is_buffering,
+                s.speed,
+            ));
             true
         });
         // A phone asking to pair: its code, in the window and as a notification.
@@ -531,7 +579,11 @@ impl Env {
                                 Some(&body),
                                 &[
                                     ("cancel", "Cancel", libadwaita::ResponseAppearance::Default),
-                                    ("separate", "Play Here Separately", libadwaita::ResponseAppearance::Default),
+                                    (
+                                        "separate",
+                                        "Play Here Separately",
+                                        libadwaita::ResponseAppearance::Default,
+                                    ),
                                     ("move", "Move It Here", libadwaita::ResponseAppearance::Suggested),
                                 ],
                                 Some("move"),
@@ -580,7 +632,11 @@ impl Env {
     /// Where the song is now, between snapshots.
     pub fn elapsed_now(&self) -> f64 {
         let (elapsed, at, moving, speed) = self.clock.get();
-        if moving { elapsed + at.elapsed().as_secs_f64() * speed as f64 } else { elapsed }
+        if moving {
+            elapsed + at.elapsed().as_secs_f64() * speed as f64
+        } else {
+            elapsed
+        }
     }
 
     pub fn is_time_moving(&self) -> bool {
@@ -592,7 +648,11 @@ impl Env {
     }
 
     /// Runs `work` on the app's network runtime and `then` back on the main loop.
-    pub fn load<T: Send + 'static>(&self, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(T) + 'static) {
+    pub fn load<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+        then: impl FnOnce(T) + 'static,
+    ) {
         let handle = self.app.runtime.spawn(work);
         glib::spawn_future_local(async move {
             if let Ok(value) = handle.await {
@@ -610,7 +670,9 @@ impl Env {
         let app = self.app.clone();
         let playlists = self.playlists.clone();
         let a = app.clone();
-        self.load(async move { a.playlist_store.load(&a).await }, move |_| playlists.set(app.playlist_store.playlists()));
+        self.load(async move { a.playlist_store.load(&a).await }, move |_| {
+            playlists.set(app.playlist_store.playlists())
+        });
     }
 
     pub fn set_navigator(&self, navigate: impl Fn(Destination) + 'static) {
@@ -666,7 +728,8 @@ impl Env {
         // `player.remote == nil`.)
         if self.remote.as_ref().is_some_and(|r| r.session().is_some()) {
             let source = source.to_string();
-            self.engine.send(move |e| e.playback.play_songs(songs, index, &source, shuffled, 0.0, None));
+            self.engine
+                .send(move |e| e.playback.play_songs(songs, index, &source, shuffled, 0.0, None));
             return;
         }
         let has_peers = !crate::handoff::paired_peers(&self.app).is_empty();
@@ -682,23 +745,38 @@ impl Env {
                 state.set_pending(songs.clone(), index, source.to_string(), shuffled);
             }
             let (app, engine) = (self.app.clone(), self.engine.clone());
-            let (volume, set_volume, state) = (self.remote_volume.clone(), self.volume_mirror.clone(), self.handoff.clone());
+            let (volume, set_volume, state) = (
+                self.remote_volume.clone(),
+                self.volume_mirror.clone(),
+                self.handoff.clone(),
+            );
             let (songs, source, shuffled) = (songs.clone(), source.to_string(), shuffled);
             // The future holds its own clone: `app` itself stays out of the move, so the
             // runtime it spawns on is not borrowed and moved at once.
             let inside = app.clone();
             app.runtime.spawn(async move {
-                crate::handoff::press(&inside, engine, volume, set_volume, state, songs, index, source, shuffled).await;
+                crate::handoff::press(
+                    &inside, engine, volume, set_volume, state, songs, index, source, shuffled,
+                )
+                .await;
             });
         } else {
             let source = source.to_string();
-            self.engine.send(move |e| e.playback.play_songs(songs, index, &source, shuffled, 0.0, None));
+            self.engine
+                .send(move |e| e.playback.play_songs(songs, index, &source, shuffled, 0.0, None));
             let (app, engine) = (self.app.clone(), self.engine.clone());
-            let (volume, set_volume, state) = (self.remote_volume.clone(), self.volume_mirror.clone(), self.handoff.clone());
+            let (volume, set_volume, state) = (
+                self.remote_volume.clone(),
+                self.volume_mirror.clone(),
+                self.handoff.clone(),
+            );
             let inside = app.clone();
             app.runtime.spawn(async move {
                 // The queue the press put on, once it is in place: the carry waits for it.
-                let list_id: String = inside.engine_ask(|e| e.playback.queue().list_id()).await.unwrap_or_default();
+                let list_id: String = inside
+                    .engine_ask(|e| e.playback.queue().list_id())
+                    .await
+                    .unwrap_or_default();
                 crate::handoff::look(&inside, engine, volume, set_volume, state, Some(list_id)).await;
             });
         }
@@ -726,7 +804,10 @@ impl Env {
         );
         let inside = self.app.clone();
         self.app.runtime.spawn(async move {
-            crate::handoff::answer(&inside, engine, volume, set_volume, state, move_here, songs, index, source, shuffled).await;
+            crate::handoff::answer(
+                &inside, engine, volume, set_volume, state, move_here, songs, index, source, shuffled,
+            )
+            .await;
         });
     }
 

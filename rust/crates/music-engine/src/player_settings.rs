@@ -93,8 +93,12 @@ impl ShuffleStyle {
     pub fn detail(self) -> &'static str {
         match self {
             ShuffleStyle::Random => "Every order equally likely.",
-            ShuffleStyle::Smart => "Songs not heard lately lean early, ones skipped lately lean late, and no artist twice running.",
-            ShuffleStyle::Smooth => "Each next song chosen to flow from the one before: tempo, key, loudness and sound.",
+            ShuffleStyle::Smart => {
+                "Songs not heard lately lean early, ones skipped lately lean late, and no artist twice running."
+            }
+            ShuffleStyle::Smooth => {
+                "Each next song chosen to flow from the one before: tempo, key, loudness and sound."
+            }
         }
     }
 }
@@ -138,11 +142,20 @@ impl PlayerSettings {
             skip_back_seconds: s.int(keys::SKIP_BACK).unwrap_or(10),
             skip_forward_seconds: s.int(keys::SKIP_FORWARD).unwrap_or(30),
             opens_player_on_play: s.bool_or(keys::OPENS_PLAYER, false),
-            seekbar: s.string(keys::SEEKBAR).and_then(|r| SeekbarStyle::ALL.into_iter().find(|x| x.raw() == r)).unwrap_or(SeekbarStyle::Smooth),
-            background: s.string(keys::BACKGROUND).and_then(|r| Background::ALL.into_iter().find(|x| x.raw() == r)).unwrap_or(Background::Ultrablur),
+            seekbar: s
+                .string(keys::SEEKBAR)
+                .and_then(|r| SeekbarStyle::ALL.into_iter().find(|x| x.raw() == r))
+                .unwrap_or(SeekbarStyle::Smooth),
+            background: s
+                .string(keys::BACKGROUND)
+                .and_then(|r| Background::ALL.into_iter().find(|x| x.raw() == r))
+                .unwrap_or(Background::Ultrablur),
             romanizes_lyrics: s.bool_or(keys::ROMANIZES, false),
             translates_lyrics: s.bool_or(keys::TRANSLATES, false),
-            shuffle: s.string(keys::SHUFFLE).and_then(|r| ShuffleStyle::ALL.into_iter().find(|x| x.raw() == r)).unwrap_or(ShuffleStyle::Random),
+            shuffle: s
+                .string(keys::SHUFFLE)
+                .and_then(|r| ShuffleStyle::ALL.into_iter().find(|x| x.raw() == r))
+                .unwrap_or(ShuffleStyle::Random),
             keeps_screen_on: s.bool_or(keys::KEEP_AWAKE, false),
         }
     }

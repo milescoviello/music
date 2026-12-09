@@ -59,9 +59,18 @@ fn capitalized(text: &str) -> String {
 }
 
 /// A song's row: what it plays from, remembered under `key`, the marks it wears.
-fn song_rows(app: &Arc<App>, songs: &[Song], key: &str, numbered: bool, shows_album: bool, shows_artist: bool) -> Vec<Value> {
+fn song_rows(
+    app: &Arc<App>,
+    songs: &[Song],
+    key: &str,
+    numbered: bool,
+    shows_album: bool,
+    shows_artist: bool,
+) -> Vec<Value> {
     local_play::remember(songs.to_vec(), key);
-    let playing = app.engine().and_then(|engine| engine.snapshot().current.map(|song| song.id));
+    let playing = app
+        .engine()
+        .and_then(|engine| engine.snapshot().current.map(|song| song.id));
     songs
         .iter()
         .enumerate()
@@ -81,7 +90,11 @@ fn song_rows(app: &Arc<App>, songs: &[Song], key: &str, numbered: bool, shows_al
                 if shows_album { song.album.clone() } else { None },
             ]);
             let title = if numbered {
-                format!("{}  {}", song.track.map(|t| t.to_string()).unwrap_or_else(|| "·".into()), song.title)
+                format!(
+                    "{}  {}",
+                    song.track.map(|t| t.to_string()).unwrap_or_else(|| "·".into()),
+                    song.title
+                )
             } else {
                 song.title.clone()
             };
@@ -127,9 +140,13 @@ fn artist_row(app: &Arc<App>, artist: &Artist) -> Value {
     } else {
         Value::Null
     };
-    let subtitle = artist
-        .album_count
-        .map(|count| if count == 1 { "1 album".to_string() } else { format!("{count} albums") });
+    let subtitle = artist.album_count.map(|count| {
+        if count == 1 {
+            "1 album".to_string()
+        } else {
+            format!("{count} albums")
+        }
+    });
     json!({
         "title": artist.name,
         "subtitle": subtitle,
@@ -164,8 +181,18 @@ pub(crate) fn scope_actions(app: &Arc<App>) -> Vec<Value> {
         music_core::cache::LibraryScope::Folder { name, .. } => name.clone(),
     };
     let mut choices = vec![json!({ "label": "Both Libraries", "value": -1 })];
-    choices.extend(folders.iter().map(|folder| json!({ "label": folder.name, "value": folder.id })));
-    vec![action_asked(&format!("Library: {name}"), "scope", json!({ "choices": choices }), "choice", "Library")]
+    choices.extend(
+        folders
+            .iter()
+            .map(|folder| json!({ "label": folder.name, "value": folder.id })),
+    );
+    vec![action_asked(
+        &format!("Library: {name}"),
+        "scope",
+        json!({ "choices": choices }),
+        "choice",
+        "Library",
+    )]
 }
 
 /// The page for a route the requests screens do not know. (Swift: `LocalPages.page`.)
@@ -216,7 +243,10 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
         })
         .await
     else {
-        return empty(page(&route, "Couldn't Load This Album"), "It could not be loaded, and there is no saved copy.");
+        return empty(
+            page(&route, "Couldn't Load This Album"),
+            "It could not be loaded, and there is no saved copy.",
+        );
     };
     let songs = detail.songs();
     local_play::remember(songs.clone(), &key);
@@ -228,7 +258,11 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
         subtitle.push(year.to_string());
     }
     if let Some(count) = detail.song_count {
-        subtitle.push(if count == 1 { "1 song".to_string() } else { format!("{count} songs") });
+        subtitle.push(if count == 1 {
+            "1 song".to_string()
+        } else {
+            format!("{count} songs")
+        });
     }
     if let Some(seconds) = duration(detail.duration) {
         subtitle.push(seconds);
@@ -256,17 +290,31 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
         favourite,
     ];
     actions.extend(crate::local_menus::download_actions(app, &songs, id, &detail.name));
-    actions.push(action("Rate and Note", "open", json!({ "route": Route::of(&["rate", "album", id], &[]).text() })));
-    actions.push(action("Rank Its Songs", "open", json!({ "route": Route::of(&["rank"], &[("album", id)]).text() })));
+    actions.push(action(
+        "Rate and Note",
+        "open",
+        json!({ "route": Route::of(&["rate", "album", id], &[]).text() }),
+    ));
+    actions.push(action(
+        "Rank Its Songs",
+        "open",
+        json!({ "route": Route::of(&["rank"], &[("album", id)]).text() }),
+    ));
     if let (Some(artist_id), Some(artist)) = (&detail.artist_id, &detail.artist) {
-        let mut go = action("Go to Artist", "open", json!({ "route": Route::of(&["artist", artist_id], &[]).text() }));
+        let mut go = action(
+            "Go to Artist",
+            "open",
+            json!({ "route": Route::of(&["artist", artist_id], &[]).text() }),
+        );
         go["prompt"] = json!(artist);
         actions.push(go);
     }
     page["actions"] = json!(actions);
 
     // The songs, by disc when there is more than one.
-    let shows_artist = songs.iter().any(|song| song.artist.as_deref() != detail.artist.as_deref());
+    let shows_artist = songs
+        .iter()
+        .any(|song| song.artist.as_deref() != detail.artist.as_deref());
     let rows = song_rows(app, &songs, &key, true, false, shows_artist);
     let mut discs: Vec<(i64, Vec<Value>)> = Vec::new();
     for (index, song) in songs.iter().enumerate() {
@@ -293,7 +341,16 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
             if let (Some(depth), Some(rate)) = (first.bit_depth, first.sampling_rate) {
                 if depth > 0 && rate > 0 {
                     let thousandths = rate % 1000;
-                    format += &format!(" · {}{}/{}", rate / 1000, if thousandths == 0 { String::new() } else { format!(".{}", thousandths / 100) }, depth);
+                    format += &format!(
+                        " · {}{}/{}",
+                        rate / 1000,
+                        if thousandths == 0 {
+                            String::new()
+                        } else {
+                            format!(".{}", thousandths / 100)
+                        },
+                        depth
+                    );
                 }
             } else if let Some(bit_rate) = first.bit_rate {
                 format += &format!(" · {bit_rate} kbps");
@@ -321,17 +378,24 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
     if let Some(plays) = detail.play_count {
         facts.push(json!({ "title": "Plays", "detail": plays.to_string() }));
     }
-    let item = crate::opinions::Item::album_ref(id, &detail.name, detail.artist.as_deref(), detail.cover_art.as_deref());
+    let item =
+        crate::opinions::Item::album_ref(id, &detail.name, detail.artist.as_deref(), detail.cover_art.as_deref());
     if let Some(score) = app.opinions.score_of(app, &item, detail.user_rating.unwrap_or(0)) {
         let mut row = json!({
             "title": "Your Score",
             "detail": score.text(),
             "open": Route::of(&["rate", "album", id], &[]).text(),
         });
-        row["marks"] = json!([if score.basis == crate::opinions::Basis::Yours { "yours" } else { "guess" }]);
+        row["marks"] = json!([if score.basis == crate::opinions::Basis::Yours {
+            "yours"
+        } else {
+            "guess"
+        }]);
         facts.push(row);
     } else {
-        facts.push(json!({ "title": "Your Score", "detail": "Rate", "open": Route::of(&["rate", "album", id], &[]).text() }));
+        facts.push(
+            json!({ "title": "Your Score", "detail": "Rate", "open": Route::of(&["rate", "album", id], &[]).text() }),
+        );
     }
     if let Some(note) = app.opinions.note(&item) {
         facts.push(json!({ "title": "Your Note", "subtitle": note }));
@@ -340,7 +404,11 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
 
     if let Some(artist_id) = &detail.artist_id {
         if let Ok(artist) = client.artist_detail(artist_id).await {
-            let here = Album { id: id.to_string(), name: detail.name.clone(), ..Default::default() };
+            let here = Album {
+                id: id.to_string(),
+                name: detail.name.clone(),
+                ..Default::default()
+            };
             let more = music_core::search::SearchRanking::more_by(&artist.album.unwrap_or_default(), &here);
             if !more.is_empty() {
                 sections.push(json!({
@@ -353,12 +421,20 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
     }
     // The album's other copies in the other library, as the service's one answer says.
     if let Some(list) = duplicates(app).await {
-        if let Some(pair) = list.iter().find(|pair| pair.copies.iter().any(|copy| copy.album_id == id)) {
+        if let Some(pair) = list
+            .iter()
+            .find(|pair| pair.copies.iter().any(|copy| copy.album_id == id))
+        {
             let others: Vec<Album> = pair
                 .copies
                 .iter()
                 .filter(|copy| copy.album_id != id)
-                .map(|copy| Album { id: copy.album_id.clone(), name: copy.name.clone(), artist: Some(copy.artist.clone()), ..Default::default() })
+                .map(|copy| Album {
+                    id: copy.album_id.clone(),
+                    name: copy.name.clone(),
+                    artist: Some(copy.artist.clone()),
+                    ..Default::default()
+                })
                 .collect();
             if !others.is_empty() {
                 sections.push(json!({ "title": "Other Copies", "rows": others.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }));
@@ -378,7 +454,11 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
                     if let Some(single) = single {
                         if let Some(index) = singles.iter().position(|song| song.id == single.id) {
                             row.as_object_mut().unwrap().remove("open");
-                            row["do"] = action("Play", "playList", json!({ "list": similar_key, "index": index, "only": true }));
+                            row["do"] = action(
+                                "Play",
+                                "playList",
+                                json!({ "list": similar_key, "index": index, "only": true }),
+                            );
                         }
                     }
                     row
@@ -414,7 +494,10 @@ async fn artist(app: &Arc<App>, id: &str, all: bool) -> Value {
         })
         .await
     else {
-        return empty(page(&route, "Artist"), "It could not be loaded, and there is no saved copy.");
+        return empty(
+            page(&route, "Artist"),
+            "It could not be loaded, and there is no saved copy.",
+        );
     };
     let songs_client = client.clone();
     let catalogue: Vec<Song> = app
@@ -432,7 +515,15 @@ async fn artist(app: &Arc<App>, id: &str, all: bool) -> Value {
     let albums = detail.album.unwrap_or_default();
     let mut page = page(&route, &detail.name);
     if let Some(count) = detail.album_count {
-        set(&mut page, "subtitle", json!(if count == 1 { "1 album".to_string() } else { format!("{count} albums") }));
+        set(
+            &mut page,
+            "subtitle",
+            json!(if count == 1 {
+                "1 album".to_string()
+            } else {
+                format!("{count} albums")
+            }),
+        );
     }
     set(&mut page, "art", json!(detail.cover_art.clone().unwrap_or_default()));
     page["item"] = json!({ "kind": "artist", "id": id, "title": detail.name, "artistID": id, "art": detail.cover_art });
@@ -446,16 +537,33 @@ async fn artist(app: &Arc<App>, id: &str, all: bool) -> Value {
     page["actions"] = json!([
         action("Play", "playList", json!({ "list": key, "index": 0 })),
         action("Shuffle", "playList", json!({ "list": key, "shuffled": true })),
-        action("Start Artist Radio", "artistRadio", json!({ "artist": id, "name": detail.name })),
+        action(
+            "Start Artist Radio",
+            "artistRadio",
+            json!({ "artist": id, "name": detail.name })
+        ),
         favourite,
-        action("Rate and Note", "open", json!({ "route": Route::of(&["rate", "artist", id], &[]).text() })),
-        action("Rank Their Songs", "open", json!({ "route": Route::of(&["rank"], &[("artist", id)]).text() })),
+        action(
+            "Rate and Note",
+            "open",
+            json!({ "route": Route::of(&["rate", "artist", id], &[]).text() })
+        ),
+        action(
+            "Rank Their Songs",
+            "open",
+            json!({ "route": Route::of(&["rank"], &[("artist", id)]).text() })
+        ),
     ]);
     let mut sections = Vec::new();
     let top = LibraryFacets::popular(&chart, &catalogue);
     if !top.is_empty() {
-        let shown: Vec<Song> = if all { top.clone() } else { top.iter().take(5).cloned().collect() };
-        let mut section = json!({ "title": "Top Songs", "rows": song_rows(app, &shown, &format!("{key}/top"), false, true, true) });
+        let shown: Vec<Song> = if all {
+            top.clone()
+        } else {
+            top.iter().take(5).cloned().collect()
+        };
+        let mut section =
+            json!({ "title": "Top Songs", "rows": song_rows(app, &shown, &format!("{key}/top"), false, true, true) });
         if top.len() > shown.len() {
             section["more"] = json!(Route::of(&["artist", id], &[("songs", "all")]).text());
         }
@@ -486,11 +594,20 @@ async fn artist(app: &Arc<App>, id: &str, all: bool) -> Value {
             "detail": score.text(),
             "open": Route::of(&["rate", "artist", id], &[]).text(),
         });
-        row["marks"] = json!([if score.basis == crate::opinions::Basis::Yours { "yours" } else { "guess" }]);
+        row["marks"] = json!([if score.basis == crate::opinions::Basis::Yours {
+            "yours"
+        } else {
+            "guess"
+        }]);
         sections.push(json!({ "title": "Your Score", "style": "facts", "rows": [row] }));
     }
     if let Some(info) = &info {
-        let similar: Vec<Artist> = info.similar_artists().iter().filter(|artist| !artist.id.is_empty()).cloned().collect();
+        let similar: Vec<Artist> = info
+            .similar_artists()
+            .iter()
+            .filter(|artist| !artist.id.is_empty())
+            .cloned()
+            .collect();
         if !similar.is_empty() {
             sections.push(json!({ "title": "Similar Artists", "rows": similar.iter().map(|artist| artist_row(app, artist)).collect::<Vec<_>>() }));
         }
@@ -511,7 +628,10 @@ async fn playlist(app: &Arc<App>, id: &str) -> Value {
     let client = app.client.read().unwrap().clone_for_tasks();
     let route = Route::of(&["playlist", id], &[]).text();
     let Ok(detail) = client.playlist_detail(id).await else {
-        return empty(page(&route, "Playlist"), "It could not be loaded, and there is no saved copy.");
+        return empty(
+            page(&route, "Playlist"),
+            "It could not be loaded, and there is no saved copy.",
+        );
     };
     let songs = detail.entry.unwrap_or_default();
     let key = format!("playlist/{id}");
@@ -520,7 +640,11 @@ async fn playlist(app: &Arc<App>, id: &str) -> Value {
     if let Some(comment) = detail.comment.filter(|comment| !comment.is_empty()) {
         subtitle.push(comment);
     }
-    subtitle.push(if songs.len() == 1 { "1 song".to_string() } else { format!("{} songs", songs.len()) });
+    subtitle.push(if songs.len() == 1 {
+        "1 song".to_string()
+    } else {
+        format!("{} songs", songs.len())
+    });
     if let Some(seconds) = duration(detail.duration) {
         subtitle.push(seconds);
     }
@@ -536,16 +660,43 @@ async fn playlist(app: &Arc<App>, id: &str) -> Value {
         action("Shuffle", "playList", json!({ "list": key, "shuffled": true })),
         action("Start Radio", "listRadio", json!({ "list": key, "name": detail.name })),
     ];
-    actions.extend(crate::local_menus::download_actions(app, &songs, &format!("playlist-{id}"), &detail.name));
+    actions.extend(crate::local_menus::download_actions(
+        app,
+        &songs,
+        &format!("playlist-{id}"),
+        &detail.name,
+    ));
     actions.push(action(
         if pinned { "Unpin" } else { "Pin to Top" },
         "pinPlaylist",
         json!({ "id": id, "on": !pinned }),
     ));
-    actions.push(action_asked("Rename", "renamePlaylist", json!({ "id": id }), "text", "Name"));
-    actions.push(action_asked("Description", "describePlaylist", json!({ "id": id }), "text", "Description"));
-    actions.push(action_asked("Choose Cover", "playlistCover", json!({ "id": id }), "path", "Image file"));
-    actions.push(action("Remove Cover", "playlistCover", json!({ "id": id, "remove": true })));
+    actions.push(action_asked(
+        "Rename",
+        "renamePlaylist",
+        json!({ "id": id }),
+        "text",
+        "Name",
+    ));
+    actions.push(action_asked(
+        "Description",
+        "describePlaylist",
+        json!({ "id": id }),
+        "text",
+        "Description",
+    ));
+    actions.push(action_asked(
+        "Choose Cover",
+        "playlistCover",
+        json!({ "id": id }),
+        "path",
+        "Image file",
+    ));
+    actions.push(action(
+        "Remove Cover",
+        "playlistCover",
+        json!({ "id": id, "remove": true }),
+    ));
     actions.push(action_confirmed(
         "Delete Playlist",
         "deletePlaylist",
@@ -584,7 +735,10 @@ fn home_loaded() -> &'static std::sync::Mutex<Option<(f64, String)>> {
 }
 
 fn unix_now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 /// The albums in both libraries, for "Other Copies": the whole list is the service's one
@@ -612,7 +766,6 @@ pub async fn duplicates(app: &Arc<App>) -> Option<Vec<music_core::sonic::Duplica
         Err(_) => stale.map(|(list, _)| list),
     }
 }
-
 
 /// The home page: the shelves his layout shows, in his order. (Swift: `LocalPages.home`.)
 async fn home(app: &Arc<App>, refresh: bool) -> Value {
@@ -648,12 +801,20 @@ async fn home(app: &Arc<App>, refresh: bool) -> Value {
 
     let mut page = page("home", "Home");
     page["actions"] = json!([
-        action("Shuffle Library", "station", json!({ "station": crate::stations::Station::Library })),
+        action(
+            "Shuffle Library",
+            "station",
+            json!({ "station": crate::stations::Station::Library })
+        ),
         action("Refresh", "refreshHome", json!({})),
         action("Edit Home", "open", json!({ "route": "settings/home" })),
     ]);
     if app.is_server_silent() {
-        set(&mut page, "banner", json!("The server isn't answering: showing saved copies"));
+        set(
+            &mut page,
+            "banner",
+            json!("The server isn't answering: showing saved copies"),
+        );
     }
     let mut sections = Vec::new();
     if app.is_server_silent() {
@@ -706,7 +867,15 @@ async fn home(app: &Arc<App>, refresh: bool) -> Value {
     for hub in hubs {
         match hub {
             crate::home::HomeHub::RecentPlays => {
-                let origins = app.recent_plays.lock().unwrap().origins.iter().take(8).cloned().collect::<Vec<_>>();
+                let origins = app
+                    .recent_plays
+                    .lock()
+                    .unwrap()
+                    .origins
+                    .iter()
+                    .take(8)
+                    .cloned()
+                    .collect::<Vec<_>>();
                 if !origins.is_empty() {
                     sections.push(json!({
                         "title": "Jump Back In",
@@ -718,7 +887,9 @@ async fn home(app: &Arc<App>, refresh: bool) -> Value {
             crate::home::HomeHub::MadeForYou => {
                 if mixes.is_empty() {
                     if app.mixes.is_building() {
-                        sections.push(json!({ "title": "Made for You", "style": "text", "text": "Building today's mixes…" }));
+                        sections.push(
+                            json!({ "title": "Made for You", "style": "text", "text": "Building today's mixes…" }),
+                        );
                     }
                 } else {
                     sections.push(json!({
@@ -738,10 +909,20 @@ async fn home(app: &Arc<App>, refresh: bool) -> Value {
                 }));
             }
             crate::home::HomeHub::RecentlyPlayed => {
-                sections.push(shelf("Recently Played", &model.recently_played, "albums?sort=recent", app));
+                sections.push(shelf(
+                    "Recently Played",
+                    &model.recently_played,
+                    "albums?sort=recent",
+                    app,
+                ));
             }
             crate::home::HomeHub::RecentlyAdded => {
-                sections.push(shelf("Recently Added", &model.recently_added, "albums?sort=newest", app));
+                sections.push(shelf(
+                    "Recently Added",
+                    &model.recently_added,
+                    "albums?sort=newest",
+                    app,
+                ));
             }
             crate::home::HomeHub::NewReleases => {
                 let items = app.radar.items();
@@ -786,11 +967,21 @@ async fn home(app: &Arc<App>, refresh: bool) -> Value {
             }
             crate::home::HomeHub::MoreInGenre => {
                 if let Some((genre, albums)) = &model.more_in_genre {
-                    sections.push(shelf(&format!("More in {genre}"), albums, &Route::of(&["genre", genre], &[]).text(), app));
+                    sections.push(shelf(
+                        &format!("More in {genre}"),
+                        albums,
+                        &Route::of(&["genre", genre], &[]).text(),
+                        app,
+                    ));
                 }
             }
             crate::home::HomeHub::BestOfLastYear => {
-                sections.push(shelf(&format!("Best of {}", crate::home::last_year()), &model.best_of_last_year, "albums?sort=frequent", app));
+                sections.push(shelf(
+                    &format!("Best of {}", crate::home::last_year()),
+                    &model.best_of_last_year,
+                    "albums?sort=frequent",
+                    app,
+                ));
             }
             crate::home::HomeHub::Favourites => {
                 if !model.favorite_songs.is_empty() {
@@ -849,7 +1040,9 @@ fn shelf(title: &str, albums: &[Album], more: &str, app: &Arc<App>) -> Value {
 }
 
 fn last_played_text(seconds: Option<f64>) -> String {
-    let Some(seconds) = seconds else { return "Never".to_string() };
+    let Some(seconds) = seconds else {
+        return "Never".to_string();
+    };
     let days = ((unix_now() - seconds) / 86_400.0).floor() as i64;
     match days {
         0..=1 => "Played yesterday".to_string(),
@@ -863,7 +1056,12 @@ fn last_played_text(seconds: Option<f64>) -> String {
 fn origin_row(origin: &crate::recent_plays::PlayOrigin) -> Value {
     use crate::recent_plays::PlayOrigin;
     match origin {
-        PlayOrigin::Album { id, name, artist, cover_art } => json!({
+        PlayOrigin::Album {
+            id,
+            name,
+            artist,
+            cover_art,
+        } => json!({
             "title": name,
             "subtitle": artist.clone().unwrap_or_else(|| "Album".to_string()),
             "art": cover_art.clone().unwrap_or_default(),
@@ -930,7 +1128,10 @@ async fn stations(app: &Arc<App>) -> Value {
     let mut start = crate::autoplay::rules::decade_start(this_year);
     let mut decades = Vec::new();
     while start >= 1920 {
-        let found = client.albums_by_year(start, start + 9, 1, 0, &scope).await.unwrap_or_default();
+        let found = client
+            .albums_by_year(start, start + 9, 1, 0, &scope)
+            .await
+            .unwrap_or_default();
         if !found.is_empty() {
             decades.push(start);
         }
@@ -989,8 +1190,14 @@ async fn library(app: &Arc<App>) -> Value {
     ] {
         more.push(json!({ "title": title, "open": Route::of(&["facet", raw], &[]).text() }));
     }
-    page["sections"].as_array_mut().unwrap().push(json!({ "title": "More", "rows": more }));
-    let albums = client.albums_in("newest", 12, 0, &scope, None).await.unwrap_or_default();
+    page["sections"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "title": "More", "rows": more }));
+    let albums = client
+        .albums_in("newest", 12, 0, &scope, None)
+        .await
+        .unwrap_or_default();
     if !albums.is_empty() {
         page["sections"].as_array_mut().unwrap().push(json!({
             "title": "Recently Added",
@@ -1028,14 +1235,20 @@ async fn albums(app: &Arc<App>, route: &Route) -> Value {
         albums
     } else if let Ok(decade) = route.query("decade").unwrap_or("").parse::<i64>() {
         set(&mut page, "title", json!(format!("{decade}s")));
-        client.albums_by_year(decade, decade + 9, PAGE_SIZE, offset, &scope).await.unwrap_or_default()
+        client
+            .albums_by_year(decade, decade + 9, PAGE_SIZE, offset, &scope)
+            .await
+            .unwrap_or_default()
     } else {
         if route.query("sort").is_some() {
             if let Some(found) = AlbumSort::ALL.iter().find(|found| found.as_str() == sort) {
                 set(&mut page, "title", json!(found.title()));
             }
         }
-        client.albums_in(sort, PAGE_SIZE, offset, &scope, None).await.unwrap_or_default()
+        client
+            .albums_in(sort, PAGE_SIZE, offset, &scope, None)
+            .await
+            .unwrap_or_default()
     };
     page["sections"] = json!([{ "rows": found.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }]);
     if found.len() as i64 == PAGE_SIZE {
@@ -1104,7 +1317,13 @@ async fn artists(app: &Arc<App>, filter: Option<&str>) -> Value {
     if sections.is_empty() {
         page = empty(page, if words.is_empty() { "No Artists" } else { "No Matches" });
     }
-    let mut actions = vec![action_asked("Filter Artists", "filterArtists", json!({}), "text", "Filter artists")];
+    let mut actions = vec![action_asked(
+        "Filter Artists",
+        "filterArtists",
+        json!({}),
+        "text",
+        "Filter artists",
+    )];
     actions.extend(scope_actions(app));
     page["actions"] = json!(actions);
     page
@@ -1112,9 +1331,17 @@ async fn artists(app: &Arc<App>, filter: Option<&str>) -> Value {
 
 async fn playlists(app: &Arc<App>) -> Value {
     let store = app.playlist_store.playlists();
-    let pinned: Vec<Playlist> = store.iter().filter(|playlist| app.is_pinned(playlist)).cloned().collect();
+    let pinned: Vec<Playlist> = store
+        .iter()
+        .filter(|playlist| app.is_pinned(playlist))
+        .cloned()
+        .collect();
     let pinned_ids: HashSet<String> = pinned.iter().map(|playlist| playlist.id.clone()).collect();
-    let rest: Vec<Playlist> = store.iter().filter(|playlist| !pinned_ids.contains(&playlist.id)).cloned().collect();
+    let rest: Vec<Playlist> = store
+        .iter()
+        .filter(|playlist| !pinned_ids.contains(&playlist.id))
+        .cloned()
+        .collect();
     let mut page = page("playlists", "Playlists");
     let mut sections = Vec::new();
     if !pinned.is_empty() {
@@ -1134,7 +1361,10 @@ async fn playlists(app: &Arc<App>) -> Value {
         action("Refresh", "refreshPlaylists", json!({})),
     ]);
     if store.is_empty() {
-        page = empty(page, "No Playlists. New Playlist makes one, or add songs from any list.");
+        page = empty(
+            page,
+            "No Playlists. New Playlist makes one, or add songs from any list.",
+        );
     }
     page
 }
@@ -1179,12 +1409,19 @@ async fn genre(app: &Arc<App>, name: &str) -> Value {
     let scope = app.scope.scope();
     let route = Route::of(&["genre", name], &[]).text();
     let key = format!("genre/{name}");
-    let found = client.albums_in("alphabeticalByName", 500, 0, &scope, Some(name)).await.unwrap_or_default();
+    let found = client
+        .albums_in("alphabeticalByName", 500, 0, &scope, Some(name))
+        .await
+        .unwrap_or_default();
     let tracks = client.songs_by_genre(name, 200, 0, &scope).await.unwrap_or_default();
     let mut page = page(&route, name);
     page["item"] = json!({ "kind": "genre", "id": name, "title": name });
     page["actions"] = json!([
-        action(&format!("{name} Radio"), "station", json!({ "station": crate::stations::Station::Genre { value0: name.to_string() } })),
+        action(
+            &format!("{name} Radio"),
+            "station",
+            json!({ "station": crate::stations::Station::Genre { value0: name.to_string() } })
+        ),
         action("Shuffle", "playList", json!({ "list": key, "shuffled": true })),
     ]);
     let mut sections = Vec::new();
@@ -1238,7 +1475,11 @@ async fn favourites(app: &Arc<App>) -> Value {
         .filter(|artist| app.user_state.is_starred_id(&artist.id, artist.starred.is_some()))
         .collect();
     let mut page = page("favourites", "Favourites");
-    page["actions"] = json!([action("Shuffle Favourites", "playList", json!({ "list": "favourites", "shuffled": true }))]);
+    page["actions"] = json!([action(
+        "Shuffle Favourites",
+        "playList",
+        json!({ "list": "favourites", "shuffled": true })
+    )]);
     let mut sections = Vec::new();
     if !songs.is_empty() {
         sections.push(json!({ "title": "Songs", "rows": song_rows(app, &songs, "favourites", false, true, true) }));
@@ -1276,7 +1517,11 @@ async fn tracks(app: &Arc<App>, offset: usize) -> Value {
         Route::of(&["tracks"], &[("offset", &offset.to_string())]).text()
     };
     let mut page = page(&route, "Tracks");
-    page["actions"] = json!([action("Shuffle All Tracks", "station", json!({ "station": crate::stations::Station::Library }))]);
+    page["actions"] = json!([action(
+        "Shuffle All Tracks",
+        "station",
+        json!({ "station": crate::stations::Station::Library })
+    )]);
     let mut section = json!({ "rows": song_rows(app, &found, &key, false, true, true) });
     if found.len() as i64 == PAGE_SIZE {
         let next = (offset + PAGE_SIZE as usize).to_string();
@@ -1318,12 +1563,19 @@ async fn folder(app: &Arc<App>, id: &str) -> Value {
     let client = app.client.read().unwrap().clone_for_tasks();
     let route = Route::of(&["folder", id], &[]).text();
     let Ok(directory) = client.music_directory(id).await else {
-        return empty(page(&route, "Folder"), "It could not be fetched, and there is no saved copy.");
+        return empty(
+            page(&route, "Folder"),
+            "It could not be fetched, and there is no saved copy.",
+        );
     };
     let key = format!("folder/{id}");
     let children = directory.child.unwrap_or_default();
     let subfolders: Vec<_> = children.iter().filter(|child| child.is_dir).collect();
-    let songs: Vec<Song> = children.iter().filter(|child| !child.is_dir).map(|child| child.song.clone()).collect();
+    let songs: Vec<Song> = children
+        .iter()
+        .filter(|child| !child.is_dir)
+        .map(|child| child.song.clone())
+        .collect();
     let mut page = page(&route, &directory.name);
     let mut sections = Vec::new();
     if !subfolders.is_empty() {
@@ -1386,7 +1638,8 @@ async fn facet(app: &Arc<App>, route: &Route) -> Value {
             };
             let found: Vec<Album> = albums.iter().filter(|album| album.kind() == kind).cloned().collect();
             if !found.is_empty() {
-                page["sections"] = json!([{ "rows": found.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }]);
+                page["sections"] =
+                    json!([{ "rows": found.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }]);
             }
             Vec::new()
         }
@@ -1397,7 +1650,8 @@ async fn facet(app: &Arc<App>, route: &Route) -> Value {
     if let Some(name) = route.part(2) {
         if let Some(group) = groups.iter().find(|group| group.name == name) {
             set(&mut page, "title", json!(group.name));
-            page["sections"] = json!([{ "rows": group.albums.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }]);
+            page["sections"] =
+                json!([{ "rows": group.albums.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }]);
         }
     } else if !groups.is_empty() {
         page["sections"] = json!([{
@@ -1409,7 +1663,16 @@ async fn facet(app: &Arc<App>, route: &Route) -> Value {
         }]);
     }
     if page.get("sections").is_none() && page.get("empty").is_none() {
-        page = empty(page, if facet == "labels" { "No record labels tagged" } else if facet == "moods" { "No moods tagged" } else { "No Albums" });
+        page = empty(
+            page,
+            if facet == "labels" {
+                "No record labels tagged"
+            } else if facet == "moods" {
+                "No moods tagged"
+            } else {
+                "No Albums"
+            },
+        );
     }
     page
 }
@@ -1449,14 +1712,21 @@ async fn search(app: &Arc<App>, query: &str) -> Value {
         return page;
     }
     let Some(found) = SearchService::search(app, &trimmed, &scope, |_| {}).await else {
-        return empty(page, "Can't Reach the Server. Search needs the server; downloads are in Library.");
+        return empty(
+            page,
+            "Can't Reach the Server. Search needs the server; downloads are in Library.",
+        );
     };
     SearchService::record(app, &trimmed);
     if found.is_offline {
         set(&mut page, "banner", json!("Offline · showing what is downloaded"));
     }
     if let Some(correction) = &found.correction {
-        set(&mut page, "subtitle", json!(format!("Showing results for {correction}")));
+        set(
+            &mut page,
+            "subtitle",
+            json!(format!("Showing results for {correction}")),
+        );
     }
     let results = &found.results;
     let songs = results.song.clone().unwrap_or_default();
@@ -1481,7 +1751,9 @@ async fn search(app: &Arc<App>, query: &str) -> Value {
         sections.push(json!({ "title": "Artists", "rows": artists.iter().map(|artist| artist_row(app, artist)).collect::<Vec<_>>() }));
     }
     if !albums.is_empty() {
-        sections.push(json!({ "title": "Albums", "rows": albums.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }));
+        sections.push(
+            json!({ "title": "Albums", "rows": albums.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }),
+        );
     }
     let lowered = trimmed.to_lowercase();
     let playlists: Vec<Playlist> = app
@@ -1527,7 +1799,11 @@ fn downloads(app: &Arc<App>, filter: Option<&str>) -> Value {
     let matches = |folder: &crate::download_folders::Folder| {
         words.is_empty()
             || folder.name.to_lowercase().contains(&words)
-            || folder.artist.as_ref().map(|a| a.to_lowercase().contains(&words)).unwrap_or(false)
+            || folder
+                .artist
+                .as_ref()
+                .map(|a| a.to_lowercase().contains(&words))
+                .unwrap_or(false)
     };
     let mut page = page("downloads", "Downloads");
     if app.is_server_silent() {
@@ -1536,7 +1812,13 @@ fn downloads(app: &Arc<App>, filter: Option<&str>) -> Value {
     page["actions"] = json!([
         action("Play All", "playDownloads", json!({})),
         action("Shuffle All", "shuffleDownloads", json!({})),
-        action_asked("Filter", "filterDownloads", json!({}), "text", "Albums, Playlists, Songs"),
+        action_asked(
+            "Filter",
+            "filterDownloads",
+            json!({}),
+            "text",
+            "Albums, Playlists, Songs"
+        ),
         action_confirmed(
             "Remove All",
             "removeAllDownloads",
@@ -1554,7 +1836,11 @@ fn downloads(app: &Arc<App>, filter: Option<&str>) -> Value {
         .filter(|song| {
             words.is_empty()
                 || song.title.to_lowercase().contains(&words)
-                || song.artist.as_ref().map(|a| a.to_lowercase().contains(&words)).unwrap_or(false)
+                || song
+                    .artist
+                    .as_ref()
+                    .map(|a| a.to_lowercase().contains(&words))
+                    .unwrap_or(false)
         })
         .cloned()
         .collect();
@@ -1576,7 +1862,9 @@ fn downloads(app: &Arc<App>, filter: Option<&str>) -> Value {
     };
     let mut sections = Vec::new();
     if !albums.is_empty() {
-        sections.push(json!({ "title": "Albums", "rows": albums.iter().map(|folder| folder_row(folder)).collect::<Vec<_>>() }));
+        sections.push(
+            json!({ "title": "Albums", "rows": albums.iter().map(|folder| folder_row(folder)).collect::<Vec<_>>() }),
+        );
     }
     if !playlists.is_empty() {
         sections.push(json!({ "title": "Playlists", "rows": playlists.iter().map(|folder| folder_row(folder)).collect::<Vec<_>>() }));
@@ -1600,8 +1888,16 @@ fn downloads(app: &Arc<App>, filter: Option<&str>) -> Value {
 
 fn download(app: &Arc<App>, id: &str) -> Value {
     let folders = app.folders();
-    let Some(folder) = folders.albums.iter().chain(folders.playlists.iter()).find(|folder| folder.id == id) else {
-        return empty(page(&Route::of(&["download", id], &[]).text(), "Downloads"), "This is no longer in your downloads.");
+    let Some(folder) = folders
+        .albums
+        .iter()
+        .chain(folders.playlists.iter())
+        .find(|folder| folder.id == id)
+    else {
+        return empty(
+            page(&Route::of(&["download", id], &[]).text(), "Downloads"),
+            "This is no longer in your downloads.",
+        );
     };
     let key = format!("download/{id}");
     let mut page = page(&Route::of(&["download", id], &[]).text(), &folder.name);
@@ -1626,7 +1922,13 @@ fn download(app: &Arc<App>, id: &str) -> Value {
         action("Play", "playList", json!({ "list": key, "index": 0 })),
         action("Shuffle", "playList", json!({ "list": key, "shuffled": true })),
         action(go_label, "open", json!({ "route": go })),
-        action_confirmed(remove_label, "removeDownloadFolder", json!({ "id": id }), &format!("Remove {} from this computer?", folder.name), true),
+        action_confirmed(
+            remove_label,
+            "removeDownloadFolder",
+            json!({ "id": id }),
+            &format!("Remove {} from this computer?", folder.name),
+            true
+        ),
     ]);
     let mut sections = vec![json!({ "rows": song_rows(app, &folder.songs, &key, false, true, true) })];
     if !folder.waiting.is_empty() {
@@ -1654,7 +1956,11 @@ async fn similar(app: &Arc<App>, song_id: &str) -> Value {
     let Ok(song) = client.song(song_id).await else {
         return empty(page, "Couldn't find that song.");
     };
-    set(&mut page, "subtitle", json!(joined(&[Some(song.title.clone()), song.artist.clone()])));
+    set(
+        &mut page,
+        "subtitle",
+        json!(joined(&[Some(song.title.clone()), song.artist.clone()])),
+    );
     let lists = crate::similar_lists::lists(app, &song, 50).await;
     let mut sections = Vec::new();
     for (index, (kind, songs)) in lists.iter().enumerate() {
@@ -1716,18 +2022,29 @@ fn mix_row(mix: &crate::daily_mixes::Mix) -> Value {
 
 async fn mix(app: &Arc<App>, id: &str) -> Value {
     let Some(mix) = app.mixes.mix(id) else {
-        return empty(page(&Route::of(&["mix", id], &[]).text(), "Mix Not Available"), "This mix has been replaced by today's.");
+        return empty(
+            page(&Route::of(&["mix", id], &[]).text(), "Mix Not Available"),
+            "This mix has been replaced by today's.",
+        );
     };
     let key = format!("mix/{id}");
     local_play::remember(mix.songs.clone(), &key);
     let covers = mix.covers();
     let mut page = page(&Route::of(&["mix", id], &[]).text(), &mix.title);
-    set(&mut page, "subtitle", json!(format!("{} songs · {}", mix.songs.len(), mix.subtitle)));
+    set(
+        &mut page,
+        "subtitle",
+        json!(format!("{} songs · {}", mix.songs.len(), mix.subtitle)),
+    );
     set(&mut page, "art", json!(covers.first().cloned().unwrap_or_default()));
     let mut actions = vec![
         action("Play", "playList", json!({ "list": key, "index": 0 })),
         action("Shuffle", "playList", json!({ "list": key, "shuffled": true })),
-        action("Download", "downloadList", json!({ "list": key, "group": format!("mix-{id}"), "name": mix.title })),
+        action(
+            "Download",
+            "downloadList",
+            json!({ "list": key, "group": format!("mix-{id}"), "name": mix.title }),
+        ),
     ];
     if mix.is_exhausted != Some(true) {
         actions.push(action("Add More", "extendMix", json!({ "id": id })));

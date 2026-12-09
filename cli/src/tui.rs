@@ -26,15 +26,28 @@ const TEXT: Rgb = Rgb(0xf2, 0xee, 0xf8);
 const GOOD: Rgb = Rgb(0x66, 0xf2, 0xd9);
 
 const TABS: [(&str, &str); 8] = [
-    ("Home", "home"), ("Library", "library"), ("Search", "search"), ("Queue", "queue"),
-    ("Now", "now"), ("Lyrics", "lyrics"), ("Devices", "devices"), ("Settings", "settings"),
+    ("Home", "home"),
+    ("Library", "library"),
+    ("Search", "search"),
+    ("Queue", "queue"),
+    ("Now", "now"),
+    ("Lyrics", "lyrics"),
+    ("Devices", "devices"),
+    ("Settings", "settings"),
 ];
 
 enum Msg {
     Event(String, Value),
-    Page { tab: usize, serial: u64, page: Result<Value, String> },
+    Page {
+        tab: usize,
+        serial: u64,
+        page: Result<Value, String>,
+    },
     Done(Result<Value, String>),
-    Menu { title: String, menu: Result<Value, String> },
+    Menu {
+        title: String,
+        menu: Result<Value, String>,
+    },
     Art(String, u32, Option<Vec<u8>>),
     Levels(Vec<f64>),
     EventsLost(String),
@@ -59,14 +72,33 @@ struct View {
 
 impl View {
     fn new(route: &str) -> View {
-        View { route: route.to_string(), page: None, selected: 0, scroll: 0, serial: 0, loading: false, error: None }
+        View {
+            route: route.to_string(),
+            page: None,
+            selected: 0,
+            scroll: 0,
+            serial: 0,
+            loading: false,
+            error: None,
+        }
     }
 }
 
 enum Overlay {
-    Menu { title: String, items: Vec<Value>, selected: usize },
-    Prompt { action: Value, label: String, text: String },
-    Confirm { action: Value, label: String },
+    Menu {
+        title: String,
+        items: Vec<Value>,
+        selected: usize,
+    },
+    Prompt {
+        action: Value,
+        label: String,
+        text: String,
+    },
+    Confirm {
+        action: Value,
+        label: String,
+    },
     Help,
 }
 
@@ -134,7 +166,10 @@ pub fn run(engine: Engine) -> crate::engine::Result<()> {
             poke(wake);
             ok
         });
-        let message = match result { Ok(()) => "the engine closed its events".to_string(), Err(e) => e.to_string() };
+        let message = match result {
+            Ok(()) => "the engine closed its events".to_string(),
+            Err(e) => e.to_string(),
+        };
         if events.send(Msg::EventsLost(message)).is_err() {
             return;
         }
@@ -150,11 +185,21 @@ pub fn run(engine: Engine) -> crate::engine::Result<()> {
         let engine = engine.clone();
         let results = sender.clone();
         std::thread::spawn(move || loop {
-            let job = match queue.lock().unwrap().recv() { Ok(job) => job, Err(_) => return };
+            let job = match queue.lock().unwrap().recv() {
+                Ok(job) => job,
+                Err(_) => return,
+            };
             let message = match job {
-                Job::Page { tab, serial, route } => Msg::Page { tab, serial, page: engine.page(&route).map_err(|e| e.to_string()) },
+                Job::Page { tab, serial, route } => Msg::Page {
+                    tab,
+                    serial,
+                    page: engine.page(&route).map_err(|e| e.to_string()),
+                },
                 Job::Act(action) => Msg::Done(engine.act(&action).map_err(|e| e.to_string())),
-                Job::Menu { title, ask } => Msg::Menu { title, menu: engine.menu(&ask).map_err(|e| e.to_string()) },
+                Job::Menu { title, ask } => Msg::Menu {
+                    title,
+                    menu: engine.menu(&ask).map_err(|e| e.to_string()),
+                },
                 Job::Art(id, size) => Msg::Art(id.clone(), size, engine.art(&id, size)),
             };
             if results.send(message).is_err() {
@@ -164,7 +209,10 @@ pub fn run(engine: Engine) -> crate::engine::Result<()> {
         });
     }
 
-    let player = Player { state: engine.get("/v1/now").map(|v| v["state"].clone()).unwrap_or(Value::Null), at: Instant::now() };
+    let player = Player {
+        state: engine.get("/v1/now").map(|v| v["state"].clone()).unwrap_or(Value::Null),
+        at: Instant::now(),
+    };
     let mut app = App {
         engine,
         tabs: TABS.iter().map(|(_, route)| vec![View::new(route)]).collect(),
@@ -270,7 +318,11 @@ impl App {
         }
         view.serial = serial;
         view.loading = true;
-        let _ = self.jobs.send(Job::Page { tab, serial, route: view.route.clone() });
+        let _ = self.jobs.send(Job::Page {
+            tab,
+            serial,
+            route: view.route.clone(),
+        });
     }
 
     fn open(&mut self, route: &str) {
@@ -326,7 +378,10 @@ impl App {
                 if stop.load(Ordering::SeqCst) {
                     return false;
                 }
-                let bands = data["bands"].as_array().map(|b| b.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+                let bands = data["bands"]
+                    .as_array()
+                    .map(|b| b.iter().filter_map(Value::as_f64).collect())
+                    .unwrap_or_default();
                 let ok = sender.send(Msg::Levels(bands)).is_ok();
                 poke(wake);
                 ok
@@ -349,7 +404,11 @@ impl App {
         if !self.player.playing() {
             return if self.toast.is_some() { 1000 } else { -1 };
         }
-        if self.view().route == "lyrics" { 200 } else { 1000 }
+        if self.view().route == "lyrics" {
+            200
+        } else {
+            1000
+        }
     }
 
     fn drain(&mut self, receiver: &Receiver<Msg>) {
@@ -384,7 +443,10 @@ impl App {
                         if done["ok"].as_bool() == Some(false) {
                             self.say(s(&done, "message"));
                         } else if let Some(message) = done["message"].as_str() {
-                            let shown = match done["value"].as_str() { Some(v) => format!("{message} {v}"), None => message.to_string() };
+                            let shown = match done["value"].as_str() {
+                                Some(v) => format!("{message} {v}"),
+                                None => message.to_string(),
+                            };
                             self.say(shown);
                         }
                         if let Some(route) = done["open"].as_str() {
@@ -398,7 +460,10 @@ impl App {
                 },
                 Msg::Menu { title, menu } => match menu {
                     Ok(menu) => {
-                        let items: Vec<Value> = menu.as_array().into_iter().flatten()
+                        let items: Vec<Value> = menu
+                            .as_array()
+                            .into_iter()
+                            .flatten()
                             .enumerate()
                             .flat_map(|(i, section)| {
                                 let mut items = section.as_array().cloned().unwrap_or_default();
@@ -409,7 +474,11 @@ impl App {
                             })
                             .collect();
                         if !items.is_empty() {
-                            self.overlay = Some(Overlay::Menu { title, items, selected: 0 });
+                            self.overlay = Some(Overlay::Menu {
+                                title,
+                                items,
+                                selected: 0,
+                            });
                             self.skip_separators(1);
                         }
                     }
@@ -428,9 +497,14 @@ impl App {
             "hello" => self.events_ok = true,
             "state" => {
                 let changed_song = data["song"]["id"] != self.player.state["song"]["id"];
-                self.player = Player { state: data, at: Instant::now() };
+                self.player = Player {
+                    state: data,
+                    at: Instant::now(),
+                };
                 let route = self.view().route.clone();
-                if changed_song && (route == "now" || route == "lyrics" || route == "queue" || route.starts_with("rank")) {
+                if changed_song
+                    && (route == "now" || route == "lyrics" || route == "queue" || route.starts_with("rank"))
+                {
                     let tab = self.tab;
                     self.load(tab);
                 }
@@ -485,22 +559,45 @@ impl App {
             "text" | "path" | "number" => {
                 let preset = action["text"].as_str().unwrap_or("").to_string();
                 let prompt = s(&action, "prompt");
-                self.overlay = Some(Overlay::Prompt { action, label: if prompt.is_empty() { label } else { prompt }, text: preset });
+                self.overlay = Some(Overlay::Prompt {
+                    action,
+                    label: if prompt.is_empty() { label } else { prompt },
+                    text: preset,
+                });
             }
             "confirm" => {
                 let prompt = s(&action, "prompt");
-                self.overlay = Some(Overlay::Confirm { action, label: if prompt.is_empty() { format!("{label}?") } else { prompt } });
+                self.overlay = Some(Overlay::Confirm {
+                    action,
+                    label: if prompt.is_empty() { format!("{label}?") } else { prompt },
+                });
             }
             "choice" => {
-                let items: Vec<Value> = action["choices"].as_array().into_iter().flatten().map(|choice| {
-                    let mut picked = action.clone();
-                    picked["ask"] = Value::Null;
-                    picked["value"] = choice["value"].clone();
-                    picked["label"] = choice["label"].clone();
-                    picked
-                }).collect();
-                let title = { let p = s(&action, "prompt"); if p.is_empty() { label } else { p } };
-                self.overlay = Some(Overlay::Menu { title, items, selected: 0 });
+                let items: Vec<Value> = action["choices"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|choice| {
+                        let mut picked = action.clone();
+                        picked["ask"] = Value::Null;
+                        picked["value"] = choice["value"].clone();
+                        picked["label"] = choice["label"].clone();
+                        picked
+                    })
+                    .collect();
+                let title = {
+                    let p = s(&action, "prompt");
+                    if p.is_empty() {
+                        label
+                    } else {
+                        p
+                    }
+                };
+                self.overlay = Some(Overlay::Menu {
+                    title,
+                    items,
+                    selected: 0,
+                });
             }
             _ => self.send(action),
         }
@@ -546,8 +643,15 @@ impl App {
             "choice" => {
                 let choices = setting["choices"].as_array().cloned().unwrap_or_default();
                 if step == 0 {
-                    let items: Vec<Value> = choices.iter().map(|c| json!({"do": "set", "key": key, "value": c["value"], "label": c["label"]})).collect();
-                    self.overlay = Some(Overlay::Menu { title: key.clone(), items, selected: choices.iter().position(|c| c["value"] == *value).unwrap_or(0) });
+                    let items: Vec<Value> = choices
+                        .iter()
+                        .map(|c| json!({"do": "set", "key": key, "value": c["value"], "label": c["label"]}))
+                        .collect();
+                    self.overlay = Some(Overlay::Menu {
+                        title: key.clone(),
+                        items,
+                        selected: choices.iter().position(|c| c["value"] == *value).unwrap_or(0),
+                    });
                 } else if !choices.is_empty() {
                     let at = choices.iter().position(|c| c["value"] == *value).unwrap_or(0) as i32;
                     let next = (at + step).rem_euclid(choices.len() as i32) as usize;
@@ -557,7 +661,11 @@ impl App {
             "number" => {
                 if step == 0 {
                     let current = value.as_f64().map(|v| format!("{v}")).unwrap_or_default();
-                    self.overlay = Some(Overlay::Prompt { action: json!({"do": "set", "key": key}), label: key, text: current });
+                    self.overlay = Some(Overlay::Prompt {
+                        action: json!({"do": "set", "key": key}),
+                        label: key,
+                        text: current,
+                    });
                 } else {
                     let by = setting["step"].as_f64().unwrap_or(1.0) * step as f64;
                     let min = setting["min"].as_f64().unwrap_or(f64::MIN);
@@ -567,8 +675,16 @@ impl App {
                 }
             }
             "text" | "secret" => {
-                let current = if s(setting, "type") == "secret" { String::new() } else { value.as_str().unwrap_or("").to_string() };
-                self.overlay = Some(Overlay::Prompt { action: json!({"do": "set", "key": key}), label: key, text: current });
+                let current = if s(setting, "type") == "secret" {
+                    String::new()
+                } else {
+                    value.as_str().unwrap_or("").to_string()
+                };
+                self.overlay = Some(Overlay::Prompt {
+                    action: json!({"do": "set", "key": key}),
+                    label: key,
+                    text: current,
+                });
             }
             _ => {}
         }
@@ -580,7 +696,10 @@ impl App {
             return self.page_actions();
         }
         let ask = json!({"item": row["item"], "list": row["list"], "index": row["index"]});
-        let _ = self.jobs.send(Job::Menu { title: s(&row, "title"), ask });
+        let _ = self.jobs.send(Job::Menu {
+            title: s(&row, "title"),
+            ask,
+        });
     }
 
     /// The page's own actions, and the selected row's section's.
@@ -604,7 +723,11 @@ impl App {
         if items.is_empty() {
             return self.say("Nothing to do here");
         }
-        self.overlay = Some(Overlay::Menu { title: s(&page, "title"), items, selected: 0 });
+        self.overlay = Some(Overlay::Menu {
+            title: s(&page, "title"),
+            items,
+            selected: 0,
+        });
     }
 
     fn section_of_selected(&self, page: &Value) -> Option<Value> {
@@ -631,7 +754,11 @@ impl App {
         if scope.is_null() {
             return;
         }
-        let action = if result == "undo" { json!({"do": "unpick", "scope": scope}) } else { json!({"do": "pick", "result": result, "scope": scope}) };
+        let action = if result == "undo" {
+            json!({"do": "unpick", "scope": scope})
+        } else {
+            json!({"do": "pick", "result": result, "scope": scope})
+        };
         self.send(action);
     }
 
@@ -643,7 +770,9 @@ impl App {
         }
         let count = self.rows().len();
         let route = self.view().route.clone();
-        let on_setting = self.selected_row().and_then(|r| r.get("setting").filter(|v| !v.is_null()).cloned());
+        let on_setting = self
+            .selected_row()
+            .and_then(|r| r.get("setting").filter(|v| !v.is_null()).cloned());
         match key {
             Key::Char('q') => self.quit = true,
             Key::Char('Q') => {
@@ -659,7 +788,11 @@ impl App {
             }
             Key::Tab | Key::BackTab => {
                 self.leave_view();
-                self.tab = if key == Key::Tab { (self.tab + 1) % TABS.len() } else { (self.tab + TABS.len() - 1) % TABS.len() };
+                self.tab = if key == Key::Tab {
+                    (self.tab + 1) % TABS.len()
+                } else {
+                    (self.tab + TABS.len() - 1) % TABS.len()
+                };
                 let tab = self.tab;
                 self.load(tab);
             }
@@ -686,9 +819,19 @@ impl App {
                 self.leave_view();
                 self.tab = 2;
                 self.tabs[2].truncate(1);
-                self.overlay = Some(Overlay::Prompt { action: json!({"do": "open", "route": "search"}), label: "Search".into(), text: String::new() });
+                self.overlay = Some(Overlay::Prompt {
+                    action: json!({"do": "open", "route": "search"}),
+                    label: "Search".into(),
+                    text: String::new(),
+                });
             }
-            Key::Char(':') => self.overlay = Some(Overlay::Prompt { action: json!({"do": "goto"}), label: "Open a page (a route)".into(), text: String::new() }),
+            Key::Char(':') => {
+                self.overlay = Some(Overlay::Prompt {
+                    action: json!({"do": "goto"}),
+                    label: "Open a page (a route)".into(),
+                    text: String::new(),
+                })
+            }
             Key::Char('?') => self.overlay = Some(Overlay::Help),
             Key::Char(' ') => self.press(json!({"action": "toggle"})),
             Key::Char('n') => self.press(json!({"action": "next"})),
@@ -708,7 +851,8 @@ impl App {
                 self.press(json!({"action": "volume", "value": level}));
             }
             Key::Char('<') | Key::Char('>') => {
-                let speed = self.player.state["speed"].as_f64().unwrap_or(1.0) + if key == Key::Char('>') { 0.1 } else { -0.1 };
+                let speed =
+                    self.player.state["speed"].as_f64().unwrap_or(1.0) + if key == Key::Char('>') { 0.1 } else { -0.1 };
                 self.send(json!({"do": "speed", "value": ((speed * 10.0).round() / 10.0).clamp(0.5, 2.0)}));
             }
             Key::Char('s') => self.send(json!({"do": "transport", "what": "shuffle"})),
@@ -775,7 +919,11 @@ impl App {
         let Some(overlay) = self.overlay.take() else { return };
         match overlay {
             Overlay::Help => {}
-            Overlay::Menu { title, items, mut selected } => match key {
+            Overlay::Menu {
+                title,
+                items,
+                mut selected,
+            } => match key {
                 Key::Escape | Key::Char('q') | Key::Backspace => {}
                 Key::Down | Key::Char('j') | Key::Tab => {
                     selected = (selected + 1) % items.len();
@@ -791,7 +939,10 @@ impl App {
                     let action = items[selected].clone();
                     if s(&action, "do") == "pageMenu" {
                         if let Some(page) = self.view().page.clone() {
-                            let _ = self.jobs.send(Job::Menu { title: s(&page, "title"), ask: json!({"item": page["item"]}) });
+                            let _ = self.jobs.send(Job::Menu {
+                                title: s(&page, "title"),
+                                ask: json!({"item": page["item"]}),
+                            });
                         }
                     } else {
                         self.perform(action);
@@ -800,8 +951,14 @@ impl App {
                 Key::Char(c) => {
                     // The first item starting with the letter.
                     let lower = c.to_lowercase().to_string();
-                    let found = items.iter().position(|i| s(i, "label").to_lowercase().starts_with(&lower));
-                    self.overlay = Some(Overlay::Menu { title, items, selected: found.unwrap_or(selected) });
+                    let found = items
+                        .iter()
+                        .position(|i| s(i, "label").to_lowercase().starts_with(&lower));
+                    self.overlay = Some(Overlay::Menu {
+                        title,
+                        items,
+                        selected: found.unwrap_or(selected),
+                    });
                 }
                 _ => self.overlay = Some(Overlay::Menu { title, items, selected }),
             },
@@ -810,7 +967,11 @@ impl App {
                 Key::Char('n') | Key::Escape | Key::Char('q') => {}
                 _ => self.overlay = Some(Overlay::Confirm { action, label }),
             },
-            Overlay::Prompt { mut action, label, mut text } => match key {
+            Overlay::Prompt {
+                mut action,
+                label,
+                mut text,
+            } => match key {
                 Key::Escape => {}
                 Key::Enter => {
                     if s(&action, "do") == "goto" {
@@ -818,7 +979,11 @@ impl App {
                         return;
                     }
                     if s(&action, "do") == "set" {
-                        action["value"] = text.trim().parse::<f64>().map(|n| json!(n)).unwrap_or(json!(text.clone()));
+                        action["value"] = text
+                            .trim()
+                            .parse::<f64>()
+                            .map(|n| json!(n))
+                            .unwrap_or(json!(text.clone()));
                     } else {
                         action["text"] = json!(text.clone());
                         if let Ok(number) = text.trim().parse::<f64>() {
@@ -832,7 +997,13 @@ impl App {
                     text.pop();
                     self.overlay = Some(Overlay::Prompt { action, label, text });
                 }
-                Key::Ctrl('u') => self.overlay = Some(Overlay::Prompt { action, label, text: String::new() }),
+                Key::Ctrl('u') => {
+                    self.overlay = Some(Overlay::Prompt {
+                        action,
+                        label,
+                        text: String::new(),
+                    })
+                }
                 Key::Ctrl('w') => {
                     let trimmed = text.trim_end();
                     let cut = trimmed.rfind(' ').map(|i| i + 1).unwrap_or(0);
@@ -882,8 +1053,16 @@ impl App {
         screen.fill(0, 0, w, 1, Style::fg(TEXT).on(BAR));
         let mut x = 1;
         for (i, (name, _)) in TABS.iter().enumerate() {
-            let label = if w < 72 { name.chars().take(4).collect::<String>() } else { name.to_string() };
-            let style = if i == self.tab { Style::fg(Rgb(255, 255, 255)).on(ACCENT_BG).bold() } else { Style::fg(DIM).on(BAR) };
+            let label = if w < 72 {
+                name.chars().take(4).collect::<String>()
+            } else {
+                name.to_string()
+            };
+            let style = if i == self.tab {
+                Style::fg(Rgb(255, 255, 255)).on(ACCENT_BG).bold()
+            } else {
+                Style::fg(DIM).on(BAR)
+            };
             let shown = format!(" {label} ");
             if x + text::width(&shown) >= w {
                 break;
@@ -892,7 +1071,13 @@ impl App {
         }
         if !self.events_ok {
             let note = " engine lost ";
-            screen.put(w.saturating_sub(text::width(note) + 1), 0, note, Style::fg(ACCENT).on(BAR), text::width(note));
+            screen.put(
+                w.saturating_sub(text::width(note) + 1),
+                0,
+                note,
+                Style::fg(ACCENT).on(BAR),
+                text::width(note),
+            );
         }
     }
 
@@ -925,7 +1110,12 @@ impl App {
             screen.put(left + 1, y, &banner, Style::fg(ACCENT), width - 2);
             y += 1;
         }
-        let actions: Vec<String> = page["actions"].as_array().into_iter().flatten().map(|a| s(a, "label")).collect();
+        let actions: Vec<String> = page["actions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|a| s(a, "label"))
+            .collect();
         if !actions.is_empty() {
             let line = format!("a  {}", actions.join(" · "));
             screen.put(left + 1, y, &line, Style::fg(DIM), width - 2);
@@ -994,8 +1184,15 @@ impl App {
         self.selectable = index;
         let height = bottom.saturating_sub(y);
         // Lyrics follow the song: the line being sung a third of the way down.
-        let focus = if route == "lyrics" { current_lyric.unwrap_or(0) } else { selected };
-        let focus_line = lines.iter().position(|l| matches!(l, Line::Row(i, _, _) if *i == focus)).unwrap_or(0);
+        let focus = if route == "lyrics" {
+            current_lyric.unwrap_or(0)
+        } else {
+            selected
+        };
+        let focus_line = lines
+            .iter()
+            .position(|l| matches!(l, Line::Row(i, _, _) if *i == focus))
+            .unwrap_or(0);
         let mut scroll = self.view().scroll;
         if route == "lyrics" {
             scroll = focus_line.saturating_sub(height / 3);
@@ -1028,18 +1225,44 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_row(&self, screen: &mut Screen, left: usize, y: usize, width: usize, row: &Value, style: &str, selected: bool, current: bool) {
-        let base = if selected { Style::fg(Rgb(255, 255, 255)).on(SELECTED) } else { Style::fg(TEXT) };
+    fn draw_row(
+        &self,
+        screen: &mut Screen,
+        left: usize,
+        y: usize,
+        width: usize,
+        row: &Value,
+        style: &str,
+        selected: bool,
+        current: bool,
+    ) {
+        let base = if selected {
+            Style::fg(Rgb(255, 255, 255)).on(SELECTED)
+        } else {
+            Style::fg(TEXT)
+        };
         if selected {
             screen.fill(left, y, width, 1, base);
             screen.put(left, y, "▌", Style::fg(ACCENT).on(SELECTED), 1);
         }
-        let marks: Vec<String> = row["marks"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+        let marks: Vec<String> = row["marks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(String::from)
+            .collect();
         let playing = marks.iter().any(|m| m == "playing");
         let mut detail = s(row, "detail");
         if let Some(setting) = row.get("setting").filter(|v| !v.is_null()) {
             detail = match s(setting, "type").as_str() {
-                "toggle" => if setting["value"].as_bool() == Some(true) { "● on".into() } else { "○ off".into() },
+                "toggle" => {
+                    if setting["value"].as_bool() == Some(true) {
+                        "● on".into()
+                    } else {
+                        "○ off".into()
+                    }
+                }
                 "choice" => format!("‹ {} ›", setting_text(setting)),
                 "number" => format!("‹ {} ›", setting_text(setting)),
                 _ => setting_text(setting),
@@ -1063,7 +1286,11 @@ impl App {
         let x = left + 2;
         let room = width.saturating_sub(4);
         if style == "lyrics" {
-            let line_style = if current { Style::fg(ACCENT).bold() } else { Style::fg(TEXT) };
+            let line_style = if current {
+                Style::fg(ACCENT).bold()
+            } else {
+                Style::fg(TEXT)
+            };
             screen.put(x, y, &title, line_style, room);
             return;
         }
@@ -1073,24 +1300,62 @@ impl App {
             screen.put(x, y, &text::pad(&title, label_width), base, label_width);
             let bar_width = room.saturating_sub(label_width + 10);
             let filled = (share * bar_width as f64).round() as usize;
-            screen.put(x + label_width + 1, y, &"█".repeat(filled), Style::fg(ACCENT), bar_width);
-            screen.put(x + room.saturating_sub(8), y, &text::right(&detail, 8), Style::fg(DIM), 8);
+            screen.put(
+                x + label_width + 1,
+                y,
+                &"█".repeat(filled),
+                Style::fg(ACCENT),
+                bar_width,
+            );
+            screen.put(
+                x + room.saturating_sub(8),
+                y,
+                &text::right(&detail, 8),
+                Style::fg(DIM),
+                8,
+            );
             return;
         }
         let prefix = if playing { "▶ " } else { "" };
         let detail_width = text::width(&detail).min(room / 2);
         let main_width = room.saturating_sub(detail_width + 2 + text::width(&badges));
-        let used = screen.put(x, y, &format!("{prefix}{title}"), if playing { Style::fg(ACCENT).bold() } else { base }, main_width);
+        let used = screen.put(
+            x,
+            y,
+            &format!("{prefix}{title}"),
+            if playing { Style::fg(ACCENT).bold() } else { base },
+            main_width,
+        );
         if !subtitle.is_empty() && used + 4 < main_width {
-            let sub_style = if selected { Style::fg(Rgb(0xd8, 0xd0, 0xe8)).on(SELECTED) } else { Style::fg(DIM) };
+            let sub_style = if selected {
+                Style::fg(Rgb(0xd8, 0xd0, 0xe8)).on(SELECTED)
+            } else {
+                Style::fg(DIM)
+            };
             screen.put(x + used + 2, y, &subtitle, sub_style, main_width - used - 2);
         }
         if !badges.is_empty() {
-            screen.put(x + main_width, y, &badges, Style { fg: Some(ACCENT), bg: base.bg, ..Style::PLAIN }, text::width(&badges));
+            screen.put(
+                x + main_width,
+                y,
+                &badges,
+                Style {
+                    fg: Some(ACCENT),
+                    bg: base.bg,
+                    ..Style::PLAIN
+                },
+                text::width(&badges),
+            );
         }
         if !detail.is_empty() {
             let detail_style = if selected { base } else { Style::fg(DIM) };
-            screen.put(x + room - detail_width, y, &text::fit(&detail, detail_width), detail_style, detail_width);
+            screen.put(
+                x + room - detail_width,
+                y,
+                &text::fit(&detail, detail_width),
+                detail_style,
+                detail_width,
+            );
         }
     }
 
@@ -1098,7 +1363,12 @@ impl App {
     fn draw_now(&mut self, screen: &mut Screen, top: usize, bottom: usize) {
         let w = screen.width;
         let height = bottom - top;
-        let art = self.view().page.as_ref().and_then(|p| p["art"].as_str()).map(String::from);
+        let art = self
+            .view()
+            .page
+            .as_ref()
+            .and_then(|p| p["art"].as_str())
+            .map(String::from);
         let side = (height.saturating_sub(1) * 2).min(w / 2).min(48) / 2 * 2;
         if let (Some(art), true) = (art, side >= 12 && w >= 70) {
             self.want_art(&art, 48);
@@ -1119,7 +1389,17 @@ impl App {
         screen.put(1, top + 1, "Esc to go back", Style::fg(DIM), w - 2);
         let height = bottom.saturating_sub(top + 3);
         if self.levels.is_empty() || height == 0 {
-            screen.put(2, top + 3, if self.player.playing() { "Listening…" } else { "Nothing playing" }, Style::fg(DIM), w - 4);
+            screen.put(
+                2,
+                top + 3,
+                if self.player.playing() {
+                    "Listening…"
+                } else {
+                    "Nothing playing"
+                },
+                Style::fg(DIM),
+                w - 4,
+            );
             return;
         }
         let bands = self.levels.len();
@@ -1143,19 +1423,46 @@ impl App {
         let song = &state["song"];
         if song.is_null() {
             screen.put(1, y, "Nothing playing", Style::fg(DIM).on(BAR), w - 2);
-            screen.put(1, y + 1, "space play · n next · / search · ? help", Style::fg(DIM).on(BAR), w - 2);
+            screen.put(
+                1,
+                y + 1,
+                "space play · n next · / search · ? help",
+                Style::fg(DIM).on(BAR),
+                w - 2,
+            );
             return;
         }
-        let icon = if state["isBuffering"].as_bool() == Some(true) { "…" } else if self.player.playing() { "▶" } else { "⏸" };
+        let icon = if state["isBuffering"].as_bool() == Some(true) {
+            "…"
+        } else if self.player.playing() {
+            "▶"
+        } else {
+            "⏸"
+        };
         let mut right = String::new();
         if !song["starred"].is_null() {
             right.push_str("♥ ");
         }
         let volume = (state["volume"].as_f64().unwrap_or(1.0) * 100.0).round();
         right.push_str(&format!("vol {volume}%"));
-        let line = format!("{icon} {} — {}", s(song, "title"), [s(song, "artist"), s(song, "album")].iter().filter(|v| !v.is_empty()).cloned().collect::<Vec<_>>().join(" · "));
+        let line = format!(
+            "{icon} {} — {}",
+            s(song, "title"),
+            [s(song, "artist"), s(song, "album")]
+                .iter()
+                .filter(|v| !v.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" · ")
+        );
         let right_width = text::width(&right);
-        screen.put(1, y, &line, Style::fg(TEXT).on(BAR).bold(), w.saturating_sub(right_width + 3));
+        screen.put(
+            1,
+            y,
+            &line,
+            Style::fg(TEXT).on(BAR).bold(),
+            w.saturating_sub(right_width + 3),
+        );
         screen.put(w - right_width - 1, y, &right, Style::fg(ACCENT).on(BAR), right_width);
 
         let elapsed = self.player.elapsed();
@@ -1172,12 +1479,28 @@ impl App {
             _ => {}
         }
         let bar_width = w.saturating_sub(text::width(&left) + text::width(&total) + text::width(&flags) + 6);
-        let filled = if duration > 0.0 { ((elapsed / duration) * bar_width as f64).round() as usize } else { 0 };
+        let filled = if duration > 0.0 {
+            ((elapsed / duration) * bar_width as f64).round() as usize
+        } else {
+            0
+        };
         let mut x = 1;
         x += screen.put(x, y + 1, &left, Style::fg(DIM).on(BAR), 8);
         x += 1;
-        screen.put(x, y + 1, &"━".repeat(filled.min(bar_width)), Style::fg(ACCENT).on(BAR), bar_width);
-        screen.put(x + filled.min(bar_width), y + 1, &"─".repeat(bar_width - filled.min(bar_width)), Style::fg(Rgb(0x55, 0x4a, 0x70)).on(BAR), bar_width);
+        screen.put(
+            x,
+            y + 1,
+            &"━".repeat(filled.min(bar_width)),
+            Style::fg(ACCENT).on(BAR),
+            bar_width,
+        );
+        screen.put(
+            x + filled.min(bar_width),
+            y + 1,
+            &"─".repeat(bar_width - filled.min(bar_width)),
+            Style::fg(Rgb(0x55, 0x4a, 0x70)).on(BAR),
+            bar_width,
+        );
         x += bar_width + 1;
         x += screen.put(x, y + 1, &total, Style::fg(DIM).on(BAR), 8);
         screen.put(x, y + 1, &flags, Style::fg(GOOD).on(BAR), w.saturating_sub(x + 1));
@@ -1234,53 +1557,112 @@ impl App {
                 let y = (h - box_h) / 2;
                 screen.fill(x, y, box_w, box_h, Style::fg(TEXT).on(BAR));
                 for (i, line) in lines.iter().take(box_h - 2).enumerate() {
-                    let style = if i == 0 { Style::fg(ACCENT).on(BAR).bold() } else { Style::fg(TEXT).on(BAR) };
+                    let style = if i == 0 {
+                        Style::fg(ACCENT).on(BAR).bold()
+                    } else {
+                        Style::fg(TEXT).on(BAR)
+                    };
                     screen.put(x + 2, y + 1 + i, line, style, box_w - 4);
                 }
             }
             Some(Overlay::Menu { title, items, selected }) => {
-                let box_w = items.iter().map(|i| text::width(&s(i, "label"))).chain(std::iter::once(text::width(title)))
-                    .max().unwrap_or(20).clamp(20, w.saturating_sub(4).max(20)) + 6;
+                let box_w = items
+                    .iter()
+                    .map(|i| text::width(&s(i, "label")))
+                    .chain(std::iter::once(text::width(title)))
+                    .max()
+                    .unwrap_or(20)
+                    .clamp(20, w.saturating_sub(4).max(20))
+                    + 6;
                 let box_w = box_w.max(34).min(w);
                 let visible = items.len().min(h.saturating_sub(6)).max(1);
                 let box_h = visible + 3;
                 let x = (w - box_w) / 2;
                 let y = (h.saturating_sub(box_h)) / 2;
                 screen.fill(x, y, box_w, box_h, Style::fg(TEXT).on(BAR));
-                screen.put(x + 2, y, &format!(" {title} "), Style::fg(ACCENT).on(BAR).bold(), box_w - 4);
+                screen.put(
+                    x + 2,
+                    y,
+                    &format!(" {title} "),
+                    Style::fg(ACCENT).on(BAR).bold(),
+                    box_w - 4,
+                );
                 let start = selected.saturating_sub(visible.saturating_sub(1));
                 for (row, (i, item)) in items.iter().enumerate().skip(start).take(visible).enumerate() {
                     let label = s(item, "label");
                     let line_y = y + 1 + row;
                     if s(item, "do") == "separator" {
-                        screen.put(x + 2, line_y, &"─".repeat(box_w - 4), Style::fg(Rgb(0x55, 0x4a, 0x70)).on(BAR), box_w - 4);
+                        screen.put(
+                            x + 2,
+                            line_y,
+                            &"─".repeat(box_w - 4),
+                            Style::fg(Rgb(0x55, 0x4a, 0x70)).on(BAR),
+                            box_w - 4,
+                        );
                         continue;
                     }
-                    let mut style = if i == *selected { Style::fg(Rgb(255, 255, 255)).on(ACCENT_BG).bold() } else { Style::fg(TEXT).on(BAR) };
+                    let mut style = if i == *selected {
+                        Style::fg(Rgb(255, 255, 255)).on(ACCENT_BG).bold()
+                    } else {
+                        Style::fg(TEXT).on(BAR)
+                    };
                     if item["destructive"].as_bool() == Some(true) && i != *selected {
                         style = Style::fg(ACCENT).on(BAR);
                     }
-                    let check = if item["checked"].as_bool() == Some(true) { "✓ " } else { "  " };
+                    let check = if item["checked"].as_bool() == Some(true) {
+                        "✓ "
+                    } else {
+                        "  "
+                    };
                     screen.fill(x + 1, line_y, box_w - 2, 1, style);
                     screen.put(x + 2, line_y, &format!("{check}{label}"), style, box_w - 4);
                 }
-                screen.put(x + 2, y + box_h - 1, "enter choose · esc close", Style::fg(DIM).on(BAR), box_w - 4);
+                screen.put(
+                    x + 2,
+                    y + box_h - 1,
+                    "enter choose · esc close",
+                    Style::fg(DIM).on(BAR),
+                    box_w - 4,
+                );
             }
             Some(Overlay::Prompt { label, text: typed, .. }) => {
                 let box_w = (w - 4).min(76);
                 let x = (w - box_w) / 2;
                 let y = h / 2 - 2;
                 screen.fill(x, y, box_w, 4, Style::fg(TEXT).on(BAR));
-                screen.put(x + 2, y, &format!(" {} ", label), Style::fg(ACCENT).on(BAR).bold(), box_w - 4);
+                screen.put(
+                    x + 2,
+                    y,
+                    &format!(" {} ", label),
+                    Style::fg(ACCENT).on(BAR).bold(),
+                    box_w - 4,
+                );
                 let field = box_w - 4;
                 let shown: String = {
                     let width = text::width(typed);
-                    if width < field { typed.clone() } else { typed.chars().rev().take(field - 1).collect::<Vec<_>>().into_iter().rev().collect() }
+                    if width < field {
+                        typed.clone()
+                    } else {
+                        typed
+                            .chars()
+                            .rev()
+                            .take(field - 1)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                            .collect()
+                    }
                 };
                 screen.fill(x + 2, y + 1, field, 1, Style::fg(Rgb(255, 255, 255)).on(SELECTED));
                 let used = screen.put(x + 2, y + 1, &shown, Style::fg(Rgb(255, 255, 255)).on(SELECTED), field);
                 screen.cursor = Some((x + 2 + used, y + 1));
-                screen.put(x + 2, y + 2, "enter ok · esc cancel · ctrl-u clear", Style::fg(DIM).on(BAR), box_w - 4);
+                screen.put(
+                    x + 2,
+                    y + 2,
+                    "enter ok · esc cancel · ctrl-u clear",
+                    Style::fg(DIM).on(BAR),
+                    box_w - 4,
+                );
             }
             Some(Overlay::Confirm { label, .. }) => {
                 let lines = text::wrap(label, (w - 8).min(70));
@@ -1292,7 +1674,13 @@ impl App {
                 for (i, line) in lines.iter().enumerate() {
                     screen.put(x + 2, y + 1 + i, line, Style::fg(TEXT).on(BAR), box_w - 4);
                 }
-                screen.put(x + 2, y + box_h - 1, "y yes · n no", Style::fg(ACCENT).on(BAR), box_w - 4);
+                screen.put(
+                    x + 2,
+                    y + box_h - 1,
+                    "y yes · n no",
+                    Style::fg(ACCENT).on(BAR),
+                    box_w - 4,
+                );
             }
         }
         let _ = std::io::stdout().flush();

@@ -94,7 +94,10 @@ pub enum Refusal {
     /// Tempos too far apart, even at half or double: outgoing, then incoming, in BPM.
     Tempos(f64, f64),
     /// Beats there, but not on a straight enough grid, on one side or both.
-    Unsteady { outgoing: bool, incoming: bool },
+    Unsteady {
+        outgoing: bool,
+        incoming: bool,
+    },
     NoRoom,
 }
 
@@ -129,12 +132,7 @@ impl std::fmt::Display for Refusal {
 ///
 /// `outgoing_duration` is the outgoing track's length if the player knows it better than
 /// the service; the service's own measurement otherwise.
-pub fn plan(
-    outgoing: &Rhythm,
-    incoming: &Rhythm,
-    overlap: f64,
-    outgoing_duration: Option<f64>,
-) -> Option<Plan> {
+pub fn plan(outgoing: &Rhythm, incoming: &Rhythm, overlap: f64, outgoing_duration: Option<f64>) -> Option<Plan> {
     decide(outgoing, incoming, overlap, outgoing_duration).ok()
 }
 
@@ -155,7 +153,10 @@ pub fn decide(
             incoming.confidence.unwrap_or(0.0),
         ));
     }
-    let end = outgoing_duration.or(outgoing.duration).filter(|d| *d > 0.0).ok_or(Refusal::NoLength)?;
+    let end = outgoing_duration
+        .or(outgoing.duration)
+        .filter(|d| *d > 0.0)
+        .ok_or(Refusal::NoLength)?;
 
     // Rough tempos over the most an overlap can be, for sizing the windows and for
     // whether one track is at half or double the other's. Loosely: the grids decide.
@@ -168,8 +169,8 @@ pub fn decide(
     let in_window: Vec<f64> = incoming.beats.iter().copied().filter(|b| *b <= HORIZON).collect();
     let out_period = typical_period(&out_window).ok_or(Refusal::FewBeats)?;
     let in_period = typical_period(&in_window).ok_or(Refusal::FewBeats)?;
-    let (multiple, rough_rate) =
-        tempo_match(in_period, out_period, 2.0 * MAXIMUM_RATE_CHANGE).ok_or_else(|| Refusal::Tempos(60.0 / out_period, 60.0 / in_period))?;
+    let (multiple, rough_rate) = tempo_match(in_period, out_period, 2.0 * MAXIMUM_RATE_CHANGE)
+        .ok_or_else(|| Refusal::Tempos(60.0 / out_period, 60.0 / in_period))?;
 
     let bar_seconds = out_period * BEATS_PER_BAR as f64;
     let fewest = MINIMUM_BEATS / BEATS_PER_BAR;
@@ -205,7 +206,10 @@ pub fn decide(
         let out_grid = Grid::fit(&out_beats);
         let in_grid = Grid::fit(&in_beats);
         let out_steady = out_grid.as_ref().map(|g| g.is_steady(span / g.period)).unwrap_or(false);
-        let in_steady = in_grid.as_ref().map(|g| g.is_steady(incoming_span / g.period)).unwrap_or(false);
+        let in_steady = in_grid
+            .as_ref()
+            .map(|g| g.is_steady(incoming_span / g.period))
+            .unwrap_or(false);
         let (Some(out_grid), Some(in_grid)) = (out_grid, in_grid) else {
             refusal = Refusal::Unsteady {
                 outgoing: !out_steady,
@@ -293,11 +297,7 @@ pub fn typical_period(beats: &[f64]) -> Option<f64> {
     let mut gaps: Vec<f64> = beats.windows(2).map(|w| w[1] - w[0]).collect();
     gaps.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let median = gaps[gaps.len() / 2];
-    if median > 0.0 {
-        Some(median)
-    } else {
-        None
-    }
+    if median > 0.0 { Some(median) } else { None }
 }
 
 /// A straight line through a run of beats: beat `k` at `origin + period * k`, where beat

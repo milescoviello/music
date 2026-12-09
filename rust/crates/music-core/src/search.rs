@@ -33,13 +33,25 @@ impl SearchRanking {
         if let Some(song) = results.songs().iter().find(|s| Self::comparable(&s.title) == wanted) {
             return Some(TopResult::Song(song.clone()));
         }
-        if let Some(artist) = results.artists().iter().find(|a| Self::comparable(&a.name).starts_with(&wanted)) {
+        if let Some(artist) = results
+            .artists()
+            .iter()
+            .find(|a| Self::comparable(&a.name).starts_with(&wanted))
+        {
             return Some(TopResult::Artist(artist.clone()));
         }
-        if let Some(album) = results.albums().iter().find(|a| Self::comparable(&a.name).starts_with(&wanted)) {
+        if let Some(album) = results
+            .albums()
+            .iter()
+            .find(|a| Self::comparable(&a.name).starts_with(&wanted))
+        {
             return Some(TopResult::Album(album.clone()));
         }
-        if let Some(song) = results.songs().iter().find(|s| Self::comparable(&s.title).starts_with(&wanted)) {
+        if let Some(song) = results
+            .songs()
+            .iter()
+            .find(|s| Self::comparable(&s.title).starts_with(&wanted))
+        {
             return Some(TopResult::Song(song.clone()));
         }
         None
@@ -50,7 +62,14 @@ impl SearchRanking {
     pub fn rest(results: &crate::models::SearchResult3, top: Option<&TopResult>) -> crate::models::SearchResult3 {
         match top {
             Some(TopResult::Artist(artist)) => crate::models::SearchResult3 {
-                artist: Some(results.artists().iter().filter(|a| a.id != artist.id).cloned().collect()),
+                artist: Some(
+                    results
+                        .artists()
+                        .iter()
+                        .filter(|a| a.id != artist.id)
+                        .cloned()
+                        .collect(),
+                ),
                 album: results.album.clone(),
                 song: results.song.clone(),
             },
@@ -78,8 +97,20 @@ impl SearchRanking {
     pub fn arranged(results: &crate::models::SearchResult3, query: &str) -> crate::models::SearchResult3 {
         let wanted = Self::comparable(query);
         let artists = Self::unique(results.artists(), |a: &Artist| Self::comparable(&a.name));
-        let albums = Self::unique(results.albums(), |a: &Album| format!("{}\u{1F}{}", Self::comparable(&a.name), Self::comparable(a.artist.as_deref().unwrap_or(""))));
-        let songs = Self::unique(results.songs(), |s: &Song| format!("{}\u{1F}{}", Self::comparable(&s.title), Self::comparable(s.artist.as_deref().unwrap_or(""))));
+        let albums = Self::unique(results.albums(), |a: &Album| {
+            format!(
+                "{}\u{1F}{}",
+                Self::comparable(&a.name),
+                Self::comparable(a.artist.as_deref().unwrap_or(""))
+            )
+        });
+        let songs = Self::unique(results.songs(), |s: &Song| {
+            format!(
+                "{}\u{1F}{}",
+                Self::comparable(&s.title),
+                Self::comparable(s.artist.as_deref().unwrap_or(""))
+            )
+        });
         crate::models::SearchResult3 {
             artist: Some(Self::ranked(&artists, &wanted, |a: &Artist| a.name.clone())),
             album: Some(Self::ranked(&albums, &wanted, |a: &Album| a.name.clone())),
@@ -105,9 +136,7 @@ impl SearchRanking {
                 )
             })
             .collect();
-        entries.sort_by(|a, b| {
-            b.2.cmp(&a.2).then_with(|| b.3.cmp(&a.3)).then_with(|| a.0.cmp(&b.0))
-        });
+        entries.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.3.cmp(&a.3)).then_with(|| a.0.cmp(&b.0)));
         entries.into_iter().map(|(_, song, _, _)| song).collect()
     }
 
@@ -116,23 +145,47 @@ impl SearchRanking {
     /// server, 24 of Most Played's first 100 albums, 11 of the A-Z list's, 8 of Recently
     /// Played's.
     pub fn one_of_each_albums(albums: &[Album]) -> Vec<Album> {
-        Self::unique(albums, |album| format!("{}\u{1F}{}", Self::comparable(&album.name), Self::comparable(album.artist.as_deref().unwrap_or(""))))
+        Self::unique(albums, |album| {
+            format!(
+                "{}\u{1F}{}",
+                Self::comparable(&album.name),
+                Self::comparable(album.artist.as_deref().unwrap_or(""))
+            )
+        })
     }
 
     /// An artist's other albums, for "More by": one of each, and not this one in either
     /// library. Filtering out only this album's id left its copy from the other library,
     /// and every other album twice.
     pub fn more_by(albums: &[Album], current: &Album) -> Vec<Album> {
-        let key = |album: &Album| format!("{}\u{1F}{}", Self::comparable(&album.name), Self::comparable(album.artist.as_deref().unwrap_or("")));
+        let key = |album: &Album| {
+            format!(
+                "{}\u{1F}{}",
+                Self::comparable(&album.name),
+                Self::comparable(album.artist.as_deref().unwrap_or(""))
+            )
+        };
         let this = key(current);
-        Self::one_of_each_albums(&albums.iter().filter(|a| a.id != current.id && key(a) != this).cloned().collect::<Vec<_>>())
+        Self::one_of_each_albums(
+            &albums
+                .iter()
+                .filter(|a| a.id != current.id && key(a) != this)
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
     }
 
     /// One of each recording by title and artist, the first kept -- what mixes and
     /// playlists already treat as the same song. The two folders' copies of a song have
     /// different ids, so de-duplicating by id kept both.
     pub fn one_of_each_songs(songs: &[Song]) -> Vec<Song> {
-        Self::unique(songs, |song| format!("{}\u{1F}{}", Self::comparable(&song.title), Self::comparable(song.artist.as_deref().unwrap_or(""))))
+        Self::unique(songs, |song| {
+            format!(
+                "{}\u{1F}{}",
+                Self::comparable(&song.title),
+                Self::comparable(song.artist.as_deref().unwrap_or(""))
+            )
+        })
     }
 
     /// For matching only: `normalised`, with punctuation gone and runs of spaces made
@@ -156,11 +209,7 @@ impl SearchRanking {
         if name == wanted {
             return 2;
         }
-        if name.starts_with(wanted) {
-            1
-        } else {
-            0
-        }
+        if name.starts_with(wanted) { 1 } else { 0 }
     }
 
     /// Stable: within a strength, the server's order stands.
@@ -193,7 +242,10 @@ impl SearchRanking {
 }
 
 /// These results, then whatever `other` found that these did not.
-pub fn adding(results: &crate::models::SearchResult3, other: &crate::models::SearchResult3) -> crate::models::SearchResult3 {
+pub fn adding(
+    results: &crate::models::SearchResult3,
+    other: &crate::models::SearchResult3,
+) -> crate::models::SearchResult3 {
     fn merged<T: Clone + PartialEq>(mine: &[T], theirs: &[T], id: impl Fn(&T) -> String + Copy) -> Vec<T> {
         let have: HashSet<String> = mine.iter().map(id).collect();
         mine.iter()
@@ -257,12 +309,55 @@ impl AlbumEdition {
     }
 
     const WORDS: &'static [&'static str] = &[
-        "deluxe", "edition", "version", "rip", "vinyl", "lp", "cd", "web", "mono", "stereo",
-        "expanded", "anniversary", "bonus", "explicit", "clean", "reissue", "live", "demo",
-        "demos", "acoustic", "instrumental", "instrumentals", "ep", "single", "special",
-        "collector", "collectors", "limited", "super", "complete", "japan", "japanese",
-        "import", "hires", "hi", "res", "bit", "flac", "soundtrack", "ost", "mix", "mixes",
-        "remix", "remixes", "remixed", "sessions", "unplugged", "extended", "bootleg",
+        "deluxe",
+        "edition",
+        "version",
+        "rip",
+        "vinyl",
+        "lp",
+        "cd",
+        "web",
+        "mono",
+        "stereo",
+        "expanded",
+        "anniversary",
+        "bonus",
+        "explicit",
+        "clean",
+        "reissue",
+        "live",
+        "demo",
+        "demos",
+        "acoustic",
+        "instrumental",
+        "instrumentals",
+        "ep",
+        "single",
+        "special",
+        "collector",
+        "collectors",
+        "limited",
+        "super",
+        "complete",
+        "japan",
+        "japanese",
+        "import",
+        "hires",
+        "hi",
+        "res",
+        "bit",
+        "flac",
+        "soundtrack",
+        "ost",
+        "mix",
+        "mixes",
+        "remix",
+        "remixes",
+        "remixed",
+        "sessions",
+        "unplugged",
+        "extended",
+        "bootleg",
     ];
 
     pub fn is_edition(text: &str) -> bool {
@@ -295,10 +390,16 @@ impl RecordingMatch {
             .iter()
             .filter(|song| Self::key(&song.title) == title && Self::key(song.artist.as_deref().unwrap_or("")) == artist)
             .collect();
-        if let Some(exact) = matches.iter().find(|song| Self::key(song.album.as_deref().unwrap_or("")) == Self::key(album)) {
+        if let Some(exact) = matches
+            .iter()
+            .find(|song| Self::key(song.album.as_deref().unwrap_or("")) == Self::key(album))
+        {
             return Some((*exact).clone());
         }
-        let albums: HashSet<String> = matches.iter().map(|song| Self::key(song.album.as_deref().unwrap_or(""))).collect();
+        let albums: HashSet<String> = matches
+            .iter()
+            .map(|song| Self::key(song.album.as_deref().unwrap_or("")))
+            .collect();
         if albums.len() == 1 {
             return matches.first().map(|s| (*s).clone());
         }
@@ -306,7 +407,10 @@ impl RecordingMatch {
     }
 
     pub fn key(text: &str) -> String {
-        SearchRanking::normalised(text).chars().filter(|c| c.is_alphanumeric()).collect()
+        SearchRanking::normalised(text)
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect()
     }
 }
 
@@ -358,19 +462,36 @@ mod tests {
     use super::*;
 
     fn album(id: &str, name: &str) -> Album {
-        Album { id: id.into(), name: name.into(), ..Default::default() }
+        Album {
+            id: id.into(),
+            name: name.into(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn an_exact_name_beats_a_prefix() {
         let results = crate::models::SearchResult3 {
-            artist: Some(vec![Artist { id: "a1".into(), name: "The Glass Gulls".into(), album_count: None, cover_art: None, artist_image_url: None, starred: None }]),
+            artist: Some(vec![Artist {
+                id: "a1".into(),
+                name: "The Glass Gulls".into(),
+                album_count: None,
+                cover_art: None,
+                artist_image_url: None,
+                starred: None,
+            }]),
             album: Some(vec![album("al1", "Glass Gulls Live")]),
             song: None,
         };
-        assert!(matches!(SearchRanking::top_result("the glass gulls", &results), Some(TopResult::Artist(_))));
+        assert!(matches!(
+            SearchRanking::top_result("the glass gulls", &results),
+            Some(TopResult::Artist(_))
+        ));
         // A prefix of the name still finds the artist; nothing matching finds nothing.
-        assert!(matches!(SearchRanking::top_result("glass", &results), Some(TopResult::Artist(_))));
+        assert!(matches!(
+            SearchRanking::top_result("glass", &results),
+            Some(TopResult::Artist(_))
+        ));
         assert!(matches!(SearchRanking::top_result("qqq", &results), None));
     }
 
@@ -379,7 +500,10 @@ mod tests {
         let here = album("a", "Paper Gulls");
         let twin = album("b", "Paper Gulls");
         let other = album("c", "Harbor Lights");
-        assert_eq!(SearchRanking::one_of_each_albums(&[here.clone(), twin.clone(), other.clone()]).len(), 2);
+        assert_eq!(
+            SearchRanking::one_of_each_albums(&[here.clone(), twin.clone(), other.clone()]).len(),
+            2
+        );
         let more = SearchRanking::more_by(&[here.clone(), twin, other], &here);
         assert_eq!(more.len(), 1);
         assert_eq!(more[0].id, "c");
@@ -387,7 +511,12 @@ mod tests {
 
     #[test]
     fn songs_de_dupe_by_title_and_artist_not_id() {
-        let song = |id: &str| Song { id: id.into(), title: "Static Hours".into(), artist: Some("The Glass Gulls".into()), ..Default::default() };
+        let song = |id: &str| Song {
+            id: id.into(),
+            title: "Static Hours".into(),
+            artist: Some("The Glass Gulls".into()),
+            ..Default::default()
+        };
         let copies = vec![song("a"), song("b")];
         assert_eq!(SearchRanking::one_of_each_songs(&copies).len(), 1);
     }
@@ -402,8 +531,14 @@ mod tests {
 
     #[test]
     fn an_edition_on_the_end_is_set_apart() {
-        assert_eq!(AlbumEdition::split("Paper Gulls (Vinyl rip)"), ("Paper Gulls".into(), Some("Vinyl rip".into())));
-        assert_eq!(AlbumEdition::split("Tidewater [2019 Remaster]"), ("Tidewater".into(), Some("2019 Remaster".into())));
+        assert_eq!(
+            AlbumEdition::split("Paper Gulls (Vinyl rip)"),
+            ("Paper Gulls".into(), Some("Vinyl rip".into()))
+        );
+        assert_eq!(
+            AlbumEdition::split("Tidewater [2019 Remaster]"),
+            ("Tidewater".into(), Some("2019 Remaster".into()))
+        );
         assert_eq!(
             AlbumEdition::split("Iron Meadow (Deluxe Edition) [24-bit]"),
             ("Iron Meadow".into(), Some("Deluxe Edition · 24-bit".into()))
@@ -412,8 +547,14 @@ mod tests {
 
     #[test]
     fn a_group_that_is_part_of_the_name_stays() {
-        assert_eq!(AlbumEdition::split("Songs (for Strings)"), ("Songs (for Strings)".into(), None));
-        assert_eq!(AlbumEdition::split("(Nothing) Left Over"), ("(Nothing) Left Over".into(), None));
+        assert_eq!(
+            AlbumEdition::split("Songs (for Strings)"),
+            ("Songs (for Strings)".into(), None)
+        );
+        assert_eq!(
+            AlbumEdition::split("(Nothing) Left Over"),
+            ("(Nothing) Left Over".into(), None)
+        );
         assert_eq!(AlbumEdition::split("Harborhead"), ("Harborhead".into(), None));
     }
 
@@ -441,7 +582,13 @@ mod tests {
 
     #[test]
     fn a_song_retagged_onto_its_album_is_found() {
-        let song = Song { id: "new".into(), title: "Velvet Static".into(), artist: Some("k9lo".into()), album: Some("Thorns and Rivers".into()), ..Default::default() };
+        let song = Song {
+            id: "new".into(),
+            title: "Velvet Static".into(),
+            artist: Some("k9lo".into()),
+            album: Some("Thorns and Rivers".into()),
+            ..Default::default()
+        };
         let found = RecordingMatch::song("Velvet Static", "k9lo", "Singles", &[song]);
         assert_eq!(found.map(|s| s.id), Some("new".into()));
     }

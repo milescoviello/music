@@ -89,7 +89,10 @@ impl LibraryFacets {
             .cloned()
             .or_else(|| {
                 let wanted = fold(wanted.to_string());
-                items.iter().find(|item| fold(item_name(item)).contains(&wanted)).cloned()
+                items
+                    .iter()
+                    .find(|item| fold(item_name(item)).contains(&wanted))
+                    .cloned()
             })
     }
 
@@ -98,12 +101,17 @@ impl LibraryFacets {
     pub fn appears_on(songs: &[Song], artist_id: &str, excluding: &HashSet<String>) -> Vec<Album> {
         let mut albums: HashMap<String, Album> = HashMap::new();
         for song in songs {
-            let Some(album_id) = song.album_id.as_deref() else { continue };
+            let Some(album_id) = song.album_id.as_deref() else {
+                continue;
+            };
             if excluding.contains(album_id) || albums.contains_key(album_id) {
                 continue;
             }
             let credited = song.artist_id.as_deref() == Some(artist_id)
-                || song.artists.as_ref().is_some_and(|list| list.iter().any(|link| link.id == artist_id));
+                || song
+                    .artists
+                    .as_ref()
+                    .is_some_and(|list| list.iter().any(|link| link.id == artist_id));
             let is_album_artist = song.primary_artist_id() == Some(artist_id);
             if !credited || is_album_artist {
                 continue;
@@ -120,7 +128,11 @@ impl LibraryFacets {
                 .map(|link| link.name.clone())
                 .or_else(|| song.display_artist.clone())
                 .or_else(|| song.artist.clone());
-            album.artist_id = song.album_artists.as_ref().and_then(|list| list.first()).map(|link| link.id.clone());
+            album.artist_id = song
+                .album_artists
+                .as_ref()
+                .and_then(|list| list.first())
+                .map(|link| link.id.clone());
             album.cover_art = song.cover_art.clone();
             album.year = song.year;
             albums.insert(album_id.into(), album);
@@ -163,7 +175,11 @@ impl LibraryFacets {
     /// Plexamp's On This Day: albums first released on today's month and day in an
     /// earlier year, the round anniversaries first.
     pub fn on_this_day(albums: &[Album], on: chrono::DateTime<chrono::Utc>) -> Vec<(Album, i64)> {
-        let (year, month, day) = (on.format("%Y").to_string().parse::<i64>().unwrap_or(0), on.format("%-m").to_string().parse::<i64>().unwrap_or(0), on.format("%-d").to_string().parse::<i64>().unwrap_or(0));
+        let (year, month, day) = (
+            on.format("%Y").to_string().parse::<i64>().unwrap_or(0),
+            on.format("%-m").to_string().parse::<i64>().unwrap_or(0),
+            on.format("%-d").to_string().parse::<i64>().unwrap_or(0),
+        );
         let mut matches: Vec<(Album, i64)> = albums
             .iter()
             .filter_map(|album| {
@@ -227,7 +243,10 @@ impl LibraryFacets {
     fn groups(map: HashMap<String, Vec<Album>>) -> Vec<Group> {
         let mut groups: Vec<Group> = map
             .into_iter()
-            .map(|(name, albums)| Group { name, albums: Self::newest_first(albums) })
+            .map(|(name, albums)| Group {
+                name,
+                albums: Self::newest_first(albums),
+            })
             .collect();
         groups.sort_by(|a, b| {
             if a.albums.len() == b.albums.len() {
@@ -337,7 +356,11 @@ impl StreamCacheIndex {
         }
         let mut chosen: Vec<CacheEntry> = Vec::new();
         let mut entries: Vec<&CacheEntry> = self.entries.values().collect();
-        entries.sort_by(|a, b| a.last_used.partial_cmp(&b.last_used).unwrap_or(core::cmp::Ordering::Equal));
+        entries.sort_by(|a, b| {
+            a.last_used
+                .partial_cmp(&b.last_used)
+                .unwrap_or(core::cmp::Ordering::Equal)
+        });
         for entry in entries {
             if protected.contains(&entry.song_id) {
                 continue;
@@ -356,13 +379,26 @@ impl StreamCacheIndex {
 mod tests {
     use super::*;
 
-    fn album(id: &str, year: Option<i64>, types: Option<Vec<&str>>, labels: Vec<&str>, released: Option<ItemDate>, plays: Option<i64>, played: Option<&str>) -> Album {
+    fn album(
+        id: &str,
+        year: Option<i64>,
+        types: Option<Vec<&str>>,
+        labels: Vec<&str>,
+        released: Option<ItemDate>,
+        plays: Option<i64>,
+        played: Option<&str>,
+    ) -> Album {
         Album {
             id: id.into(),
             name: id.into(),
             year,
             release_types: types.map(|t| t.into_iter().map(String::from).collect()),
-            record_labels: Some(labels.into_iter().map(|name| crate::models::NamedItem { name: name.into() }).collect()),
+            record_labels: Some(
+                labels
+                    .into_iter()
+                    .map(|name| crate::models::NamedItem { name: name.into() })
+                    .collect(),
+            ),
             original_release_date: released,
             play_count: plays,
             played: played.map(String::from),
@@ -376,7 +412,15 @@ mod tests {
             album("old", Some(1990), None, vec![], None, None, None),
             album("new", Some(2001), None, vec![], None, None, None),
             album("ep", Some(1995), Some(vec!["ep"]), vec![], None, None, None),
-            album("live", Some(1999), Some(vec!["album", "live"]), vec![], None, None, None),
+            album(
+                "live",
+                Some(1999),
+                Some(vec!["album", "live"]),
+                vec![],
+                None,
+                None,
+                None,
+            ),
         ]);
         let kinds: Vec<ReleaseKind> = groups.iter().map(|(kind, _)| *kind).collect();
         assert_eq!(kinds, [ReleaseKind::Album, ReleaseKind::SingleOrEP, ReleaseKind::Live]);
@@ -392,10 +436,19 @@ mod tests {
             album_id: Some("theirs".into()),
             album: Some("Their Album".into()),
             artists: Some(vec![
-                crate::models::ArtistLink { id: "other".into(), name: "Other".into() },
-                crate::models::ArtistLink { id: "me".into(), name: "Me".into() },
+                crate::models::ArtistLink {
+                    id: "other".into(),
+                    name: "Other".into(),
+                },
+                crate::models::ArtistLink {
+                    id: "me".into(),
+                    name: "Me".into(),
+                },
             ]),
-            album_artists: Some(vec![crate::models::ArtistLink { id: "other".into(), name: "Other".into() }]),
+            album_artists: Some(vec![crate::models::ArtistLink {
+                id: "other".into(),
+                name: "Other".into(),
+            }]),
             ..Default::default()
         };
         let own = Song {
@@ -403,7 +456,10 @@ mod tests {
             title: "Mine".into(),
             album_id: Some("mine".into()),
             artist_id: Some("me".into()),
-            album_artists: Some(vec![crate::models::ArtistLink { id: "me".into(), name: "Me".into() }]),
+            album_artists: Some(vec![crate::models::ArtistLink {
+                id: "me".into(),
+                name: "Me".into(),
+            }]),
             ..Default::default()
         };
         let both = vec![guest.clone(), own.clone()];
@@ -430,14 +486,76 @@ mod tests {
 
     #[test]
     fn on_this_day_finds_anniversaries_round_ones_first() {
-        let today = chrono::DateTime::parse_from_rfc3339("2026-10-17T00:00:00Z").unwrap().with_timezone(&chrono::Utc);
+        let today = chrono::DateTime::parse_from_rfc3339("2026-10-17T00:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
         let found = LibraryFacets::on_this_day(
             &[
-                album("seven", None, None, vec![], Some(ItemDate { year: Some(2019), month: Some(10), day: Some(17) }), None, None),
-                album("ten", None, None, vec![], Some(ItemDate { year: Some(2016), month: Some(10), day: Some(17) }), None, None),
-                album("other day", None, None, vec![], Some(ItemDate { year: Some(2016), month: Some(10), day: Some(18) }), None, None),
-                album("this year", None, None, vec![], Some(ItemDate { year: Some(2026), month: Some(10), day: Some(17) }), None, None),
-                album("year only", None, None, vec![], Some(ItemDate { year: Some(2001), month: None, day: None }), None, None),
+                album(
+                    "seven",
+                    None,
+                    None,
+                    vec![],
+                    Some(ItemDate {
+                        year: Some(2019),
+                        month: Some(10),
+                        day: Some(17),
+                    }),
+                    None,
+                    None,
+                ),
+                album(
+                    "ten",
+                    None,
+                    None,
+                    vec![],
+                    Some(ItemDate {
+                        year: Some(2016),
+                        month: Some(10),
+                        day: Some(17),
+                    }),
+                    None,
+                    None,
+                ),
+                album(
+                    "other day",
+                    None,
+                    None,
+                    vec![],
+                    Some(ItemDate {
+                        year: Some(2016),
+                        month: Some(10),
+                        day: Some(18),
+                    }),
+                    None,
+                    None,
+                ),
+                album(
+                    "this year",
+                    None,
+                    None,
+                    vec![],
+                    Some(ItemDate {
+                        year: Some(2026),
+                        month: Some(10),
+                        day: Some(17),
+                    }),
+                    None,
+                    None,
+                ),
+                album(
+                    "year only",
+                    None,
+                    None,
+                    vec![],
+                    Some(ItemDate {
+                        year: Some(2001),
+                        month: None,
+                        day: None,
+                    }),
+                    None,
+                    None,
+                ),
             ],
             today,
         );

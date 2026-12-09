@@ -47,7 +47,11 @@ fn paired(device: &str) {
     application.send_notification(Some("remote-paired"), &notification);
 }
 
-fn show(env: &Env, shown: &Rc<RefCell<Option<adw::AlertDialog>>>, pairing: Option<music_engine::remote::server::Pairing>) {
+fn show(
+    env: &Env,
+    shown: &Rc<RefCell<Option<adw::AlertDialog>>>,
+    pairing: Option<music_engine::remote::server::Pairing>,
+) {
     // Forgotten first, so its response is not taken for a refusal of the next one.
     if let Some(dialog) = shown.borrow_mut().take() {
         dialog.close();
@@ -57,10 +61,17 @@ fn show(env: &Env, shown: &Rc<RefCell<Option<adw::AlertDialog>>>, pairing: Optio
     }
     let Some(pairing) = pairing else { return };
 
-    let code = format!("{} {}", &pairing.code[..3.min(pairing.code.len())], &pairing.code[pairing.code.len().saturating_sub(3)..]);
+    let code = format!(
+        "{} {}",
+        &pairing.code[..3.min(pairing.code.len())],
+        &pairing.code[pairing.code.len().saturating_sub(3)..]
+    );
     let dialog = adw::AlertDialog::new(
         Some(&format!("Pair with {}?", pairing.device)),
-        Some(&format!("Type this code on {} to let it control the music here.", pairing.device)),
+        Some(&format!(
+            "Type this code on {} to let it control the music here.",
+            pairing.device
+        )),
     );
     dialog.add_response("cancel", "Don\u{2019}t Allow");
     dialog.set_close_response("cancel");
@@ -88,7 +99,10 @@ fn show(env: &Env, shown: &Rc<RefCell<Option<adw::AlertDialog>>>, pairing: Optio
 
     if let Some(application) = application() {
         let notification = gio::Notification::new(&format!("Pair with {}", pairing.device));
-        notification.set_body(Some(&format!("Type {code} on {} to let it control the music here.", pairing.device)));
+        notification.set_body(Some(&format!(
+            "Type {code} on {} to let it control the music here.",
+            pairing.device
+        )));
         notification.set_priority(gio::NotificationPriority::High);
         application.send_notification(Some(NOTIFICATION_ID), &notification);
     }

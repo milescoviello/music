@@ -8,9 +8,9 @@ use crate::page::{self, Page, PageOptions};
 use crate::shell::Section;
 
 pub mod album;
+pub mod artist;
 pub mod devices;
 pub mod downloads;
-pub mod artist;
 pub mod home;
 pub mod library;
 pub mod mixes;
@@ -38,13 +38,53 @@ pub fn root(section: Section, env: &Env) -> Page {
 /// A page opened from another.
 pub fn make(destination: &Destination, env: &Env) -> Page {
     match destination {
-        Destination::Album { id, name, artist, cover_art } => return album::make(env, album::AlbumRef { id: id.clone(), name: name.clone(), artist: artist.clone(), cover_art: cover_art.clone() }),
-        Destination::Artist { id, name, cover_art } => return artist::make(env, artist::ArtistRef { id: id.clone(), name: name.clone(), cover_art: cover_art.clone() }),
-        Destination::Playlist { id, name, cover_art } => return playlist::make(env, playlist::PlaylistRef { id: id.clone(), name: name.clone(), cover_art: cover_art.clone() }),
+        Destination::Album {
+            id,
+            name,
+            artist,
+            cover_art,
+        } => {
+            return album::make(
+                env,
+                album::AlbumRef {
+                    id: id.clone(),
+                    name: name.clone(),
+                    artist: artist.clone(),
+                    cover_art: cover_art.clone(),
+                },
+            );
+        }
+        Destination::Artist { id, name, cover_art } => {
+            return artist::make(
+                env,
+                artist::ArtistRef {
+                    id: id.clone(),
+                    name: name.clone(),
+                    cover_art: cover_art.clone(),
+                },
+            );
+        }
+        Destination::Playlist { id, name, cover_art } => {
+            return playlist::make(
+                env,
+                playlist::PlaylistRef {
+                    id: id.clone(),
+                    name: name.clone(),
+                    cover_art: cover_art.clone(),
+                },
+            );
+        }
         Destination::Rank(scope) => return opinions::compare_page(env, opinions::RankScope::from_raw(scope)),
         Destination::Stats | Destination::Charts => return stats::stats_page(env),
         Destination::Listening(subject) => return stats::listening_page(env, (**subject).clone()),
-        Destination::ListeningDay(at) => return stats::day_page(env, chrono::DateTime::from_timestamp(*at, 0).map(|d| d.date_naive()).unwrap_or_default()),
+        Destination::ListeningDay(at) => {
+            return stats::day_page(
+                env,
+                chrono::DateTime::from_timestamp(*at, 0)
+                    .map(|d| d.date_naive())
+                    .unwrap_or_default(),
+            );
+        }
         Destination::Recap(year) => return recap::make(env, *year as i32),
         Destination::Downloads => return downloads::make(env),
         Destination::DownloadFolder(id) => return downloads::folder_page(env, id),
@@ -78,7 +118,9 @@ pub fn make(destination: &Destination, env: &Env) -> Page {
         _ => {}
     }
     let title = match destination {
-        Destination::Album { name, .. } | Destination::Artist { name, .. } | Destination::Playlist { name, .. } => name.clone(),
+        Destination::Album { name, .. } | Destination::Artist { name, .. } | Destination::Playlist { name, .. } => {
+            name.clone()
+        }
         other => format!("{other:?}"),
     };
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);

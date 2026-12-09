@@ -39,7 +39,10 @@ fn s(value: &Value, key: &str) -> String {
 
 /// Every row on a page, in order, as `act` numbers them.
 pub fn rows(page: &Value) -> Vec<Value> {
-    page["sections"].as_array().into_iter().flatten()
+    page["sections"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .flat_map(|section| section["rows"].as_array().cloned().unwrap_or_default())
         .collect()
 }
@@ -56,7 +59,12 @@ pub fn print_page(page: &Value, width: usize) {
     if !banner.is_empty() {
         println!("[{banner}]");
     }
-    let actions: Vec<String> = page["actions"].as_array().into_iter().flatten().map(|a| s(a, "label")).collect();
+    let actions: Vec<String> = page["actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|a| s(a, "label"))
+        .collect();
     if !actions.is_empty() {
         println!("{}", text::fit(&format!("Actions: {}", actions.join(" · ")), width));
     }
@@ -95,11 +103,21 @@ pub fn print_page(page: &Value, width: usize) {
                 }
             }
             let subtitle = s(row, "subtitle");
-            let left = if subtitle.is_empty() { title } else { format!("{title} — {subtitle}") };
+            let left = if subtitle.is_empty() {
+                title
+            } else {
+                format!("{title} — {subtitle}")
+            };
             if style == "bars" {
                 let share = row["value"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
                 let bar = "█".repeat((share * 30.0).round() as usize);
-                println!("  {:>4}  {}  {}  {}", number, text::pad(&left, 18), text::pad(&bar, 30), detail);
+                println!(
+                    "  {:>4}  {}  {}  {}",
+                    number,
+                    text::pad(&left, 18),
+                    text::pad(&bar, 30),
+                    detail
+                );
                 continue;
             }
             let room = width.saturating_sub(8 + text::width(&detail) + 2);
@@ -131,15 +149,36 @@ pub fn print_page(page: &Value, width: usize) {
 pub fn setting_text(setting: &Value) -> String {
     let value = &setting["value"];
     match s(setting, "type").as_str() {
-        "toggle" => if value.as_bool() == Some(true) { "On".into() } else { "Off".into() },
-        "choice" => setting["choices"].as_array().into_iter().flatten()
-            .find(|c| c["value"] == *value).map(|c| s(c, "label")).unwrap_or_default(),
-        "secret" => if value.as_str().map(|v| !v.is_empty()).unwrap_or(false) { "••••".into() } else { String::new() },
+        "toggle" => {
+            if value.as_bool() == Some(true) {
+                "On".into()
+            } else {
+                "Off".into()
+            }
+        }
+        "choice" => setting["choices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|c| c["value"] == *value)
+            .map(|c| s(c, "label"))
+            .unwrap_or_default(),
+        "secret" => {
+            if value.as_str().map(|v| !v.is_empty()).unwrap_or(false) {
+                "••••".into()
+            } else {
+                String::new()
+            }
+        }
         _ => match value {
             Value::Null => "—".into(),
             Value::Number(n) => {
                 let v = n.as_f64().unwrap_or(0.0);
-                if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v:.1}") }
+                if v.fract() == 0.0 {
+                    format!("{v:.0}")
+                } else {
+                    format!("{v:.1}")
+                }
             }
             Value::String(t) => t.clone(),
             other => other.to_string(),
@@ -186,15 +225,31 @@ pub fn help() {
 pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
     let out = Out {
         json: json_out,
-        width: if std::io::stdout().is_terminal() { crate::term::size().0 } else { 100 },
+        width: if std::io::stdout().is_terminal() {
+            crate::term::size().0
+        } else {
+            100
+        },
     };
     let command = args.first().map(String::as_str).unwrap_or("tui");
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
-    let words = |from: usize| -> String { rest.iter().skip(from).filter(|w| !w.starts_with("--")).cloned().collect::<Vec<_>>().join(" ") };
+    let words = |from: usize| -> String {
+        rest.iter()
+            .skip(from)
+            .filter(|w| !w.starts_with("--"))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     let flag = |name: &str| rest.iter().any(|w| w == name);
     let option = |name: &str| -> Option<String> {
         let index = rest.iter().position(|w| w == name)?;
-        let values: Vec<String> = rest.iter().skip(index + 1).take_while(|w| !w.starts_with("--")).cloned().collect();
+        let values: Vec<String> = rest
+            .iter()
+            .skip(index + 1)
+            .take_while(|w| !w.starts_with("--"))
+            .cloned()
+            .collect();
         (!values.is_empty()).then(|| values.join(" "))
     };
 
@@ -256,7 +311,11 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
                     let playing = state["isPlaying"].as_bool().unwrap_or(false);
                     println!("{} {}", if playing { "▶" } else { "⏸" }, s(&page, "title"));
                     println!("  {}", s(&page, "subtitle"));
-                    println!("  {} / {}", text::clock(state["elapsed"].as_f64().unwrap_or(0.0)), text::clock(state["duration"].as_f64().unwrap_or(0.0)));
+                    println!(
+                        "  {} / {}",
+                        text::clock(state["elapsed"].as_f64().unwrap_or(0.0)),
+                        text::clock(state["duration"].as_f64().unwrap_or(0.0))
+                    );
                     for row in rows(&page) {
                         println!("  {}: {}", s(&row, "title"), s(&row, "detail"));
                     }
@@ -274,7 +333,12 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
                 let id = find(&engine, "artist", &name)?;
                 let artist = engine.page(&format!("artist/{}", crate::engine::percent(&id)))?;
                 let label = if shuffled { "Shuffle" } else { "Play" };
-                let action = artist["actions"].as_array().into_iter().flatten().find(|a| s(a, "label") == label).cloned()
+                let action = artist["actions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|a| s(a, "label") == label)
+                    .cloned()
                     .ok_or_else(|| Failure("the artist has no songs to play".into()))?;
                 return act(action);
             }
@@ -287,7 +351,9 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
                 return press(json!({"action": "play"}));
             }
             let results = engine.page(&route("search", &[("q", &query)]))?;
-            let song = rows(&results).into_iter().find(|r| r["item"]["kind"] == "song")
+            let song = rows(&results)
+                .into_iter()
+                .find(|r| r["item"]["kind"] == "song")
                 .ok_or_else(|| Failure(format!("nothing found for {query}")))?;
             act(song["do"].clone())
         }
@@ -298,7 +364,10 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
         "prev" | "previous" => press(json!({"action": "previous"})),
         "seek" => {
             let value = rest.first().ok_or_else(|| Failure("seek 1:23, +10 or -10".into()))?;
-            if let Some(by) = value.strip_prefix('+').or_else(|| value.strip_prefix('-').map(|_| value.as_str())) {
+            if let Some(by) = value
+                .strip_prefix('+')
+                .or_else(|| value.strip_prefix('-').map(|_| value.as_str()))
+            {
                 let seconds: f64 = by.parse().map_err(|_| Failure("seek +10 or -10".into()))?;
                 return press(json!({"action": "skip", "seconds": seconds}));
             }
@@ -312,14 +381,22 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
             };
             let current = engine.get("/v1/now")?["state"]["volume"].as_f64().unwrap_or(1.0) * 100.0;
             let level = if value.starts_with('+') || value.starts_with('-') {
-                current + value.parse::<f64>().map_err(|_| Failure("volume 40, +5 or -5".into()))?
+                current
+                    + value
+                        .parse::<f64>()
+                        .map_err(|_| Failure("volume 40, +5 or -5".into()))?
             } else {
-                value.parse::<f64>().map_err(|_| Failure("volume 40, +5 or -5".into()))?
+                value
+                    .parse::<f64>()
+                    .map_err(|_| Failure("volume 40, +5 or -5".into()))?
             };
             press(json!({"action": "volume", "value": (level / 100.0).clamp(0.0, 1.0)}))
         }
         "speed" => {
-            let value: f64 = rest.first().and_then(|v| v.trim_end_matches('x').parse().ok()).ok_or_else(|| Failure("speed 0.5 to 2".into()))?;
+            let value: f64 = rest
+                .first()
+                .and_then(|v| v.trim_end_matches('x').parse().ok())
+                .ok_or_else(|| Failure("speed 0.5 to 2".into()))?;
             act(json!({"do": "speed", "value": value}))
         }
         "shuffle" => match rest.first().map(String::as_str) {
@@ -346,9 +423,18 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
             Some(sort) => route("albums", &[("sort", &sort)]),
             None => "albums".into(),
         }),
-        "charts" => page(&route("charts", &[("span", &option("--span").unwrap_or_else(|| "month".into()))])),
-        "recap" | "wrapped" => page(&format!("recap/{}", rest.first().cloned().unwrap_or_else(|| current_year().to_string()))),
-        "day" => page(&format!("day/{}", rest.first().ok_or_else(|| Failure("day 2026-12-01".into()))?)),
+        "charts" => page(&route(
+            "charts",
+            &[("span", &option("--span").unwrap_or_else(|| "month".into()))],
+        )),
+        "recap" | "wrapped" => page(&format!(
+            "recap/{}",
+            rest.first().cloned().unwrap_or_else(|| current_year().to_string())
+        )),
+        "day" => page(&format!(
+            "day/{}",
+            rest.first().ok_or_else(|| Failure("day 2026-12-01".into()))?
+        )),
         "settings" => page(&match rest.first() {
             Some(sub) if !sub.starts_with("--") => format!("settings/{sub}"),
             _ => "settings".into(),
@@ -361,15 +447,24 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
         "mix" => {
             let mixes = engine.page("mixes")?;
             let n: usize = rest.first().and_then(|v| v.parse().ok()).unwrap_or(1);
-            let row = rows(&mixes).get(n.saturating_sub(1)).cloned().ok_or_else(|| Failure("no such mix".into()))?;
+            let row = rows(&mixes)
+                .get(n.saturating_sub(1))
+                .cloned()
+                .ok_or_else(|| Failure("no such mix".into()))?;
             page(&s(&row, "open"))
         }
         "open" | "page" => page(rest.first().map(String::as_str).unwrap_or("home")),
         "act" => {
             let target = rest.first().ok_or_else(|| Failure("act ROUTE N [ACTION]".into()))?;
-            let n: usize = rest.get(1).and_then(|v| v.parse().ok()).ok_or_else(|| Failure("act ROUTE N [ACTION]".into()))?;
+            let n: usize = rest
+                .get(1)
+                .and_then(|v| v.parse().ok())
+                .ok_or_else(|| Failure("act ROUTE N [ACTION]".into()))?;
             let shown = engine.page(target)?;
-            let row = rows(&shown).get(n.saturating_sub(1)).cloned().ok_or_else(|| Failure(format!("{target} has no row {n}")))?;
+            let row = rows(&shown)
+                .get(n.saturating_sub(1))
+                .cloned()
+                .ok_or_else(|| Failure(format!("{target} has no row {n}")))?;
             let label: String = rest.iter().skip(2).cloned().collect::<Vec<_>>().join(" ");
             if label.is_empty() {
                 if let Some(open) = row.get("open").and_then(Value::as_str) {
@@ -378,19 +473,35 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
                 if row["do"].is_object() {
                     return act(row["do"].clone());
                 }
-                return Err(Failure("that row does nothing on its own: name one of its menu's actions".into()));
+                return Err(Failure(
+                    "that row does nothing on its own: name one of its menu's actions".into(),
+                ));
             }
             let menu = engine.menu(&json!({"item": row["item"], "list": row["list"], "index": row["index"]}))?;
-            let action = menu.as_array().into_iter().flatten().flat_map(|s| s.as_array().cloned().unwrap_or_default())
-                .find(|a| s(a, "label").trim_end_matches('…').eq_ignore_ascii_case(label.trim_end_matches('…')))
+            let action = menu
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|s| s.as_array().cloned().unwrap_or_default())
+                .find(|a| {
+                    s(a, "label")
+                        .trim_end_matches('…')
+                        .eq_ignore_ascii_case(label.trim_end_matches('…'))
+                })
                 .ok_or_else(|| Failure(format!("row {n}'s menu has no {label}")))?;
             act(fill_asks(action, &rest[3.min(rest.len())..])?)
         }
         "menu" => {
             let target = rest.first().ok_or_else(|| Failure("menu ROUTE N".into()))?;
-            let n: usize = rest.get(1).and_then(|v| v.parse().ok()).ok_or_else(|| Failure("menu ROUTE N".into()))?;
+            let n: usize = rest
+                .get(1)
+                .and_then(|v| v.parse().ok())
+                .ok_or_else(|| Failure("menu ROUTE N".into()))?;
             let shown = engine.page(target)?;
-            let row = rows(&shown).get(n.saturating_sub(1)).cloned().ok_or_else(|| Failure(format!("{target} has no row {n}")))?;
+            let row = rows(&shown)
+                .get(n.saturating_sub(1))
+                .cloned()
+                .ok_or_else(|| Failure(format!("{target} has no row {n}")))?;
             let menu = engine.menu(&json!({"item": row["item"], "list": row["list"], "index": row["index"]}))?;
             if out.json {
                 out.show(&menu);
@@ -405,7 +516,9 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
             Ok(())
         }
         "do" => {
-            let name = rest.first().ok_or_else(|| Failure("do ACTION [key=value ...]".into()))?;
+            let name = rest
+                .first()
+                .ok_or_else(|| Failure("do ACTION [key=value ...]".into()))?;
             let mut action = json!({"do": name});
             for pair in rest.iter().skip(1) {
                 if let Some((key, value)) = pair.split_once('=') {
@@ -416,14 +529,23 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
         }
         "like" | "unlike" | "favourite" | "unfavourite" => {
             let now = engine.page("now")?;
-            let id = now["item"]["id"].as_str().ok_or_else(|| Failure("nothing playing".into()))?.to_string();
+            let id = now["item"]["id"]
+                .as_str()
+                .ok_or_else(|| Failure("nothing playing".into()))?
+                .to_string();
             let on = command == "like" || command == "favourite";
             act(json!({"do": "favourite", "kind": "song", "id": id, "on": on}))
         }
         "rate" | "score" => {
-            let value = rest.first().ok_or_else(|| Failure("rate 0 to 10 (or rate none)".into()))?;
+            let value = rest
+                .first()
+                .ok_or_else(|| Failure("rate 0 to 10 (or rate none)".into()))?;
             let (kind, id) = current_subject(&engine, flag("--album"), flag("--artist"))?;
-            let score = if value == "none" || value == "off" { Value::Null } else { json!(value.parse::<f64>().map_err(|_| Failure("rate 0 to 10".into()))?) };
+            let score = if value == "none" || value == "off" {
+                Value::Null
+            } else {
+                json!(value.parse::<f64>().map_err(|_| Failure("rate 0 to 10".into()))?)
+            };
             act(json!({"do": "setScore", "kind": kind, "id": id, "value": score}))
         }
         "note" => {
@@ -434,15 +556,24 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
             let query = words(0);
             if query.is_empty() {
                 let now = engine.page("now")?;
-                let id = now["item"]["id"].as_str().ok_or_else(|| Failure("nothing playing: radio WORDS".into()))?.to_string();
+                let id = now["item"]["id"]
+                    .as_str()
+                    .ok_or_else(|| Failure("nothing playing: radio WORDS".into()))?
+                    .to_string();
                 return act(json!({"do": "radio", "song": id}));
             }
             let results = engine.page(&route("search", &[("q", &query)]))?;
             let found = rows(&results);
-            if let Some(artist) = found.iter().find(|r| r["item"]["kind"] == "artist" && s(r, "title").eq_ignore_ascii_case(&query)) {
+            if let Some(artist) = found
+                .iter()
+                .find(|r| r["item"]["kind"] == "artist" && s(r, "title").eq_ignore_ascii_case(&query))
+            {
                 return act(json!({"do": "artistRadio", "artist": artist["item"]["id"], "name": artist["title"]}));
             }
-            let song = found.into_iter().find(|r| r["item"]["kind"] == "song").ok_or_else(|| Failure(format!("nothing found for {query}")))?;
+            let song = found
+                .into_iter()
+                .find(|r| r["item"]["kind"] == "song")
+                .ok_or_else(|| Failure(format!("nothing found for {query}")))?;
             act(json!({"do": "radio", "song": song["item"]["id"]}))
         }
         "sleep" => {
@@ -452,7 +583,9 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
         }
         "dj" => act(json!({"do": "guestDJ", "value": rest.first().cloned().unwrap_or_else(|| "off".into())})),
         "rank" => {
-            let Some(choice) = rest.first() else { return page("rank") };
+            let Some(choice) = rest.first() else {
+                return page("rank");
+            };
             let pairs = engine.page("rank")?;
             let scope = pairs["sections"][0]["actions"][0]["scope"].clone();
             let action = match choice.as_str() {
@@ -469,7 +602,9 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
         "playon" => {
             let name = words(0).to_lowercase();
             let devices = engine.page("devices")?;
-            let row = rows(&devices).into_iter().find(|r| s(r, "title").to_lowercase().contains(&name) && r["item"]["id"] != "here")
+            let row = rows(&devices)
+                .into_iter()
+                .find(|r| s(r, "title").to_lowercase().contains(&name) && r["item"]["id"] != "here")
                 .ok_or_else(|| Failure(format!("no device called {name}")))?;
             act(json!({"do": "playOn", "device": row["item"]["id"], "value": flag("--move")}))
         }
@@ -494,7 +629,9 @@ pub fn run(args: Vec<String>, json_out: bool) -> Result<()> {
         "window" => act(json!({"do": "window", "route": rest.first()})),
         "quit" => press(json!({"action": "quit"})),
         "events" => {
-            let only: Vec<String> = option("--type").map(|t| t.split(',').map(String::from).collect()).unwrap_or_default();
+            let only: Vec<String> = option("--type")
+                .map(|t| t.split(',').map(String::from).collect())
+                .unwrap_or_default();
             engine.follow("/v1/events", |name, data| {
                 if only.is_empty() || only.iter().any(|t| t == name) {
                     if out.json {
@@ -515,12 +652,18 @@ fn find(engine: &Engine, kind: &str, name: &str) -> Result<String> {
     if name.is_empty() {
         return Err(Failure(format!("which {kind}?")));
     }
-    let candidates = if kind == "playlist" { rows(&engine.page("playlists")?) } else { rows(&engine.page(&route("search", &[("q", name)]))?) };
+    let candidates = if kind == "playlist" {
+        rows(&engine.page("playlists")?)
+    } else {
+        rows(&engine.page(&route("search", &[("q", name)]))?)
+    };
     let lower = name.to_lowercase();
     let of_kind: Vec<Value> = candidates.into_iter().filter(|r| r["item"]["kind"] == kind).collect();
     let exact = of_kind.iter().find(|r| s(r, "title").to_lowercase() == lower);
     let close = of_kind.iter().find(|r| s(r, "title").to_lowercase().contains(&lower));
-    exact.or(close).or(of_kind.first())
+    exact
+        .or(close)
+        .or(of_kind.first())
         .and_then(|r| r["item"]["id"].as_str().map(String::from))
         .ok_or_else(|| Failure(format!("no {kind} called {name}")))
 }
@@ -532,10 +675,22 @@ fn current_subject(engine: &Engine, album: bool, artist: bool) -> Result<(String
         return Err(Failure("nothing playing".into()));
     }
     if album {
-        return Ok(("album".into(), item["albumID"].as_str().ok_or_else(|| Failure("no album".into()))?.to_string()));
+        return Ok((
+            "album".into(),
+            item["albumID"]
+                .as_str()
+                .ok_or_else(|| Failure("no album".into()))?
+                .to_string(),
+        ));
     }
     if artist {
-        return Ok(("artist".into(), item["artistID"].as_str().ok_or_else(|| Failure("no artist".into()))?.to_string()));
+        return Ok((
+            "artist".into(),
+            item["artistID"]
+                .as_str()
+                .ok_or_else(|| Failure("no artist".into()))?
+                .to_string(),
+        ));
     }
     Ok(("song".into(), item["id"].as_str().unwrap_or_default().to_string()))
 }
@@ -547,14 +702,33 @@ fn fill_asks(mut action: Value, given: &[String]) -> Result<Value> {
     match ask.as_str() {
         "" | "confirm" => {}
         "choice" => {
-            let choice = action["choices"].as_array().into_iter().flatten()
-                .find(|c| s(c, "label").eq_ignore_ascii_case(&text)).cloned()
-                .ok_or_else(|| Failure(format!("choose one of: {}", action["choices"].as_array().into_iter().flatten().map(|c| s(c, "label")).collect::<Vec<_>>().join(", "))))?;
+            let choice = action["choices"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|c| s(c, "label").eq_ignore_ascii_case(&text))
+                .cloned()
+                .ok_or_else(|| {
+                    Failure(format!(
+                        "choose one of: {}",
+                        action["choices"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|c| s(c, "label"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                })?;
             action["value"] = choice["value"].clone();
         }
         _ => {
             if text.is_empty() {
-                return Err(Failure(format!("{} needs: {}", s(&action, "label"), s(&action, "prompt"))));
+                return Err(Failure(format!(
+                    "{} needs: {}",
+                    s(&action, "label"),
+                    s(&action, "prompt")
+                )));
             }
             action["text"] = json!(text);
             if let Ok(number) = text.parse::<f64>() {
@@ -566,11 +740,18 @@ fn fill_asks(mut action: Value, given: &[String]) -> Result<Value> {
 }
 
 fn queue(engine: &Engine, out: &Out, rest: &[String], act: &dyn Fn(Value) -> Result<()>) -> Result<()> {
-    let number = |at: usize| -> Result<i64> { rest.get(at).and_then(|v| v.parse().ok()).ok_or_else(|| Failure("which row? (mcli queue)".into())) };
+    let number = |at: usize| -> Result<i64> {
+        rest.get(at)
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| Failure("which row? (mcli queue)".into()))
+    };
     // Rows as `mcli queue` numbers them, to the queue's own order indices.
     let order = |n: i64| -> Result<Value> {
         let page = engine.page("queue")?;
-        let row = rows(&page).get((n - 1).max(0) as usize).cloned().ok_or_else(|| Failure(format!("no row {n}")))?;
+        let row = rows(&page)
+            .get((n - 1).max(0) as usize)
+            .cloned()
+            .ok_or_else(|| Failure(format!("no row {n}")))?;
         Ok(row["index"].clone())
     };
     match rest.first().map(String::as_str) {
@@ -581,10 +762,25 @@ fn queue(engine: &Engine, out: &Out, rest: &[String], act: &dyn Fn(Value) -> Res
         Some("add") => {
             let next = rest.iter().any(|w| w == "--next");
             let up_next = rest.iter().any(|w| w == "--up-next");
-            let query: String = rest.iter().skip(1).filter(|w| !w.starts_with("--")).cloned().collect::<Vec<_>>().join(" ");
+            let query: String = rest
+                .iter()
+                .skip(1)
+                .filter(|w| !w.starts_with("--"))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ");
             let results = engine.page(&route("search", &[("q", &query)]))?;
-            let song = rows(&results).into_iter().find(|r| r["item"]["kind"] == "song").ok_or_else(|| Failure(format!("nothing found for {query}")))?;
-            let name = if next { "playNext" } else if up_next { "addToUpNext" } else { "append" };
+            let song = rows(&results)
+                .into_iter()
+                .find(|r| r["item"]["kind"] == "song")
+                .ok_or_else(|| Failure(format!("nothing found for {query}")))?;
+            let name = if next {
+                "playNext"
+            } else if up_next {
+                "addToUpNext"
+            } else {
+                "append"
+            };
             act(json!({"do": name, "songs": [song["item"]["id"]]}))
         }
         Some("remove") => act(json!({"do": "queueRemove", "index": order(number(1)?)?})),
@@ -596,14 +792,19 @@ fn queue(engine: &Engine, out: &Out, rest: &[String], act: &dyn Fn(Value) -> Res
             act(json!({"do": "queueMove", "from": f, "to": if t > f { t + 1 } else { t }}))
         }
         Some("clear") => act(json!({"do": "clearQueue"})),
-        Some("save") => act(json!({"do": "saveQueue", "text": rest.iter().skip(1).cloned().collect::<Vec<_>>().join(" ")})),
+        Some("save") => {
+            act(json!({"do": "saveQueue", "text": rest.iter().skip(1).cloned().collect::<Vec<_>>().join(" ")}))
+        }
         Some(other) => Err(Failure(format!("queue {other}? add, remove, move, jump, clear, save"))),
     }
 }
 
 fn follow_lyrics(engine: &Engine) -> Result<()> {
     let page = engine.page("lyrics")?;
-    let lines: Vec<(f64, String)> = rows(&page).iter().filter_map(|r| Some((r["time"].as_f64()?, s(r, "title")))).collect();
+    let lines: Vec<(f64, String)> = rows(&page)
+        .iter()
+        .filter_map(|r| Some((r["time"].as_f64()?, s(r, "title"))))
+        .collect();
     if lines.is_empty() {
         crate::cli::print_page(&page, 100);
         return Ok(());
@@ -629,7 +830,12 @@ fn follow_lyrics(engine: &Engine) -> Result<()> {
             playing = state["isPlaying"].as_bool().unwrap_or(playing);
             base = started.elapsed().as_secs_f64();
         }
-        let at = elapsed + if playing { started.elapsed().as_secs_f64() - base } else { 0.0 };
+        let at = elapsed
+            + if playing {
+                started.elapsed().as_secs_f64() - base
+            } else {
+                0.0
+            };
         let current = lines.iter().rposition(|(time, _)| *time <= at);
         if current != shown {
             if let Some(index) = current {
@@ -643,8 +849,17 @@ fn follow_lyrics(engine: &Engine) -> Result<()> {
 
 fn summary(name: &str, data: &Value) -> String {
     match name {
-        "state" => format!("{} {} {}/{}", if data["isPlaying"].as_bool() == Some(true) { "playing" } else { "paused" },
-                           s(&data["song"], "title"), text::clock(data["elapsed"].as_f64().unwrap_or(0.0)), text::clock(data["duration"].as_f64().unwrap_or(0.0))),
+        "state" => format!(
+            "{} {} {}/{}",
+            if data["isPlaying"].as_bool() == Some(true) {
+                "playing"
+            } else {
+                "paused"
+            },
+            s(&data["song"], "title"),
+            text::clock(data["elapsed"].as_f64().unwrap_or(0.0)),
+            text::clock(data["duration"].as_f64().unwrap_or(0.0))
+        ),
         "queue" => format!("{} songs from {}", data["count"], s(data, "source")),
         "hello" => s(data, "name"),
         "changed" => data["topics"].to_string(),
@@ -661,39 +876,73 @@ fn parse_clock(text: &str) -> Result<f64> {
 }
 
 fn current_year() -> i64 {
-    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     1970 + (seconds as f64 / 31_556_952.0) as i64
 }
 
 fn doctor(out: &Out) -> Result<()> {
     let mut checks: Vec<(String, bool, String)> = Vec::new();
     let file = crate::engine::engine_file();
-    checks.push(("engine.json".into(), file.as_ref().map(|f| f.exists()).unwrap_or(false),
-                 file.map(|f| f.display().to_string()).unwrap_or_else(|| "no XDG_RUNTIME_DIR".into())));
+    checks.push((
+        "engine.json".into(),
+        file.as_ref().map(|f| f.exists()).unwrap_or(false),
+        file.map(|f| f.display().to_string())
+            .unwrap_or_else(|| "no XDG_RUNTIME_DIR".into()),
+    ));
     match Engine::running() {
         Some(engine) => {
-            checks.push(("engine".into(), true, format!("pid {}, port {}{}", engine.pid, engine.port, if engine.headless { ", headless" } else { "" })));
+            checks.push((
+                "engine".into(),
+                true,
+                format!(
+                    "pid {}, port {}{}",
+                    engine.pid,
+                    engine.port,
+                    if engine.headless { ", headless" } else { "" }
+                ),
+            ));
             match engine.get("/v1/info") {
                 Ok(info) => checks.push(("control server".into(), true, s(&info, "name"))),
                 Err(e) => checks.push(("control server".into(), false, e.to_string())),
             }
             match engine.page("settings") {
                 Ok(page) => {
-                    let server = rows(&page).iter().find(|r| s(r, "title") == "Status").map(|r| s(r, "detail")).unwrap_or_else(|| "signed out".into());
+                    let server = rows(&page)
+                        .iter()
+                        .find(|r| s(r, "title") == "Status")
+                        .map(|r| s(r, "detail"))
+                        .unwrap_or_else(|| "signed out".into());
                     checks.push(("local API".into(), true, "pages and actions".into()));
                     checks.push(("music server".into(), server == "Connected", server));
                 }
                 Err(e) => checks.push(("local API".into(), false, e.to_string())),
             }
         }
-        None => checks.push(("engine".into(), false, "not running: mcli starts `music --headless` when needed".into())),
+        None => checks.push((
+            "engine".into(),
+            false,
+            "not running: mcli starts `music --headless` when needed".into(),
+        )),
     }
     if out.json {
-        println!("{}", json!(checks.iter().map(|(n, ok, d)| json!({"check": n, "ok": ok, "detail": d})).collect::<Vec<_>>()));
+        println!(
+            "{}",
+            json!(checks
+                .iter()
+                .map(|(n, ok, d)| json!({"check": n, "ok": ok, "detail": d}))
+                .collect::<Vec<_>>())
+        );
     } else {
         for (name, ok, detail) in &checks {
             println!("{} {:<16} {}", if *ok { "ok  " } else { "FAIL" }, name, detail);
         }
     }
-    if checks.iter().all(|(_, ok, _)| *ok) { Ok(()) } else { Err(Failure("not everything works: see above".into())) }
+    if checks.iter().all(|(_, ok, _)| *ok) {
+        Ok(())
+    } else {
+        Err(Failure("not everything works: see above".into()))
+    }
 }

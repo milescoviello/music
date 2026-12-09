@@ -12,7 +12,7 @@ use music_core::models::Song;
 
 use crate::app::App;
 use crate::local::{Route, action, done, failed};
-use crate::opinions::{self, Item, Outcome, Source, PLACED_AT};
+use crate::opinions::{self, Item, Outcome, PLACED_AT, Source};
 
 struct State {
     source: Source,
@@ -29,20 +29,40 @@ fn states() -> &'static Mutex<HashMap<String, State>> {
 
 /// "3", "2.5": a song's wins.
 pub fn wins(value: f64) -> String {
-    if value == value.round() { format!("{}", value as i64) } else { format!("{:.1}", value) }
+    if value == value.round() {
+        format!("{}", value as i64)
+    } else {
+        format!("{:.1}", value)
+    }
 }
 
 fn scope(route: &Route) -> (String, Vec<Source>, Source) {
     if let Some(album) = route.query("album") {
-        return (format!("album/{album}"), vec![Source::Album, Source::Close, Source::Played, Source::Queue], Source::Album);
+        return (
+            format!("album/{album}"),
+            vec![Source::Album, Source::Close, Source::Played, Source::Queue],
+            Source::Album,
+        );
     }
     if let Some(artist) = route.query("artist") {
-        return (format!("artist/{artist}"), vec![Source::Artist, Source::Close, Source::Played, Source::Queue], Source::Artist);
+        return (
+            format!("artist/{artist}"),
+            vec![Source::Artist, Source::Close, Source::Played, Source::Queue],
+            Source::Artist,
+        );
     }
     if route.query("queue").is_some() {
-        return ("queue".into(), vec![Source::Close, Source::Played, Source::Queue], Source::Queue);
+        return (
+            "queue".into(),
+            vec![Source::Close, Source::Played, Source::Queue],
+            Source::Queue,
+        );
     }
-    ("all".into(), vec![Source::Close, Source::Played, Source::Queue], Source::Close)
+    (
+        "all".into(),
+        vec![Source::Close, Source::Played, Source::Queue],
+        Source::Close,
+    )
 }
 
 async fn ensure(app: &Arc<App>, route: &Route) -> (String, Vec<Source>) {
@@ -52,13 +72,22 @@ async fn ensure(app: &Arc<App>, route: &Route) -> (String, Vec<Source>) {
     }
     let client = app.client.read().unwrap().clone_for_tasks();
     let songs = if let Some(album) = route.query("album") {
-        client.album_detail(album).await.map(|d| d.songs().to_vec()).unwrap_or_default()
+        client
+            .album_detail(album)
+            .await
+            .map(|d| d.songs().to_vec())
+            .unwrap_or_default()
     } else if let Some(artist) = route.query("artist") {
         client.artist_songs(artist).await.unwrap_or_default()
     } else {
         Vec::new()
     };
-    states().lock().unwrap().entry(key.clone()).or_insert(State { source: first, songs, pair: None, made: Vec::new() });
+    states().lock().unwrap().entry(key.clone()).or_insert(State {
+        source: first,
+        songs,
+        pair: None,
+        made: Vec::new(),
+    });
     (key, sources)
 }
 
@@ -67,7 +96,11 @@ async fn next(app: &Arc<App>, key: &str) {
     let mut states = states().lock().unwrap();
     let Some(state) = states.get_mut(key) else { return };
     let store = &app.opinions;
-    let first = if state.source == Source::Queue { queue.current().map(Item::song) } else { None };
+    let first = if state.source == Source::Queue {
+        queue.current().map(Item::song)
+    } else {
+        None
+    };
     let pool = match state.source {
         Source::Album | Source::Artist => store.pool(app, state.source, &state.songs),
         Source::Queue => {
@@ -129,7 +162,11 @@ pub async fn page(app: &Arc<App>, route: &Route) -> Value {
     let mut actions: Vec<Value> = sources
         .iter()
         .map(|s| {
-            let mut a = action(&format!("From {}", s.title()), "open", json!({ "route": with_query(route, &[("source", Some(s.raw())), ("tab", None)]) }));
+            let mut a = action(
+                &format!("From {}", s.title()),
+                "open",
+                json!({ "route": with_query(route, &[("source", Some(s.raw())), ("tab", None)]) }),
+            );
             a["checked"] = json!(*s == source);
             a
         })
@@ -142,9 +179,15 @@ pub async fn page(app: &Arc<App>, route: &Route) -> Value {
     if route.query("tab") == Some("ranking") {
         actions.insert(0, action("Pick", "open", json!({ "route": picking_route })));
         let all = store.ranked();
-        let here: Option<HashSet<opinions::Subject>> =
-            if songs.is_empty() { None } else { Some(songs.iter().map(|s| Item::song(s).subject()).collect()) };
-        let shown: Vec<&(Item, opinions::Entry)> = all.iter().filter(|(item, _)| here.as_ref().is_none_or(|h| h.contains(&item.subject()))).collect();
+        let here: Option<HashSet<opinions::Subject>> = if songs.is_empty() {
+            None
+        } else {
+            Some(songs.iter().map(|s| Item::song(s).subject()).collect())
+        };
+        let shown: Vec<&(Item, opinions::Entry)> = all
+            .iter()
+            .filter(|(item, _)| here.as_ref().is_none_or(|h| h.contains(&item.subject())))
+            .collect();
         let list = format!("rank/{key}/ranking");
         crate::local_play::remember(shown.iter().map(|(item, _)| item.as_song()).collect(), &list);
         let rows: Vec<Value> = shown
@@ -162,7 +205,11 @@ pub async fn page(app: &Arc<App>, route: &Route) -> Value {
             .collect();
         let mut sections = vec![json!({ "title": "Ranking", "rows": rows,
             "footer": format!("A song is placed after {PLACED_AT} picks. Its score here is where its picks put it; one you gave it yourself comes first everywhere else.") })];
-        let unplaced: Vec<Song> = songs.iter().filter(|s| built.ranking.score(&Item::song(s).subject()).is_none()).cloned().collect();
+        let unplaced: Vec<Song> = songs
+            .iter()
+            .filter(|s| built.ranking.score(&Item::song(s).subject()).is_none())
+            .cloned()
+            .collect();
         if !unplaced.is_empty() {
             let list = format!("rank/{key}/unplaced");
             crate::local_play::remember(unplaced.clone(), &list);
@@ -182,7 +229,9 @@ pub async fn page(app: &Arc<App>, route: &Route) -> Value {
             sections.push(json!({ "title": "Not Placed Yet", "rows": rows }));
         }
         if shown.is_empty() {
-            page["empty"] = json!(format!("No Ranking Yet. Songs are placed once they have been picked {PLACED_AT} times."));
+            page["empty"] = json!(format!(
+                "No Ranking Yet. Songs are placed once they have been picked {PLACED_AT} times."
+            ));
         }
         page["sections"] = json!(sections);
         page["actions"] = json!(actions);
@@ -198,14 +247,18 @@ pub async fn page(app: &Arc<App>, route: &Route) -> Value {
     let Some((a, b)) = pair else {
         page["empty"] = json!(match source {
             Source::Queue => "Nothing to Compare. Put some songs in the queue first.",
-            Source::Close => "Nothing to Compare. Songs with a score show up here: rate a few, or pick from the most played.",
+            Source::Close =>
+                "Nothing to Compare. Songs with a score show up here: rate a few, or pick from the most played.",
             Source::Album | Source::Artist => "Nothing to Compare. Not enough songs here to compare.",
             Source::Played => "Nothing to Compare. Songs show up here once you have played them a few times.",
         });
         page["actions"] = json!(actions);
         return page;
     };
-    let playing = app.engine().and_then(|e| e.snapshot().current).map(|s| Item::song(&s).subject());
+    let playing = app
+        .engine()
+        .and_then(|e| e.snapshot().current)
+        .map(|s| Item::song(&s).subject());
     let card = |item: &Item, side: &str| -> Value {
         let entry = built.ranking.entry(&item.subject());
         let score = store.score_of(app, item, 0);
@@ -232,7 +285,11 @@ pub async fn page(app: &Arc<App>, route: &Route) -> Value {
         action("Undo the Last Pick", "unpick", json!({ "scope": key })),
     ]}]);
     let picks = built.ledger.picks.iter().filter(|p| p.result != Outcome::Skip).count();
-    page["subtitle"] = json!(format!("{picks} picks · {} songs placed · from {}", built.ranking.order.len(), source.title().to_lowercase()));
+    page["subtitle"] = json!(format!(
+        "{picks} picks · {} songs placed · from {}",
+        built.ranking.order.len(),
+        source.title().to_lowercase()
+    ));
     page["actions"] = json!(actions);
     page
 }
@@ -257,7 +314,9 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         }
         _ => return None,
     }
-    let Some(key) = ask["scope"].as_str().map(str::to_string) else { return Some(failed("Open Rank Songs again")) };
+    let Some(key) = ask["scope"].as_str().map(str::to_string) else {
+        return Some(failed("Open Rank Songs again"));
+    };
     if !states().lock().unwrap().contains_key(&key) {
         return Some(failed("Open Rank Songs again"));
     }
@@ -280,7 +339,9 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         }
         "unpick" => {
             let last = states().lock().unwrap().get_mut(&key).and_then(|s| s.made.pop());
-            let Some((id, pair)) = last else { return Some(failed("Nothing to undo")) };
+            let Some((id, pair)) = last else {
+                return Some(failed("Nothing to undo"));
+            };
             crate::opinion_store::OpinionStore::unpick(app, &id);
             if let Some(state) = states().lock().unwrap().get_mut(&key) {
                 state.pair = Some(pair);
@@ -289,8 +350,14 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         }
         _ => {
             let pair = states().lock().unwrap().get(&key).and_then(|s| s.pair.clone());
-            let Some((a, b)) = pair else { return Some(failed("No pair")) };
-            let song = if ask["side"].as_str() == Some("b") { b.as_song() } else { a.as_song() };
+            let Some((a, b)) = pair else {
+                return Some(failed("No pair"));
+            };
+            let song = if ask["side"].as_str() == Some("b") {
+                b.as_song()
+            } else {
+                a.as_song()
+            };
             // Heard to judge it: pauses it if playing, else plays it now.
             app.engine_send(move |e| {
                 let p = &mut e.playback;

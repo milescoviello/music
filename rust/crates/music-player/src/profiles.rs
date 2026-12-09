@@ -63,8 +63,13 @@ impl Profiles {
         new: &OutputDevice,
     ) -> (EqualizerCurve, bool) {
         if let Some(old) = old {
-            self.entries
-                .insert(old.id.clone(), Entry { name: old.name.clone(), curve: current.clone() });
+            self.entries.insert(
+                old.id.clone(),
+                Entry {
+                    name: old.name.clone(),
+                    curve: current.clone(),
+                },
+            );
         }
         if let Some(mut known) = self.entries.get(&new.id).cloned() {
             if known.curve.bands.len() == BAND_COUNT {
@@ -73,15 +78,28 @@ impl Profiles {
                 return (known.curve, false);
             }
         }
-        let curve = if self.entries.is_empty() { current.clone() } else { EqualizerCurve::off() };
-        self.entries.insert(new.id.clone(), Entry { name: new.name.clone(), curve: curve.clone() });
+        let curve = if self.entries.is_empty() {
+            current.clone()
+        } else {
+            EqualizerCurve::off()
+        };
+        self.entries.insert(
+            new.id.clone(),
+            Entry {
+                name: new.name.clone(),
+                curve: curve.clone(),
+            },
+        );
         (curve, true)
     }
 
     pub fn remember(&mut self, curve: &EqualizerCurve, device: &OutputDevice) {
         self.entries.insert(
             device.id.clone(),
-            Entry { name: device.name.clone(), curve: curve.clone() },
+            Entry {
+                name: device.name.clone(),
+                curve: curve.clone(),
+            },
         );
     }
 

@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use music_player::beatmatch::Rhythm;
 use music_player::stores::{
-    Clock, LevelsFetch, Measured, RhythmFetch, RhythmStore, SeekbarLevelsStore, StoreError,
-    CAPACITY, NOT_ANALYSED_RETRY, UNREACHABLE_RETRY,
+    CAPACITY, Clock, LevelsFetch, Measured, NOT_ANALYSED_RETRY, RhythmFetch, RhythmStore, SeekbarLevelsStore,
+    StoreError, UNREACHABLE_RETRY,
 };
 
 /// A stand-in for the sonic service: answers per song, and a record of what was asked.
@@ -70,13 +70,23 @@ fn the_services_levels_are_kept_for_next_time() {
     service.answer("a", Ok(Some(vec![-20.0, -10.0])));
     let (now, _time) = clock(1_000_000.0);
     let directory = temp_directory("kept");
-    let first = SeekbarLevelsStore::new(directory.clone(), levels_fetch(service.clone()), measured(Default::default()), now);
+    let first = SeekbarLevelsStore::new(
+        directory.clone(),
+        levels_fetch(service.clone()),
+        measured(Default::default()),
+        now,
+    );
     first.load("a");
     assert_eq!(first.levels("a"), Some(vec![-20.0, -10.0]));
 
     // A later launch reads them from Caches without asking again.
     let (now, _time) = clock(1_000_000.0);
-    let second = SeekbarLevelsStore::new(directory, levels_fetch(service.clone()), measured(Default::default()), now);
+    let second = SeekbarLevelsStore::new(
+        directory,
+        levels_fetch(service.clone()),
+        measured(Default::default()),
+        now,
+    );
     second.load("a");
     assert_eq!(second.levels("a"), Some(vec![-20.0, -10.0]));
     assert_eq!(*service.asked.lock().unwrap(), vec!["a".to_string()]);
@@ -159,7 +169,10 @@ fn a_reply_that_cannot_be_read_holds_back_only_its_own_track() {
     // As it happened on a phone: one track's reply had NaN in it, and the next track,
     // a second later, was never asked about at all.
     let service = LevelsService::new();
-    service.answer("unreadable", Err(StoreError::BadReply("Unexpected character 'N'".to_string())));
+    service.answer(
+        "unreadable",
+        Err(StoreError::BadReply("Unexpected character 'N'".to_string())),
+    );
     service.answer("next", Ok(Some(vec![-11.0, -9.0])));
     let (now, time) = clock(1_000_000.0);
     let store = SeekbarLevelsStore::new(
@@ -175,7 +188,10 @@ fn a_reply_that_cannot_be_read_holds_back_only_its_own_track() {
     // The unreadable one is asked again later, like a track not analysed yet --
     // by which time the service has analysed it again.
     store.load("unreadable");
-    assert_eq!(*service.asked.lock().unwrap(), vec!["unreadable".to_string(), "next".to_string()]);
+    assert_eq!(
+        *service.asked.lock().unwrap(),
+        vec!["unreadable".to_string(), "next".to_string()]
+    );
     service.answer("unreadable", Ok(Some(vec![-14.0, -8.0])));
     *time.lock().unwrap() += NOT_ANALYSED_RETRY;
     store.load("unreadable");
@@ -221,7 +237,13 @@ fn rhythm(song_id: &str) -> Rhythm {
 fn rhythm_fetch(service: Arc<RhythmService>) -> RhythmFetch {
     Arc::new(move |song_id: &str| {
         service.asked.lock().unwrap().push(song_id.to_string());
-        service.answers.lock().unwrap().get(song_id).cloned().unwrap_or(Ok(None))
+        service
+            .answers
+            .lock()
+            .unwrap()
+            .get(song_id)
+            .cloned()
+            .unwrap_or(Ok(None))
     })
 }
 
@@ -235,7 +257,11 @@ fn a_rhythm_is_asked_for_once() {
         answers: Mutex::new(std::collections::HashMap::new()),
         asked: Mutex::new(Vec::new()),
     });
-    service.answers.lock().unwrap().insert("a".to_string(), Ok(Some(rhythm("a"))));
+    service
+        .answers
+        .lock()
+        .unwrap()
+        .insert("a".to_string(), Ok(Some(rhythm("a"))));
     let (now, _time) = clock(1_000_000.0);
     let store = rhythm_store(service.clone(), now);
     assert!(store.load("a"));
@@ -260,7 +286,11 @@ fn a_track_not_analysed_is_asked_again_later() {
     assert_eq!(*service.asked.lock().unwrap(), vec!["a".to_string()]);
 
     // Analysed since.
-    service.answers.lock().unwrap().insert("a".to_string(), Ok(Some(rhythm("a"))));
+    service
+        .answers
+        .lock()
+        .unwrap()
+        .insert("a".to_string(), Ok(Some(rhythm("a"))));
     *time.lock().unwrap() += NOT_ANALYSED_RETRY;
     assert!(store.load("a"));
     assert_eq!(store.rhythm("a"), Some(rhythm("a")));
@@ -285,7 +315,11 @@ fn an_unreachable_rhythm_service_is_left_alone_for_a_while() {
     store.load("b");
     assert_eq!(*service.asked.lock().unwrap(), vec!["a".to_string()]);
 
-    service.answers.lock().unwrap().insert("b".to_string(), Ok(Some(rhythm("b"))));
+    service
+        .answers
+        .lock()
+        .unwrap()
+        .insert("b".to_string(), Ok(Some(rhythm("b"))));
     *time.lock().unwrap() += UNREACHABLE_RETRY;
     assert!(store.load("b"));
 }
@@ -301,7 +335,11 @@ fn an_unreadable_rhythm_reply_holds_back_only_its_own_track() {
         .lock()
         .unwrap()
         .insert("a".to_string(), Err(StoreError::BadReply("NaN".to_string())));
-    service.answers.lock().unwrap().insert("b".to_string(), Ok(Some(rhythm("b"))));
+    service
+        .answers
+        .lock()
+        .unwrap()
+        .insert("b".to_string(), Ok(Some(rhythm("b"))));
     let (now, time) = clock(1_000_000.0);
     let store = rhythm_store(service.clone(), now);
     assert!(!store.load("a"));
@@ -309,7 +347,11 @@ fn an_unreadable_rhythm_reply_holds_back_only_its_own_track() {
 
     assert!(!store.load("a"));
     assert_eq!(*service.asked.lock().unwrap(), vec!["a".to_string(), "b".to_string()]);
-    service.answers.lock().unwrap().insert("a".to_string(), Ok(Some(rhythm("a"))));
+    service
+        .answers
+        .lock()
+        .unwrap()
+        .insert("a".to_string(), Ok(Some(rhythm("a"))));
     *time.lock().unwrap() += NOT_ANALYSED_RETRY;
     assert!(store.load("a"));
 }
@@ -338,10 +380,16 @@ fn arrivals_are_announced() {
         answers: Mutex::new(std::collections::HashMap::new()),
         asked: Mutex::new(Vec::new()),
     });
-    service.answers.lock().unwrap().insert("a".to_string(), Ok(Some(rhythm("a"))));
+    service
+        .answers
+        .lock()
+        .unwrap()
+        .insert("a".to_string(), Ok(Some(rhythm("a"))));
     let (now, _time) = clock(1_000_000.0);
     let store = rhythm_store(service.clone(), now);
     let mut announced: Vec<String> = Vec::new();
-    store.request(&["a".to_string()].map(String::from), |song_id| announced.push(song_id.to_string()));
+    store.request(&["a".to_string()].map(String::from), |song_id| {
+        announced.push(song_id.to_string())
+    });
     assert_eq!(announced, vec!["a".to_string()]);
 }

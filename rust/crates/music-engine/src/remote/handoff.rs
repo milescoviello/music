@@ -94,7 +94,12 @@ pub async fn first_answer<T: DeserializeOwned + Send>(
 /// shorter one (Swift's `askAll`).
 pub async fn ask(peer: &RemotePeer, timeout: Duration) -> Option<Answer> {
     let (now, base) = first_answer::<RemoteNow>(peer, "v1/now", timeout).await?;
-    Some(Answer { peer: peer.clone(), now, base, at: Date::now() })
+    Some(Answer {
+        peer: peer.clone(),
+        now,
+        base,
+        at: Date::now(),
+    })
 }
 
 /// Asks every paired player at once; the ones that answered (Swift: `askAll`). `quiet`
@@ -197,7 +202,12 @@ pub async fn decide(
 /// if asked to. The peer is released when it had been playing and this one took over.
 /// `true` when the music moved here.
 pub async fn bring(player: &dyn Player, answer: Answer, play: bool, own_name: &str) -> bool {
-    let Answer { peer, mut now, base: _, at } = answer;
+    let Answer {
+        peer,
+        mut now,
+        base: _,
+        at,
+    } = answer;
     let queue = match fetch_queue(&peer, QUEUE).await {
         Some(queue) => queue,
         None => {
@@ -225,7 +235,11 @@ pub async fn bring(player: &dyn Player, answer: Answer, play: bool, own_name: &s
     };
     // Where the other has got to by now, not where it said it was.
     let their_place = now.state.elapsed_after(Date::now().time_interval_since(at));
-    let source = if queue.source.is_empty() { peer.name.clone() } else { queue.source.clone() };
+    let source = if queue.source.is_empty() {
+        peer.name.clone()
+    } else {
+        queue.source.clone()
+    };
     let taking_over = now.state.is_playing;
     player.adopt(queue.songs, &current_id, their_place, &source, queue.station);
     if play {
@@ -245,8 +259,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::remote::http::{router, ControlServer, Registry};
-    use crate::remote::server::{random_token, tests::Recorder, ServerState};
+    use crate::remote::http::{ControlServer, Registry, router};
+    use crate::remote::server::{ServerState, random_token, tests::Recorder};
 
     fn peer(port: u16, token: &str) -> RemotePeer {
         RemotePeer {
@@ -366,10 +380,25 @@ mod tests {
         fn skip(&self, _by: f64) {}
         fn set_speed(&self, _value: f32) {}
         fn start_over(&self) {}
-        fn play_songs(&self, songs: Vec<crate::models::Song>, index: usize, _source: &str, _shuffled: bool, _start_at: f64, _station: Option<crate::stations::Station>) {
+        fn play_songs(
+            &self,
+            songs: Vec<crate::models::Song>,
+            index: usize,
+            _source: &str,
+            _shuffled: bool,
+            _start_at: f64,
+            _station: Option<crate::stations::Station>,
+        ) {
             self.note(format!("playSongs {} from {}", songs.len(), index));
         }
-        fn adopt(&self, songs: Vec<crate::models::Song>, current_id: &str, _position: f64, _source: &str, _station: Option<crate::stations::Station>) {
+        fn adopt(
+            &self,
+            songs: Vec<crate::models::Song>,
+            current_id: &str,
+            _position: f64,
+            _source: &str,
+            _station: Option<crate::stations::Station>,
+        ) {
             self.note(format!("adopt {} {}", songs.len(), current_id));
         }
         fn play_next(&self, _songs: Vec<crate::models::Song>) {}
@@ -405,17 +434,24 @@ mod tests {
         let (port, token) = rig(3).await;
         let peer = peer(port, &token);
         let answer = ask(&peer, ASK).await.unwrap();
-        let memo = Memo { lines: Default::default() };
+        let memo = Memo {
+            lines: Default::default(),
+        };
         let moved = bring(&memo, answer, true, "This computer").await;
         assert!(moved, "the music moved here");
         let lines = memo.lines.lock().unwrap().clone();
-        assert!(lines.iter().any(|line| line.starts_with("adopt 3 ")), "the queue was adopted: {lines:?}");
+        assert!(
+            lines.iter().any(|line| line.starts_with("adopt 3 ")),
+            "the queue was adopted: {lines:?}"
+        );
         assert!(lines.iter().any(|line| line == "play false"), "and played: {lines:?}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_press_with_nothing_answers_plays_here() {
-        let memo = Memo { lines: Default::default() };
+        let memo = Memo {
+            lines: Default::default(),
+        };
         let (_answers, _server, choice) = decide(&[], &memo, |_| false, std::future::ready(None)).await;
         assert_eq!(choice, HandoffChoice::Here);
     }
@@ -425,8 +461,20 @@ mod tests {
         let (port_a, token_a) = rig_with(0, "peer-a", "A").await;
         let (port_b, token_b) = rig_with(0, "peer-b", "B").await;
         let peers = vec![
-            RemotePeer { id: "peer-a".into(), name: "A".into(), port: port_a, addresses: vec!["127.0.0.1".into()], token: token_a },
-            RemotePeer { id: "peer-b".into(), name: "B".into(), port: port_b, addresses: vec!["127.0.0.1".into()], token: token_b },
+            RemotePeer {
+                id: "peer-a".into(),
+                name: "A".into(),
+                port: port_a,
+                addresses: vec!["127.0.0.1".into()],
+                token: token_a,
+            },
+            RemotePeer {
+                id: "peer-b".into(),
+                name: "B".into(),
+                port: port_b,
+                addresses: vec!["127.0.0.1".into()],
+                token: token_b,
+            },
         ];
         let answers = ask_all(&peers, |_| false).await;
         assert_eq!(answers.len(), 2);

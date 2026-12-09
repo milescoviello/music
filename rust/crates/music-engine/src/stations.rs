@@ -8,7 +8,6 @@
 
 use serde::{Deserialize, Serialize};
 
-
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Station {
     Library,
@@ -42,8 +41,14 @@ enum Wire {
         #[serde(rename = "_0")]
         name: String,
     },
-    ArtistMix { ids: Vec<String>, names: Vec<String> },
-    AlbumMix { ids: Vec<String>, names: Vec<String> },
+    ArtistMix {
+        ids: Vec<String>,
+        names: Vec<String>,
+    },
+    AlbumMix {
+        ids: Vec<String>,
+        names: Vec<String>,
+    },
     Radio {
         #[serde(rename = "seedIDs")]
         seed_ids: Vec<String>,
@@ -70,11 +75,23 @@ impl Serialize for Station {
             Station::RandomAlbum => Wire::RandomAlbum {},
             Station::Decade { value0 } => Wire::Decade { year: value0 },
             Station::Genre { value0 } => Wire::Genre { name: value0 },
-            Station::ArtistMix { value0, value1 } => Wire::ArtistMix { ids: value0, names: value1 },
-            Station::AlbumMix { value0, value1 } => Wire::AlbumMix { ids: value0, names: value1 },
-            Station::Radio { value0, value1 } => Wire::Radio { seed_ids: value0, title: value1 },
+            Station::ArtistMix { value0, value1 } => Wire::ArtistMix {
+                ids: value0,
+                names: value1,
+            },
+            Station::AlbumMix { value0, value1 } => Wire::AlbumMix {
+                ids: value0,
+                names: value1,
+            },
+            Station::Radio { value0, value1 } => Wire::Radio {
+                seed_ids: value0,
+                title: value1,
+            },
             Station::Mood { value0 } => Wire::Mood { tag: value0 },
-            Station::Adventure { value0, value1 } => Wire::Adventure { from_id: value0, to_id: value1 },
+            Station::Adventure { value0, value1 } => Wire::Adventure {
+                from_id: value0,
+                to_id: value1,
+            },
         };
         wire.serialize(serializer)
     }
@@ -89,11 +106,23 @@ impl<'de> Deserialize<'de> for Station {
             Wire::RandomAlbum {} => Station::RandomAlbum,
             Wire::Decade { year } => Station::Decade { value0: year },
             Wire::Genre { name } => Station::Genre { value0: name },
-            Wire::ArtistMix { ids, names } => Station::ArtistMix { value0: ids, value1: names },
-            Wire::AlbumMix { ids, names } => Station::AlbumMix { value0: ids, value1: names },
-            Wire::Radio { seed_ids, title } => Station::Radio { value0: seed_ids, value1: title },
+            Wire::ArtistMix { ids, names } => Station::ArtistMix {
+                value0: ids,
+                value1: names,
+            },
+            Wire::AlbumMix { ids, names } => Station::AlbumMix {
+                value0: ids,
+                value1: names,
+            },
+            Wire::Radio { seed_ids, title } => Station::Radio {
+                value0: seed_ids,
+                value1: title,
+            },
             Wire::Mood { tag } => Station::Mood { value0: tag },
-            Wire::Adventure { from_id, to_id } => Station::Adventure { value0: from_id, value1: to_id },
+            Wire::Adventure { from_id, to_id } => Station::Adventure {
+                value0: from_id,
+                value1: to_id,
+            },
         })
     }
 }
@@ -106,19 +135,31 @@ impl Station {
         Self::Genre { value0: name.into() }
     }
     pub fn artist_mix(ids: Vec<String>, names: Vec<String>) -> Self {
-        Self::ArtistMix { value0: ids, value1: names }
+        Self::ArtistMix {
+            value0: ids,
+            value1: names,
+        }
     }
     pub fn album_mix(ids: Vec<String>, names: Vec<String>) -> Self {
-        Self::AlbumMix { value0: ids, value1: names }
+        Self::AlbumMix {
+            value0: ids,
+            value1: names,
+        }
     }
     pub fn radio(seeds: Vec<String>, title: &str) -> Self {
-        Self::Radio { value0: seeds, value1: title.into() }
+        Self::Radio {
+            value0: seeds,
+            value1: title.into(),
+        }
     }
     pub fn mood(tag: &str) -> Self {
         Self::Mood { value0: tag.into() }
     }
     pub fn adventure(from: &str, to: &str) -> Self {
-        Self::Adventure { value0: from.into(), value1: to.into() }
+        Self::Adventure {
+            value0: from.into(),
+            value1: to.into(),
+        }
     }
 
     /// The stable identity (Swift `id`).
@@ -220,8 +261,20 @@ impl Station {
 
     /// The tags that make good stations: moods and textures, not decades or genres.
     pub const MOOD_TAGS: [&'static str; 14] = [
-        "chill", "Mellow", "happy", "sad", "party", "beautiful", "catchy", "sexy",
-        "easy listening", "chillout", "acoustic", "instrumental", "ambient", "experimental",
+        "chill",
+        "Mellow",
+        "happy",
+        "sad",
+        "party",
+        "beautiful",
+        "catchy",
+        "sexy",
+        "easy listening",
+        "chillout",
+        "acoustic",
+        "instrumental",
+        "ambient",
+        "experimental",
     ];
 }
 
@@ -255,11 +308,7 @@ pub mod rules {
 
     /// Deep Cuts: the least-played first, never-played above all. Ties keep their order.
     pub fn deep_cuts<'a>(songs: &'a [Song], limit: usize) -> Vec<&'a Song> {
-        let mut ranked: Vec<(usize, &Song)> = songs
-            .iter()
-            .enumerate()
-            .map(|(offset, song)| (offset, song))
-            .collect();
+        let mut ranked: Vec<(usize, &Song)> = songs.iter().enumerate().map(|(offset, song)| (offset, song)).collect();
         ranked.sort_by_key(|(offset, song)| (song.play_count.unwrap_or(0), *offset));
         ranked.into_iter().take(limit).map(|(_, song)| song).collect()
     }
@@ -335,7 +384,11 @@ mod tests {
         assert_eq!(Station::decade(1970).subtitle(), "Anything from 1970 to 1979");
         assert_eq!(Station::genre("jazz").title(), "jazz Radio");
         assert_eq!(
-            Station::artist_mix(vec!["1".into(), "2".into(), "3".into()], vec!["The Lanterns".into(), "Mira Vale".into(), "Other".into()]).title(),
+            Station::artist_mix(
+                vec!["1".into(), "2".into(), "3".into()],
+                vec!["The Lanterns".into(), "Mira Vale".into(), "Other".into()]
+            )
+            .title(),
             "The Lanterns, Mira Vale & 1 More"
         );
         assert_eq!(Station::mood_name("chillout"), "Chillout");
@@ -362,10 +415,14 @@ mod swift_shape {
         let mix: Station = serde_json::from_str(r#"{"artistMix":{"ids":["a1"],"names":["Test Artist"]}}"#).unwrap();
         assert_eq!(mix, Station::artist_mix(vec!["a1".into()], vec!["Test Artist".into()]));
         assert_eq!(serde_json::to_string(&Station::Library).unwrap(), r#"{"library":{}}"#);
-        assert_eq!(serde_json::to_string(&Station::decade(1990)).unwrap(), r#"{"decade":{"_0":1990}}"#);
+        assert_eq!(
+            serde_json::to_string(&Station::decade(1990)).unwrap(),
+            r#"{"decade":{"_0":1990}}"#
+        );
         let radio: Station = serde_json::from_str(r#"{"radio":{"seedIDs":["s"],"title":"T"}}"#).unwrap();
         assert_eq!(radio, Station::radio(vec!["s".into()], "T"));
-        let back: Station = serde_json::from_str(&serde_json::to_string(&Station::adventure("x", "y")).unwrap()).unwrap();
+        let back: Station =
+            serde_json::from_str(&serde_json::to_string(&Station::adventure("x", "y")).unwrap()).unwrap();
         assert_eq!(back, Station::adventure("x", "y"));
     }
 }

@@ -13,7 +13,9 @@ async fn fake_server(body: &'static str) -> (Url, std::sync::Arc<std::sync::Mute
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { break };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             let mut buf = vec![0u8; 8192];
             // One read is enough for the request line and headers on a LAN request.
@@ -44,12 +46,17 @@ async fn settle(seen: &std::sync::Arc<std::sync::Mutex<Vec<String>>>, count: usi
 }
 
 fn credentials(base: Url) -> Credentials {
-    Credentials { base_url: base, username: "testuser".into(), password: "secret".into() }
+    Credentials {
+        base_url: base,
+        username: "testuser".into(),
+        password: "secret".into(),
+    }
 }
 
 const OK: &str = r#"{"subsonic-response":{"status":"ok","v":"1.16.1"}}"#;
 const REFUSED: &str = r#"{"subsonic-response":{"status":"failed","error":{"code":50,"message":"no such album"}}}"#;
-const ALBUMS: &str = r#"{"subsonic-response":{"status":"ok","albumList2":{"album":[{"id":"a1","name":"Undertow Hours","year":2020}]}}}"#;
+const ALBUMS: &str =
+    r#"{"subsonic-response":{"status":"ok","albumList2":{"album":[{"id":"a1","name":"Undertow Hours","year":2020}]}}}"#;
 
 #[tokio::test]
 async fn ping_succeeds_and_the_query_carries_the_auth() {
@@ -66,7 +73,10 @@ async fn ping_succeeds_and_the_query_carries_the_auth() {
     assert!(query.contains("c=Music"), "{query}");
     assert!(query.contains("f=json"), "{query}");
     // The token is the md5 of password+salt; salt is 12 hex chars.
-    assert!(query.split('&').any(|p| p.starts_with("s=") && p[2..].len() == 12), "{query}");
+    assert!(
+        query.split('&').any(|p| p.starts_with("s=") && p[2..].len() == 12),
+        "{query}"
+    );
 }
 
 #[tokio::test]
@@ -75,7 +85,10 @@ async fn a_refusal_is_rejected_not_transport() {
     let mut client = SubsonicClient::new();
     client.configure(Some(credentials(base)));
     let err = client.ping().await.unwrap_err();
-    assert!(matches!(err, ClientError::Rejected(ref m) if m == "no such album"), "{err:?}");
+    assert!(
+        matches!(err, ClientError::Rejected(ref m) if m == "no such album"),
+        "{err:?}"
+    );
     assert!(!err.is_transport());
 }
 
@@ -138,7 +151,10 @@ async fn the_live_server_answers_a_read() {
         return;
     };
     // The proxy answers with the payload itself, no envelope.
-    let url = format!("{}/v2/subsonic/getAlbumList2?type=newest&size=1", base.trim_end_matches('/'));
+    let url = format!(
+        "{}/v2/subsonic/getAlbumList2?type=newest&size=1",
+        base.trim_end_matches('/')
+    );
     let answer = reqwest::Client::new()
         .get(&url)
         .header("x-music-key", &key)

@@ -159,7 +159,10 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &PathBuf) -> Option<T> {
 
 /// Written whole and renamed over, as `.atomic` did.
 fn write_atomic(path: &PathBuf, data: &[u8]) {
-    let temporary = path.with_extension(format!("{}.part", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
+    let temporary = path.with_extension(format!(
+        "{}.part",
+        path.extension().and_then(|e| e.to_str()).unwrap_or("")
+    ));
     if std::fs::write(&temporary, data).is_ok() {
         let _ = std::fs::rename(&temporary, path);
     }
@@ -199,15 +202,23 @@ impl LyricsService {
 
     /// Where a downloaded song's are kept, or a cached one's; the download's first.
     pub fn place_of(app: &App, song_id: &str) -> Option<Place> {
-        [Place::Download, Place::Cache].into_iter().find(|p| Self::file(app, song_id, *p).exists())
+        [Place::Download, Place::Cache]
+            .into_iter()
+            .find(|p| Self::file(app, song_id, *p).exists())
     }
 
     pub fn place_for(app: &App, song_id: &str) -> Place {
-        if app.downloads_center.is_downloaded_id(app, song_id) { Place::Download } else { Place::Cache }
+        if app.downloads_center.is_downloaded_id(app, song_id) {
+            Place::Download
+        } else {
+            Place::Cache
+        }
     }
 
     pub fn load(app: &App, song_id: &str) -> Option<Vec<StructuredLyrics>> {
-        [Place::Download, Place::Cache].into_iter().find_map(|p| read_json(&Self::file(app, song_id, p)))
+        [Place::Download, Place::Cache]
+            .into_iter()
+            .find_map(|p| read_json(&Self::file(app, song_id, p)))
     }
 
     pub fn save(&self, app: &App, sets: &[StructuredLyrics], song_id: &str, place: Place) {
@@ -229,9 +240,17 @@ impl LyricsService {
 
     /// A kept song's lyrics after `old` was fixed into `new`.
     pub fn replace(&self, app: &App, old: &StructuredLyrics, new: &StructuredLyrics, song_id: &str) {
-        let (Some(place), Some(mut sets)) = (Self::place_of(app, song_id), Self::load(app, song_id)) else { return };
+        let (Some(place), Some(mut sets)) = (Self::place_of(app, song_id), Self::load(app, song_id)) else {
+            return;
+        };
         let index = sets.iter().position(|s| s == old).or_else(|| {
-            sets.iter().position(|s| s.synced == old.synced && s.lines().iter().map(|l| &l.value).eq(old.lines().iter().map(|l| &l.value)))
+            sets.iter().position(|s| {
+                s.synced == old.synced
+                    && s.lines()
+                        .iter()
+                        .map(|l| &l.value)
+                        .eq(old.lines().iter().map(|l| &l.value))
+            })
         });
         let Some(index) = index else { return };
         sets[index] = new.clone();
@@ -243,8 +262,20 @@ impl LyricsService {
             return;
         }
         self.saves_since_trim.store(0, Ordering::SeqCst);
-        let Ok(entries) = std::fs::read_dir(&app.paths.cached_lyrics) else { return };
-        let mut files: Vec<(PathBuf, SystemTime)> = entries.flatten().map(|e| (e.path(), e.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH))).collect();
+        let Ok(entries) = std::fs::read_dir(&app.paths.cached_lyrics) else {
+            return;
+        };
+        let mut files: Vec<(PathBuf, SystemTime)> = entries
+            .flatten()
+            .map(|e| {
+                (
+                    e.path(),
+                    e.metadata()
+                        .and_then(|m| m.modified())
+                        .unwrap_or(SystemTime::UNIX_EPOCH),
+                )
+            })
+            .collect();
         if files.len() <= CACHE_LIMIT {
             return;
         }
@@ -271,7 +302,9 @@ impl LyricsService {
 
     pub fn is_marked_at(app: &App, mark: Mark, song_id: &str, retry: Duration, place: Place, now: SystemTime) -> bool {
         let file = Self::kept_file(app, mark.file(), song_id, place);
-        let Ok(modified) = std::fs::metadata(file).and_then(|m| m.modified()) else { return false };
+        let Ok(modified) = std::fs::metadata(file).and_then(|m| m.modified()) else {
+            return false;
+        };
         now.duration_since(modified).map(|d| d < retry).unwrap_or(true)
     }
 
@@ -284,11 +317,16 @@ impl LyricsService {
                 return if Self::is_marked_at(app, Mark::NoLyrics, song_id, LYRICS_RETRY, place, now) {
                     Wants::default()
                 } else {
-                    Wants { lyrics: true, ..Default::default() }
+                    Wants {
+                        lyrics: true,
+                        ..Default::default()
+                    }
                 };
             }
         };
-        let Some(shown) = lyrics::shown(&sets, lyrics::preferred_language().as_deref()) else { return Wants::default() };
+        let Some(shown) = lyrics::shown(&sets, lyrics::preferred_language().as_deref()) else {
+            return Wants::default();
+        };
         if shown.lines().is_empty() {
             return Wants::default();
         }
@@ -339,7 +377,9 @@ impl LyricsService {
     }
 
     pub fn kept_words(app: &App, song_id: &str) -> Option<Vec<WordLine>> {
-        [Place::Download, Place::Cache].into_iter().find_map(|p| read_json(&Self::kept_file(app, "words.json", song_id, p)))
+        [Place::Download, Place::Cache]
+            .into_iter()
+            .find_map(|p| read_json(&Self::kept_file(app, "words.json", song_id, p)))
     }
 
     /// When each word is sung, from the service: an empty list for a song it has none of,
@@ -349,7 +389,9 @@ impl LyricsService {
         struct WordList {
             lines: Vec<WordLine>,
         }
-        let found = sonic(app).get_if_present::<WordList>(&format!("v1/lyrics/{song_id}/words"), &[], Duration::from_secs(20)).await?;
+        let found = sonic(app)
+            .get_if_present::<WordList>(&format!("v1/lyrics/{song_id}/words"), &[], Duration::from_secs(20))
+            .await?;
         Ok(found.map(|w| w.lines).unwrap_or_default())
     }
 
@@ -365,7 +407,13 @@ impl LyricsService {
 
     /// When each word of the lines is sung: kept, or asked of the service and kept in
     /// `place`. Not asked again for two minutes after the service could not answer.
-    pub async fn cues(&self, app: &App, song_id: &str, lines: &[LyricLine], place: Option<Place>) -> HashMap<usize, Vec<WordCue>> {
+    pub async fn cues(
+        &self,
+        app: &App,
+        song_id: &str,
+        lines: &[LyricLine],
+        place: Option<Place>,
+    ) -> HashMap<usize, Vec<WordCue>> {
         if !lines.iter().any(|l| l.start.is_some()) {
             return HashMap::new();
         }
@@ -376,14 +424,20 @@ impl LyricsService {
                     Self::remember_words(&mut cache, song_id, stored);
                 }
             }
-            !cache.kept.contains_key(song_id) && cache.failed_at.get(song_id).is_none_or(|at| at.elapsed() >= Duration::from_secs(120))
+            !cache.kept.contains_key(song_id)
+                && cache
+                    .failed_at
+                    .get(song_id)
+                    .is_none_or(|at| at.elapsed() >= Duration::from_secs(120))
         };
         if wanted {
             #[derive(Deserialize)]
             struct WordList {
                 lines: Vec<WordLine>,
             }
-            let answer = sonic(app).get_if_present::<WordList>(&format!("v1/lyrics/{song_id}/words"), &[], Duration::from_secs(20)).await;
+            let answer = sonic(app)
+                .get_if_present::<WordList>(&format!("v1/lyrics/{song_id}/words"), &[], Duration::from_secs(20))
+                .await;
             let mut cache = self.words.lock().unwrap();
             match answer {
                 Ok(found) => {
@@ -408,7 +462,10 @@ impl LyricsService {
         if tokens.len() != lines.len() {
             return;
         }
-        if let Ok(data) = serde_json::to_vec(&Readings { source: lines.to_vec(), tokens: tokens.to_vec() }) {
+        if let Ok(data) = serde_json::to_vec(&Readings {
+            source: lines.to_vec(),
+            tokens: tokens.to_vec(),
+        }) {
             write_atomic(&Self::kept_file(app, "readings.json", song_id, place), &data);
         }
     }
@@ -430,9 +487,17 @@ impl LyricsService {
         struct Answer {
             lines: Vec<Vec<Token>>,
         }
-        let (data, status) = sonic(app).post("v1/lyrics/readings", &Body { lines }, Duration::from_secs(20)).await?;
+        let (data, status) = sonic(app)
+            .post("v1/lyrics/readings", &Body { lines }, Duration::from_secs(20))
+            .await?;
         if status != 200 {
-            return Err(if status == 404 { SonicError { kind: SonicErrorKind::NotFound } } else { SonicError::status(status) });
+            return Err(if status == 404 {
+                SonicError {
+                    kind: SonicErrorKind::NotFound,
+                }
+            } else {
+                SonicError::status(status)
+            });
         }
         let answer: Answer = serde_json::from_slice(&data).map_err(|_| SonicError::status(status))?;
         if answer.lines.len() != lines.len() {
@@ -443,7 +508,13 @@ impl LyricsService {
 
     /// Each line's romanization: Japanese from the readings (kept, else the service's),
     /// everything else spelled here.
-    pub async fn romanize(app: &App, lines: &[String], language: Option<&str>, kept_id: &str, place: Place) -> Vec<Option<String>> {
+    pub async fn romanize(
+        app: &App,
+        lines: &[String],
+        language: Option<&str>,
+        kept_id: &str,
+        place: Place,
+    ) -> Vec<Option<String>> {
         use lyrics::romanizer;
         if lyrics::language::reads_on_server(language) && lines.iter().any(|l| romanizer::needs_romanization(l)) {
             let mut tokens = Self::kept_readings(app, kept_id, lines);
@@ -454,7 +525,17 @@ impl LyricsService {
                 }
             }
             if let Some(tokens) = tokens {
-                return lines.iter().zip(tokens.iter()).map(|(line, t)| if romanizer::needs_romanization(line) { romanizer::romanize_tokens(t, line) } else { None }).collect();
+                return lines
+                    .iter()
+                    .zip(tokens.iter())
+                    .map(|(line, t)| {
+                        if romanizer::needs_romanization(line) {
+                            romanizer::romanize_tokens(t, line)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
             }
         }
         romanizer::romanize(lines, language)
@@ -471,8 +552,16 @@ impl LyricsService {
     }
 
     fn kept_of(entry: &TranslationEntry, lines: &[String]) -> KeptTranslation {
-        let notes = entry.notes.clone().filter(|n| n.len() == lines.len()).unwrap_or_else(|| vec![None; lines.len()]);
-        KeptTranslation { translations: entry.translations.clone(), notes, engine: entry.engine.clone() }
+        let notes = entry
+            .notes
+            .clone()
+            .filter(|n| n.len() == lines.len())
+            .unwrap_or_else(|| vec![None; lines.len()]);
+        KeptTranslation {
+            translations: entry.translations.clone(),
+            notes,
+            engine: entry.engine.clone(),
+        }
     }
 
     /// The translation of exactly these lines, if there is one: the cache's, else the
@@ -481,7 +570,13 @@ impl LyricsService {
         let fits = |e: &TranslationEntry| e.source == lines && e.translations.len() == lines.len();
         let mut memory = self.translations.lock().unwrap();
         let found = memory.get(song_id).filter(|e| fits(e)).cloned().or_else(|| {
-            [Self::translation_file(app, song_id), Self::kept_translation_file(app, song_id)].iter().filter_map(read_json::<TranslationEntry>).find(|e| fits(e))
+            [
+                Self::translation_file(app, song_id),
+                Self::kept_translation_file(app, song_id),
+            ]
+            .iter()
+            .filter_map(read_json::<TranslationEntry>)
+            .find(|e| fits(e))
         })?;
         memory.insert(song_id.to_string(), found.clone());
         Some(Self::kept_of(&found, lines))
@@ -494,12 +589,29 @@ impl LyricsService {
     }
 
     /// `keep`: the song is downloaded, so it is kept beside its lyrics too.
-    pub fn save_translation(&self, app: &App, translations: &[Option<String>], notes: Option<&[Option<String>]>, engine: Option<&str>, lines: &[String], song_id: &str, keep: bool) {
+    pub fn save_translation(
+        &self,
+        app: &App,
+        translations: &[Option<String>],
+        notes: Option<&[Option<String>]>,
+        engine: Option<&str>,
+        lines: &[String],
+        song_id: &str,
+        keep: bool,
+    ) {
         if translations.len() != lines.len() || notes.is_some_and(|n| n.len() != lines.len()) {
             return;
         }
-        let entry = TranslationEntry { source: lines.to_vec(), translations: translations.to_vec(), notes: notes.map(<[_]>::to_vec), engine: engine.map(str::to_string) };
-        self.translations.lock().unwrap().insert(song_id.to_string(), entry.clone());
+        let entry = TranslationEntry {
+            source: lines.to_vec(),
+            translations: translations.to_vec(),
+            notes: notes.map(<[_]>::to_vec),
+            engine: engine.map(str::to_string),
+        };
+        self.translations
+            .lock()
+            .unwrap()
+            .insert(song_id.to_string(), entry.clone());
         let Ok(data) = serde_json::to_vec(&entry) else { return };
         write_atomic(&Self::translation_file(app, song_id), &data);
         let kept = Self::kept_translation_file(app, song_id);
@@ -510,7 +622,14 @@ impl LyricsService {
 
     /// One English line per line: the song's whole-song translation when the server has
     /// one, else from the service's model. The first ask starts the work.
-    pub async fn translate(app: &App, lines: &[String], language: &str, song_id: Option<&str>, timeout: Duration, made_only: bool) -> Result<Translation, SonicError> {
+    pub async fn translate(
+        app: &App,
+        lines: &[String],
+        language: &str,
+        song_id: Option<&str>,
+        timeout: Duration,
+        made_only: bool,
+    ) -> Result<Translation, SonicError> {
         #[derive(Serialize)]
         struct Body<'a> {
             lines: &'a [String],
@@ -528,19 +647,41 @@ impl LyricsService {
             engine: Option<String>,
             error: Option<String>,
         }
-        let body = Body { lines, language, id: song_id, made_only: made_only.then_some(true) };
+        let body = Body {
+            lines,
+            language,
+            id: song_id,
+            made_only: made_only.then_some(true),
+        };
         let (data, status) = sonic(app).post("v1/lyrics/translate", &body, timeout).await?;
         let answer: Option<Answer> = serde_json::from_slice(&data).ok();
         match status {
             200 => {
                 let answer = answer.ok_or(SonicError::status(status))?;
-                let english = answer.lines.filter(|l| l.len() == lines.len()).ok_or(SonicError::status(status))?;
-                let notes = answer.notes.filter(|n| n.len() == lines.len()).unwrap_or_else(|| vec![None; lines.len()]);
-                Ok(Translation::Done(Translated { lines: english, notes, draft: answer.draft == Some(true), engine: answer.engine }))
+                let english = answer
+                    .lines
+                    .filter(|l| l.len() == lines.len())
+                    .ok_or(SonicError::status(status))?;
+                let notes = answer
+                    .notes
+                    .filter(|n| n.len() == lines.len())
+                    .unwrap_or_else(|| vec![None; lines.len()]);
+                Ok(Translation::Done(Translated {
+                    lines: english,
+                    notes,
+                    draft: answer.draft == Some(true),
+                    engine: answer.engine,
+                }))
             }
             202 => Ok(Translation::Translating),
-            503 => Ok(Translation::Failed(answer.and_then(|a| a.error).unwrap_or_else(|| "The translator isn't working.".into()))),
-            404 => Err(SonicError { kind: SonicErrorKind::NotFound }),
+            503 => Ok(Translation::Failed(
+                answer
+                    .and_then(|a| a.error)
+                    .unwrap_or_else(|| "The translator isn't working.".into()),
+            )),
+            404 => Err(SonicError {
+                kind: SonicErrorKind::NotFound,
+            }),
             _ => Err(SonicError::status(status)),
         }
     }
@@ -571,27 +712,48 @@ impl LyricsService {
                 self.save(app, &sets, &song.id, Self::place_for(app, &song.id));
             }
         }
-        Fetched { sets, kept_id, kept, unanswered }
+        Fetched {
+            sets,
+            kept_id,
+            kept,
+            unanswered,
+        }
     }
 
     /// The server's lyrics for a kept song, when they differ: kept in place of the old.
-    pub async fn refresh_kept(&self, app: &App, kept: &[StructuredLyrics], kept_id: &str) -> Option<Vec<StructuredLyrics>> {
+    pub async fn refresh_kept(
+        &self,
+        app: &App,
+        kept: &[StructuredLyrics],
+        kept_id: &str,
+    ) -> Option<Vec<StructuredLyrics>> {
         if app.is_server_silent() {
             return None;
         }
         let client = app.client.read().unwrap().clone_for_tasks();
         let server = client.lyrics(kept_id).await.ok();
         let fresh = lyrics::update(kept, server.as_deref())?;
-        self.save(app, &fresh, kept_id, Self::place_of(app, kept_id).unwrap_or(Place::Cache));
+        self.save(
+            app,
+            &fresh,
+            kept_id,
+            Self::place_of(app, kept_id).unwrap_or(Place::Cache),
+        );
         Some(fresh)
     }
 
     // MARK: Found and fixed
 
     fn sign_in(app: &App) -> Result<SignIn, String> {
-        let Some((username, password)) = app.sign_in_secret() else { return Err("Sign in to the server first.".into()) };
+        let Some((username, password)) = app.sign_in_secret() else {
+            return Err("Sign in to the server first.".into());
+        };
         let salt = music_core::subsonic::SubsonicAuth::make_salt();
-        Ok(SignIn { t: music_core::subsonic::SubsonicAuth::token(&password, &salt), u: username, s: salt })
+        Ok(SignIn {
+            t: music_core::subsonic::SubsonicAuth::token(&password, &salt),
+            u: username,
+            s: salt,
+        })
     }
 
     fn refusal(data: &[u8], status: u16, what: &str) -> String {
@@ -620,14 +782,27 @@ impl LyricsService {
         if app.is_test_copy() {
             return Err("A test copy doesn't write to the server.".into());
         }
-        let body = Body { id: song_id, auth: Self::sign_in(app)? };
-        let (data, status) = sonic(app).post("v1/lyrics/find", &body, Duration::from_secs(60)).await.map_err(|e| e.to_string())?;
+        let body = Body {
+            id: song_id,
+            auth: Self::sign_in(app)?,
+        };
+        let (data, status) = sonic(app)
+            .post("v1/lyrics/find", &body, Duration::from_secs(60))
+            .await
+            .map_err(|e| e.to_string())?;
         if status != 200 {
             return Err(Self::refusal(&data, status, "find lyrics"));
         }
         let answer: Answer = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
         let found = match answer.lines.filter(|l| answer.found && !l.is_empty()) {
-            Some(lines) => FoundLyrics::Found(StructuredLyrics { display_artist: None, display_title: None, lang: None, offset: None, synced: answer.synced == Some(true), line: Some(lines) }),
+            Some(lines) => FoundLyrics::Found(StructuredLyrics {
+                display_artist: None,
+                display_title: None,
+                lang: None,
+                offset: None,
+                synced: answer.synced == Some(true),
+                line: Some(lines),
+            }),
             None if answer.instrumental == Some(true) => FoundLyrics::Instrumental,
             None => FoundLyrics::NotFound,
         };
@@ -636,7 +811,10 @@ impl LyricsService {
                 if app.downloads_center.is_downloaded_id(app, song_id) {
                     self.save(app, std::slice::from_ref(lyrics), song_id, Place::Download);
                 }
-                app.log("lyrics", &format!("found {} lines for {song_id} on LRCLIB", lyrics.lines().len()));
+                app.log(
+                    "lyrics",
+                    &format!("found {} lines for {song_id} on LRCLIB", lyrics.lines().len()),
+                );
             }
             FoundLyrics::NotFound => app.log("lyrics", &format!("none on LRCLIB for {song_id}")),
             FoundLyrics::Instrumental => app.log("lyrics", &format!("LRCLIB has {song_id} as instrumental")),
@@ -645,7 +823,13 @@ impl LyricsService {
     }
 
     /// Lyrics timed by hand, into the song's own file on the server.
-    pub async fn save_timed(&self, app: &App, timing: &LyricsTiming, lyrics: &StructuredLyrics, song_id: &str) -> Result<StructuredLyrics, String> {
+    pub async fn save_timed(
+        &self,
+        app: &App,
+        timing: &LyricsTiming,
+        lyrics: &StructuredLyrics,
+        song_id: &str,
+    ) -> Result<StructuredLyrics, String> {
         #[derive(Serialize)]
         struct Line<'a> {
             start: Option<i64>,
@@ -666,16 +850,35 @@ impl LyricsService {
             return Err("A test copy doesn't write to the server.".into());
         }
         let complete = timing.is_complete();
-        let lines = timing.lines().iter().map(|l| Line { start: if complete { l.start } else { None }, value: &l.value }).collect();
-        let body = Body { id: song_id, original: &timing.original, synced: timing.was_synced, lines, auth: Self::sign_in(app)? };
+        let lines = timing
+            .lines()
+            .iter()
+            .map(|l| Line {
+                start: if complete { l.start } else { None },
+                value: &l.value,
+            })
+            .collect();
+        let body = Body {
+            id: song_id,
+            original: &timing.original,
+            synced: timing.was_synced,
+            lines,
+            auth: Self::sign_in(app)?,
+        };
         // Long: the service copies the file, checks its audio and puts it back.
-        let (data, status) = sonic(app).post("v1/lyrics/save", &body, Duration::from_secs(120)).await.map_err(|e| e.to_string())?;
+        let (data, status) = sonic(app)
+            .post("v1/lyrics/save", &body, Duration::from_secs(120))
+            .await
+            .map_err(|e| e.to_string())?;
         if status != 200 {
             return Err(Self::refusal(&data, status, "save lyrics"));
         }
         let saved = timing.saved(lyrics);
         self.replace(app, lyrics, &saved, song_id);
-        app.log("lyrics", &format!("saved {} timed lines into {song_id}", timing.lines().len()));
+        app.log(
+            "lyrics",
+            &format!("saved {} timed lines into {song_id}", timing.lines().len()),
+        );
         Ok(saved)
     }
 }
@@ -708,7 +911,15 @@ mod tests {
             lang: lang.map(str::to_string),
             offset: None,
             synced,
-            line: Some(lines.iter().map(|v| LyricLine { start: synced.then_some(0), value: (*v).to_string() }).collect()),
+            line: Some(
+                lines
+                    .iter()
+                    .map(|v| LyricLine {
+                        start: synced.then_some(0),
+                        value: (*v).to_string(),
+                    })
+                    .collect(),
+            ),
         }
     }
 
@@ -717,35 +928,63 @@ mod tests {
         let app = app("none");
         let a = app.clone();
         // Nothing kept, nothing marked: the server's lyrics are wanted.
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
-        assert_eq!(wants, Wants { lyrics: true, ..Default::default() });
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        assert_eq!(
+            wants,
+            Wants {
+                lyrics: true,
+                ..Default::default()
+            }
+        );
         // The server said it has none: asked again only after the retry time.
         LyricsService::mark(&a, Mark::NoLyrics, "s1", Place::Download);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
         assert!(wants.is_empty());
         let later = SystemTime::now() + Duration::from_secs(LYRICS_RETRY.as_secs() + 1);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, later, Place::Download));
-        assert_eq!(wants, Wants { lyrics: true, ..Default::default() });
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", false, later, Place::Download));
+        assert_eq!(
+            wants,
+            Wants {
+                lyrics: true,
+                ..Default::default()
+            }
+        );
     }
 
     #[test]
     fn synced_lyrics_without_word_timing_ask_for_it() {
         let app = app("words");
         let a = app.clone();
-        a.lyrics.save(&a, &[set(true, None, &["one two"])], "s1", Place::Download);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        a.lyrics
+            .save(&a, &[set(true, None, &["one two"])], "s1", Place::Download);
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
         assert!(wants.words, "a synced set with no words file wants them");
         // Kept (even empty, as the service having none): the file itself is the mark, and
         // the retry time decides when it is asked again.
         LyricsService::save_words(&a, &[], "s1", Place::Download);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
         assert!(!wants.words, "kept, even empty: not asked again yet");
         let later = SystemTime::now() + Duration::from_secs(WORDS_RETRY.as_secs() + 1);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, later, Place::Download));
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", false, later, Place::Download));
         assert!(wants.words, "after the retry time, asked again");
         // Unsycned lyrics are never asked for word timing.
-        a.lyrics.save(&a, &[set(false, None, &["one two"])], "s2", Place::Download);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s2", false, SystemTime::now(), Place::Download));
+        a.lyrics
+            .save(&a, &[set(false, None, &["one two"])], "s2", Place::Download);
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s2", false, SystemTime::now(), Place::Download));
         assert!(!wants.words, "unsynced lyrics are not timed");
     }
 
@@ -754,18 +993,30 @@ mod tests {
         let app = app("translate");
         let a = app.clone();
         let lines = ["こんにちは世界", "さようなら"];
-        a.lyrics.save(&a, &[set(true, Some("ja"), &lines)], "s1", Place::Download);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        a.lyrics
+            .save(&a, &[set(true, Some("ja"), &lines)], "s1", Place::Download);
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
         assert!(wants.translation, "a Japanese set with no translation wants one");
         // Kept with the download: nothing more to ask.
         let text: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
         let entry = serde_json::json!({ "source": text, "translations": text.iter().map(|t| Some(t.clone())).collect::<Vec<_>>(), "notes": null, "engine": null });
-        std::fs::write(a.paths.lyrics.join("s1.translation.json"), serde_json::to_vec(&entry).unwrap()).unwrap();
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        std::fs::write(
+            a.paths.lyrics.join("s1.translation.json"),
+            serde_json::to_vec(&entry).unwrap(),
+        )
+        .unwrap();
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
         assert!(!wants.translation, "a kept translation settles it");
         // English wants none.
-        a.lyrics.save(&a, &[set(false, Some("en"), &["hello world"])], "s2", Place::Download);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s2", false, SystemTime::now(), Place::Download));
+        a.lyrics
+            .save(&a, &[set(false, Some("en"), &["hello world"])], "s2", Place::Download);
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s2", false, SystemTime::now(), Place::Download));
         assert!(wants.is_empty(), "English lyrics want nothing more");
     }
 
@@ -774,15 +1025,28 @@ mod tests {
         let app = app("readings");
         let a = app.clone();
         let lines = ["こんにちは世界"];
-        a.lyrics.save(&a, &[set(true, Some("ja"), &lines)], "s1", Place::Download);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", true, SystemTime::now(), Place::Download));
+        a.lyrics
+            .save(&a, &[set(true, Some("ja"), &lines)], "s1", Place::Download);
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", true, SystemTime::now(), Place::Download));
         assert!(wants.readings, "the desktop's tokenizer needs the service's readings");
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", false, SystemTime::now(), Place::Download));
         assert!(!wants.readings, "the phone reads them itself");
         // Kept readings, of exactly these lines: nothing to ask.
         let tokens: Vec<Vec<music_core::lyrics::romanizer::Token>> = vec![vec![]];
-        LyricsService::save_readings(&a, &tokens, &lines.iter().map(|l| l.to_string()).collect::<Vec<_>>(), "s1", Place::Download);
-        let wants = a.runtime.block_on(a.lyrics.wants(&a, "s1", true, SystemTime::now(), Place::Download));
+        LyricsService::save_readings(
+            &a,
+            &tokens,
+            &lines.iter().map(|l| l.to_string()).collect::<Vec<_>>(),
+            "s1",
+            Place::Download,
+        );
+        let wants = a
+            .runtime
+            .block_on(a.lyrics.wants(&a, "s1", true, SystemTime::now(), Place::Download));
         assert!(!wants.readings);
     }
 }

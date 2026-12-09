@@ -29,7 +29,10 @@ const ORBITS: [(f64, f64, f64, f64, f64, f64, f64); 3] = [
 
 pub fn centre(index: usize, time: f64) -> (f64, f64) {
     let o = ORBITS[index % ORBITS.len()];
-    (o.0 + o.4 * (time * o.2 + o.6).sin(), o.1 + o.5 * (time * o.3 + o.6 * 1.3).cos())
+    (
+        o.0 + o.4 * (time * o.2 + o.6).sin(),
+        o.1 + o.5 * (time * o.3 + o.6 * 1.3).cos(),
+    )
 }
 
 pub fn radius(width: f64, height: f64) -> f64 {
@@ -44,15 +47,29 @@ pub fn tame(c: (f64, f64, f64)) -> (f64, f64, f64) {
     let lightness = (high + low) / 2.0;
     let target = lightness.clamp(0.3, 0.46);
     let grey = (r + g + b) / 3.0;
-    let (sr, sg, sb) = (grey + (r - grey) * 0.8, grey + (g - grey) * 0.8, grey + (b - grey) * 0.8);
+    let (sr, sg, sb) = (
+        grey + (r - grey) * 0.8,
+        grey + (g - grey) * 0.8,
+        grey + (b - grey) * 0.8,
+    );
     let scale = if lightness > 0.001 { target / lightness } else { 1.0 };
-    ((sr * scale * 255.0).min(255.0), (sg * scale * 255.0).min(255.0), (sb * scale * 255.0).min(255.0))
+    (
+        (sr * scale * 255.0).min(255.0),
+        (sg * scale * 255.0).min(255.0),
+        (sb * scale * 255.0).min(255.0),
+    )
 }
 
 /// Three pools, as different from each other as the cover allows.
 pub fn pick(colours: &[(f64, f64, f64)]) -> Vec<(f64, f64, f64)> {
-    let usable: Vec<(f64, f64, f64)> = colours.iter().map(|c| tame(*c)).filter(|c| c.0.max(c.1).max(c.2) > 25.0).collect();
-    let Some(first) = usable.first().copied() else { return RESTING.to_vec() };
+    let usable: Vec<(f64, f64, f64)> = colours
+        .iter()
+        .map(|c| tame(*c))
+        .filter(|c| c.0.max(c.1).max(c.2) > 25.0)
+        .collect();
+    let Some(first) = usable.first().copied() else {
+        return RESTING.to_vec();
+    };
     let distance = |a: (f64, f64, f64), b: (f64, f64, f64)| {
         let (dr, dg, db) = (a.0 - b.0, a.1 - b.1, a.2 - b.2);
         dr * dr * 0.3 + dg * dg * 0.59 + db * db * 0.11
@@ -60,7 +77,13 @@ pub fn pick(colours: &[(f64, f64, f64)]) -> Vec<(f64, f64, f64)> {
     let mut chosen = vec![first];
     while chosen.len() < 3 {
         let nearest = |c: (f64, f64, f64)| chosen.iter().map(|x| distance(*x, c)).fold(f64::INFINITY, f64::min);
-        let Some(next) = usable.iter().copied().max_by(|a, b| nearest(*a).partial_cmp(&nearest(*b)).unwrap_or(std::cmp::Ordering::Equal)) else { break };
+        let Some(next) = usable.iter().copied().max_by(|a, b| {
+            nearest(*a)
+                .partial_cmp(&nearest(*b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }) else {
+            break;
+        };
         if nearest(next) < 120.0 {
             let base = chosen[0];
             chosen.push((base.0 * 0.55, base.1 * 0.55, base.2 * 0.7));
@@ -76,10 +99,12 @@ pub fn render(pools: &[(f64, f64, f64)], aspect: f64, time: f64) -> gdk::Texture
     let width = 96usize;
     let height = ((width as f64 / aspect).round() as usize).max(1);
     let (w, h) = (aspect, 1.0);
-    let centres: Vec<(f64, f64)> = (0..3).map(|i| {
-        let c = centre(i, time);
-        (c.0 * w, c.1 * h)
-    }).collect();
+    let centres: Vec<(f64, f64)> = (0..3)
+        .map(|i| {
+            let c = centre(i, time);
+            (c.0 * w, c.1 * h)
+        })
+        .collect();
     let r0 = radius(w, h);
     let mut pixels = vec![255u8; width * height * 4];
     for y in 0..height {
@@ -106,7 +131,14 @@ pub fn render(pools: &[(f64, f64, f64)], aspect: f64, time: f64) -> gdk::Texture
         }
     }
     let bytes = glib::Bytes::from_owned(pixels);
-    gdk::MemoryTexture::new(width as i32, height as i32, gdk::MemoryFormat::B8g8r8a8, &bytes, width * 4).upcast()
+    gdk::MemoryTexture::new(
+        width as i32,
+        height as i32,
+        gdk::MemoryFormat::B8g8r8a8,
+        &bytes,
+        width * 4,
+    )
+    .upcast()
 }
 
 thread_local! {
@@ -123,8 +155,16 @@ fn sampled(raw: &[u8], stride: usize, source_width: usize, source_height: usize)
         return (Vec::new(), 0, 0);
     }
     let aspect = source_width as f64 / source_height as f64;
-    let width = if aspect >= 1.0 { 150 } else { ((150.0 * aspect) as usize).max(1) };
-    let height = if aspect >= 1.0 { ((150.0 / aspect) as usize).max(1) } else { 150 };
+    let width = if aspect >= 1.0 {
+        150
+    } else {
+        ((150.0 * aspect) as usize).max(1)
+    };
+    let height = if aspect >= 1.0 {
+        ((150.0 / aspect) as usize).max(1)
+    } else {
+        150
+    };
     let mut pixels = vec![0u8; width * height * 4];
     for y in 0..height {
         let sy = (y * source_height / height).min(source_height - 1);
@@ -162,7 +202,10 @@ pub fn corners(env: &Env, cover: &str, then: impl FnOnce(Option<Vec<(f64, f64, f
             async move {
                 let (pixels, w, h) = sampled(&raw, stride, width, height);
                 let quadrants = palette::quadrant_colours(&pixels, w, h, 5);
-                palette::pick_circular_gradient_colours(&quadrants).into_iter().map(|c: Rgb| (c.r, c.g, c.b)).collect::<Vec<_>>()
+                palette::pick_circular_gradient_colours(&quadrants)
+                    .into_iter()
+                    .map(|c: Rgb| (c.r, c.g, c.b))
+                    .collect::<Vec<_>>()
             },
             move |colours| {
                 if colours.len() != 4 {
@@ -204,7 +247,10 @@ pub fn colours(env: &Env, cover: &str, then: impl FnOnce(Option<Vec<(f64, f64, f
             async move {
                 let (pixels, width, height) = sampled(&raw, stride, width, height);
                 let quadrants = palette::quadrant_colours(&pixels, width, height, 5);
-                palette::gradient(&quadrants).into_iter().map(|c: Rgb| (c.r, c.g, c.b)).collect::<Vec<_>>()
+                palette::gradient(&quadrants)
+                    .into_iter()
+                    .map(|c: Rgb| (c.r, c.g, c.b))
+                    .collect::<Vec<_>>()
             },
             move |colours| {
                 if colours.len() != palette::SIZE {
@@ -248,7 +294,11 @@ impl Backdrop {
         root.set_child(Some(&picture));
         root.add_overlay(&sizer);
         root.add_css_class("window-backdrop");
-        let seed = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0) % 1000) as f64;
+        let seed = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0)
+            % 1000) as f64;
         let backdrop = Rc::new(Backdrop {
             root,
             picture,
@@ -282,7 +332,8 @@ impl Backdrop {
     }
 
     fn draw(&self) {
-        self.picture.set_paintable(Some(&render(&self.pools.borrow(), self.aspect.get(), self.time.get())));
+        self.picture
+            .set_paintable(Some(&render(&self.pools.borrow(), self.aspect.get(), self.time.get())));
     }
 
     /// Shows a cover's colours (or the resting ones), setting the accent when asked.
@@ -310,7 +361,12 @@ impl Backdrop {
             }
             let pools = pick(&colours);
             if sets_accent {
-                let most = pools.iter().copied().max_by(|a, c| crate::style::hsl(*a).1.partial_cmp(&crate::style::hsl(*c).1).unwrap_or(std::cmp::Ordering::Equal));
+                let most = pools.iter().copied().max_by(|a, c| {
+                    crate::style::hsl(*a)
+                        .1
+                        .partial_cmp(&crate::style::hsl(*c).1)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
                 crate::style::set_accent(most);
             }
             *b.pools.borrow_mut() = pools;
@@ -329,7 +385,9 @@ impl Backdrop {
         }
         let weak = Rc::downgrade(self);
         glib::timeout_add_seconds_local(1, move || {
-            let Some(b) = weak.upgrade() else { return glib::ControlFlow::Break };
+            let Some(b) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
             if !b.drifting.get() || on_battery() {
                 b.drifting.set(false);
                 return glib::ControlFlow::Break;
@@ -342,11 +400,18 @@ impl Backdrop {
 }
 
 fn on_battery() -> bool {
-    let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else { return false };
+    let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else {
+        return false;
+    };
     for entry in entries.flatten() {
         let folder = entry.path();
-        if std::fs::read_to_string(folder.join("type")).map(|t| t.trim() == "Mains").unwrap_or(false) {
-            return std::fs::read_to_string(folder.join("online")).map(|o| o.trim() == "0").unwrap_or(false);
+        if std::fs::read_to_string(folder.join("type"))
+            .map(|t| t.trim() == "Mains")
+            .unwrap_or(false)
+        {
+            return std::fs::read_to_string(folder.join("online"))
+                .map(|o| o.trim() == "0")
+                .unwrap_or(false);
         }
     }
     false

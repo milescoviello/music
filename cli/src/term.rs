@@ -20,9 +20,19 @@ pub struct Style {
 }
 
 impl Style {
-    pub const PLAIN: Style = Style { fg: None, bg: None, bold: false, dim: false, underline: false, reverse: false };
+    pub const PLAIN: Style = Style {
+        fg: None,
+        bg: None,
+        bold: false,
+        dim: false,
+        underline: false,
+        reverse: false,
+    };
     pub fn fg(color: Rgb) -> Style {
-        Style { fg: Some(color), ..Style::PLAIN }
+        Style {
+            fg: Some(color),
+            ..Style::PLAIN
+        }
     }
     pub fn on(mut self, color: Rgb) -> Style {
         self.bg = Some(color);
@@ -43,7 +53,10 @@ struct Cell {
 
 impl Cell {
     fn blank(style: Style) -> Cell {
-        Cell { text: " ".into(), style }
+        Cell {
+            text: " ".into(),
+            style,
+        }
     }
 }
 
@@ -60,8 +73,12 @@ pub struct Screen {
 
 impl Screen {
     pub fn new(width: usize, height: usize) -> Screen {
-        let truecolor = std::env::var("COLORTERM").map(|v| v.contains("truecolor") || v.contains("24bit")).unwrap_or(false)
-            || std::env::var("TERM").map(|v| v.contains("direct") || v.contains("kitty") || v.contains("alacritty")).unwrap_or(false);
+        let truecolor = std::env::var("COLORTERM")
+            .map(|v| v.contains("truecolor") || v.contains("24bit"))
+            .unwrap_or(false)
+            || std::env::var("TERM")
+                .map(|v| v.contains("direct") || v.contains("kitty") || v.contains("alacritty"))
+                .unwrap_or(false);
         Screen {
             width,
             height,
@@ -111,9 +128,15 @@ impl Screen {
             if col + w > end {
                 break;
             }
-            self.cells[y * self.width + col] = Cell { text: ch.to_string(), style };
+            self.cells[y * self.width + col] = Cell {
+                text: ch.to_string(),
+                style,
+            };
             if w == 2 {
-                self.cells[y * self.width + col + 1] = Cell { text: String::new(), style };
+                self.cells[y * self.width + col + 1] = Cell {
+                    text: String::new(),
+                    style,
+                };
             }
             col += w;
         }
@@ -127,7 +150,10 @@ impl Screen {
                 let top = pixel(rgb, side, col, row * 2);
                 let bottom = pixel(rgb, side, col, row * 2 + 1);
                 if y + row < self.height && x + col < self.width {
-                    self.cells[(y + row) * self.width + x + col] = Cell { text: "▀".into(), style: Style::fg(top).on(bottom) };
+                    self.cells[(y + row) * self.width + x + col] = Cell {
+                        text: "▀".into(),
+                        style: Style::fg(top).on(bottom),
+                    };
                 }
             }
         }
@@ -200,13 +226,33 @@ impl Screen {
             return format!("{base};2;{r};{g};{b}");
         }
         // The 6x6x6 cube or the grey ramp, whichever is nearer.
-        let level = |v: u8| -> u8 { if v < 48 { 0 } else if v < 115 { 1 } else { (v - 35) / 40 } };
+        let level = |v: u8| -> u8 {
+            if v < 48 {
+                0
+            } else if v < 115 {
+                1
+            } else {
+                (v - 35) / 40
+            }
+        };
         let (cr, cg, cb) = (level(r), level(g), level(b));
         let cube = 16 + 36 * cr + 6 * cg + cb;
         let average = (r as u16 + g as u16 + b as u16) / 3;
-        let grey = if average > 238 { 255 } else { 232 + ((average.saturating_sub(8)) / 10).min(23) as u8 };
-        let back = |n: u8| -> u8 { if n == 0 { 0 } else { 55 + n * 40 } };
-        let cube_error = (back(cr) as i32 - r as i32).pow(2) + (back(cg) as i32 - g as i32).pow(2) + (back(cb) as i32 - b as i32).pow(2);
+        let grey = if average > 238 {
+            255
+        } else {
+            232 + ((average.saturating_sub(8)) / 10).min(23) as u8
+        };
+        let back = |n: u8| -> u8 {
+            if n == 0 {
+                0
+            } else {
+                55 + n * 40
+            }
+        };
+        let cube_error = (back(cr) as i32 - r as i32).pow(2)
+            + (back(cg) as i32 - g as i32).pow(2)
+            + (back(cb) as i32 - b as i32).pow(2);
         let grey_value = 8 + 10 * (grey as i32 - 232);
         let grey_error = 3 * (grey_value - average as i32).pow(2);
         format!("{base};5;{}", if grey_error < cube_error { grey } else { cube })
@@ -215,7 +261,11 @@ impl Screen {
 
 fn pixel(rgb: &[u8], side: usize, x: usize, y: usize) -> Rgb {
     let index = (y.min(side - 1) * side + x.min(side - 1)) * 3;
-    if index + 2 < rgb.len() { Rgb(rgb[index], rgb[index + 1], rgb[index + 2]) } else { Rgb(0, 0, 0) }
+    if index + 2 < rgb.len() {
+        Rgb(rgb[index], rgb[index + 1], rgb[index + 2])
+    } else {
+        Rgb(0, 0, 0)
+    }
 }
 
 // MARK: - Raw mode
@@ -362,20 +412,32 @@ pub fn decode(bytes: &[u8]) -> Vec<Key> {
 /// Waits for stdin or any of `others` to be readable, up to `timeout` (ms, -1 for ever);
 /// which were.
 pub fn wait(others: &[RawFd], timeout: i32) -> Vec<RawFd> {
-    let mut fds: Vec<libc::pollfd> = std::iter::once(0).chain(others.iter().copied())
-        .map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 })
+    let mut fds: Vec<libc::pollfd> = std::iter::once(0)
+        .chain(others.iter().copied())
+        .map(|fd| libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        })
         .collect();
     let count = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
     if count <= 0 {
         return Vec::new();
     }
-    fds.iter().filter(|p| p.revents & (libc::POLLIN | libc::POLLHUP) != 0).map(|p| p.fd).collect()
+    fds.iter()
+        .filter(|p| p.revents & (libc::POLLIN | libc::POLLHUP) != 0)
+        .map(|p| p.fd)
+        .collect()
 }
 
 pub fn read_stdin() -> Vec<u8> {
     let mut buffer = [0u8; 4096];
     let count = unsafe { libc::read(0, buffer.as_mut_ptr() as *mut libc::c_void, buffer.len()) };
-    if count <= 0 { Vec::new() } else { buffer[..count as usize].to_vec() }
+    if count <= 0 {
+        Vec::new()
+    } else {
+        buffer[..count as usize].to_vec()
+    }
 }
 
 #[cfg(test)]

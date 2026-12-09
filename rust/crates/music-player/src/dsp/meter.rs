@@ -87,7 +87,9 @@ impl MomentaryLoudness {
 
     /// The next frames of every channel, equal-length and non-interleaved.
     pub fn add(&mut self, channels: &[&[f32]]) {
-        let Some(length) = channels.first().map(|c| c.len()) else { return };
+        let Some(length) = channels.first().map(|c| c.len()) else {
+            return;
+        };
         if length == 0 {
             return;
         }

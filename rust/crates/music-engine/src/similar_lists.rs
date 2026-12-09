@@ -43,9 +43,16 @@ impl SimilarKind {
 
     pub fn footer(self, song: &Song) -> String {
         match self {
-            SimilarKind::Sonic => "Tracks that sound most like this one, from the sonic analysis of your library.".into(),
-            SimilarKind::Related => format!("Tracks by artists your server considers similar to {}.", song.artist.as_deref().unwrap_or("this one")),
-            SimilarKind::ComfortZone => "Related in sound but not close, by other artists — the ones you haven't played first.".into(),
+            SimilarKind::Sonic => {
+                "Tracks that sound most like this one, from the sonic analysis of your library.".into()
+            }
+            SimilarKind::Related => format!(
+                "Tracks by artists your server considers similar to {}.",
+                song.artist.as_deref().unwrap_or("this one")
+            ),
+            SimilarKind::ComfortZone => {
+                "Related in sound but not close, by other artists — the ones you haven't played first.".into()
+            }
         }
     }
 }
@@ -65,7 +72,10 @@ pub async fn lists(app: &App, song: &Song, limit: usize) -> Vec<(SimilarKind, Ve
     SimilarKind::ALL
         .into_iter()
         .filter_map(|kind| {
-            let songs: Vec<Song> = found(kind).into_iter().filter(|s| !crate::models::is_same_recording(s, song)).collect();
+            let songs: Vec<Song> = found(kind)
+                .into_iter()
+                .filter(|s| !crate::models::is_same_recording(s, song))
+                .collect();
             (!songs.is_empty()).then_some((kind, songs))
         })
         .collect()

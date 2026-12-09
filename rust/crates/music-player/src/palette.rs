@@ -211,16 +211,8 @@ pub fn pick_circular_gradient_colours(palette: &[Rgb]) -> Vec<Rgb> {
 /// `dropBoringColorsInStages`: the first of these that finds anything wins.
 fn boring_filtered(group: &[Candidate], after: Option<&Candidate>) -> Candidate {
     let keep = |from: &[Candidate], sat: (f64, f64), lum: (f64, f64)| -> Option<Vec<Candidate>> {
-        let kept: Vec<Candidate> = from
-            .iter()
-            .copied()
-            .filter(|c| c.within(sat, lum))
-            .collect();
-        if kept.is_empty() {
-            None
-        } else {
-            Some(kept)
-        }
+        let kept: Vec<Candidate> = from.iter().copied().filter(|c| c.within(sat, lum)).collect();
+        if kept.is_empty() { None } else { Some(kept) }
     };
 
     let rest = &group[1..];
@@ -305,11 +297,7 @@ pub fn interpolate(colours: &[Rgb], count: usize) -> Vec<Rgb> {
     let blues = channel(|c| c.b);
     let mut gradient = Vec::with_capacity(count);
     for index in 0..count {
-        gradient.push(Rgb::new(
-            byte(reds[index]),
-            byte(greens[index]),
-            byte(blues[index]),
-        ));
+        gradient.push(Rgb::new(byte(reds[index]), byte(greens[index]), byte(blues[index])));
     }
     gradient
 }
@@ -363,10 +351,30 @@ mod color_cube {
         let w = width as f32;
         let h = height as f32;
         let regions = [
-            Region { x0: 0, y0: 0, x1: (w * fraction) as usize, y1: (h * fraction) as usize },
-            Region { x0: (w - fraction * w) as usize, y0: 0, x1: width, y1: (h * fraction) as usize },
-            Region { x0: (w - fraction * w) as usize, y0: (h - fraction * h) as usize, x1: width, y1: height },
-            Region { x0: 0, y0: (h - fraction * h) as usize, x1: (w * fraction) as usize, y1: height },
+            Region {
+                x0: 0,
+                y0: 0,
+                x1: (w * fraction) as usize,
+                y1: (h * fraction) as usize,
+            },
+            Region {
+                x0: (w - fraction * w) as usize,
+                y0: 0,
+                x1: width,
+                y1: (h * fraction) as usize,
+            },
+            Region {
+                x0: (w - fraction * w) as usize,
+                y0: (h - fraction * h) as usize,
+                x1: width,
+                y1: height,
+            },
+            Region {
+                x0: 0,
+                y0: (h - fraction * h) as usize,
+                x1: (w * fraction) as usize,
+                y1: height,
+            },
         ];
 
         let mut colours = Vec::new();
@@ -384,13 +392,7 @@ mod color_cube {
     }
 
     /// The colours as Plexamp hands them to JS: hex strings, each channel `Int(c × 255)`.
-    fn region_colours(
-        region: Region,
-        pixels: &[u8],
-        width: usize,
-        filtered: bool,
-        count: Option<usize>,
-    ) -> Vec<Rgb> {
+    fn region_colours(region: Region, pixels: &[u8], width: usize, filtered: bool, count: Option<usize>) -> Vec<Rgb> {
         let mut maxima = local_maxima(region, pixels, width);
         if filtered {
             maxima.retain(|m| m.distance((0.0, 0.0, 0.0)) >= 0.25);
@@ -402,7 +404,10 @@ mod color_cube {
         // Through Float first, as the original stores them: 200/255 as a Double times 255
         // truncates to 199, as a Float to 200.
         let byte = |value: f64| ((value as f32) as f64 * 255.0) as i64 as f64;
-        maxima.iter().map(|m| Rgb::new(byte(m.r), byte(m.g), byte(m.b))).collect()
+        maxima
+            .iter()
+            .map(|m| Rgb::new(byte(m.r), byte(m.g), byte(m.b)))
+            .collect()
     }
 
     fn local_maxima(region: Region, pixels: &[u8], width: usize) -> Vec<Maximum> {
@@ -448,7 +453,12 @@ mod color_cube {
                                 let nr = r as i32 + dr;
                                 let ng = g as i32 + dg;
                                 let nb = b as i32 + db;
-                                if nr < 0 || ng < 0 || nb < 0 || nr >= size as i32 || ng >= size as i32 || nb >= size as i32
+                                if nr < 0
+                                    || ng < 0
+                                    || nb < 0
+                                    || nr >= size as i32
+                                    || ng >= size as i32
+                                    || nb >= size as i32
                                 {
                                     continue;
                                 }

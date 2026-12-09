@@ -85,7 +85,11 @@ impl PlaylistSync {
         self.settings.bool_or(keys::FAVOURITES, false)
     }
     pub fn included_ids(&self) -> HashSet<String> {
-        self.settings.strings(keys::INCLUDED).unwrap_or_default().into_iter().collect()
+        self.settings
+            .strings(keys::INCLUDED)
+            .unwrap_or_default()
+            .into_iter()
+            .collect()
     }
     pub fn is_syncing(&self) -> bool {
         self.syncing.load(Ordering::SeqCst)
@@ -138,7 +142,9 @@ impl PlaylistSync {
                 .pending
                 .values()
                 .filter(|entry| {
-                    let Some(group) = entry.group_id.as_deref() else { return false };
+                    let Some(group) = entry.group_id.as_deref() else {
+                        return false;
+                    };
                     if Some(group) == entry.song.album_id.as_deref() {
                         return false;
                     }
@@ -169,7 +175,16 @@ impl PlaylistSync {
             ids.remove(&playlist.id);
             me.set_included_ids(&ids);
             // This playlist's waiting downloads only.
-            let waiting: HashSet<String> = app.downloads.lock().unwrap().catalog().pending.values().filter(|e| e.is_member_of(&playlist.id)).map(|e| e.song.id.clone()).collect();
+            let waiting: HashSet<String> = app
+                .downloads
+                .lock()
+                .unwrap()
+                .catalog()
+                .pending
+                .values()
+                .filter(|e| e.is_member_of(&playlist.id))
+                .map(|e| e.song.id.clone())
+                .collect();
             if !waiting.is_empty() {
                 DownloadCenter::remove_group(app, &playlist.id, Some(&waiting));
             }
@@ -216,28 +231,52 @@ impl PlaylistSync {
         let mut dropped = 0;
         if let Ok(playlists) = client.playlists().await {
             let downloaded = app.downloads.lock().unwrap().catalog().group_ids();
-            for playlist in playlists.iter().filter(|p| downloaded.contains(&p.id) || (enabled && included.contains(&p.id))) {
-                let Ok(detail) = client.playlist_detail(&playlist.id).await else { continue };
+            for playlist in playlists
+                .iter()
+                .filter(|p| downloaded.contains(&p.id) || (enabled && included.contains(&p.id)))
+            {
+                let Ok(detail) = client.playlist_detail(&playlist.id).await else {
+                    continue;
+                };
                 let (q, d) = Self::follow(app, &detail, &playlist.name, &playlist.id, may_fetch);
                 queued += q;
                 dropped += d;
                 // The Downloads folder takes its order from the cached copy.
                 app.cache.store(&detail, &format!("playlist-{}", playlist.id));
-                app.download_folders.update_order(&playlist.id, detail.songs().iter().map(|s| s.id.clone()).collect());
+                app.download_folders
+                    .update_order(&playlist.id, detail.songs().iter().map(|s| s.id.clone()).collect());
             }
             if enabled && me.includes_favourites() {
                 if let Ok(starred) = client.starred(&music_core::cache::LibraryScope::All).await {
                     let songs = starred.songs().to_vec();
-                    let favourites = PlaylistDetail { id: "favourites".into(), name: "Favourites".into(), song_count: Some(songs.len() as i64), entry: Some(songs), ..Default::default() };
+                    let favourites = PlaylistDetail {
+                        id: "favourites".into(),
+                        name: "Favourites".into(),
+                        song_count: Some(songs.len() as i64),
+                        entry: Some(songs),
+                        ..Default::default()
+                    };
                     let (q, d) = Self::follow(app, &favourites, "Favourites", "favourites", may_fetch);
                     queued += q;
                     dropped += d;
                 }
             }
             let summary = if queued == 0 && dropped == 0 {
-                if may_fetch { "Everything is on this computer".to_string() } else { "Waiting for an unmetered connection".to_string() }
+                if may_fetch {
+                    "Everything is on this computer".to_string()
+                } else {
+                    "Waiting for an unmetered connection".to_string()
+                }
             } else {
-                [(queued > 0).then(|| format!("Downloading {queued} {}", if queued == 1 { "track" } else { "tracks" })), (dropped > 0).then(|| format!("{dropped} taken off"))].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+                [
+                    (queued > 0)
+                        .then(|| format!("Downloading {queued} {}", if queued == 1 { "track" } else { "tracks" })),
+                    (dropped > 0).then(|| format!("{dropped} taken off")),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ")
             };
             *me.last_summary.lock().unwrap() = Some(summary);
             if queued > 0 || dropped > 0 {
@@ -252,11 +291,18 @@ impl PlaylistSync {
     fn follow(app: &Arc<App>, detail: &PlaylistDetail, name: &str, group_id: &str, may_fetch: bool) -> (usize, usize) {
         let songs: Vec<Song> = detail.songs().to_vec();
         let centre = &app.downloads_center;
-        let missing = songs.iter().filter(|s| centre.status(app, &s.id) == Status::None).count();
+        let missing = songs
+            .iter()
+            .filter(|s| centre.status(app, &s.id) == Status::None)
+            .count();
         if may_fetch {
             DownloadCenter::download(app, &songs, Some((group_id, name)), DownloadQuality::Original);
         } else {
-            let here: Vec<Song> = songs.iter().filter(|s| centre.status(app, &s.id) != Status::None).cloned().collect();
+            let here: Vec<Song> = songs
+                .iter()
+                .filter(|s| centre.status(app, &s.id) != Status::None)
+                .cloned()
+                .collect();
             DownloadCenter::download(app, &here, Some((group_id, name)), DownloadQuality::Original);
         }
         let is_whole = !songs.is_empty() && detail.song_count.is_none_or(|c| c as usize == songs.len());
@@ -264,7 +310,15 @@ impl PlaylistSync {
             return (if may_fetch { missing } else { 0 }, 0);
         }
         let on_server: HashSet<String> = songs.iter().map(|s| s.id.clone()).collect();
-        let stale: HashSet<String> = app.downloads.lock().unwrap().catalog().song_ids_downloaded_as(group_id).into_iter().filter(|id| !on_server.contains(id)).collect();
+        let stale: HashSet<String> = app
+            .downloads
+            .lock()
+            .unwrap()
+            .catalog()
+            .song_ids_downloaded_as(group_id)
+            .into_iter()
+            .filter(|id| !on_server.contains(id))
+            .collect();
         if !stale.is_empty() {
             DownloadCenter::remove_group(app, group_id, Some(&stale));
         }
@@ -275,7 +329,11 @@ impl PlaylistSync {
     /// the rate measured from the files already here.
     pub fn estimated_size(&self, playlists: &[Playlist], bytes_per_second: f64) -> i64 {
         let included = self.included_ids();
-        let seconds: i64 = playlists.iter().filter(|p| included.contains(&p.id)).map(|p| p.duration.unwrap_or(0)).sum();
+        let seconds: i64 = playlists
+            .iter()
+            .filter(|p| included.contains(&p.id))
+            .map(|p| p.duration.unwrap_or(0))
+            .sum();
         (seconds as f64 * bytes_per_second) as i64
     }
 }

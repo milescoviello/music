@@ -103,10 +103,16 @@ impl SongAbout {
     pub fn facts(&self) -> Option<String> {
         let year = self.released.as_deref().and_then(|d| {
             let digits: Vec<char> = d.chars().collect();
-            digits.windows(4).find(|w| w.iter().all(char::is_ascii_digit)).map(|w| w.iter().collect::<String>())
+            digits
+                .windows(4)
+                .find(|w| w.iter().all(char::is_ascii_digit))
+                .map(|w| w.iter().collect::<String>())
         });
         let writers = (!self.writers.is_empty()).then(|| {
-            let mut text = format!("Written by {}", self.writers.iter().take(4).cloned().collect::<Vec<_>>().join(", "));
+            let mut text = format!(
+                "Written by {}",
+                self.writers.iter().take(4).cloned().collect::<Vec<_>>().join(", ")
+            );
             if self.writers.len() > 4 {
                 text += &format!(" and {} more", self.writers.len() - 4);
             }
@@ -149,10 +155,16 @@ impl SongAbout {
             } else {
                 "Written by Claude from the sources."
             };
-            return Some(Preview { text: summary.text.clone(), credit: credit.into() });
+            return Some(Preview {
+                text: summary.text.clone(),
+                credit: credit.into(),
+            });
         }
         let first = self.sections.first()?;
-        Some(Preview { text: first.text.clone(), credit: format!("From {}.", first.source) })
+        Some(Preview {
+            text: first.text.clone(),
+            credit: format!("From {}.", first.source),
+        })
     }
 
     /// Anything behind "Sources": a quoted passage or a page to open.
@@ -202,7 +214,10 @@ fn cache_key(kind: AboutKind, id: &str) -> String {
 
 async fn answer(app: &App, kept_as: Option<String>, path: String, query: Vec<(String, String)>) -> AboutAnswer {
     let client = app.sonic.client(app);
-    match client.get_if_present::<SongAbout>(&path, &query, Duration::from_secs(30)).await {
+    match client
+        .get_if_present::<SongAbout>(&path, &query, Duration::from_secs(30))
+        .await
+    {
         Ok(Some(about)) => {
             if let Some(key) = &kept_as {
                 app.cache.store(&about, key);
@@ -218,8 +233,18 @@ async fn answer(app: &App, kept_as: Option<String>, path: String, query: Vec<(St
 }
 
 pub async fn song(app: &App, song_id: &str, refresh: bool) -> AboutAnswer {
-    let query = if refresh { vec![("refresh".to_string(), "1".to_string())] } else { Vec::new() };
-    answer(app, Some(cache_key(AboutKind::Song, song_id)), format!("v1/tracks/{song_id}/about"), query).await
+    let query = if refresh {
+        vec![("refresh".to_string(), "1".to_string())]
+    } else {
+        Vec::new()
+    };
+    answer(
+        app,
+        Some(cache_key(AboutKind::Song, song_id)),
+        format!("v1/tracks/{song_id}/about"),
+        query,
+    )
+    .await
 }
 
 pub async fn album(app: &App, id: &str, name: &str, artist: Option<&str>) -> AboutAnswer {
@@ -227,11 +252,23 @@ pub async fn album(app: &App, id: &str, name: &str, artist: Option<&str>) -> Abo
     if let Some(artist) = artist.filter(|a| !a.is_empty()) {
         query.push(("artist".into(), artist.into()));
     }
-    answer(app, Some(cache_key(AboutKind::Album, id)), format!("v1/albums/{id}/about"), query).await
+    answer(
+        app,
+        Some(cache_key(AboutKind::Album, id)),
+        format!("v1/albums/{id}/about"),
+        query,
+    )
+    .await
 }
 
 pub async fn artist(app: &App, id: &str, name: &str) -> AboutAnswer {
-    answer(app, None, format!("v1/artists/{id}/about"), vec![("name".into(), name.into())]).await
+    answer(
+        app,
+        None,
+        format!("v1/artists/{id}/about"),
+        vec![("name".into(), name.into())],
+    )
+    .await
 }
 
 /// What the service looked up before, or nil, with nothing looked up now -- for keeping
@@ -239,18 +276,25 @@ pub async fn artist(app: &App, id: &str, name: &str) -> AboutAnswer {
 /// in a row (`SonicClient.about(storedOnly:)`).
 pub async fn stored_song(app: &App, song_id: &str) -> Result<Option<SongAbout>, music_core::sonic::SonicError> {
     let query = vec![("stored".to_string(), "1".to_string())];
-    app.sonic.client(app)
+    app.sonic
+        .client(app)
         .get_if_present::<SongAbout>(&format!("v1/tracks/{song_id}/about"), &query, Duration::from_secs(15))
         .await
 }
 
-pub async fn stored_album(app: &App, id: &str, name: &str, artist: Option<&str>) -> Result<Option<SongAbout>, music_core::sonic::SonicError> {
+pub async fn stored_album(
+    app: &App,
+    id: &str,
+    name: &str,
+    artist: Option<&str>,
+) -> Result<Option<SongAbout>, music_core::sonic::SonicError> {
     let mut query = vec![("name".to_string(), name.to_string())];
     if let Some(artist) = artist.filter(|a| !a.is_empty()) {
         query.push(("artist".to_string(), artist.to_string()));
     }
     query.push(("stored".to_string(), "1".to_string()));
-    app.sonic.client(app)
+    app.sonic
+        .client(app)
         .get_if_present::<SongAbout>(&format!("v1/albums/{id}/about"), &query, Duration::from_secs(30))
         .await
 }
@@ -266,7 +310,16 @@ impl AboutFlags {
 
     /// "Flag for a fix" (`note` may be empty), or taken back with `clear`. False when the
     /// service didn't take it.
-    pub async fn send(&self, app: &App, about: &SongAbout, kind: AboutKind, title: &str, artist: Option<&str>, note: &str, clear: bool) -> bool {
+    pub async fn send(
+        &self,
+        app: &App,
+        about: &SongAbout,
+        kind: AboutKind,
+        title: &str,
+        artist: Option<&str>,
+        note: &str,
+        clear: bool,
+    ) -> bool {
         #[derive(Serialize)]
         struct Body<'a> {
             kind: &'a str,
@@ -283,13 +336,38 @@ impl AboutFlags {
             return false;
         }
         let note = note.trim();
-        let body = Body { kind: kind.raw(), id: &about.id, note: (!note.is_empty()).then_some(note), title, artist, clear: clear.then_some(true) };
-        match app.sonic.client(app).post("v1/about/flag", &body, Duration::from_secs(20)).await {
+        let body = Body {
+            kind: kind.raw(),
+            id: &about.id,
+            note: (!note.is_empty()).then_some(note),
+            title,
+            artist,
+            clear: clear.then_some(true),
+        };
+        match app
+            .sonic
+            .client(app)
+            .post("v1/about/flag", &body, Duration::from_secs(20))
+            .await
+        {
             Ok((_, 200)) => {}
             _ => return false,
         }
-        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).ok();
-        self.0.lock().unwrap().insert(format!("{}/{}", kind.raw(), about.id), if clear { None } else { Some(Flag { at, note: note.to_string() }) });
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .ok();
+        self.0.lock().unwrap().insert(
+            format!("{}/{}", kind.raw(), about.id),
+            if clear {
+                None
+            } else {
+                Some(Flag {
+                    at,
+                    note: note.to_string(),
+                })
+            },
+        );
         true
     }
 }

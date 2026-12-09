@@ -8,7 +8,7 @@
 //! band.
 
 use crate::dsp::biquad::Biquad;
-use crate::dsp::equalizer::{BANDWIDTH_OCTAVES, BAND_COUNT, FREQUENCIES, GAIN_MAX, GAIN_MIN};
+use crate::dsp::equalizer::{BAND_COUNT, BANDWIDTH_OCTAVES, FREQUENCIES, GAIN_MAX, GAIN_MIN};
 
 const SAMPLE_RATE: f64 = 48_000.0;
 
@@ -52,7 +52,11 @@ pub fn parse(text: &str) -> Option<Curve> {
 
     if !filters.is_empty() {
         if let Some(bands) = ten_bands(&filters) {
-            return Some(Curve { bands, preamp, format: "ten-band filters".to_string() });
+            return Some(Curve {
+                bands,
+                preamp,
+                format: "ten-band filters".to_string(),
+            });
         }
         let bands = fit(|frequency| filters.iter().fold(0.0, |sum, filter| sum + filter.response(frequency)));
         return Some(Curve {
@@ -65,7 +69,11 @@ pub fn parse(text: &str) -> Option<Curve> {
         graphic.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         let count = graphic.len();
         let bands = fit(|frequency| interpolate(&graphic, frequency));
-        return Some(Curve { bands, preamp, format: format!("GraphicEQ ({} points)", count) });
+        return Some(Curve {
+            bands,
+            preamp,
+            format: format!("GraphicEQ ({} points)", count),
+        });
     }
     // Ten numbers and nothing else: one per band, low to high.
     let plain = numbers(&rest.join(" "));
@@ -154,7 +162,12 @@ impl Filter {
         // A shelf with no Q given is Equalizer APO's default slope, near enough 0.71.
         let default_q = if matches!(kind, Kind::Bell) { 1.41 } else { 0.71 };
         let q = value("q").filter(|q| *q > 0.0).unwrap_or(default_q);
-        Some(Filter { kind, frequency, gain, q })
+        Some(Filter {
+            kind,
+            frequency,
+            gain,
+            q,
+        })
     }
 
     fn response(&self, frequency: f64) -> f64 {
@@ -241,7 +254,10 @@ fn interpolate(points: &[(f64, f64)], frequency: f64) -> f64 {
     if frequency >= last_f {
         return last_g;
     }
-    let upper = points.iter().position(|(f, _)| *f >= frequency).unwrap_or(points.len() - 1);
+    let upper = points
+        .iter()
+        .position(|(f, _)| *f >= frequency)
+        .unwrap_or(points.len() - 1);
     let (f0, g0) = points[upper - 1];
     let (f1, g1) = points[upper];
     let t = (frequency.ln() - f0.ln()) / (f1.ln() - f0.ln());

@@ -13,7 +13,14 @@ use crate::history::Play;
 use crate::insights::{self, ListeningSubject, SubjectKind};
 use crate::local::{Route, action, action_asked, done, failed};
 
-const SPANS: [ChartSpan; 6] = [ChartSpan::Week, ChartSpan::Month, ChartSpan::Season, ChartSpan::Year, ChartSpan::Decade, ChartSpan::All];
+const SPANS: [ChartSpan; 6] = [
+    ChartSpan::Week,
+    ChartSpan::Month,
+    ChartSpan::Season,
+    ChartSpan::Year,
+    ChartSpan::Decade,
+    ChartSpan::All,
+];
 
 fn page(route: &str, title: &str) -> Value {
     json!({ "route": route, "title": title, "actions": [], "sections": [] })
@@ -25,11 +32,19 @@ fn grouped(n: usize) -> String {
 }
 
 pub fn plays(count: usize) -> String {
-    if count == 1 { "1 play".into() } else { format!("{} plays", grouped(count)) }
+    if count == 1 {
+        "1 play".into()
+    } else {
+        format!("{} plays", grouped(count))
+    }
 }
 
 pub fn percent(share: f64) -> String {
-    if share > 0.0 && share < 0.01 { "<1%".into() } else { format!("{}%", (share * 100.0).round() as i64) }
+    if share > 0.0 && share < 0.01 {
+        "<1%".into()
+    } else {
+        format!("{}%", (share * 100.0).round() as i64)
+    }
 }
 
 fn local(unix: f64) -> chrono::DateTime<Local> {
@@ -40,8 +55,15 @@ fn local(unix: f64) -> chrono::DateTime<Local> {
 /// whole unit.
 pub fn relative(seconds_ago: f64) -> String {
     let ago = seconds_ago.round() as i64;
-    let units: [(i64, &str); 7] =
-        [(365 * 86_400, "year"), (30 * 86_400, "month"), (7 * 86_400, "week"), (86_400, "day"), (3_600, "hour"), (60, "minute"), (1, "second")];
+    let units: [(i64, &str); 7] = [
+        (365 * 86_400, "year"),
+        (30 * 86_400, "month"),
+        (7 * 86_400, "week"),
+        (86_400, "day"),
+        (3_600, "hour"),
+        (60, "minute"),
+        (1, "second"),
+    ];
     if ago <= 0 {
         return "in 0 seconds".into();
     }
@@ -99,7 +121,13 @@ pub fn subject_route(subject: &ListeningSubject) -> String {
 fn subject_of(row: &ChartRow, kind: SubjectKind, artist: Option<&str>) -> ListeningSubject {
     match kind {
         SubjectKind::Artist => ListeningSubject::artist(&row.title, row.artist_id.as_deref(), row.cover_art.as_deref()),
-        SubjectKind::Album => ListeningSubject::album(&row.title, row.subtitle.as_deref(), row.album_id.as_deref(), row.artist_id.as_deref(), row.cover_art.as_deref()),
+        SubjectKind::Album => ListeningSubject::album(
+            &row.title,
+            row.subtitle.as_deref(),
+            row.album_id.as_deref(),
+            row.artist_id.as_deref(),
+            row.cover_art.as_deref(),
+        ),
         SubjectKind::Song => ListeningSubject::song(
             &row.title,
             artist.or(row.subtitle.as_deref()).unwrap_or(""),
@@ -143,7 +171,10 @@ pub async fn page_for(app: &Arc<App>, route_text: &str) -> Option<Value> {
         "listening" => Some(listening(app, &route).await),
         "day" => Some(day(app, &route).await),
         "recap" => {
-            let year = route.part(1).and_then(|y| y.parse().ok()).unwrap_or_else(|| Local::now().year());
+            let year = route
+                .part(1)
+                .and_then(|y| y.parse().ok())
+                .unwrap_or_else(|| Local::now().year());
             Some(recap(app, year).await)
         }
         "history" => Some(history(app, route.query("limit").and_then(|l| l.parse().ok()).unwrap_or(100)).await),
@@ -181,19 +212,32 @@ async fn stats(app: &Arc<App>) -> Value {
             numbers.push(json!({ "title": "Your biggest day", "subtitle": day_text(date), "detail": format!("{} h {} min", s / 3600, s % 3600 / 60), "open": day_route(date) }));
         }
         if let Some(weekday) = totals.favourite_weekday {
-            let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+            let names = [
+                "Sunday",
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+            ];
             numbers.push(json!({ "title": "Your day of the week", "subtitle": format!("{} of plays", percent(totals.weekday_share)),
                                  "detail": names[(weekday.clamp(1, 7) - 1) as usize] }));
         }
         numbers.push(json!({ "title": "After 10 PM", "detail": percent(totals.night_share) }));
         numbers.push(json!({ "title": "Different songs", "subtitle": format!("{} artists, {} albums", totals.artists, totals.albums), "detail": totals.songs.to_string() }));
         if let Some(top) = &totals.top_artist {
-            numbers.push(json!({ "title": "Your top artist", "subtitle": top, "detail": percent(totals.top_artist_share) }));
+            numbers.push(
+                json!({ "title": "Your top artist", "subtitle": top, "detail": percent(totals.top_artist_share) }),
+            );
         }
         numbers.push(json!({ "title": "From your top 10 artists", "detail": percent(totals.top_ten_share) }));
         numbers.push(json!({ "title": "On repeat", "subtitle": "songs played 10 or more times", "detail": percent(totals.repeat_share) }));
     }
-    let since = all.first().map(|p| format!(" since {}", local(p.unix()).format("%B %Y"))).unwrap_or_default();
+    let since = all
+        .first()
+        .map(|p| format!(" since {}", local(p.unix()).format("%B %Y")))
+        .unwrap_or_default();
     sections.push(json!({ "title": "Your Listening, All Time", "style": "facts", "rows": numbers,
         "footer": if all.is_empty() { "Nothing yet.".to_string() } else { format!("Every play your server has logged{since}, from any player, with what this app recorded here and on your other devices.") } }));
 
@@ -245,13 +289,33 @@ async fn stats(app: &Arc<App>) -> Value {
         by_hour[chrono::Timelike::hour(&p.local()) as usize] += 1;
     }
     let hour_labels: Vec<String> = (0..24)
-        .map(|h| if h == 0 { "12a".into() } else if h < 12 { format!("{h}a") } else if h == 12 { "12p".into() } else { format!("{}p", h - 12) })
+        .map(|h| {
+            if h == 0 {
+                "12a".into()
+            } else if h < 12 {
+                format!("{h}a")
+            } else if h == 12 {
+                "12p".into()
+            } else {
+                format!("{}p", h - 12)
+            }
+        })
         .collect();
     sections.push(json!({ "title": "When You Listen: Hour", "style": "bars", "rows": bars(&by_hour, &hour_labels) }));
-    let weekday_labels: Vec<String> = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].iter().map(|s| s.to_string()).collect();
+    let weekday_labels: Vec<String> = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     sections.push(json!({ "title": "When You Listen: Day", "style": "bars", "rows": bars(&insights::by_weekday(&all), &weekday_labels) }));
     let months = insights::months(&all);
-    let months: Vec<&insights::MonthPlays> = months.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().collect();
+    let months: Vec<&insights::MonthPlays> = months
+        .iter()
+        .rev()
+        .take(24)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     sections.push(json!({ "title": "When You Listen: Month", "style": "bars",
         "rows": bars(&months.iter().map(|m| m.plays).collect::<Vec<_>>(), &months.iter().map(|m| month_short(m.month)).collect::<Vec<_>>()) }));
     let identities: Vec<(String, String)> = all.iter().map(|p| (p.title.clone(), p.artist.clone())).collect();
@@ -293,7 +357,11 @@ async fn stats(app: &Arc<App>) -> Value {
 }
 
 fn hemisphere(app: &App) -> Hemisphere {
-    if app.settings.string("charts.hemisphere").as_deref() == Some("south") { Hemisphere::South } else { Hemisphere::North }
+    if app.settings.string("charts.hemisphere").as_deref() == Some("south") {
+        Hemisphere::South
+    } else {
+        Hemisphere::North
+    }
 }
 
 fn with(route: &Route, set: &[(&str, Option<String>)]) -> String {
@@ -311,23 +379,41 @@ fn with(route: &Route, set: &[(&str, Option<String>)]) -> String {
 
 async fn chart_page(app: &Arc<App>, route: &Route) -> Value {
     let all = loaded(app).await;
-    let span = SPANS.iter().copied().find(|s| Some(s.raw()) == route.query("span")).unwrap_or(ChartSpan::Month);
+    let span = SPANS
+        .iter()
+        .copied()
+        .find(|s| Some(s.raw()) == route.query("span"))
+        .unwrap_or(ChartSpan::Month);
     let offset: i32 = route.query("offset").and_then(|o| o.parse().ok()).unwrap_or(0);
     let limit: usize = route.query("limit").and_then(|l| l.parse().ok()).unwrap_or(25);
-    let measure = if route.query("by") == Some("minutes") { ChartMeasure::Minutes } else { ChartMeasure::Plays };
+    let measure = if route.query("by") == Some("minutes") {
+        ChartMeasure::Minutes
+    } else {
+        ChartMeasure::Plays
+    };
     let period = ChartPeriod::now(span).offset(offset);
     let tracks = charts::top_tracks(&all, &period, limit, measure);
     let albums = charts::top_albums(&all, &period, limit, measure);
     let artists = charts::top_artists(&all, &period, limit, measure);
     let mut p = page(&route.text(), "Charts");
     p["subtitle"] = json!(period.title(hemisphere(app)));
-    let detail = |row: &ChartRow| if measure == ChartMeasure::Minutes { charts::listened(row.seconds) } else { plays(row.plays) };
+    let detail = |row: &ChartRow| {
+        if measure == ChartMeasure::Minutes {
+            charts::listened(row.seconds)
+        } else {
+            plays(row.plays)
+        }
+    };
     let mut sections = Vec::new();
     let ids: Vec<String> = tracks.iter().filter_map(|t| t.song_id.clone()).collect();
     if !tracks.is_empty() {
         let mut section = json!({ "title": "Songs", "rows": tracks.iter().enumerate().map(|(i, r)| chart_row(r, i + 1, SubjectKind::Song, None, Some(detail(r)))).collect::<Vec<_>>() });
         if !ids.is_empty() {
-            section["actions"] = json!([action("Play These", "playSongIDs", json!({ "songs": ids, "source": format!("Charts · {}", period.title(hemisphere(app))) }))]);
+            section["actions"] = json!([action(
+                "Play These",
+                "playSongIDs",
+                json!({ "songs": ids, "source": format!("Charts · {}", period.title(hemisphere(app))) })
+            )]);
         }
         sections.push(section);
     }
@@ -341,12 +427,24 @@ async fn chart_page(app: &Arc<App>, route: &Route) -> Value {
         p["empty"] = json!("Nothing played then.");
     }
     p["sections"] = json!(sections);
-    let mut actions = vec![action("Earlier", "open", json!({ "route": with(route, &[("offset", Some((offset - 1).to_string()))]) }))];
+    let mut actions = vec![action(
+        "Earlier",
+        "open",
+        json!({ "route": with(route, &[("offset", Some((offset - 1).to_string()))]) }),
+    )];
     if period.has_next(crate::dates::now_unix()) {
-        actions.push(action("Later", "open", json!({ "route": with(route, &[("offset", Some((offset + 1).to_string()))]) })));
+        actions.push(action(
+            "Later",
+            "open",
+            json!({ "route": with(route, &[("offset", Some((offset + 1).to_string()))]) }),
+        ));
     }
     for option in SPANS {
-        let mut a = action(option.title(), "open", json!({ "route": with(route, &[("span", Some(option.raw().to_string())), ("offset", None)]) }));
+        let mut a = action(
+            option.title(),
+            "open",
+            json!({ "route": with(route, &[("span", Some(option.raw().to_string())), ("offset", None)]) }),
+        );
         a["checked"] = json!(option == span);
         actions.push(a);
     }
@@ -356,7 +454,11 @@ async fn chart_page(app: &Arc<App>, route: &Route) -> Value {
         json!({ "route": with(route, &[("by", if measure == ChartMeasure::Plays { Some("minutes".into()) } else { None })]) }),
     ));
     for value in charts::LIMITS {
-        let mut a = action(&format!("Top {value}"), "open", json!({ "route": with(route, &[("limit", Some(value.to_string()))]) }));
+        let mut a = action(
+            &format!("Top {value}"),
+            "open",
+            json!({ "route": with(route, &[("limit", Some(value.to_string()))]) }),
+        );
         a["checked"] = json!(value == limit);
         actions.push(a);
     }
@@ -383,20 +485,36 @@ async fn listening(app: &Arc<App>, route: &Route) -> Value {
     let all = loaded(app).await;
     let focus = insights::focus(&subject, &all);
     let mut p = page(&route.text(), &subject.title);
-    let subtitle = [Some(kind.title().to_string()), subject.artist.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let subtitle = [Some(kind.title().to_string()), subject.artist.clone()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
     p["subtitle"] = json!(subtitle);
     p["art"] = json!(subject.cover_art);
     let mut actions = Vec::new();
     if kind == SubjectKind::Song {
         if let Some(id) = &subject.song_id {
-            actions.push(action("Play", "playSongIDs", json!({ "songs": [id], "source": subject.title })));
+            actions.push(action(
+                "Play",
+                "playSongIDs",
+                json!({ "songs": [id], "source": subject.title }),
+            ));
         }
     }
     if let Some(album_id) = subject.album_id.clone().or(focus.album_id.clone()) {
-        actions.push(action("Go to Album", "open", json!({ "route": Route::of(&["album", &album_id], &[]).text() })));
+        actions.push(action(
+            "Go to Album",
+            "open",
+            json!({ "route": Route::of(&["album", &album_id], &[]).text() }),
+        ));
     }
     if let Some(artist_id) = &subject.artist_id {
-        actions.push(action("Go to Artist", "open", json!({ "route": Route::of(&["artist", artist_id], &[]).text() })));
+        actions.push(action(
+            "Go to Artist",
+            "open",
+            json!({ "route": Route::of(&["artist", artist_id], &[]).text() }),
+        ));
     }
     p["actions"] = json!(actions);
     if focus.plays == 0 {
@@ -408,7 +526,9 @@ async fn listening(app: &Arc<App>, route: &Route) -> Value {
         json!({ "title": "Listened", "detail": charts::listened(focus.seconds) }),
     ];
     if let Some(rank) = focus.rank {
-        facts.push(json!({ "title": "Rank", "detail": format!("#{rank} of {} {}", grouped(focus.of_kind), kind.plural()) }));
+        facts.push(
+            json!({ "title": "Rank", "detail": format!("#{rank} of {} {}", grouped(focus.of_kind), kind.plural()) }),
+        );
     }
     if let Some(first) = focus.first {
         facts.push(json!({ "title": "First heard", "subtitle": if kind == SubjectKind::Song { Value::Null } else { json!(focus.first_song) },
@@ -424,11 +544,17 @@ async fn listening(app: &Arc<App>, route: &Route) -> Value {
     }
     let mut sections = vec![json!({ "style": "facts", "rows": facts })];
     let most = focus.by_month.iter().map(|m| m.plays).max().unwrap_or(1).max(1) as f64;
-    sections.push(json!({ "title": "Over Time", "style": "bars", "rows": focus.by_month.iter().map(|m| json!({
+    sections.push(
+        json!({ "title": "Over Time", "style": "bars", "rows": focus.by_month.iter().map(|m| json!({
         "title": month_short(m.month), "detail": m.plays.to_string(), "value": m.plays as f64 / most,
-    })).collect::<Vec<_>>() }));
+    })).collect::<Vec<_>>() }),
+    );
     if !focus.top_songs.is_empty() {
-        let artist = if kind == SubjectKind::Artist { Some(subject.title.clone()) } else { subject.artist.clone() };
+        let artist = if kind == SubjectKind::Artist {
+            Some(subject.title.clone())
+        } else {
+            subject.artist.clone()
+        };
         sections.push(json!({ "title": "Most Played Songs",
             "rows": focus.top_songs.iter().enumerate().map(|(i, r)| chart_row(r, i + 1, SubjectKind::Song, artist.as_deref(), None)).collect::<Vec<_>>(),
             "actions": [action("Play These", "playSongIDs", json!({ "songs": focus.top_songs.iter().filter_map(|r| r.song_id.clone()).collect::<Vec<_>>(), "source": subject.title }))] }));
@@ -452,7 +578,11 @@ async fn day(app: &Arc<App>, route: &Route) -> Value {
     let day = insights::day(date, &all);
     let title = date.format("%A, %-d %B %Y").to_string();
     let mut p = page(&route.text(), &title);
-    let artists: std::collections::HashSet<String> = day.plays.iter().map(|p| music_core::search::SearchRanking::normalised(&p.artist)).collect();
+    let artists: std::collections::HashSet<String> = day
+        .plays
+        .iter()
+        .map(|p| music_core::search::SearchRanking::normalised(&p.artist))
+        .collect();
     let mut sections = vec![json!({ "style": "facts", "rows": [
         { "title": "Listened", "detail": charts::listened(day.seconds) },
         { "title": "Plays", "detail": grouped(day.plays.len()) },
@@ -464,7 +594,12 @@ async fn day(app: &Arc<App>, route: &Route) -> Value {
         return p;
     }
     sections.push(json!({ "title": "Top Artists", "rows": day.artists.iter().enumerate().map(|(i, r)| chart_row(r, i + 1, SubjectKind::Artist, None, None)).collect::<Vec<_>>() }));
-    let ids: Vec<String> = day.plays.iter().map(|p| p.song_id.clone()).filter(|id| !id.is_empty()).collect();
+    let ids: Vec<String> = day
+        .plays
+        .iter()
+        .map(|p| p.song_id.clone())
+        .filter(|id| !id.is_empty())
+        .collect();
     sections.push(json!({ "title": "Every Play", "rows": day.plays.iter().enumerate().map(|(index, play)| json!({
         "title": play.title, "subtitle": play.artist, "detail": play.local().format("%H:%M").to_string(), "art": play.cover_art,
         "do": action("Play from Here", "playSongIDs", json!({ "songs": ids.iter().skip(index.min(ids.len())).cloned().collect::<Vec<_>>(), "source": title })),
@@ -508,14 +643,22 @@ async fn recap(app: &Arc<App>, year: i32) -> Value {
         p["empty"] = json!("Nothing has been played this year.");
         return p;
     }
-    p["subtitle"] = json!(format!("{} minutes · {} plays · {} songs · {} artists",
-        grouped(recap.minutes), grouped(recap.plays), grouped(recap.song_count), grouped(recap.artist_count)));
+    p["subtitle"] = json!(format!(
+        "{} minutes · {} plays · {} songs · {} artists",
+        grouped(recap.minutes),
+        grouped(recap.plays),
+        grouped(recap.song_count),
+        grouped(recap.artist_count)
+    ));
     let mut sections = Vec::new();
     if let Some(first) = &recap.intro_track {
         sections.push(json!({ "title": "Your First Song", "rows": [{ "title": first.name, "subtitle": first.detail, "art": first.cover_art,
             "do": first.song_id.as_ref().map(|id| action("Play", "playSongIDs", json!({ "songs": [id], "source": title }))) }] }));
     }
-    let entries = |section_title: &str, list: &[crate::recap::Entry], detail: &dyn Fn(&crate::recap::Entry) -> String| -> Option<Value> {
+    let entries = |section_title: &str,
+                   list: &[crate::recap::Entry],
+                   detail: &dyn Fn(&crate::recap::Entry) -> String|
+     -> Option<Value> {
         if list.is_empty() {
             return None;
         }
@@ -526,12 +669,19 @@ async fn recap(app: &Arc<App>, year: i32) -> Value {
             "do": e.song_id.as_ref().map(|id| action("Play", "playSongIDs", json!({ "songs": [id], "source": title }))),
         })).collect::<Vec<_>>() });
         if !ids.is_empty() {
-            section["actions"] = json!([action("Play Your Top Songs", "playSongIDs", json!({ "songs": ids, "source": title }))]);
+            section["actions"] = json!([action(
+                "Play Your Top Songs",
+                "playSongIDs",
+                json!({ "songs": ids, "source": title })
+            )]);
         }
         Some(section)
     };
     let song_detail = |e: &crate::recap::Entry| {
-        format!("{} plays", grouped(e.plays)) + &e.peak_month().map(|m| format!(", most in {}", crate::recap::month_name(m))).unwrap_or_default()
+        format!("{} plays", grouped(e.plays))
+            + &e.peak_month()
+                .map(|m| format!(", most in {}", crate::recap::month_name(m)))
+                .unwrap_or_default()
     };
     let minutes_detail = |e: &crate::recap::Entry| format!("{} minutes", grouped(e.minutes));
     let plays_detail = |e: &crate::recap::Entry| format!("{} plays", grouped(e.plays));
@@ -602,7 +752,9 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             }
             let all = loaded(app).await;
             let expanded = if let Some(rest) = path.strip_prefix("~/") {
-                std::env::var("HOME").map(|h| format!("{h}/{rest}")).unwrap_or(path.clone())
+                std::env::var("HOME")
+                    .map(|h| format!("{h}/{rest}"))
+                    .unwrap_or(path.clone())
             } else {
                 path.clone()
             };
@@ -612,7 +764,10 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             }
         }
         "playSongIDs" => {
-            let ids: Vec<String> = ask["songs"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            let ids: Vec<String> = ask["songs"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
             let songs = crate::local_play::songs(app, &ids).await;
             if songs.is_empty() {
                 return Some(failed("Couldn't find those songs"));

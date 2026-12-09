@@ -353,7 +353,11 @@ impl NowPlaying {
             let fallback = s.current.as_ref().and_then(|c| c.album.clone()).unwrap_or_default();
             artwork.show(&e, cover.as_deref(), Size::Full, &fallback);
         });
-        view.select(if env.app.settings.bool_or(VISUALIZER_KEY, false) { Mode::Visualizer } else { Mode::Artwork });
+        view.select(if env.app.settings.bool_or(VISUALIZER_KEY, false) {
+            Mode::Visualizer
+        } else {
+            Mode::Artwork
+        });
         view
     }
 
@@ -411,7 +415,15 @@ impl NowPlaying {
         let m = MARGIN;
         let bar = natural_height(&self.top_bar, sw).max(28.0);
 
-        let layout = if w > 500.0 && w / h > 1.0 { if h > 680.0 { Layout::SideBySide } else { Layout::Landscape } } else { Layout::Portrait };
+        let layout = if w > 500.0 && w / h > 1.0 {
+            if h > 680.0 {
+                Layout::SideBySide
+            } else {
+                Layout::Landscape
+            }
+        } else {
+            Layout::Portrait
+        };
         let changed = Some(layout) != self.layout.get();
         self.layout.set(Some(layout));
         if self.opens_lyrics.get() {
@@ -431,7 +443,15 @@ impl NowPlaying {
         }
         let mode = self.mode.get();
 
-        for piece in [self.seek.upcast_ref::<gtk::Widget>(), self.title_block.upcast_ref(), self.codec.upcast_ref(), self.transport_row.upcast_ref(), self.toolbar.upcast_ref(), self.side_toolbar.upcast_ref(), self.poster_cell.upcast_ref()] {
+        for piece in [
+            self.seek.upcast_ref::<gtk::Widget>(),
+            self.title_block.upcast_ref(),
+            self.codec.upcast_ref(),
+            self.transport_row.upcast_ref(),
+            self.toolbar.upcast_ref(),
+            self.side_toolbar.upcast_ref(),
+            self.poster_cell.upcast_ref(),
+        ] {
             piece.set_visible(true);
         }
         let mut poster_size: f64;
@@ -464,7 +484,8 @@ impl NowPlaying {
                 self.poster_column.set_halign(gtk::Align::Fill);
                 self.poster_column.set_valign(gtk::Align::Start);
                 self.poster_pad.set_vexpand(false);
-                self.poster_pad.set_size_request(-1, Self::poster_pad_height(bar, w, h) as i32);
+                self.poster_pad
+                    .set_size_request(-1, Self::poster_pad_height(bar, w, h) as i32);
                 self.poster_cell.set_halign(gtk::Align::Center);
                 margins(&self.poster_cell, 0, (BELOW_POSTER * z) as i32, 0, 0);
                 self.side.set_vexpand(true);
@@ -501,14 +522,21 @@ impl NowPlaying {
                 self.poster_pad.set_vexpand(false);
                 self.poster_pad.set_size_request(-1, 0);
                 self.poster_cell.set_halign(gtk::Align::End);
-                margins(&self.poster_cell, 0, 0, (m * z) as i32, if tiny { 0 } else { (m * z) as i32 });
+                margins(
+                    &self.poster_cell,
+                    0,
+                    0,
+                    (m * z) as i32,
+                    if tiny { 0 } else { (m * z) as i32 },
+                );
                 self.side.set_vexpand(true);
                 self.side.set_hexpand(true);
                 self.side.set_valign(gtk::Align::Fill);
                 self.spacers([true, true, true, false], [0, 0, 0, (m * z) as i32]);
                 self.info_clamp.set_maximum_size((500.0 * z) as i32);
                 self.controls_clamp.set_maximum_size((500.0 * z) as i32);
-                self.volume.set_size_request((width - poster_size - 5.0 * m * z).min(500.0 * z).max(120.0) as i32, -1);
+                self.volume
+                    .set_size_request((width - poster_size - 5.0 * m * z).min(500.0 * z).max(120.0) as i32, -1);
                 margins(&self.volume, (m * z / 2.0) as i32, 0, 0, 0);
                 margins(&self.toolbar, 0, (10.0 * z) as i32, (m * z) as i32, (m * z) as i32);
                 self.reorder(false);
@@ -518,7 +546,11 @@ impl NowPlaying {
                 poster_size = (h / 2.5).round() * z;
                 block = height;
                 // The visualiser spans the half at the cover's height.
-                wide = if mode == Mode::Visualizer { width / 2.0 - 2.0 * m * z } else { poster_size };
+                wide = if mode == Mode::Visualizer {
+                    width / 2.0 - 2.0 * m * z
+                } else {
+                    poster_size
+                };
                 self.volume.set_visible(true);
                 self.toolbar.set_visible(false);
                 self.player_box.set_orientation(gtk::Orientation::Vertical);
@@ -527,7 +559,8 @@ impl NowPlaying {
                 // Hidden, the queue leaves the player centred in the window.
                 self.player_box.set_hexpand(!column);
                 self.player_box.set_valign(gtk::Align::Fill);
-                self.player_box.set_halign(if column { gtk::Align::Start } else { gtk::Align::Center });
+                self.player_box
+                    .set_halign(if column { gtk::Align::Start } else { gtk::Align::Center });
                 self.poster_column.set_halign(gtk::Align::Fill);
                 self.poster_column.set_valign(gtk::Align::Start);
                 self.poster_pad.set_vexpand(false);
@@ -540,7 +573,8 @@ impl NowPlaying {
                 self.spacers([false, false, false, false], [(m * z) as i32, (m * z) as i32, 0, 0]);
                 self.info_clamp.set_maximum_size((500.0 * z) as i32);
                 self.controls_clamp.set_maximum_size((width / 2.0) as i32);
-                self.volume.set_size_request((width / 2.0 - 4.0 * m * z).min(500.0 * z) as i32, -1);
+                self.volume
+                    .set_size_request((width / 2.0 - 4.0 * m * z).min(500.0 * z) as i32, -1);
                 margins(&self.volume, (m * z) as i32, 0, 0, 0);
                 margins(&self.side_toolbar, 0, 0, 0, 0);
                 self.reorder(true);
@@ -570,17 +604,33 @@ impl NowPlaying {
             Layout::Landscape => 0.0,
         };
         let minimum_poster = 100.0;
-        let below = if layout == Layout::Portrait { BELOW_POSTER * z } else { 0.0 };
-        margins(&self.side, if layout == Layout::Landscape { bar as i32 } else { 0 }, 0, 0, 0);
+        let below = if layout == Layout::Portrait {
+            BELOW_POSTER * z
+        } else {
+            0.0
+        };
+        margins(
+            &self.side,
+            if layout == Layout::Landscape { bar as i32 } else { 0 },
+            0,
+            0,
+            0,
+        );
         if !stacked && (poster_size < minimum_poster || width - poster_size - 3.0 * m * z < 240.0) {
             self.poster_cell.set_visible(false);
         }
         let needed = |me: &NowPlaying, poster_size: f64| -> f64 {
             let rest = natural_height(&me.side, side_width);
-            if stacked && me.poster_cell.is_visible() { poster_top + poster_size + below + rest } else { rest }
+            if stacked && me.poster_cell.is_visible() {
+                poster_top + poster_size + below + rest
+            } else {
+                rest
+            }
         };
         let available = block;
-        let shrink_wide = |mode: Mode, room: f64| mode != Mode::Visualizer && (mode != Mode::Lyrics || layout != Layout::Portrait) && room > 0.0;
+        let shrink_wide = |mode: Mode, room: f64| {
+            mode != Mode::Visualizer && (mode != Mode::Lyrics || layout != Layout::Portrait) && room > 0.0
+        };
         // A little off the cover, a tenth at most, before any of the controls under it go.
         if stacked && self.poster_cell.is_visible() && needed(self, poster_size) > available {
             let room = available - poster_top - below - natural_height(&self.side, side_width);
@@ -591,7 +641,11 @@ impl NowPlaying {
                 }
             }
         }
-        for piece in [self.volume.upcast_ref::<gtk::Widget>(), self.codec.upcast_ref(), self.toolbar.upcast_ref()] {
+        for piece in [
+            self.volume.upcast_ref::<gtk::Widget>(),
+            self.codec.upcast_ref(),
+            self.toolbar.upcast_ref(),
+        ] {
             if needed(self, poster_size) > available {
                 piece.set_visible(false);
             }
@@ -639,7 +693,13 @@ impl NowPlaying {
 
     /// "Playing From" over the player, clear of the window's buttons.
     fn place_source(&self, layout: Layout, column: f64) {
-        let clear = self.window_buttons.iter().map(|b| b.measure(gtk::Orientation::Horizontal, -1).1).max().unwrap_or(0) + 12;
+        let clear = self
+            .window_buttons
+            .iter()
+            .map(|b| b.measure(gtk::Orientation::Horizontal, -1).1)
+            .max()
+            .unwrap_or(0)
+            + 12;
         let (sw, _) = self.size.get();
         let source = &self.top_source;
         if layout == Layout::SideBySide && self.shows_queue_column.get() {
@@ -673,14 +733,26 @@ impl NowPlaying {
             }
         }
         let (sw, _) = self.size.get();
-        self.queue_column.set_visible(layout == Layout::SideBySide && self.shows_queue_column.get());
-        let top = if layout == Layout::SideBySide { natural_height(&self.top_bar, sw).max(28.0) as i32 } else { 0 };
+        self.queue_column
+            .set_visible(layout == Layout::SideBySide && self.shows_queue_column.get());
+        let top = if layout == Layout::SideBySide {
+            natural_height(&self.top_bar, sw).max(28.0) as i32
+        } else {
+            0
+        };
         margins(&self.queue_column, top, 0, (MARGIN * ZOOM) as i32, 0);
         self.queue_dock.set_visible(layout != Layout::SideBySide);
         let below = window_height - block;
         let dock = if below >= 200.0 { below } else { window_height };
         self.queue_dock.set_size_request(-1, dock as i32);
-        self.main_row.set_size_request(-1, if layout == Layout::SideBySide { window_height as i32 } else { block as i32 });
+        self.main_row.set_size_request(
+            -1,
+            if layout == Layout::SideBySide {
+                window_height as i32
+            } else {
+                block as i32
+            },
+        );
     }
 
     // MARK: Modes
@@ -739,10 +811,17 @@ impl NowPlaying {
         // The song's video is in the cover's place.
         let video = &self.env.app.video;
         let shows_video = mode == Mode::Artwork && video.wants_video() && video.is_standing_in();
-        self.poster.set_visible_child_name(if shows_video { VIDEO_PAGE } else { mode.name() });
-        let lyrics_beside = self.layout.get() == Some(Layout::SideBySide) && self.shows_queue_column.get() && self.queue_pane.shows_lyrics();
+        self.poster
+            .set_visible_child_name(if shows_video { VIDEO_PAGE } else { mode.name() });
+        let lyrics_beside = self.layout.get() == Some(Layout::SideBySide)
+            && self.shows_queue_column.get()
+            && self.queue_pane.shows_lyrics();
         for (candidate, button) in self.mode_buttons.borrow().iter() {
-            css(button, "selected", *candidate == mode || (*candidate == Mode::Lyrics && lyrics_beside));
+            css(
+                button,
+                "selected",
+                *candidate == mode || (*candidate == Mode::Lyrics && lyrics_beside),
+            );
         }
         if let Some(q) = self.queue_toggle.borrow().as_ref() {
             css(q, "selected", self.shows_queue_column.get());
@@ -762,7 +841,9 @@ impl NowPlaying {
         let wanted = album.clone();
         let all = self.env.engine.ask(move |e| {
             let q = e.playback.queue();
-            q.upcoming(200).iter().all(|s| s.album_id.as_deref() == Some(wanted.as_str()))
+            q.upcoming(200)
+                .iter()
+                .all(|s| s.album_id.as_deref() == Some(wanted.as_str()))
         })?;
         let _ = app;
         all.then_some(album)
@@ -770,14 +851,20 @@ impl NowPlaying {
 
     fn menu(self: &Rc<Self>) -> Vec<Vec<Item>> {
         let env = &self.env;
-        let Some(song) = env.playback.with(|s| s.current.clone()) else { return Vec::new() };
+        let Some(song) = env.playback.with(|s| s.current.clone()) else {
+            return Vec::new();
+        };
         // No queue items: this song is already playing.
         let mut sections = crate::actions::song(env, &song, false, true, false);
         let mut jumps = Vec::new();
         let (e, s) = (env.clone(), song.clone());
-        jumps.push(menus::action("About This Song", move || crate::song_about::present(&e, &s)));
+        jumps.push(menus::action("About This Song", move || {
+            crate::song_about::present(&e, &s)
+        }));
         let (e, s) = (env.clone(), song.clone());
-        jumps.push(menus::action("Show Similar Tracks", move || crate::similar_tracks::present(&e, &s)));
+        jumps.push(menus::action("Show Similar Tracks", move || {
+            crate::similar_tracks::present(&e, &s)
+        }));
         let (e, s) = (env.clone(), song.clone());
         jumps.push(menus::action("Sonic Adventure…", move || {
             e.shows_player.set(false);
@@ -792,7 +879,9 @@ impl NowPlaying {
         // Another video for the song, or back to the automatic pick.
         if music_engine::video_service::VideoService::is_available(&env.app) {
             let (e, s) = (env.clone(), song.clone());
-            jumps.push(menus::action("Change Video\u{2026}", move || crate::pages::video::change_video(&e, &s)));
+            jumps.push(menus::action("Change Video\u{2026}", move || {
+                crate::pages::video::change_video(&e, &s)
+            }));
         }
         sections.push(jumps);
 
@@ -805,9 +894,22 @@ impl NowPlaying {
                 let e2 = e.clone();
                 let source = source.clone();
                 let app = e.app.clone();
-                e.load(async move { app.engine_ask(|en| { let q = en.playback.queue(); q.order.iter().filter_map(|i| q.tracks.get(*i).cloned()).collect::<Vec<Song>>() }).await.unwrap_or_default() }, move |songs| {
-                    crate::actions::new_playlist(&e2, &songs, &source);
-                });
+                e.load(
+                    async move {
+                        app.engine_ask(|en| {
+                            let q = en.playback.queue();
+                            q.order
+                                .iter()
+                                .filter_map(|i| q.tracks.get(*i).cloned())
+                                .collect::<Vec<Song>>()
+                        })
+                        .await
+                        .unwrap_or_default()
+                    },
+                    move |songs| {
+                        crate::actions::new_playlist(&e2, &songs, &source);
+                    },
+                );
             }));
         } else {
             queue_items.push(Item::Disabled("Save Play Queue as Playlist…".into()));
@@ -821,7 +923,10 @@ impl NowPlaying {
                     crate::dialogs::alert(
                         "Clear Play Queue?",
                         Some("The track playing keeps playing."),
-                        &[("cancel", "Cancel", adw::ResponseAppearance::Default), ("clear", "Clear Play Queue", adw::ResponseAppearance::Destructive)],
+                        &[
+                            ("cancel", "Cancel", adw::ResponseAppearance::Default),
+                            ("clear", "Clear Play Queue", adw::ResponseAppearance::Destructive),
+                        ],
                         None,
                         None,
                         move |r| {
@@ -846,7 +951,14 @@ impl NowPlaying {
         }
         for minutes in music_engine::sleep_timer::SleepTimer::MINUTE_OPTIONS {
             let a = app.clone();
-            sleep.push(menus::action(&if minutes == 60 { "1 Hour".to_string() } else { format!("{minutes} Minutes") }, move || a.arm_sleep(minutes)));
+            sleep.push(menus::action(
+                &if minutes == 60 {
+                    "1 Hour".to_string()
+                } else {
+                    format!("{minutes} Minutes")
+                },
+                move || a.arm_sleep(minutes),
+            ));
         }
         let a = app.clone();
         sleep.push(menus::action("End of Track", move || a.arm_sleep_end_of_track()));
@@ -854,10 +966,16 @@ impl NowPlaying {
             let a = app.clone();
             sleep.push(menus::action("End of Album", move || a.arm_sleep_end_of_album(&album)));
         }
-        let speed_options: Vec<(String, String)> = (5..=20).map(|n| (n.to_string(), format!("{:.1}×", n as f64 / 10.0))).collect();
+        let speed_options: Vec<(String, String)> = (5..=20)
+            .map(|n| (n.to_string(), format!("{:.1}×", n as f64 / 10.0)))
+            .collect();
         let e = env.clone();
         let speed_choice = menus::choice(
-            &if speed == 1.0 { "Playback Speed".to_string() } else { format!("Playback Speed — {:.1}×", speed) },
+            &if speed == 1.0 {
+                "Playback Speed".to_string()
+            } else {
+                format!("Playback Speed — {:.1}×", speed)
+            },
             speed_options,
             &((speed * 10.0).round() as i64).to_string(),
             move |id| {
@@ -873,7 +991,12 @@ impl NowPlaying {
             crate::queue_pane::dj_choice(env),
             speed_choice,
             menus::toggle("Keep Screen On", keeps, move |on| crate::screen_awake::set(&e, on)),
-            Item::Submenu(label.map(|l| format!("Sleep Timer — {l}")).unwrap_or_else(|| "Sleep Timer".into()), vec![sleep]),
+            Item::Submenu(
+                label
+                    .map(|l| format!("Sleep Timer — {l}"))
+                    .unwrap_or_else(|| "Sleep Timer".into()),
+                vec![sleep],
+            ),
             menus::action("Select Visualizer…", move || {
                 if let Some(v) = weak.upgrade() {
                     v.select_visualizer();
@@ -912,7 +1035,12 @@ impl NowPlaying {
         };
         let menu_button = || -> gtk::MenuButton {
             let weak = self.weak();
-            let b = menus::menu_button("view-more-horizontal-symbolic", &["flat", "np-small"], "More", move || weak.upgrade().map(|v| v.menu()).unwrap_or_default());
+            let b = menus::menu_button(
+                "view-more-horizontal-symbolic",
+                &["flat", "np-small"],
+                "More",
+                move || weak.upgrade().map(|v| v.menu()).unwrap_or_default(),
+            );
             b
         };
         let close_button = || -> gtk::Button {
@@ -925,7 +1053,12 @@ impl NowPlaying {
         let visualizer = mode_button(Mode::Visualizer, "music-waveform-symbolic", "Visualizer");
         let side_lyrics = mode_button(Mode::Lyrics, "music-lyrics-symbolic", "Lyrics");
         let side_visualizer = mode_button(Mode::Visualizer, "music-waveform-symbolic", "Visualizer");
-        *self.mode_buttons.borrow_mut() = vec![(Mode::Lyrics, lyrics.clone()), (Mode::Visualizer, visualizer.clone()), (Mode::Lyrics, side_lyrics.clone()), (Mode::Visualizer, side_visualizer.clone())];
+        *self.mode_buttons.borrow_mut() = vec![
+            (Mode::Lyrics, lyrics.clone()),
+            (Mode::Visualizer, visualizer.clone()),
+            (Mode::Lyrics, side_lyrics.clone()),
+            (Mode::Visualizer, side_visualizer.clone()),
+        ];
 
         let start = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         start.append(&menu_button());
@@ -962,7 +1095,11 @@ impl NowPlaying {
         self.side_toolbar.append(&close_button());
         self.side_toolbar.add_css_class("np-toolbar");
         self.side_toolbar.set_halign(gtk::Align::Center);
-        for child in [side_lyrics.upcast_ref::<gtk::Widget>(), side_visualizer.upcast_ref(), queue.upcast_ref()] {
+        for child in [
+            side_lyrics.upcast_ref::<gtk::Widget>(),
+            side_visualizer.upcast_ref(),
+            queue.upcast_ref(),
+        ] {
             child.set_margin_start(6);
             child.set_margin_end(6);
         }
@@ -1028,7 +1165,9 @@ fn video_switch(env: &Env) -> gtk::Box {
                 return None;
             }
             let e2 = e.clone();
-            Some(vec![vec![menus::action("Change Video\u{2026}", move || crate::pages::video::change_video(&e2, &song))]])
+            Some(vec![vec![menus::action("Change Video\u{2026}", move || {
+                crate::pages::video::change_video(&e2, &song)
+            })]])
         });
     }
     let note = gtk::Label::new(None);
@@ -1053,7 +1192,9 @@ fn video_switch(env: &Env) -> gtk::Box {
                 } else {
                     match video.showing() {
                         music_engine::video_service::Showing::NoVideo => text = "No video for this song",
-                        music_engine::video_service::Showing::Failed(_) => text = "The video wouldn't play \u{b7} playing the song",
+                        music_engine::video_service::Showing::Failed(_) => {
+                            text = "The video wouldn't play \u{b7} playing the song"
+                        }
                         _ => {}
                     }
                 }
@@ -1097,7 +1238,10 @@ fn top_bar(env: &Env) -> (gtk::Widget, gtk::Box, Vec<gtk::Widget>) {
     });
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
-    let buttons: Vec<gtk::Widget> = vec![gtk::WindowControls::new(gtk::PackType::Start).upcast(), gtk::WindowControls::new(gtk::PackType::End).upcast()];
+    let buttons: Vec<gtk::Widget> = vec![
+        gtk::WindowControls::new(gtk::PackType::Start).upcast(),
+        gtk::WindowControls::new(gtk::PackType::End).upcast(),
+    ];
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     controls.append(&buttons[0]);
     controls.append(&spacer);
@@ -1148,18 +1292,31 @@ fn title_block(env: &Env) -> gtk::Box {
     title.add_controller(click);
     let e = env.clone();
     artist.connect_clicked(move |_| {
-        let Some(song) = e.playback.with(|s| s.current.clone()) else { return };
+        let Some(song) = e.playback.with(|s| s.current.clone()) else {
+            return;
+        };
         if let (Some(id), Some(name)) = (song.artist_id.clone(), song.artist.clone()) {
             e.shows_player.set(false);
-            e.open(Destination::Artist { id, name, cover_art: None });
+            e.open(Destination::Artist {
+                id,
+                name,
+                cover_art: None,
+            });
         }
     });
     let e = env.clone();
     album.connect_clicked(move |_| {
-        let Some(song) = e.playback.with(|s| s.current.clone()) else { return };
+        let Some(song) = e.playback.with(|s| s.current.clone()) else {
+            return;
+        };
         if let (Some(id), Some(name)) = (song.album_id.clone(), song.album.clone()) {
             e.shows_player.set(false);
-            e.open(Destination::Album { id, name, artist: song.artist.clone(), cover_art: song.cover_art.clone() });
+            e.open(Destination::Album {
+                id,
+                name,
+                artist: song.artist.clone(),
+                cover_art: song.cover_art.clone(),
+            });
         }
     });
     let block = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1339,7 +1496,11 @@ fn unreachable_strip(env: &Env) -> gtk::Widget {
             return;
         }
         // Playing here means a try is under way.
-        label.set_text(if s.is_playing { "Trying the server again…" } else { "Can't reach the server" });
+        label.set_text(if s.is_playing {
+            "Trying the server again…"
+        } else {
+            "Can't reach the server"
+        });
         retry.set_visible(!s.is_playing);
         revealer.set_reveal_child(true);
     });
@@ -1430,7 +1591,11 @@ fn transport(env: &Env) -> (gtk::Box, gtk::Button, gtk::Button) {
     let refresh = {
         let (e, back, forward, play, next) = (env.clone(), back.clone(), forward.clone(), play.clone(), next.clone());
         Rc::new(move |s: &PlaybackSnapshot| {
-            play.set_icon_name(if s.is_playing { "media-playback-pause-symbolic" } else { "media-playback-start-symbolic" });
+            play.set_icon_name(if s.is_playing {
+                "media-playback-pause-symbolic"
+            } else {
+                "media-playback-start-symbolic"
+            });
             play.set_tooltip_text(Some(if s.is_playing { "Pause" } else { "Play" }));
             // At the end, next goes on into Autoplay's songs: dimmed only with nowhere to go.
             next.set_opacity(if s.can_go_next { 1.0 } else { 0.4 });
@@ -1451,12 +1616,17 @@ fn transport(env: &Env) -> (gtk::Box, gtk::Button, gtk::Button) {
 /// Plexamp's Guest DJ button: the DJs to choose from, the one playing lit.
 fn dj_button(env: &Env) -> gtk::MenuButton {
     let e = env.clone();
-    let button = menus::menu_button("starred-symbolic", &["flat", "np-small"], "Guest DJ", move || vec![vec![crate::queue_pane::dj_choice(&e)]]);
+    let button = menus::menu_button("starred-symbolic", &["flat", "np-small"], "Guest DJ", move || {
+        vec![vec![crate::queue_pane::dj_choice(&e)]]
+    });
     let e = env.clone();
     env.hub.watch(&button, move |b, _| {
         let dj = e.app.guest_dj.dj();
         css(b, "active", dj.is_some());
-        b.set_tooltip_text(Some(&dj.map(|d| format!("Guest DJ — {}", d.name())).unwrap_or_else(|| "Guest DJ".into())));
+        b.set_tooltip_text(Some(
+            &dj.map(|d| format!("Guest DJ — {}", d.name()))
+                .unwrap_or_else(|| "Guest DJ".into()),
+        ));
     });
     button
 }
@@ -1504,7 +1674,13 @@ impl PlayerBackdrop {
         root.set_child(Some(&picture));
         root.add_overlay(&sizer);
         root.add_css_class("backdrop");
-        let backdrop = Rc::new(PlayerBackdrop { root, picture, corners: RefCell::new(None), aspect: Cell::new(1.6), env: env.clone() });
+        let backdrop = Rc::new(PlayerBackdrop {
+            root,
+            picture,
+            corners: RefCell::new(None),
+            aspect: Cell::new(1.6),
+            env: env.clone(),
+        });
         let weak = Rc::downgrade(&backdrop);
         sizer.connect_resize(move |_, width, height| {
             let Some(b) = weak.upgrade() else { return };
@@ -1528,30 +1704,43 @@ impl PlayerBackdrop {
                 return;
             }
             *shown.borrow_mut() = Some((cover.clone(), style));
-            b.picture.set_opacity(if style == Background::Ultrablur { 0.0 } else { 1.0 });
+            b.picture
+                .set_opacity(if style == Background::Ultrablur { 0.0 } else { 1.0 });
             let Some(cover) = cover else { return };
             let weak = Rc::downgrade(&b);
             crate::backdrop::corners(&b.env, &cover, move |corners| {
-                let (Some(b), Some(corners)) = (weak.upgrade(), corners) else { return };
+                let (Some(b), Some(corners)) = (weak.upgrade(), corners) else {
+                    return;
+                };
                 set_tint(&corners);
                 *b.corners.borrow_mut() = Some(corners);
                 b.redraw();
             });
         });
         let r = refresh.clone();
-        env.playback.watch(&backdrop.root, move |_, s| r(s.current.as_ref().and_then(|c| c.cover_art.clone())));
+        env.playback.watch(&backdrop.root, move |_, s| {
+            r(s.current.as_ref().and_then(|c| c.cover_art.clone()))
+        });
         let e = env.clone();
-        env.hub.watch(&backdrop.root, move |_, _| refresh(e.playback.with(|s| s.current.as_ref().and_then(|c| c.cover_art.clone()))));
+        env.hub.watch(&backdrop.root, move |_, _| {
+            refresh(
+                e.playback
+                    .with(|s| s.current.as_ref().and_then(|c| c.cover_art.clone())),
+            )
+        });
         backdrop
     }
 
     fn redraw(&self) {
-        let Some(corners) = self.corners.borrow().clone() else { return };
+        let Some(corners) = self.corners.borrow().clone() else {
+            return;
+        };
         let style = self.env.app.player_settings().background;
         if style == Background::Ultrablur {
             return;
         }
-        self.picture.set_paintable(Some(&render(&corners, style, self.aspect.get())));
+        self.picture
+            .set_paintable(Some(&render(&corners, style, self.aspect.get())));
     }
 }
 
@@ -1560,7 +1749,12 @@ fn render(colours: &[(f64, f64, f64)], style: Background, aspect: f64) -> gdk::T
     let height = ((width as f64 / aspect).round() as usize).max(1);
     let (w, h) = (aspect, 1.0);
     let radius = (w * w + h * h).sqrt() * 0.8;
-    let layers = [((0.0, 0.0), colours[0]), ((w, 0.0), colours[1]), ((w, h), colours[2]), ((0.0, h), colours[3])];
+    let layers = [
+        ((0.0, 0.0), colours[0]),
+        ((w, 0.0), colours[1]),
+        ((w, h), colours[2]),
+        ((0.0, h), colours[3]),
+    ];
     let mut pixels = vec![255u8; width * height * 4];
     for y in 0..height {
         let py = (y as f64 + 0.5) / height as f64 * h;
@@ -1571,7 +1765,11 @@ fn render(colours: &[(f64, f64, f64)], style: Background, aspect: f64) -> gdk::T
                 Background::Ultrablur => {
                     for ((cx, cy), c) in layers {
                         let distance = ((px - cx) * (px - cx) + (py - cy) * (py - cy)).sqrt();
-                        let alpha = if distance < radius { 0.8 * (1.0 - distance / radius) } else { 0.0 };
+                        let alpha = if distance < radius {
+                            0.8 * (1.0 - distance / radius)
+                        } else {
+                            0.0
+                        };
                         r = c.0 * alpha + r * (1.0 - alpha);
                         g = c.1 * alpha + g * (1.0 - alpha);
                         b = c.2 * alpha + b * (1.0 - alpha);
@@ -1594,15 +1792,34 @@ fn render(colours: &[(f64, f64, f64)], style: Background, aspect: f64) -> gdk::T
         }
     }
     let bytes = glib::Bytes::from_owned(pixels);
-    gdk::MemoryTexture::new(width as i32, height as i32, gdk::MemoryFormat::B8g8r8a8, &bytes, width * 4).upcast()
+    gdk::MemoryTexture::new(
+        width as i32,
+        height as i32,
+        gdk::MemoryFormat::B8g8r8a8,
+        &bytes,
+        width * 4,
+    )
+    .upcast()
 }
 
 /// The play button's tint, Plexamp's `buttonOverlayColor`: the most saturated corner, its
 /// lightness raised by 30 %, at 19 %.
 fn set_tint(corners: &[(f64, f64, f64)]) {
-    let Some(accent) = corners.iter().copied().max_by(|a, b| crate::style::hsl(*a).1.partial_cmp(&crate::style::hsl(*b).1).unwrap_or(std::cmp::Ordering::Equal)) else { return };
+    let Some(accent) = corners.iter().copied().max_by(|a, b| {
+        crate::style::hsl(*a)
+            .1
+            .partial_cmp(&crate::style::hsl(*b).1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    }) else {
+        return;
+    };
     let (h, s, l) = crate::style::hsl(accent);
     let (r, g, b) = crate::style::from_hsl(h, s, (l * 1.3).min(1.0));
-    let css = format!(".now-playing .np-play {{ background-color: rgba({}, {}, {}, 0.19); }}", (r * 255.0) as i32, (g * 255.0) as i32, (b * 255.0) as i32);
+    let css = format!(
+        ".now-playing .np-play {{ background-color: rgba({}, {}, {}, 0.19); }}",
+        (r * 255.0) as i32,
+        (g * 255.0) as i32,
+        (b * 255.0) as i32
+    );
     TINT.with(|p| p.load_from_string(&css));
 }

@@ -139,7 +139,11 @@ pub trait Player: Send + Sync {
         let queue = self.queue();
         let state = self.remote_state();
         Live {
-            list: if queue.order.is_empty() { String::new() } else { queue.list_id() },
+            list: if queue.order.is_empty() {
+                String::new()
+            } else {
+                queue.list_id()
+            },
             position: queue.position,
             count: queue.order.len(),
             elapsed_now: state.elapsed,
@@ -157,7 +161,11 @@ pub trait Player: Send + Sync {
     /// pass over the whole queue, so asked only when `live().list` moves.
     fn list_id(&self) -> String {
         let queue = self.queue();
-        if queue.order.is_empty() { String::new() } else { queue.list_id() }
+        if queue.order.is_empty() {
+            String::new()
+        } else {
+            queue.list_id()
+        }
     }
 }
 
@@ -220,7 +228,13 @@ pub fn perform(player: &dyn Player, command: &RemoteCommand) -> bool {
             let index = (command.index.unwrap_or(0)).min(songs.len() - 1);
             let source = command.source.clone().unwrap_or_else(|| "Queue".into());
             if command.paused == Some(true) {
-                player.adopt(songs.clone(), &songs[index].id, command.seconds.unwrap_or(0.0), &source, None);
+                player.adopt(
+                    songs.clone(),
+                    &songs[index].id,
+                    command.seconds.unwrap_or(0.0),
+                    &source,
+                    None,
+                );
             } else {
                 player.play_songs(
                     songs.clone(),
@@ -245,15 +259,21 @@ pub fn perform(player: &dyn Player, command: &RemoteCommand) -> bool {
             player.append(songs.clone());
         }
         Action::Jump => {
-            let Some(index) = valid(command.index) else { return false };
+            let Some(index) = valid(command.index) else {
+                return false;
+            };
             player.jump(index);
         }
         Action::Remove => {
-            let Some(index) = valid(command.index) else { return false };
+            let Some(index) = valid(command.index) else {
+                return false;
+            };
             player.remove_from_queue(index);
         }
         Action::Move => {
-            let Some(index) = valid(command.index) else { return false };
+            let Some(index) = valid(command.index) else {
+                return false;
+            };
             let Some(destination) = command.to else { return false };
             // `count` is the end: the destination is counted before the row is lifted out.
             player.move_in_queue(index, destination.min(count));
@@ -325,7 +345,13 @@ impl ServerState {
             .and_then(|data| serde_json::from_slice::<Vec<Device>>(&data).ok())
             .unwrap_or_default();
         let players = super::players::Players::load(&players_path(path));
-        Self { devices, players, pairing: None, link_key: None, account_token: None }
+        Self {
+            devices,
+            players,
+            pairing: None,
+            link_key: None,
+            account_token: None,
+        }
     }
 
     pub fn save(&self, path: &Path) {
@@ -334,7 +360,11 @@ impl ServerState {
 
     /// The token `peer_id` may use here, made the first time it is asked for.
     pub fn token_for(&mut self, peer_id: &str, peer_name: &str) -> String {
-        if let Some(device) = self.devices.iter().find(|device| device.peer_id.as_deref() == Some(peer_id)) {
+        if let Some(device) = self
+            .devices
+            .iter()
+            .find(|device| device.peer_id.as_deref() == Some(peer_id))
+        {
             return device.token.clone();
         }
         let device = Device {
@@ -354,7 +384,11 @@ impl ServerState {
     /// owner's devices. Writes `last_seen_at` on the paired device (kept for the settings
     /// page; saved with the next change rather than on every request).
     pub fn device_for_token(&mut self, given: &str) -> Option<Device> {
-        if let Some(index) = self.devices.iter().position(|device| tokens_equal(&device.token, given)) {
+        if let Some(index) = self
+            .devices
+            .iter()
+            .position(|device| tokens_equal(&device.token, given))
+        {
             self.devices[index].last_seen_at = Some(Date::now());
             return Some(self.devices[index].clone());
         }
@@ -381,9 +415,16 @@ impl ServerState {
     /// A new token for a device that has just paired, and, if it plays too, it added to
     /// the devices this one plays to, with the token it gave for the way back. Pairing
     /// again replaces the old token rather than leaving it to pile up.
-    pub fn grant(&mut self, name: &str, peer: Option<&super::RemotePeer>, address: Option<&str>, path: &Path) -> Device {
+    pub fn grant(
+        &mut self,
+        name: &str,
+        peer: Option<&super::RemotePeer>,
+        address: Option<&str>,
+        path: &Path,
+    ) -> Device {
         if let Some(peer) = peer {
-            self.devices.retain(|device| device.peer_id.as_deref() != Some(peer.id.as_str()));
+            self.devices
+                .retain(|device| device.peer_id.as_deref() != Some(peer.id.as_str()));
             self.players.met(peer, address);
         }
         let device = Device {
@@ -432,7 +473,9 @@ impl ServerState {
 
     /// The code check: digits only, compared in full.
     pub fn confirm_code(&mut self, code: &str) -> CodeResult {
-        let Some(pairing) = self.pairing.as_mut() else { return CodeResult::Gone };
+        let Some(pairing) = self.pairing.as_mut() else {
+            return CodeResult::Gone;
+        };
         if pairing.expires_at <= Date::now() {
             self.pairing = None;
             return CodeResult::Expired;
@@ -471,7 +514,10 @@ pub(crate) mod tests {
     fn state() -> (ServerState, PathBuf) {
         let dir = std::env::temp_dir().join(format!("remote-state-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        (ServerState::load(&dir.join(".remote-devices.json")), dir.join(".remote-devices.json"))
+        (
+            ServerState::load(&dir.join(".remote-devices.json")),
+            dir.join(".remote-devices.json"),
+        )
     }
 
     #[test]
@@ -566,7 +612,13 @@ pub(crate) mod tests {
         // Pairing again replaces the old token rather than leaving it to pile up.
         assert_eq!(state.devices.len(), 1);
         assert_ne!(first.token, second.token);
-        assert!(state.devices.iter().filter(|d| d.peer_id.as_deref() == Some("peer-1")).all(|d| d.token == second.token));
+        assert!(
+            state
+                .devices
+                .iter()
+                .filter(|d| d.peer_id.as_deref() == Some("peer-1"))
+                .all(|d| d.token == second.token)
+        );
     }
 
     // MARK: - The command switch
@@ -578,9 +630,16 @@ pub(crate) mod tests {
 
     impl Recorder {
         pub(crate) fn new(count: usize) -> Self {
-            let tracks: Vec<Song> = (0..count).map(|i| song(&format!("s{}", i), &format!("Track {}", i))).collect();
+            let tracks: Vec<Song> = (0..count)
+                .map(|i| song(&format!("s{}", i), &format!("Track {}", i)))
+                .collect();
             Self {
-                queue: PlaybackQueue { tracks, order: (0..count).collect(), position: 0, ..Default::default() },
+                queue: PlaybackQueue {
+                    tracks,
+                    order: (0..count).collect(),
+                    position: 0,
+                    ..Default::default()
+                },
                 log: Mutex::new(Vec::new()),
             }
         }
@@ -623,10 +682,25 @@ pub(crate) mod tests {
         fn start_over(&self) {
             self.note("startOver")
         }
-        fn play_songs(&self, songs: Vec<Song>, index: usize, source: &str, _shuffled: bool, _start_at: f64, _station: Option<Station>) {
+        fn play_songs(
+            &self,
+            songs: Vec<Song>,
+            index: usize,
+            source: &str,
+            _shuffled: bool,
+            _start_at: f64,
+            _station: Option<Station>,
+        ) {
             self.note(&format!("playSongs {} from {} ({})", songs.len(), index, source));
         }
-        fn adopt(&self, songs: Vec<Song>, current_id: &str, _position_seconds: f64, _source: &str, _station: Option<Station>) {
+        fn adopt(
+            &self,
+            songs: Vec<Song>,
+            current_id: &str,
+            _position_seconds: f64,
+            _source: &str,
+            _station: Option<Station>,
+        ) {
             self.note(&format!("adopt {} {}", songs.len(), current_id));
         }
         fn play_next(&self, songs: Vec<Song>) {
@@ -682,18 +756,21 @@ pub(crate) mod tests {
         assert!(perform(&recorder, &RemoteCommand::at(Action::Move, 1, Some(3))));
         assert!(!perform(&recorder, &RemoteCommand::at(Action::Move, 9, None)));
         let log = recorder.log.lock().unwrap();
-        assert_eq!(
-            *log,
-            vec!["seek 12", "skip -5", "volume 1", "jump 4", "move 1 3"]
-        );
+        assert_eq!(*log, vec!["seek 12", "skip -5", "volume 1", "jump 4", "move 1 3"]);
     }
 
     #[test]
     fn play_songs_clamps_and_defaults() {
         let recorder = Recorder::new(0);
         let songs = vec![song("a", "A"), song("b", "B")];
-        assert!(perform(&recorder, &RemoteCommand::play_songs(songs.clone(), 9, "Mix", false, 0.0, None, false)));
-        assert!(!perform(&recorder, &RemoteCommand::play_songs(vec![], 0, "Mix", false, 0.0, None, false)));
+        assert!(perform(
+            &recorder,
+            &RemoteCommand::play_songs(songs.clone(), 9, "Mix", false, 0.0, None, false)
+        ));
+        assert!(!perform(
+            &recorder,
+            &RemoteCommand::play_songs(vec![], 0, "Mix", false, 0.0, None, false)
+        ));
         let log = recorder.log.lock().unwrap();
         assert_eq!(*log, vec!["playSongs 2 from 1 (Mix)"]);
     }

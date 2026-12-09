@@ -40,7 +40,14 @@ pub fn alert(
 }
 
 /// A line of text asked for; `entered` gets it trimmed, when it is not empty.
-pub fn prompt(heading: &str, body: Option<&str>, placeholder: &str, text: &str, confirm: &str, entered: impl Fn(String) + 'static) {
+pub fn prompt(
+    heading: &str,
+    body: Option<&str>,
+    placeholder: &str,
+    text: &str,
+    confirm: &str,
+    entered: impl Fn(String) + 'static,
+) {
     let entry = gtk::Entry::new();
     entry.set_placeholder_text(Some(placeholder));
     entry.set_text(text);
@@ -49,7 +56,10 @@ pub fn prompt(heading: &str, body: Option<&str>, placeholder: &str, text: &str, 
     alert(
         heading,
         body,
-        &[("cancel", "Cancel", adw::ResponseAppearance::Default), ("ok", confirm, adw::ResponseAppearance::Suggested)],
+        &[
+            ("cancel", "Cancel", adw::ResponseAppearance::Default),
+            ("ok", confirm, adw::ResponseAppearance::Suggested),
+        ],
         Some("ok"),
         Some(entry.upcast_ref()),
         move |response| {

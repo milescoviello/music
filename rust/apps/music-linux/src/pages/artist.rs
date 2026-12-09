@@ -18,7 +18,7 @@ use music_engine::station_service;
 use music_engine::stations::Station;
 use music_engine::user_state::UserStateStore;
 
-use crate::components::{self, album_card, artist_card, label, shelf, RowStyle, SongRowView, CARD_SIDE};
+use crate::components::{self, CARD_SIDE, RowStyle, SongRowView, album_card, artist_card, label, shelf};
 use crate::env::{Destination, Env};
 use crate::page::{self, Page, PageOptions};
 use crate::pages::album::{page_cover, pill, set_page_cover};
@@ -62,7 +62,11 @@ impl Hero {
         root.set_overflow(gtk::Overflow::Hidden);
         root.set_size_request(-1, 280);
         root.set_hexpand(true);
-        Rc::new(Hero { root, picture, shown: RefCell::new(None) })
+        Rc::new(Hero {
+            root,
+            picture,
+            shown: RefCell::new(None),
+        })
     }
 
     fn show(self: &Rc<Self>, env: &Env, cover: Option<&str>) {
@@ -86,7 +90,12 @@ fn artist_radio(env: &Env, id: &str, name: &str) {
     app.runtime.spawn(async move {
         let scope = a.library_scope();
         let mix = station_service::artist_radio(&a, &id, &scope, 60).await;
-        crate::actions::start_radio(&a, &format!("{name} Radio"), mix, Some(Station::artist_mix(vec![id.clone()], vec![name.clone()])));
+        crate::actions::start_radio(
+            &a,
+            &format!("{name} Radio"),
+            mix,
+            Some(Station::artist_mix(vec![id.clone()], vec![name.clone()])),
+        );
     });
 }
 
@@ -94,19 +103,44 @@ pub fn make(env: &Env, artist: ArtistRef) -> Page {
     let app = env.app.clone();
     let artist = Rc::new(artist);
     let (e, a) = (env.clone(), artist.clone());
-    let radio = components::icon_button("network-wireless-symbolic", &["flat"], "Start Artist Radio", move || artist_radio(&e, &a.id, &a.name));
+    let radio = components::icon_button(
+        "network-wireless-symbolic",
+        &["flat"],
+        "Start Artist Radio",
+        move || artist_radio(&e, &a.id, &a.name),
+    );
     let body = gtk::Box::new(gtk::Orientation::Vertical, 28);
     let album_count = label("", &["hero-meta"]);
     let popular: Rc<RefCell<Vec<Song>>> = Rc::new(RefCell::new(Vec::new()));
     let (e, p, n) = (env.clone(), popular.clone(), artist.name.clone());
-    let play = pill("Play", "media-playback-start-symbolic", &["suggested-action", "pill"], move || e.play(p.borrow().clone(), 0, &n, false));
+    let play = pill(
+        "Play",
+        "media-playback-start-symbolic",
+        &["suggested-action", "pill"],
+        move || e.play(p.borrow().clone(), 0, &n, false),
+    );
     let (e, p, n) = (env.clone(), popular.clone(), artist.name.clone());
-    let shuffle = pill("Shuffle", "media-playlist-shuffle-symbolic", &["pill", "glass-pill"], move || e.play(p.borrow().clone(), 0, &n, true));
+    let shuffle = pill(
+        "Shuffle",
+        "media-playlist-shuffle-symbolic",
+        &["pill", "glass-pill"],
+        move || e.play(p.borrow().clone(), 0, &n, true),
+    );
     let r = radio.clone();
-    let radio_pill = pill("Radio", "network-wireless-symbolic", &["pill", "glass-pill"], move || {
-        r.emit_clicked();
-    });
-    let favourite = components::icon_button("music-heart-symbolic", &["flat", "circular", "glass-pill"], "Favourite", || {});
+    let radio_pill = pill(
+        "Radio",
+        "network-wireless-symbolic",
+        &["pill", "glass-pill"],
+        move || {
+            r.emit_clicked();
+        },
+    );
+    let favourite = components::icon_button(
+        "music-heart-symbolic",
+        &["flat", "circular", "glass-pill"],
+        "Favourite",
+        || {},
+    );
     favourite.set_valign(gtk::Align::Center);
     play.set_sensitive(false);
     shuffle.set_sensitive(false);
@@ -126,10 +160,21 @@ pub fn make(env: &Env, artist: ArtistRef) -> Page {
     body.append(&top);
     let panels = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     panels.set_halign(gtk::Align::Start);
-    let listening = crate::pages::stats::panel(env, music_engine::insights::ListeningSubject::artist(&artist.name, Some(&artist.id), artist.cover_art.as_deref()));
+    let listening = crate::pages::stats::panel(
+        env,
+        music_engine::insights::ListeningSubject::artist(&artist.name, Some(&artist.id), artist.cover_art.as_deref()),
+    );
     listening.set_valign(gtk::Align::Start);
     panels.append(&listening);
-    let score = crate::pages::opinions::panel(env, music_engine::opinions::Item::artist(&artist.id, &artist.name, artist.cover_art.as_deref()), crate::pages::opinions::RankScope::Artist { id: artist.id.clone(), name: artist.name.clone() }, Rc::new(|| 0));
+    let score = crate::pages::opinions::panel(
+        env,
+        music_engine::opinions::Item::artist(&artist.id, &artist.name, artist.cover_art.as_deref()),
+        crate::pages::opinions::RankScope::Artist {
+            id: artist.id.clone(),
+            name: artist.name.clone(),
+        },
+        Rc::new(|| 0),
+    );
     score.set_valign(gtk::Align::Start);
     panels.append(&score);
     body.append(&panels);
@@ -143,13 +188,40 @@ pub fn make(env: &Env, artist: ArtistRef) -> Page {
     body.set_margin_end(12);
     body.set_margin_top(20);
     body.set_margin_bottom(20);
-    let page = page::make(&artist.name, &body, PageOptions { scrolls: true, clamp: Some(1600), heading: false, tag: None });
+    let page = page::make(
+        &artist.name,
+        &body,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(1600),
+            heading: false,
+            tag: None,
+        },
+    );
     set_page_cover(&page.page, artist.cover_art.as_deref());
 
     let show: Rc<dyn Fn(&ArtistDetail)> = {
-        let (env, ac, hero, page_ref, ks, artist) = (env.clone(), album_count.clone(), hero.clone(), page.page.clone(), kind_shelves.clone(), artist.clone());
+        let (env, ac, hero, page_ref, ks, artist) = (
+            env.clone(),
+            album_count.clone(),
+            hero.clone(),
+            page.page.clone(),
+            kind_shelves.clone(),
+            artist.clone(),
+        );
         Rc::new(move |detail: &ArtistDetail| {
-            ac.set_text(&detail.album_count.map(|c| if c == 1 { "1 album".to_string() } else { format!("{c} albums") }).unwrap_or_default());
+            ac.set_text(
+                &detail
+                    .album_count
+                    .map(|c| {
+                        if c == 1 {
+                            "1 album".to_string()
+                        } else {
+                            format!("{c} albums")
+                        }
+                    })
+                    .unwrap_or_default(),
+            );
             if let Some(cover) = &detail.cover_art {
                 hero.show(&env, Some(cover));
                 if page_cover(&page_ref).is_none() {
@@ -185,7 +257,13 @@ pub fn make(env: &Env, artist: ArtistRef) -> Page {
     });
     // The detail, then the popular songs, then the rest.
     let (e, a, sh, sos) = (env.clone(), artist.clone(), show.clone(), starred_on_server.clone());
-    let (pb, sv, pl, play2, shuffle2) = (popular_box.clone(), shelves.clone(), popular.clone(), play.clone(), shuffle.clone());
+    let (pb, sv, pl, play2, shuffle2) = (
+        popular_box.clone(),
+        shelves.clone(),
+        popular.clone(),
+        play.clone(),
+        shuffle.clone(),
+    );
     let a3 = app.clone();
     let id = artist.id.clone();
     env.load(
@@ -206,7 +284,13 @@ pub fn make(env: &Env, artist: ArtistRef) -> Page {
                 sos.set(detail.starred.is_some());
                 e.hub.update(|_| {});
             }
-            let own: HashSet<String> = detail.as_ref().and_then(|d| d.album.clone()).unwrap_or_default().into_iter().map(|a| a.id).collect();
+            let own: HashSet<String> = detail
+                .as_ref()
+                .and_then(|d| d.album.clone())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|a| a.id)
+                .collect();
             load_songs(&e, &a, own, pb, sv, pl, play2, shuffle2);
         },
     );
@@ -216,7 +300,16 @@ pub fn make(env: &Env, artist: ArtistRef) -> Page {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn load_songs(env: &Env, artist: &Rc<ArtistRef>, own: HashSet<String>, popular_box: gtk::Box, shelves: gtk::Box, popular: Rc<RefCell<Vec<Song>>>, play: gtk::Button, shuffle: gtk::Button) {
+fn load_songs(
+    env: &Env,
+    artist: &Rc<ArtistRef>,
+    own: HashSet<String>,
+    popular_box: gtk::Box,
+    shelves: gtk::Box,
+    popular: Rc<RefCell<Vec<Song>>>,
+    play: gtk::Button,
+    shuffle: gtk::Button,
+) {
     let (app, id, name) = (env.app.clone(), artist.id.clone(), artist.name.clone());
     let (e, a) = (env.clone(), artist.clone());
     env.load(
@@ -269,14 +362,32 @@ fn load_more(env: &Env, artist: &Rc<ArtistRef>, own: HashSet<String>, shelves: g
             }
             load_missing(&e, &a, &shelves);
             if !sonic.is_empty() {
-                shelves.append(&shelf("Sonically Similar", None, None, sonic.iter().map(|x| artist_card(&e, x, 96)).collect()));
+                shelves.append(&shelf(
+                    "Sonically Similar",
+                    None,
+                    None,
+                    sonic.iter().map(|x| artist_card(&e, x, 96)).collect(),
+                ));
             }
-            let similar: Vec<_> = info.as_ref().and_then(|i| i.similar_artist.clone()).unwrap_or_default().into_iter().filter(|x| !x.id.is_empty()).collect();
+            let similar: Vec<_> = info
+                .as_ref()
+                .and_then(|i| i.similar_artist.clone())
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|x| !x.id.is_empty())
+                .collect();
             if !similar.is_empty() {
-                shelves.append(&shelf("Similar Artists", None, None, similar.iter().map(|x| artist_card(&e, x, 96)).collect()));
+                shelves.append(&shelf(
+                    "Similar Artists",
+                    None,
+                    None,
+                    similar.iter().map(|x| artist_card(&e, x, 96)).collect(),
+                ));
             }
             // Who the artist is; else the server agents' biography, when they have one.
-            let about_group = about.as_ref().and_then(|about| crate::record_about::group(&e, about, music_engine::about::RecordKind::Artist, &a.name, None));
+            let about_group = about.as_ref().and_then(|about| {
+                crate::record_about::group(&e, about, music_engine::about::RecordKind::Artist, &a.name, None)
+            });
             if let Some(group) = about_group {
                 shelves.append(&group);
             } else if let Some(biography) = info.and_then(|i| i.plain_biography()) {
@@ -311,7 +422,13 @@ fn load_missing(env: &Env, artist: &Rc<ArtistRef>, shelves: &gtk::Box) {
                 return None;
             }
             let found = app.sonic.client(&app).catalog_artist(&id, &name).await.ok()?;
-            Some(found.albums.into_iter().filter(|record| !record.have).collect::<Vec<_>>())
+            Some(
+                found
+                    .albums
+                    .into_iter()
+                    .filter(|record| !record.have)
+                    .collect::<Vec<_>>(),
+            )
         },
         move |missing| {
             if let Some(missing) = missing.filter(|missing| !missing.is_empty()) {
@@ -333,7 +450,13 @@ fn show_popular(env: &Env, songs: &[Song], artist: &str, container: &gtk::Box) {
     let songs = Rc::new(songs.to_vec());
     let shown = Rc::new(Cell::new(0usize));
     let show: Rc<dyn Fn(usize)> = {
-        let (env, list, songs, shown, artist) = (env.clone(), list.clone(), songs.clone(), shown.clone(), artist.to_string());
+        let (env, list, songs, shown, artist) = (
+            env.clone(),
+            list.clone(),
+            songs.clone(),
+            shown.clone(),
+            artist.to_string(),
+        );
         Rc::new(move |count: usize| {
             let count = count.min(songs.len());
             while shown.get() > count {
@@ -366,7 +489,11 @@ fn show_popular(env: &Env, songs: &[Song], artist: &str, container: &gtk::Box) {
         let (more, songs, shown) = (more.clone(), songs.clone(), shown.clone());
         move || {
             let hidden = songs.len() as i64 - shown.get() as i64;
-            more.set_label(&if hidden <= 0 { "Show Less".to_string() } else { format!("Show {} More", (POPULAR_STEP as i64).min(hidden)) });
+            more.set_label(&if hidden <= 0 {
+                "Show Less".to_string()
+            } else {
+                format!("Show {} More", (POPULAR_STEP as i64).min(hidden))
+            });
         }
     };
     relabel();
@@ -374,10 +501,17 @@ fn show_popular(env: &Env, songs: &[Song], artist: &str, container: &gtk::Box) {
     more.connect_clicked(move |_| {
         if sh.get() >= songs2.len() {
             // Shortened, and the page moved up by what went, so the button stays put.
-            let removed: f64 = (POPULAR_STEP..sh.get()).filter_map(|i| l.row_at_index(i as i32)).map(|r| r.height() as f64).sum();
+            let removed: f64 = (POPULAR_STEP..sh.get())
+                .filter_map(|i| l.row_at_index(i as i32))
+                .map(|r| r.height() as f64)
+                .sum();
             s(POPULAR_STEP);
             if removed > 0.0 {
-                if let Some(page) = l.parent().and_then(|p| p.ancestor(gtk::ScrolledWindow::static_type())).and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok()) {
+                if let Some(page) = l
+                    .parent()
+                    .and_then(|p| p.ancestor(gtk::ScrolledWindow::static_type()))
+                    .and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok())
+                {
                     let a = page.vadjustment();
                     a.set_value((a.value() - removed).max(0.0));
                 }
@@ -393,9 +527,19 @@ fn show_popular(env: &Env, songs: &[Song], artist: &str, container: &gtk::Box) {
 fn album_shelf(env: &Env, title: &str, artist: &str, albums: &[Album]) -> gtk::Widget {
     let more: Option<Box<dyn Fn()>> = if albums.len() > 2 {
         let (e, t, a) = (env.clone(), format!("{artist} · {title}"), albums.to_vec());
-        Some(Box::new(move || e.open(Destination::AlbumCollection { title: t.clone(), albums: a.clone() })))
+        Some(Box::new(move || {
+            e.open(Destination::AlbumCollection {
+                title: t.clone(),
+                albums: a.clone(),
+            })
+        }))
     } else {
         None
     };
-    shelf(title, None, more, albums.iter().map(|a| album_card(env, a, CARD_SIDE)).collect())
+    shelf(
+        title,
+        None,
+        more,
+        albums.iter().map(|a| album_card(env, a, CARD_SIDE)).collect(),
+    )
 }

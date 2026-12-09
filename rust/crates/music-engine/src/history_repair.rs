@@ -54,9 +54,14 @@ fn link_of(song: &Song) -> Link {
 }
 
 fn ran_recently(app: &App) -> bool {
-    let Some(Value::Date(ran)) = app.settings.value(RAN_KEY) else { return false };
+    let Some(Value::Date(ran)) = app.settings.value(RAN_KEY) else {
+        return false;
+    };
     let ran: std::time::SystemTime = ran.into();
-    std::time::SystemTime::now().duration_since(ran).map(|d| d.as_secs() < 86_400).unwrap_or(true)
+    std::time::SystemTime::now()
+        .duration_since(ran)
+        .map(|d| d.as_secs() < 86_400)
+        .unwrap_or(true)
 }
 
 /// Once a day at most, with a network: the history's ids checked against the server's.
@@ -91,11 +96,18 @@ pub async fn run_if_due(app: &Arc<App>) {
             return;
         }
     };
-    let alive: HashMap<String, NativeSong> = current.into_iter().filter(|s| s.missing != Some(true)).map(|s| (s.id.clone(), s)).collect();
+    let alive: HashMap<String, NativeSong> = current
+        .into_iter()
+        .filter(|s| s.missing != Some(true))
+        .map(|s| (s.id.clone(), s))
+        .collect();
 
     // Retagged: a play keeps the genre its song had when it was played, so after the
     // library's genres were redone the stats still counted the old first tag.
-    let genres: HashMap<String, String> = alive.iter().filter_map(|(id, s)| s.main_genre().map(|g| (id.clone(), g))).collect();
+    let genres: HashMap<String, String> = alive
+        .iter()
+        .filter_map(|(id, s)| s.main_genre().map(|g| (id.clone(), g)))
+        .collect();
     let regenred = app.history.regenre(&genres);
     if regenred > 0 {
         app.log("history", &format!("gave {regenred} plays their song's current genre"));
@@ -106,7 +118,9 @@ pub async fn run_if_due(app: &Arc<App>) {
     // one before them the old one.
     let mut moved_albums: HashMap<String, HashSet<String>> = HashMap::new();
     for play in &plays {
-        let Some(album_id) = alive.get(&play.song_id).and_then(|s| s.album_id.clone()) else { continue };
+        let Some(album_id) = alive.get(&play.song_id).and_then(|s| s.album_id.clone()) else {
+            continue;
+        };
         if play.album_id.as_deref() != Some(album_id.as_str()) {
             moved_albums.entry(album_id).or_default().insert(play.song_id.clone());
         }
@@ -114,7 +128,9 @@ pub async fn run_if_due(app: &Arc<App>) {
     let client = app.client.read().unwrap().clone_for_tasks();
     let mut links: HashMap<String, Link> = HashMap::new();
     for (album_id, ids) in &moved_albums {
-        let Ok(detail) = client.album_detail(album_id).await else { continue };
+        let Ok(detail) = client.album_detail(album_id).await else {
+            continue;
+        };
         for song in detail.songs() {
             if ids.contains(&song.id) {
                 links.insert(song.id.clone(), link_of(&song));
@@ -126,7 +142,11 @@ pub async fn run_if_due(app: &Arc<App>) {
     // comes first; it costs no search.
     let mut gone: Vec<&Play> = played.values().filter(|p| !alive.contains_key(&p.song_id)).collect();
     gone.sort_by(|a, b| b.at.0.partial_cmp(&a.at.0).unwrap_or(std::cmp::Ordering::Equal));
-    let by_hand: HashMap<String, String> = if gone.is_empty() { HashMap::new() } else { app.sonic.client(app).history_links().await.unwrap_or_default() };
+    let by_hand: HashMap<String, String> = if gone.is_empty() {
+        HashMap::new()
+    } else {
+        app.sonic.client(app).history_links().await.unwrap_or_default()
+    };
     let (mut found, mut found_by_hand, mut searched) = (0usize, 0usize, 0usize);
     let mut not_found: Vec<&Play> = Vec::new();
     for play in &gone {
@@ -143,7 +163,12 @@ pub async fn run_if_due(app: &Arc<App>) {
         }
         searched += 1;
         // A search that fails is not an answer: the song is looked for again next time.
-        let Ok(result) = client.search_in(&format!("{} {}", play.title, play.artist), 0, 0, 20, &LibraryScope::All).await else { continue };
+        let Ok(result) = client
+            .search_in(&format!("{} {}", play.title, play.artist), 0, 0, 20, &LibraryScope::All)
+            .await
+        else {
+            continue;
+        };
         let candidates = result.song.unwrap_or_default();
         match RecordingMatch::song(&play.title, &play.artist, &play.album, &candidates) {
             Some(matched) => {
@@ -156,14 +181,18 @@ pub async fn run_if_due(app: &Arc<App>) {
     let unchecked = gone.len().saturating_sub(found + not_found.len());
 
     let changed = app.history.relink(&links);
-    app.settings.set(RAN_KEY, Value::Date(std::time::SystemTime::now().into()));
+    app.settings
+        .set(RAN_KEY, Value::Date(std::time::SystemTime::now().into()));
     if changed > 0 || regenred > 0 {
         app.emit(Event::HistoryRelinked);
     }
     if changed == 0 && not_found.is_empty() && unchecked == 0 {
         return;
     }
-    let mut line = format!("re-linked {changed} plays to new ids ({} albums moved, {found} songs found again", moved_albums.len());
+    let mut line = format!(
+        "re-linked {changed} plays to new ids ({} albums moved, {found} songs found again",
+        moved_albums.len()
+    );
     if found_by_hand > 0 {
         line.push_str(&format!(", {found_by_hand} linked by hand"));
     }
@@ -177,6 +206,12 @@ pub async fn run_if_due(app: &Arc<App>) {
     app.log("history", &line);
     // By name, so each can be linked by hand on the server.
     for play in not_found.iter().take(30) {
-        app.log("history", &format!("not on the server: \u{201c}{}\u{201d} by {}, on {} ({})", play.title, play.artist, play.album, play.song_id));
+        app.log(
+            "history",
+            &format!(
+                "not on the server: \u{201c}{}\u{201d} by {}, on {} ({})",
+                play.title, play.artist, play.album, play.song_id
+            ),
+        );
     }
 }

@@ -221,11 +221,7 @@ pub fn loudness_texels(readings: &[f32]) -> Vec<f32> {
             } else {
                 let x = (reading + 35.0) * 2.857142925262451;
                 let value = x * (x / 100.0) * 1.5;
-                if value.is_nan() {
-                    0.0
-                } else {
-                    value
-                }
+                if value.is_nan() { 0.0 } else { value }
             }
         })
         .collect();

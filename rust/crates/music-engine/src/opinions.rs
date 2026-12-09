@@ -78,15 +78,45 @@ impl Item {
     }
 
     pub fn album(album: &Album) -> Item {
-        Item { about: About::Album, id: album.id.clone(), title: album.name.clone(), artist: album.artist.clone(), album: None, album_id: Some(album.id.clone()), artist_id: album.artist_id.clone(), cover_art: album.cover_art.clone(), duration: None }
+        Item {
+            about: About::Album,
+            id: album.id.clone(),
+            title: album.name.clone(),
+            artist: album.artist.clone(),
+            album: None,
+            album_id: Some(album.id.clone()),
+            artist_id: album.artist_id.clone(),
+            cover_art: album.cover_art.clone(),
+            duration: None,
+        }
     }
 
     pub fn album_ref(id: &str, name: &str, artist: Option<&str>, cover: Option<&str>) -> Item {
-        Item { about: About::Album, id: id.into(), title: name.into(), artist: artist.map(String::from), album: None, album_id: Some(id.into()), artist_id: None, cover_art: cover.map(String::from), duration: None }
+        Item {
+            about: About::Album,
+            id: id.into(),
+            title: name.into(),
+            artist: artist.map(String::from),
+            album: None,
+            album_id: Some(id.into()),
+            artist_id: None,
+            cover_art: cover.map(String::from),
+            duration: None,
+        }
     }
 
     pub fn artist(id: &str, name: &str, cover: Option<&str>) -> Item {
-        Item { about: About::Artist, id: id.into(), title: name.into(), artist: None, album: None, album_id: None, artist_id: Some(id.into()), cover_art: cover.map(String::from), duration: None }
+        Item {
+            about: About::Artist,
+            id: id.into(),
+            title: name.into(),
+            artist: None,
+            album: None,
+            album_id: None,
+            artist_id: Some(id.into()),
+            cover_art: cover.map(String::from),
+            duration: None,
+        }
     }
 
     /// The song an item stands for, for playing it.
@@ -145,7 +175,10 @@ pub struct Event {
 }
 
 fn now_unix() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 fn new_id() -> String {
@@ -154,23 +187,52 @@ fn new_id() -> String {
 
 impl Event {
     fn base(kind: Kind) -> Event {
-        Event { id: new_id(), kind, at: now_unix(), item: None, score: None, text: None, a: None, b: None, result: None, from: None, pick: None }
+        Event {
+            id: new_id(),
+            kind,
+            at: now_unix(),
+            item: None,
+            score: None,
+            text: None,
+            a: None,
+            b: None,
+            result: None,
+            from: None,
+            pick: None,
+        }
     }
 
     pub fn score(value: Option<f64>, item: &Item) -> Event {
-        Event { item: Some(item.clone()), score: value.map(tenth), ..Self::base(Kind::Score) }
+        Event {
+            item: Some(item.clone()),
+            score: value.map(tenth),
+            ..Self::base(Kind::Score)
+        }
     }
 
     pub fn note(text: &str, item: &Item) -> Event {
-        Event { item: Some(item.clone()), text: Some(text.to_string()), ..Self::base(Kind::Note) }
+        Event {
+            item: Some(item.clone()),
+            text: Some(text.to_string()),
+            ..Self::base(Kind::Note)
+        }
     }
 
     pub fn pick(a: &Item, b: &Item, result: Outcome, from: Option<Source>) -> Event {
-        Event { a: Some(a.clone()), b: Some(b.clone()), result: Some(result), from: from.map(|s| s.raw().to_string()), ..Self::base(Kind::Pick) }
+        Event {
+            a: Some(a.clone()),
+            b: Some(b.clone()),
+            result: Some(result),
+            from: from.map(|s| s.raw().to_string()),
+            ..Self::base(Kind::Pick)
+        }
     }
 
     pub fn unpick(id: &str) -> Event {
-        Event { pick: Some(id.to_string()), ..Self::base(Kind::Unpick) }
+        Event {
+            pick: Some(id.to_string()),
+            ..Self::base(Kind::Unpick)
+        }
     }
 }
 
@@ -195,7 +257,15 @@ impl Source {
     }
 
     pub fn from_raw(raw: &str) -> Option<Source> {
-        [Source::Close, Source::Played, Source::Album, Source::Artist, Source::Queue].into_iter().find(|s| s.raw() == raw)
+        [
+            Source::Close,
+            Source::Played,
+            Source::Album,
+            Source::Artist,
+            Source::Queue,
+        ]
+        .into_iter()
+        .find(|s| s.raw() == raw)
     }
 
     pub fn title(self) -> &'static str {
@@ -248,15 +318,27 @@ impl Score {
 
 pub fn score_of(subject: &Subject, ledger: &Ledger, ranking: &Ranking, stars: i64) -> Option<Score> {
     if let Some(given) = ledger.scores.get(subject) {
-        return Some(Score { value: given.value, basis: Basis::Yours });
+        return Some(Score {
+            value: given.value,
+            basis: Basis::Yours,
+        });
     }
     if let Some(placed) = ranking.score(subject) {
-        return Some(Score { value: placed, basis: Basis::Picks });
+        return Some(Score {
+            value: placed,
+            basis: Basis::Picks,
+        });
     }
     if let Some(guess) = ranking.entry(subject).and_then(|e| e.guess) {
-        return Some(Score { value: guess, basis: Basis::Guess });
+        return Some(Score {
+            value: guess,
+            basis: Basis::Guess,
+        });
     }
-    guess_from_stars(stars).map(|value| Score { value, basis: Basis::Stars })
+    guess_from_stars(stars).map(|value| Score {
+        value,
+        basis: Basis::Stars,
+    })
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -307,8 +389,16 @@ pub struct Ledger {
 impl Ledger {
     pub fn new(events: &[Event]) -> Ledger {
         let mut ordered: Vec<&Event> = events.iter().collect();
-        ordered.sort_by(|x, y| x.at.partial_cmp(&y.at).unwrap_or(std::cmp::Ordering::Equal).then_with(|| x.id.cmp(&y.id)));
-        let undone: HashSet<&str> = ordered.iter().filter(|e| e.kind == Kind::Unpick).filter_map(|e| e.pick.as_deref()).collect();
+        ordered.sort_by(|x, y| {
+            x.at.partial_cmp(&y.at)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| x.id.cmp(&y.id))
+        });
+        let undone: HashSet<&str> = ordered
+            .iter()
+            .filter(|e| e.kind == Kind::Unpick)
+            .filter_map(|e| e.pick.as_deref())
+            .collect();
         let mut ledger = Ledger::default();
         for event in ordered {
             match event.kind {
@@ -318,7 +408,14 @@ impl Ledger {
                     ledger.items.insert(subject.clone(), item.clone());
                     match event.score {
                         Some(value) => {
-                            ledger.scores.insert(subject, Given { value: tenth(value), at: event.at, item: item.clone() });
+                            ledger.scores.insert(
+                                subject,
+                                Given {
+                                    value: tenth(value),
+                                    at: event.at,
+                                    item: item.clone(),
+                                },
+                            );
                         }
                         None => {
                             ledger.scores.remove(&subject);
@@ -333,17 +430,33 @@ impl Ledger {
                     if text.is_empty() {
                         ledger.notes.remove(&subject);
                     } else {
-                        ledger.notes.insert(subject, Note { text, at: event.at, item: item.clone() });
+                        ledger.notes.insert(
+                            subject,
+                            Note {
+                                text,
+                                at: event.at,
+                                item: item.clone(),
+                            },
+                        );
                     }
                 }
                 Kind::Pick => {
-                    let (Some(a), Some(b), Some(result)) = (&event.a, &event.b, event.result) else { continue };
+                    let (Some(a), Some(b), Some(result)) = (&event.a, &event.b, event.result) else {
+                        continue;
+                    };
                     if undone.contains(event.id.as_str()) || a.subject() == b.subject() {
                         continue;
                     }
                     ledger.items.insert(a.subject(), a.clone());
                     ledger.items.insert(b.subject(), b.clone());
-                    ledger.picks.push(Pick { id: event.id.clone(), a: a.subject(), b: b.subject(), result, at: event.at, from: event.from.as_deref().and_then(Source::from_raw) });
+                    ledger.picks.push(Pick {
+                        id: event.id.clone(),
+                        a: a.subject(),
+                        b: b.subject(),
+                        result,
+                        at: event.at,
+                        from: event.from.as_deref().and_then(Source::from_raw),
+                    });
                 }
                 Kind::Unpick => {}
             }
@@ -376,7 +489,11 @@ pub const PLACED_AT: usize = 4;
 pub const LEARNS_FROM: usize = 20;
 
 impl Ranking {
-    pub fn new(picks: &[Pick], anchors: &HashMap<Subject, (f64, f64)>, listening: &HashMap<Subject, Listening>) -> Ranking {
+    pub fn new(
+        picks: &[Pick],
+        anchors: &HashMap<Subject, (f64, f64)>,
+        listening: &HashMap<Subject, Listening>,
+    ) -> Ranking {
         let mut index: HashMap<Subject, usize> = HashMap::new();
         let mut subjects: Vec<Subject> = Vec::new();
         let mut number = |s: &Subject, index: &mut HashMap<Subject, usize>, subjects: &mut Vec<Subject>| -> usize {
@@ -416,7 +533,13 @@ impl Ranking {
         let alone = fit(&wins, &pairs, None);
         let features = |subject: &Subject| -> Vec<f64> {
             let heard = listening.get(subject).copied().unwrap_or_default();
-            let mut x = vec![1.0, heard.plays.ln_1p(), heard.skips / (heard.skips + heard.plays + 1.0), 0.0, 0.0];
+            let mut x = vec![
+                1.0,
+                heard.plays.ln_1p(),
+                heard.skips / (heard.skips + heard.plays + 1.0),
+                0.0,
+                0.0,
+            ];
             if let Some((score, _)) = anchors.get(subject) {
                 let p = (score / 10.0).clamp(0.03, 0.97);
                 x[3] = (p / (1.0 - p)).ln();
@@ -430,7 +553,11 @@ impl Ranking {
             let rows: Vec<Vec<f64>> = placed_songs.iter().map(|i| features(&subjects[*i])).collect();
             let targets: Vec<f64> = placed_songs.iter().map(|i| alone[*i]).collect();
             let weights = least_squares(&rows, &targets, 1.0);
-            let mut heard: Vec<&Subject> = listening.iter().filter(|(s, h)| s.about == About::Song && h.plays >= HEARD_LATELY).map(|(s, _)| s).collect();
+            let mut heard: Vec<&Subject> = listening
+                .iter()
+                .filter(|(s, h)| s.about == About::Song && h.plays >= HEARD_LATELY)
+                .map(|(s, _)| s)
+                .collect();
             heard.sort_by(|a, b| a.key.cmp(&b.key));
             for s in heard {
                 number(s, &mut index, &mut subjects);
@@ -440,7 +567,19 @@ impl Ranking {
             for s in anchored {
                 number(s, &mut index, &mut subjects);
             }
-            starts = Some(subjects.iter().map(|s| weights.iter().zip(features(s)).map(|(w, x)| w * x).sum::<f64>().clamp(-4.0, 4.0)).collect());
+            starts = Some(
+                subjects
+                    .iter()
+                    .map(|s| {
+                        weights
+                            .iter()
+                            .zip(features(s))
+                            .map(|(w, x)| w * x)
+                            .sum::<f64>()
+                            .clamp(-4.0, 4.0)
+                    })
+                    .collect(),
+            );
         }
         while wins.len() < subjects.len() {
             wins.push(0.0);
@@ -460,7 +599,9 @@ impl Ranking {
             if games[i] < PLACED_AT {
                 continue;
             }
-            let Some((score, weight)) = anchors.get(subject) else { continue };
+            let Some((score, weight)) = anchors.get(subject) else {
+                continue;
+            };
             let p = (score / 10.0).clamp(0.03, 0.97);
             xs.push(strengths[i]);
             ys.push((p / (1.0 - p)).ln());
@@ -484,10 +625,16 @@ impl Ranking {
                 },
             );
         }
-        let mut order: Vec<Subject> = subjects.iter().filter(|s| ranking.entries.get(*s).and_then(|e| e.score).is_some()).cloned().collect();
+        let mut order: Vec<Subject> = subjects
+            .iter()
+            .filter(|s| ranking.entries.get(*s).and_then(|e| e.score).is_some())
+            .cloned()
+            .collect();
         order.sort_by(|x, y| {
             let (sx, sy) = (ranking.entries[x].strength, ranking.entries[y].strength);
-            sy.partial_cmp(&sx).unwrap_or(std::cmp::Ordering::Equal).then_with(|| y.key.cmp(&x.key))
+            sy.partial_cmp(&sx)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| y.key.cmp(&x.key))
         });
         for (place, subject) in order.iter().enumerate() {
             if let Some(e) = ranking.entries.get_mut(subject) {
@@ -546,7 +693,9 @@ pub fn fit(wins: &[f64], pairs: &[Vec<(usize, f64)>], starts: Option<&[f64]>) ->
 }
 
 pub fn least_squares(rows: &[Vec<f64>], targets: &[f64], ridge: f64) -> Vec<f64> {
-    let Some(width) = rows.first().map(|r| r.len()) else { return Vec::new() };
+    let Some(width) = rows.first().map(|r| r.len()) else {
+        return Vec::new();
+    };
     let used: Vec<usize> = (0..width)
         .filter(|j| {
             if *j == 0 {
@@ -572,7 +721,14 @@ pub fn least_squares(rows: &[Vec<f64>], targets: &[f64], ridge: f64) -> Vec<f64>
         a[p][p] += ridge;
     }
     for col in 0..m {
-        let pivot = (col..m).max_by(|x, y| a[*x][col].abs().partial_cmp(&a[*y][col].abs()).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(col);
+        let pivot = (col..m)
+            .max_by(|x, y| {
+                a[*x][col]
+                    .abs()
+                    .partial_cmp(&a[*y][col].abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .unwrap_or(col);
         a.swap(col, pivot);
         let lead = a[col][col];
         if lead.abs() <= 1e-12 {
@@ -624,20 +780,39 @@ pub fn line(xs: &[f64], ys: &[f64], weights: &[f64]) -> (f64, f64) {
 }
 
 fn pair_key(a: &Subject, b: &Subject) -> String {
-    if a.key < b.key { format!("{}\u{1F}{}", a.key, b.key) } else { format!("{}\u{1F}{}", b.key, a.key) }
+    if a.key < b.key {
+        format!("{}\u{1F}{}", a.key, b.key)
+    } else {
+        format!("{}\u{1F}{}", b.key, a.key)
+    }
 }
 
 /// The next two songs to ask about: one the ranking knows least about (or `first`), and the
 /// closest to it not asked about lately.
-pub fn pair(pool: &[Item], first: Option<&Item>, ranking: &Ranking, scores: &HashMap<Subject, f64>, picks: &[Pick], random: &mut impl FnMut() -> f64) -> Option<(Item, Item)> {
+pub fn pair(
+    pool: &[Item],
+    first: Option<&Item>,
+    ranking: &Ranking,
+    scores: &HashMap<Subject, f64>,
+    picks: &[Pick],
+    random: &mut impl FnMut() -> f64,
+) -> Option<(Item, Item)> {
     let mut seen = HashSet::new();
-    let songs: Vec<&Item> = pool.iter().filter(|i| i.about == About::Song && seen.insert(i.subject())).collect();
+    let songs: Vec<&Item> = pool
+        .iter()
+        .filter(|i| i.about == About::Song && seen.insert(i.subject()))
+        .collect();
     if !(songs.len() >= 2 || first.is_some_and(|f| songs.iter().any(|s| s.subject() != f.subject()))) {
         return None;
     }
     let mut met: HashMap<Subject, HashMap<Subject, usize>> = HashMap::new();
     let lately: HashSet<String> = picks.iter().rev().take(30).map(|p| pair_key(&p.a, &p.b)).collect();
-    let just_asked: HashSet<Subject> = picks.iter().rev().take(2).flat_map(|p| [p.a.clone(), p.b.clone()]).collect();
+    let just_asked: HashSet<Subject> = picks
+        .iter()
+        .rev()
+        .take(2)
+        .flat_map(|p| [p.a.clone(), p.b.clone()])
+        .collect();
     for p in picks {
         *met.entry(p.a.clone()).or_default().entry(p.b.clone()).or_insert(0) += 1;
         *met.entry(p.b.clone()).or_default().entry(p.a.clone()).or_insert(0) += 1;
@@ -650,10 +825,19 @@ pub fn pair(pool: &[Item], first: Option<&Item>, ranking: &Ranking, scores: &Has
                 let entry = ranking.entry(&song.subject());
                 let games = entry.map(|e| e.games).unwrap_or(0);
                 let mut disagree = 0.0;
-                if let (true, Some(alone), Some(start)) = (games > 0, entry.and_then(|e| e.picks_alone), entry.and_then(|e| e.start)) {
+                if let (true, Some(alone), Some(start)) = (
+                    games > 0,
+                    entry.and_then(|e| e.picks_alone),
+                    entry.and_then(|e| e.start),
+                ) {
                     disagree = (alone - start).abs().min(2.0) * (1.0 - games as f64 / (2 * PLACED_AT) as f64).max(0.0);
                 }
-                let want = (1.0 + disagree) / ((games + 1) as f64).sqrt() + random() * 0.15 - if just_asked.contains(&song.subject()) { 10.0 } else { 0.0 };
+                let want = (1.0 + disagree) / ((games + 1) as f64).sqrt() + random() * 0.15
+                    - if just_asked.contains(&song.subject()) {
+                        10.0
+                    } else {
+                        0.0
+                    };
                 if best.as_ref().is_none_or(|b| want > b.1) {
                     best = Some((song, want));
                 }
@@ -688,7 +872,11 @@ pub fn pair(pool: &[Item], first: Option<&Item>, ranking: &Ranking, scores: &Has
         }
     }
     let second = best?.0.clone();
-    Some(if random() < 0.5 { (chosen, second) } else { (second, chosen) })
+    Some(if random() < 0.5 {
+        (chosen, second)
+    } else {
+        (second, chosen)
+    })
 }
 
 #[derive(Debug, Clone, Default)]
@@ -734,22 +922,57 @@ pub struct Group {
     pub songs: usize,
 }
 
-pub fn summary(ledger: &Ledger, ranking: &Ranking, stars: &HashMap<Subject, (i64, Item)>, heard: &HashMap<Subject, Item>, now: f64, count: usize) -> Summary {
-    let mut s = Summary { picks: ledger.picks.iter().filter(|p| p.result != Outcome::Skip).count(), ties: ledger.picks.iter().filter(|p| p.result == Outcome::Tie).count(), ..Default::default() };
+pub fn summary(
+    ledger: &Ledger,
+    ranking: &Ranking,
+    stars: &HashMap<Subject, (i64, Item)>,
+    heard: &HashMap<Subject, Item>,
+    now: f64,
+    count: usize,
+) -> Summary {
+    let mut s = Summary {
+        picks: ledger.picks.iter().filter(|p| p.result != Outcome::Skip).count(),
+        ties: ledger.picks.iter().filter(|p| p.result == Outcome::Tie).count(),
+        ..Default::default()
+    };
     let week_ago = now - 7.0 * 86_400.0;
-    s.last_week = ledger.picks.iter().filter(|p| p.at >= week_ago && p.result != Outcome::Skip).count();
+    s.last_week = ledger
+        .picks
+        .iter()
+        .filter(|p| p.at >= week_ago && p.result != Outcome::Skip)
+        .count();
     s.placed = ranking.order.len();
     s.notes = ledger.notes.len();
-    let mut songs: HashSet<Subject> = ledger.scores.keys().filter(|x| x.about == About::Song).cloned().collect();
+    let mut songs: HashSet<Subject> = ledger
+        .scores
+        .keys()
+        .filter(|x| x.about == About::Song)
+        .cloned()
+        .collect();
     songs.extend(ranking.order.iter().cloned());
     songs.extend(stars.keys().filter(|x| x.about == About::Song).cloned());
-    songs.extend(ranking.entries.iter().filter(|(k, e)| e.guess.is_some() && k.about == About::Song).map(|(k, _)| k.clone()));
+    songs.extend(
+        ranking
+            .entries
+            .iter()
+            .filter(|(k, e)| e.guess.is_some() && k.about == About::Song)
+            .map(|(k, _)| k.clone()),
+    );
     let mut albums: HashMap<String, (String, Option<String>, Option<String>, f64, usize)> = HashMap::new();
     let mut artists: HashMap<String, (String, Option<String>, f64, usize)> = HashMap::new();
     let (mut total, mut counted) = (0.0, 0usize);
     for subject in &songs {
-        let Some(score) = score_of(subject, ledger, ranking, stars.get(subject).map(|x| x.0).unwrap_or(0)) else { continue };
-        let Some(item) = ledger.items.get(subject).or_else(|| stars.get(subject).map(|x| &x.1)).or_else(|| heard.get(subject)) else { continue };
+        let Some(score) = score_of(subject, ledger, ranking, stars.get(subject).map(|x| x.0).unwrap_or(0)) else {
+            continue;
+        };
+        let Some(item) = ledger
+            .items
+            .get(subject)
+            .or_else(|| stars.get(subject).map(|x| &x.1))
+            .or_else(|| heard.get(subject))
+        else {
+            continue;
+        };
         match score.basis {
             Basis::Yours => s.yours += 1,
             Basis::Picks => s.from_picks += 1,
@@ -760,12 +983,16 @@ pub fn summary(ledger: &Ledger, ranking: &Ranking, stars: &HashMap<Subject, (i64
         counted += 1;
         if let Some(album) = item.album.as_ref().filter(|a| !a.is_empty()) {
             let key = crate::mix::identity(album, item.artist.as_deref());
-            let e = albums.entry(key).or_insert((album.clone(), item.artist.clone(), item.album_id.clone(), 0.0, 0));
+            let e = albums
+                .entry(key)
+                .or_insert((album.clone(), item.artist.clone(), item.album_id.clone(), 0.0, 0));
             e.3 += score.value;
             e.4 += 1;
         }
         if let Some(artist) = item.artist.as_ref().filter(|a| !a.is_empty()) {
-            let e = artists.entry(artist.to_lowercase()).or_insert((artist.clone(), item.artist_id.clone(), 0.0, 0));
+            let e = artists
+                .entry(artist.to_lowercase())
+                .or_insert((artist.clone(), item.artist_id.clone(), 0.0, 0));
             e.2 += score.value;
             e.3 += 1;
         }
@@ -778,7 +1005,13 @@ pub fn summary(ledger: &Ledger, ranking: &Ranking, stars: &HashMap<Subject, (i64
         .filter_map(|subject| {
             let item = ledger.items.get(subject)?;
             let entry = ranking.entry(subject)?;
-            Some(Ranked { item: item.clone(), rank: entry.rank?, score: entry.score?, games: entry.games, wins: entry.wins })
+            Some(Ranked {
+                item: item.clone(),
+                rank: entry.rank?,
+                score: entry.score?,
+                games: entry.games,
+                wins: entry.wins,
+            })
         })
         .collect();
     let mut disagreements: Vec<Disagreement> = ledger
@@ -789,16 +1022,50 @@ pub fn summary(ledger: &Ledger, ranking: &Ranking, stars: &HashMap<Subject, (i64
                 return None;
             }
             let placed = ranking.score(subject)?;
-            ((placed - given.value).abs() >= 1.0).then(|| Disagreement { item: given.item.clone(), yours: given.value, picks: placed })
+            ((placed - given.value).abs() >= 1.0).then(|| Disagreement {
+                item: given.item.clone(),
+                yours: given.value,
+                picks: placed,
+            })
         })
         .collect();
-    disagreements.sort_by(|a, b| (b.yours - b.picks).abs().partial_cmp(&(a.yours - a.picks).abs()).unwrap_or(std::cmp::Ordering::Equal));
+    disagreements.sort_by(|a, b| {
+        (b.yours - b.picks)
+            .abs()
+            .partial_cmp(&(a.yours - a.picks).abs())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     s.disagreements = disagreements;
-    let by_average = |a: &Group, b: &Group| b.average.partial_cmp(&a.average).unwrap_or(std::cmp::Ordering::Equal).then(b.songs.cmp(&a.songs));
-    let mut album_groups: Vec<Group> = albums.into_values().filter(|e| e.4 >= 3).map(|e| Group { title: e.0, artist: e.1, id: e.2, average: tenth(e.3 / e.4 as f64), songs: e.4 }).collect();
+    let by_average = |a: &Group, b: &Group| {
+        b.average
+            .partial_cmp(&a.average)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(b.songs.cmp(&a.songs))
+    };
+    let mut album_groups: Vec<Group> = albums
+        .into_values()
+        .filter(|e| e.4 >= 3)
+        .map(|e| Group {
+            title: e.0,
+            artist: e.1,
+            id: e.2,
+            average: tenth(e.3 / e.4 as f64),
+            songs: e.4,
+        })
+        .collect();
     album_groups.sort_by(by_average);
     s.albums = album_groups;
-    let mut artist_groups: Vec<Group> = artists.into_values().filter(|e| e.3 >= 3).map(|e| Group { title: e.0, artist: None, id: e.1, average: tenth(e.2 / e.3 as f64), songs: e.3 }).collect();
+    let mut artist_groups: Vec<Group> = artists
+        .into_values()
+        .filter(|e| e.3 >= 3)
+        .map(|e| Group {
+            title: e.0,
+            artist: None,
+            id: e.1,
+            average: tenth(e.2 / e.3 as f64),
+            songs: e.3,
+        })
+        .collect();
     artist_groups.sort_by(by_average);
     s.artists = artist_groups;
     s
@@ -809,7 +1076,17 @@ mod tests {
     use super::*;
 
     fn song(title: &str) -> Item {
-        Item { about: About::Song, id: title.into(), title: title.into(), artist: Some("A".into()), album: None, album_id: None, artist_id: None, cover_art: None, duration: None }
+        Item {
+            about: About::Song,
+            id: title.into(),
+            title: title.into(),
+            artist: Some("A".into()),
+            album: None,
+            album_id: None,
+            artist_id: None,
+            cover_art: None,
+            duration: None,
+        }
     }
 
     #[test]

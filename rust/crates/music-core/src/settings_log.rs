@@ -26,7 +26,10 @@ impl SettingsLog {
     /// business here: it calls `flush` when it decides the slider has settled.
     pub fn changed(&self, name: &str, from: &str, to: &str) {
         let mut pending = self.pending.lock().unwrap();
-        let from = pending.get(name).map(|(from, _)| from.clone()).unwrap_or_else(|| from.to_string());
+        let from = pending
+            .get(name)
+            .map(|(from, _)| from.clone())
+            .unwrap_or_else(|| from.to_string());
         pending.insert(name.into(), (from, to.to_string()));
     }
 
@@ -66,7 +69,9 @@ static SHARED: std::sync::OnceLock<Arc<(SettingsLog, Mutex<u64>)>> = std::sync::
 /// A setting changed, logged 1.5 s after the last change to any setting, as Swift's
 /// `SettingsLog.changed` does: a slider dragged through forty steps is one line.
 pub fn changed(name: &str, from: &str, to: &str) {
-    let shared = SHARED.get_or_init(|| Arc::new((SettingsLog::new(), Mutex::new(0)))).clone();
+    let shared = SHARED
+        .get_or_init(|| Arc::new((SettingsLog::new(), Mutex::new(0))))
+        .clone();
     shared.0.changed(name, from, to);
     let ticket = {
         let mut generation = shared.1.lock().unwrap();
@@ -128,13 +133,23 @@ impl Usage {
                 since: chrono::Utc::now().timestamp() as f64 - APPLE_EPOCH,
                 counts: HashMap::new(),
             });
-        Self { url, state: Mutex::new(stored), dirty: Mutex::new(false) }
+        Self {
+            url,
+            state: Mutex::new(stored),
+            dirty: Mutex::new(false),
+        }
     }
 
     pub fn note(&self, what: &str, diagnostics: &Diagnostics) {
         // In the log as well as counted: what was open when something went wrong.
         diagnostics.record("opened", what);
-        self.state.lock().unwrap().counts.entry(what.to_string()).and_modify(|c| *c += 1).or_insert(1);
+        self.state
+            .lock()
+            .unwrap()
+            .counts
+            .entry(what.to_string())
+            .and_modify(|c| *c += 1)
+            .or_insert(1);
         *self.dirty.lock().unwrap() = true;
     }
 

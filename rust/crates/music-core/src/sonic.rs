@@ -26,11 +26,7 @@ impl SeekbarShape {
             .map(|&level| {
                 let mut value = (level.max(Self::FLOOR) - Self::FLOOR) * (100.0 / -Self::FLOOR);
                 value *= value / 100.0 * 1.5;
-                if value.is_finite() {
-                    value
-                } else {
-                    3.0
-                }
+                if value.is_finite() { value } else { 3.0 }
             })
             .collect();
         if let Some(top) = values.iter().copied().reduce(f32::max) {
@@ -85,7 +81,9 @@ pub enum SonicErrorKind {
 
 impl SonicError {
     pub fn status(code: u16) -> Self {
-        Self { kind: SonicErrorKind::Status(code) }
+        Self {
+            kind: SonicErrorKind::Status(code),
+        }
     }
 
     /// Whether a failure is the service's as a whole — not reached, not let in, or
@@ -173,7 +171,10 @@ pub struct Configuration {
 
 impl Default for Configuration {
     fn default() -> Self {
-        Self { base_url: Url::parse("http://192.0.2.10:8650").unwrap(), token: None }
+        Self {
+            base_url: Url::parse("http://192.0.2.10:8650").unwrap(),
+            token: None,
+        }
     }
 }
 
@@ -183,7 +184,11 @@ impl SonicClient {
     }
 
     pub fn with_route(configuration: Configuration, route: Option<std::sync::Arc<ServerRoute>>) -> Self {
-        Self { http: reqwest::Client::new(), configuration, route }
+        Self {
+            http: reqwest::Client::new(),
+            configuration,
+            route,
+        }
     }
 
     pub fn url(&self, path: &str, query: &[(String, String)]) -> Option<Url> {
@@ -199,9 +204,23 @@ impl SonicClient {
     }
 
     /// Nil for a 404 — not analysed, or not known — and an error for anything else.
-    pub async fn get_if_present<T: DeserializeOwned>(&self, path: &str, query: &[(String, String)], timeout: std::time::Duration) -> Result<Option<T>, SonicError> {
-        let url = self.url(path, query).ok_or(SonicError { kind: SonicErrorKind::BadURL })?;
-        let answer = self.request(url).timeout(timeout).send().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+    pub async fn get_if_present<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+        timeout: std::time::Duration,
+    ) -> Result<Option<T>, SonicError> {
+        let url = self.url(path, query).ok_or(SonicError {
+            kind: SonicErrorKind::BadURL,
+        })?;
+        let answer = self
+            .request(url)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|e| SonicError {
+                kind: SonicErrorKind::Transport(e.to_string()),
+            })?;
         let status = answer.status().as_u16();
         if status == 404 {
             return Ok(None);
@@ -209,55 +228,116 @@ impl SonicClient {
         if !(200..300).contains(&status) {
             return Err(SonicError::status(status));
         }
-        let data = answer.bytes().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let data = answer.bytes().await.map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(e.to_string()),
+        })?;
         // A reply with NaN is not JSON, and must not be taken for a working service.
-        serde_json::from_slice(&data).map(Some).map_err(|e| SonicError { kind: SonicErrorKind::Transport(format!("unreadable: {e}")) })
+        serde_json::from_slice(&data).map(Some).map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(format!("unreadable: {e}")),
+        })
     }
 
-    pub async fn get<T: DeserializeOwned>(&self, path: &str, query: &[(String, String)], timeout: std::time::Duration) -> Result<T, SonicError> {
-        self.get_if_present(path, query, timeout).await?.ok_or(SonicError { kind: SonicErrorKind::NotFound })
+    pub async fn get<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+        timeout: std::time::Duration,
+    ) -> Result<T, SonicError> {
+        self.get_if_present(path, query, timeout).await?.ok_or(SonicError {
+            kind: SonicErrorKind::NotFound,
+        })
     }
 
-    pub async fn post<B: serde::Serialize>(&self, path: &str, body: &B, timeout: std::time::Duration) -> Result<(Vec<u8>, u16), SonicError> {
-        let url = self.url(path, &[]).ok_or(SonicError { kind: SonicErrorKind::BadURL })?;
+    pub async fn post<B: serde::Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+        timeout: std::time::Duration,
+    ) -> Result<(Vec<u8>, u16), SonicError> {
+        let url = self.url(path, &[]).ok_or(SonicError {
+            kind: SonicErrorKind::BadURL,
+        })?;
         let mut request = self.http.post(url).timeout(timeout).json(body);
         if let Some(token) = self.configuration.token.as_deref().filter(|t| !t.is_empty()) {
             request = request.header("X-Sonic-Token", token);
         }
-        let answer = request.send().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let answer = request.send().await.map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(e.to_string()),
+        })?;
         let status = answer.status().as_u16();
-        let data = answer.bytes().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let data = answer.bytes().await.map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(e.to_string()),
+        })?;
         Ok((data.to_vec(), status))
     }
 
     /// Momentary loudness (BS.1770, 400 ms windows) through the whole track, in LUFS,
     /// floored at −40 — Plex's `/levels`. Nil when the track has not been analysed yet.
     pub async fn levels(&self, song_id: &str, points: i64) -> Result<Option<Levels>, SonicError> {
-        self.get_if_present(&format!("v1/tracks/{song_id}/levels"), &[("points".into(), points.to_string())], std::time::Duration::from_secs(10)).await
+        self.get_if_present(
+            &format!("v1/tracks/{song_id}/levels"),
+            &[("points".into(), points.to_string())],
+            std::time::Duration::from_secs(10),
+        )
+        .await
     }
 
     /// Nil when the track has not been analysed yet.
     pub async fn rhythm(&self, song_id: &str) -> Result<Option<Rhythm>, SonicError> {
-        self.get_if_present(&format!("v1/tracks/{song_id}/rhythm"), &[], std::time::Duration::from_secs(10)).await
+        self.get_if_present(
+            &format!("v1/tracks/{song_id}/rhythm"),
+            &[],
+            std::time::Duration::from_secs(10),
+        )
+        .await
     }
 
     /// Plexamp's Sonically Similar tracks, nearest first.
-    pub async fn similar_tracks(&self, song_id: &str, limit: i64, excluding_artist: bool) -> Result<Vec<Neighbour>, SonicError> {
-        self.items(&format!("v1/tracks/{song_id}/similar"), &[("limit".into(), limit.to_string()), ("exclude_artist".into(), if excluding_artist { "1" } else { "0" }.into())]).await
+    pub async fn similar_tracks(
+        &self,
+        song_id: &str,
+        limit: i64,
+        excluding_artist: bool,
+    ) -> Result<Vec<Neighbour>, SonicError> {
+        self.items(
+            &format!("v1/tracks/{song_id}/similar"),
+            &[
+                ("limit".into(), limit.to_string()),
+                ("exclude_artist".into(), if excluding_artist { "1" } else { "0" }.into()),
+            ],
+        )
+        .await
     }
 
     /// Plexamp's Outside Your Comfort Zone: related, but not close.
     pub async fn distant_tracks(&self, song_id: &str, limit: i64) -> Result<Vec<Neighbour>, SonicError> {
-        self.items(&format!("v1/tracks/{song_id}/distant"), &[("limit".into(), limit.to_string())]).await
+        self.items(
+            &format!("v1/tracks/{song_id}/distant"),
+            &[("limit".into(), limit.to_string())],
+        )
+        .await
     }
 
     /// Plexamp's Sonic Adventure: the tracks between two, in order, not including either.
     pub async fn path(&self, from: &str, to: &str, steps: i64) -> Result<Vec<Neighbour>, SonicError> {
-        self.items("v1/path", &[("from".into(), from.into()), ("to".into(), to.into()), ("steps".into(), steps.to_string())]).await
+        self.items(
+            "v1/path",
+            &[
+                ("from".into(), from.into()),
+                ("to".into(), to.into()),
+                ("steps".into(), steps.to_string()),
+            ],
+        )
+        .await
     }
 
     /// A radio around one or more seeds, leaving out what has played.
-    pub async fn radio(&self, seeds: &[String], excluding: &[String], limit: i64) -> Result<Vec<Neighbour>, SonicError> {
+    pub async fn radio(
+        &self,
+        seeds: &[String],
+        excluding: &[String],
+        limit: i64,
+    ) -> Result<Vec<Neighbour>, SonicError> {
         self.items(
             "v1/radio",
             &[
@@ -272,7 +352,8 @@ impl SonicClient {
     /// The tracks that sound most like one of the model's 50 tags ("chill", "sad",
     /// "party"…), at most two per artist.
     pub async fn tagged(&self, tag: &str, limit: i64) -> Result<Vec<Neighbour>, SonicError> {
-        self.items(&format!("v1/tags/{tag}/tracks"), &[("limit".into(), limit.to_string())]).await
+        self.items(&format!("v1/tags/{tag}/tracks"), &[("limit".into(), limit.to_string())])
+            .await
     }
 
     pub async fn status(&self) -> Result<Status, SonicError> {
@@ -287,13 +368,24 @@ impl SonicClient {
     /// A release's cover image, through the service, which fetches it from the archive
     /// once. Nil when it has none; an error for anything else.
     pub async fn radar_cover(&self, path: &str) -> Result<Option<Vec<u8>>, SonicError> {
-        let url = self.url(path, &[]).ok_or(SonicError { kind: SonicErrorKind::BadURL })?;
-        let answer = self.request(url).timeout(std::time::Duration::from_secs(30)).send().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let url = self.url(path, &[]).ok_or(SonicError {
+            kind: SonicErrorKind::BadURL,
+        })?;
+        let answer = self
+            .request(url)
+            .timeout(std::time::Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|e| SonicError {
+                kind: SonicErrorKind::Transport(e.to_string()),
+            })?;
         let status = answer.status().as_u16();
         if status == 404 {
             return Ok(None);
         }
-        let data = answer.bytes().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let data = answer.bytes().await.map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(e.to_string()),
+        })?;
         if status == 200 && !data.is_empty() {
             return Ok(Some(data.to_vec()));
         }
@@ -306,7 +398,10 @@ impl SonicClient {
         struct ShowList {
             items: Vec<Show>,
         }
-        Ok(self.get_if_present::<ShowList>("v1/shows", &[], std::time::Duration::from_secs(10)).await?.map(|l| l.items))
+        Ok(self
+            .get_if_present::<ShowList>("v1/shows", &[], std::time::Duration::from_secs(10))
+            .await?
+            .map(|l| l.items))
     }
 
     /// An album held in both libraries, its copies weakest first (`duplicates.py`).
@@ -322,7 +417,9 @@ impl SonicClient {
         struct Answer {
             ids: Vec<String>,
         }
-        let (data, status) = self.post("v1/smooth", &Body { ids, start }, std::time::Duration::from_secs(30)).await?;
+        let (data, status) = self
+            .post("v1/smooth", &Body { ids, start }, std::time::Duration::from_secs(30))
+            .await?;
         if !(200..300).contains(&status) {
             return Ok(None);
         }
@@ -334,7 +431,10 @@ impl SonicClient {
         struct DuplicateList {
             items: Vec<DuplicateAlbum>,
         }
-        Ok(self.get::<DuplicateList>("v1/library/duplicates", &[], std::time::Duration::from_secs(10)).await?.items)
+        Ok(self
+            .get::<DuplicateList>("v1/library/duplicates", &[], std::time::Duration::from_secs(10))
+            .await?
+            .items)
     }
 
     /// Every reading, unsampled: the track's whole shape.
@@ -343,11 +443,19 @@ impl SonicClient {
     }
 
     pub async fn similar_albums(&self, album_id: &str, limit: i64) -> Result<Vec<Neighbour>, SonicError> {
-        self.items(&format!("v1/albums/{album_id}/similar"), &[("limit".into(), limit.to_string())]).await
+        self.items(
+            &format!("v1/albums/{album_id}/similar"),
+            &[("limit".into(), limit.to_string())],
+        )
+        .await
     }
 
     pub async fn similar_artists(&self, artist_id: &str, limit: i64) -> Result<Vec<Neighbour>, SonicError> {
-        self.items(&format!("v1/artists/{artist_id}/similar"), &[("limit".into(), limit.to_string())]).await
+        self.items(
+            &format!("v1/artists/{artist_id}/similar"),
+            &[("limit".into(), limit.to_string())],
+        )
+        .await
     }
 
     pub async fn lyric_search(&self, query: &str, limit: i64) -> Result<Vec<LyricHit>, SonicError> {
@@ -356,7 +464,11 @@ impl SonicClient {
             items: Vec<LyricHit>,
         }
         Ok(self
-            .get_if_present::<Hits>("v1/lyrics/search", &[("q".into(), query.into()), ("limit".into(), limit.to_string())], std::time::Duration::from_secs(10))
+            .get_if_present::<Hits>(
+                "v1/lyrics/search",
+                &[("q".into(), query.into()), ("limit".into(), limit.to_string())],
+                std::time::Duration::from_secs(10),
+            )
             .await?
             .map(|h| h.items)
             .unwrap_or_default())
@@ -367,23 +479,42 @@ impl SonicClient {
         struct Links {
             links: std::collections::HashMap<String, String>,
         }
-        Ok(self.get_if_present::<Links>("v1/history/links", &[], std::time::Duration::from_secs(10)).await?.map(|l| l.links).unwrap_or_default())
+        Ok(self
+            .get_if_present::<Links>("v1/history/links", &[], std::time::Duration::from_secs(10))
+            .await?
+            .map(|l| l.links)
+            .unwrap_or_default())
     }
 
     /// Hands a Send Logs report to the service, which keeps it as a file in its `data/logs`
     /// on the server. Returns the file's name. A service too old to take one answers 404.
-    pub async fn send_logs(&self, text: &str, source: &str, timeout: std::time::Duration) -> Result<String, SonicError> {
+    pub async fn send_logs(
+        &self,
+        text: &str,
+        source: &str,
+        timeout: std::time::Duration,
+    ) -> Result<String, SonicError> {
         self.post_logs("v1/logs", text, source, timeout).await
     }
 
     /// One piece of the log sent by itself (`AutoLogs`): the service appends it to that
     /// device's file for the day, `data/logs/auto/<source>/<date>.log`.
     pub async fn send_auto_logs(&self, text: &str, source: &str) -> Result<(), SonicError> {
-        self.post_logs("v1/logs/auto", text, source, std::time::Duration::from_secs(20)).await.map(|_| ())
+        self.post_logs("v1/logs/auto", text, source, std::time::Duration::from_secs(20))
+            .await
+            .map(|_| ())
     }
 
-    async fn post_logs(&self, path: &str, text: &str, source: &str, timeout: std::time::Duration) -> Result<String, SonicError> {
-        let url = self.url(path, &[]).ok_or(SonicError { kind: SonicErrorKind::BadURL })?;
+    async fn post_logs(
+        &self,
+        path: &str,
+        text: &str,
+        source: &str,
+        timeout: std::time::Duration,
+    ) -> Result<String, SonicError> {
+        let url = self.url(path, &[]).ok_or(SonicError {
+            kind: SonicErrorKind::BadURL,
+        })?;
         let mut request = self
             .http
             .post(url)
@@ -394,9 +525,13 @@ impl SonicClient {
         if let Some(token) = self.configuration.token.as_deref().filter(|t| !t.is_empty()) {
             request = request.header("X-Sonic-Token", token);
         }
-        let answer = request.send().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let answer = request.send().await.map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(e.to_string()),
+        })?;
         let status = answer.status().as_u16();
-        let data = answer.bytes().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let data = answer.bytes().await.map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(e.to_string()),
+        })?;
         if !(200..300).contains(&status) {
             return Err(SonicError::status(status));
         }
@@ -404,7 +539,9 @@ impl SonicClient {
         struct Kept {
             name: String,
         }
-        Ok(serde_json::from_slice::<Kept>(&data).map(|k| k.name).unwrap_or_default())
+        Ok(serde_json::from_slice::<Kept>(&data)
+            .map(|k| k.name)
+            .unwrap_or_default())
     }
 
     async fn items(&self, path: &str, query: &[(String, String)]) -> Result<Vec<Neighbour>, SonicError> {
@@ -412,7 +549,10 @@ impl SonicClient {
         struct Items {
             items: Vec<Neighbour>,
         }
-        Ok(self.get::<Items>(path, query, std::time::Duration::from_secs(10)).await?.items)
+        Ok(self
+            .get::<Items>(path, query, std::time::Duration::from_secs(10))
+            .await?
+            .items)
     }
 }
 
@@ -556,7 +696,11 @@ pub struct DuplicateCopy {
 impl DuplicateAlbum {
     /// The copies' album ids joined, as the pair's identity.
     pub fn id(&self) -> String {
-        self.copies.iter().map(|copy| copy.album_id.clone()).collect::<Vec<_>>().join("+")
+        self.copies
+            .iter()
+            .map(|copy| copy.album_id.clone())
+            .collect::<Vec<_>>()
+            .join("+")
     }
 }
 
@@ -586,14 +730,23 @@ mod tests {
     fn paths_and_queries_are_the_services_contract() {
         let c = client();
         assert_eq!(
-            c.url("v1/tracks/abc/levels", &[("points".into(), "128".into())]).unwrap().as_str(),
+            c.url("v1/tracks/abc/levels", &[("points".into(), "128".into())])
+                .unwrap()
+                .as_str(),
             "http://192.0.2.10:8650/v1/tracks/abc/levels?points=128"
         );
         // Sorted, so the same request is always the same URL.
         assert_eq!(
-            c.url("v1/path", &[("to".into(), "b".into()), ("from".into(), "a".into()), ("steps".into(), "10".into())])
-                .unwrap()
-                .as_str(),
+            c.url(
+                "v1/path",
+                &[
+                    ("to".into(), "b".into()),
+                    ("from".into(), "a".into()),
+                    ("steps".into(), "10".into())
+                ]
+            )
+            .unwrap()
+            .as_str(),
             "http://192.0.2.10:8650/v1/path?from=a&steps=10&to=b"
         );
     }
@@ -602,7 +755,9 @@ mod tests {
     fn responses_decode() {
         let levels: Levels = serde_json::from_str(r#"{"id":"s","hop":0.1,"levels":[-39.9,-12.5]}"#).unwrap();
         assert_eq!(levels.levels, [-39.9, -12.5]);
-        let status: Status = serde_json::from_str(r#"{"tracks":10,"analysed":4,"analysing":true,"model":"musicnn","version":1}"#).unwrap();
+        let status: Status =
+            serde_json::from_str(r#"{"tracks":10,"analysed":4,"analysing":true,"model":"musicnn","version":1}"#)
+                .unwrap();
         assert_eq!(status.analysed, 4);
 
         // The service's real answer, extra keys and all.
@@ -675,9 +830,12 @@ mod tests {
         // A bare "+" in a query is a space to the service, as it is to Navidrome.
         let c = client();
         assert_eq!(
-            c.url("v1/lyrics/search", &[("q".into(), "salt + cedar".into()), ("limit".into(), "5".into())])
-                .unwrap()
-                .as_str(),
+            c.url(
+                "v1/lyrics/search",
+                &[("q".into(), "salt + cedar".into()), ("limit".into(), "5".into())]
+            )
+            .unwrap()
+            .as_str(),
             "http://192.0.2.10:8650/v1/lyrics/search?limit=5&q=salt%20%2B%20cedar"
         );
     }
@@ -686,21 +844,43 @@ mod tests {
     fn tags_with_spaces_still_make_a_path() {
         let c = client();
         assert_eq!(
-            c.url("v1/tags/female vocalists/tracks", &[("limit".into(), "5".into())]).unwrap().as_str(),
+            c.url("v1/tags/female vocalists/tracks", &[("limit".into(), "5".into())])
+                .unwrap()
+                .as_str(),
             "http://192.0.2.10:8650/v1/tags/female%20vocalists/tracks?limit=5"
         );
     }
 
     #[test]
     fn only_a_failure_of_the_whole_service_stops_the_asking() {
-        assert!(SonicError { kind: SonicErrorKind::Transport("no route".into()) }.is_service_wide());
+        assert!(
+            SonicError {
+                kind: SonicErrorKind::Transport("no route".into())
+            }
+            .is_service_wide()
+        );
         assert!(SonicError::status(503).is_service_wide());
         assert!(SonicError::status(401).is_service_wide());
-        assert!(SonicError { kind: SonicErrorKind::BadURL }.is_service_wide());
+        assert!(
+            SonicError {
+                kind: SonicErrorKind::BadURL
+            }
+            .is_service_wide()
+        );
         // About the one track: a refusal of it, or a 400.
-        assert!(!SonicError { kind: SonicErrorKind::Refused("no".into()) }.is_service_wide());
+        assert!(
+            !SonicError {
+                kind: SonicErrorKind::Refused("no".into())
+            }
+            .is_service_wide()
+        );
         assert!(!SonicError::status(400).is_service_wide());
-        assert!(!SonicError { kind: SonicErrorKind::NotFound }.is_service_wide());
+        assert!(
+            !SonicError {
+                kind: SonicErrorKind::NotFound
+            }
+            .is_service_wide()
+        );
     }
 
     #[test]

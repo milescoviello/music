@@ -13,7 +13,11 @@ use music_player::decode::Decoder;
 use music_player::track::MediaLocation;
 
 fn have_ffmpeg() -> bool {
-    Command::new("ffmpeg").arg("-version").output().map(|o| o.status.success()).unwrap_or(false)
+    Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }
 
 fn dir() -> PathBuf {
@@ -23,12 +27,20 @@ fn dir() -> PathBuf {
 }
 
 fn ffmpeg(args: &[&str]) {
-    let ok = Command::new("ffmpeg").args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).status().unwrap();
+    let ok = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y"])
+        .args(args)
+        .status()
+        .unwrap();
     assert!(ok.success(), "ffmpeg {args:?}");
 }
 
 fn local(path: &Path) -> MediaLocation {
-    MediaLocation { url: path.to_string_lossy().into_owned(), mime_type: None, is_local: true }
+    MediaLocation {
+        url: path.to_string_lossy().into_owned(),
+        mime_type: None,
+        is_local: true,
+    }
 }
 
 /// Every frame of a track, planar.
@@ -50,7 +62,15 @@ fn a_track_comes_out_at_exactly_its_length_after_resampling() {
     }
     let d = dir();
     let flac = d.join("one-second.flac");
-    ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=1", "-ac", "2", flac.to_str().unwrap()]);
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=44100:duration=1",
+        "-ac",
+        "2",
+        flac.to_str().unwrap(),
+    ]);
     let (l, r) = decode_all(&local(&flac), 48_000);
     assert_eq!(l.len(), 48_000);
     assert_eq!(r.len(), 48_000);
@@ -68,11 +88,31 @@ fn an_album_split_at_an_odd_sample_joins_without_a_gap_or_a_click() {
     let d = dir();
     let whole = d.join("whole.wav");
     // One continuous tone, cut into two tracks at a sample that is no packet boundary.
-    ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000:duration=3", "-ac", "2", whole.to_str().unwrap()]);
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=330:sample_rate=48000:duration=3",
+        "-ac",
+        "2",
+        whole.to_str().unwrap(),
+    ]);
     let a = d.join("a.flac");
     let b = d.join("b.flac");
-    ffmpeg(&["-i", whole.to_str().unwrap(), "-af", "atrim=end_sample=70001", a.to_str().unwrap()]);
-    ffmpeg(&["-i", whole.to_str().unwrap(), "-af", "atrim=start_sample=70001", b.to_str().unwrap()]);
+    ffmpeg(&[
+        "-i",
+        whole.to_str().unwrap(),
+        "-af",
+        "atrim=end_sample=70001",
+        a.to_str().unwrap(),
+    ]);
+    ffmpeg(&[
+        "-i",
+        whole.to_str().unwrap(),
+        "-af",
+        "atrim=start_sample=70001",
+        b.to_str().unwrap(),
+    ]);
 
     // At the file's own rate the join is bit-exact.
     let (wl, _) = decode_all(&local(&whole), 48_000);
@@ -81,7 +121,11 @@ fn an_album_split_at_an_odd_sample_joins_without_a_gap_or_a_click() {
     assert_eq!(al.len(), 70_001);
     assert_eq!(al.len() + bl.len(), wl.len());
     let joined: Vec<f32> = al.iter().chain(bl.iter()).copied().collect();
-    let worst = joined.iter().zip(wl.iter()).map(|(x, y)| (x - y).abs()).fold(0f32, f32::max);
+    let worst = joined
+        .iter()
+        .zip(wl.iter())
+        .map(|(x, y)| (x - y).abs())
+        .fold(0f32, f32::max);
     assert!(worst < 1e-4, "joined differs from whole by {worst}");
 
     // Resampled to 44.1 kHz, the join has no step bigger than the tone's own.
@@ -90,7 +134,10 @@ fn an_album_split_at_an_odd_sample_joins_without_a_gap_or_a_click() {
     assert_eq!(al.len(), (70_001f64 * 44_100.0 / 48_000.0).round() as usize);
     let max_step_in_tone = 2.0 * std::f32::consts::PI * 330.0 / 44_100.0 * 0.6; // amplitude ~0.5
     let join_step = (bl[0] - al[al.len() - 1]).abs();
-    assert!(join_step < max_step_in_tone * 1.5, "step at the join {join_step} vs tone {max_step_in_tone}");
+    assert!(
+        join_step < max_step_in_tone * 1.5,
+        "step at the join {join_step} vs tone {max_step_in_tone}"
+    );
 }
 
 #[test]
@@ -101,7 +148,19 @@ fn mp3_encoder_delay_and_padding_are_trimmed() {
     }
     let d = dir();
     let mp3 = d.join("two-seconds.mp3");
-    ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=500:sample_rate=44100:duration=2", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "192k", mp3.to_str().unwrap()]);
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=500:sample_rate=44100:duration=2",
+        "-ac",
+        "2",
+        "-c:a",
+        "libmp3lame",
+        "-b:a",
+        "192k",
+        mp3.to_str().unwrap(),
+    ]);
     let (l, _) = decode_all(&local(&mp3), 44_100);
     // Untrimmed, an MP3 is ~1105 frames longer (encoder delay + decoder delay + padding).
     let off = (l.len() as i64 - 88_200).abs();
@@ -115,15 +174,40 @@ fn every_format_in_the_library_decodes() {
         return;
     }
     let d = dir();
-    for (name, codec) in [("t.flac", "flac"), ("t.mp3", "libmp3lame"), ("t.m4a", "aac"), ("t.ogg", "libvorbis"), ("t.wav", "pcm_s16le"), ("t-alac.m4a", "alac")] {
+    for (name, codec) in [
+        ("t.flac", "flac"),
+        ("t.mp3", "libmp3lame"),
+        ("t.m4a", "aac"),
+        ("t.ogg", "libvorbis"),
+        ("t.wav", "pcm_s16le"),
+        ("t-alac.m4a", "alac"),
+    ] {
         let path = d.join(name);
-        ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=1", "-ac", "2", "-c:a", codec, path.to_str().unwrap()]);
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=44100:duration=1",
+            "-ac",
+            "2",
+            "-c:a",
+            codec,
+            path.to_str().unwrap(),
+        ]);
         let (l, _) = decode_all(&local(&path), 48_000);
         assert!((l.len() as i64 - 48_000).abs() < 2_500, "{name}: {} frames", l.len());
     }
     // A mono file plays in both channels, at the same level.
     let mono = d.join("mono.flac");
-    ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1", "-ac", "1", mono.to_str().unwrap()]);
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=48000:duration=1",
+        "-ac",
+        "1",
+        mono.to_str().unwrap(),
+    ]);
     let (l, r) = decode_all(&local(&mono), 48_000);
     assert_eq!(l, r);
 }
@@ -224,7 +308,10 @@ fn serve(bytes: Vec<u8>, mime: &'static str) -> String {
                             total.saturating_sub(1)
                         )
                     } else {
-                        format!("HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
                     };
                     if stream.write_all(head.as_bytes()).is_err() || stream.write_all(body).is_err() {
                         return;
@@ -251,7 +338,11 @@ fn a_stream_decodes_like_the_file_and_seeks_by_range() {
     let flac = d.join("click-http.flac");
     ffmpeg(&["-i", wav.to_str().unwrap(), flac.to_str().unwrap()]);
     let url = serve(std::fs::read(&flac).unwrap(), "audio/flac");
-    let remote = MediaLocation { url, mime_type: Some("audio/flac".into()), is_local: false };
+    let remote = MediaLocation {
+        url,
+        mime_type: Some("audio/flac".into()),
+        is_local: false,
+    };
 
     let (from_file, _) = decode_all(&local(&flac), 48_000);
     let (from_stream, _) = decode_all(&remote, 48_000);
@@ -273,7 +364,13 @@ fn a_server_that_does_not_answer_is_unreachable_not_broken() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);
-    let remote = MediaLocation { url: format!("http://127.0.0.1:{port}/rest/stream.view?id=x"), mime_type: None, is_local: false };
-    let failure = Decoder::open(&remote, 48_000, Arc::new(AtomicBool::new(false))).err().expect("fails");
+    let remote = MediaLocation {
+        url: format!("http://127.0.0.1:{port}/rest/stream.view?id=x"),
+        mime_type: None,
+        is_local: false,
+    };
+    let failure = Decoder::open(&remote, 48_000, Arc::new(AtomicBool::new(false)))
+        .err()
+        .expect("fails");
     assert!(failure.is_unreachable(), "{failure:?}");
 }

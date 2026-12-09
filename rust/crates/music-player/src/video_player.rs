@@ -49,7 +49,10 @@ pub struct VideoPlayer {
 
 impl VideoPlayer {
     pub fn new() -> Self {
-        Self { volume: 1.0, ..Default::default() }
+        Self {
+            volume: 1.0,
+            ..Default::default()
+        }
     }
 
     /// The Streaming settings' video quality: the tallest, or the height chosen.
@@ -140,7 +143,12 @@ impl VideoPlayer {
             duration: self.duration,
             is_playing: self.wants_playing,
             is_waiting: self.opening
-                || (self.wants_playing && self.session.as_ref().map(|session| session.is_waiting()).unwrap_or(false)),
+                || (self.wants_playing
+                    && self
+                        .session
+                        .as_ref()
+                        .map(|session| session.is_waiting())
+                        .unwrap_or(false)),
         }
     }
 

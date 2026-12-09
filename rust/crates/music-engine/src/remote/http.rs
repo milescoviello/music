@@ -12,18 +12,17 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::Router;
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
 use super::server::{Device, Player, ServerState, perform};
 use super::{
-    Action, RemoteCommand, RemoteHandoffQueue, RemoteInfo, RemoteNow, RemotePeer, RemoteRelease, RemoteState,
-    pairing,
+    Action, RemoteCommand, RemoteHandoffQueue, RemoteInfo, RemoteNow, RemotePeer, RemoteRelease, RemoteState, pairing,
 };
 use crate::dates::Date;
 
@@ -51,7 +50,11 @@ pub fn is_local(ip: IpAddr) -> bool {
 pub fn system_uptime() -> f64 {
     std::fs::read_to_string("/proc/uptime")
         .ok()
-        .and_then(|text| text.split_whitespace().next().and_then(|first| first.parse::<f64>().ok()))
+        .and_then(|text| {
+            text.split_whitespace()
+                .next()
+                .and_then(|first| first.parse::<f64>().ok())
+        })
         .unwrap_or(0.0)
 }
 
@@ -223,7 +226,12 @@ impl Registry {
     }
 
     pub fn watcher_count(&self) -> usize {
-        self.streams.lock().unwrap().iter().filter(|(_, s)| s.kind == Kind::Watcher).count()
+        self.streams
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, s)| s.kind == Kind::Watcher)
+            .count()
     }
 
     pub fn close(&self, id: u64) {
@@ -252,12 +260,22 @@ impl Registry {
     /// How many follow along right now: phones and local clients, as Swift's
     /// `listenerCount` counts them (watchers aside).
     pub fn count(&self) -> usize {
-        self.streams.lock().unwrap().iter().filter(|(_, s)| s.kind != Kind::Watcher).count()
+        self.streams
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, s)| s.kind != Kind::Watcher)
+            .count()
     }
 
     /// One frame to one stream: a newcomer's greeting.
     pub fn send_to(&self, id: u64, frame: String) -> bool {
-        self.streams.lock().unwrap().iter().find(|(kept, _)| *kept == id).is_some_and(|(_, s)| s.tx.send(frame).is_ok())
+        self.streams
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(kept, _)| *kept == id)
+            .is_some_and(|(_, s)| s.tx.send(frame).is_ok())
     }
 
     /// Every stream ended: listening stopped.
@@ -286,7 +304,9 @@ impl futures_core::Stream for TrackedStream {
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Self::Item>> {
         use std::task::Poll;
-        self.rx.poll_recv(cx).map(|frame| frame.map(|frame| Ok(Bytes::from(frame))))
+        self.rx
+            .poll_recv(cx)
+            .map(|frame| frame.map(|frame| Ok(Bytes::from(frame))))
     }
 }
 
@@ -310,7 +330,9 @@ impl futures_core::Stream for LevelStream {
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Self::Item>> {
         use std::task::Poll;
-        self.rx.poll_recv(cx).map(|frame| frame.map(|frame| Ok(Bytes::from(frame))))
+        self.rx
+            .poll_recv(cx)
+            .map(|frame| frame.map(|frame| Ok(Bytes::from(frame))))
     }
 }
 
@@ -366,11 +388,20 @@ impl ControlServer {
             let mut state = self.state.lock().unwrap();
             let fresh = matches!(&state.link_key, Some((_, expires)) if *expires >= Date::now());
             if !fresh {
-                state.link_key = Some((super::server::random_token(), Date::now().adding(super::server::LINK_KEY_SECONDS)));
+                state.link_key = Some((
+                    super::server::random_token(),
+                    Date::now().adding(super::server::LINK_KEY_SECONDS),
+                ));
             }
             state.link_key.as_ref().map(|(key, _)| key.clone()).unwrap_or_default()
         };
-        super::super::remote::PairingLink { id: self.id.clone(), name: self.name(), port, addresses, key }
+        super::super::remote::PairingLink {
+            id: self.id.clone(),
+            name: self.name(),
+            port,
+            addresses,
+            key,
+        }
     }
 
     /// The bearer token a request carries, or "" for none.
@@ -405,19 +436,15 @@ impl ControlServer {
     }
 
     /// One request, answered. The whole route table of `RemoteControlServer.handle`.
-    pub async fn handle(
-        &self,
-        method: &str,
-        path: &str,
-        headers: &HeaderMap,
-        body: &[u8],
-        peer: &str,
-    ) -> Response {
+    pub async fn handle(&self, method: &str, path: &str, headers: &HeaderMap, body: &[u8], peer: &str) -> Response {
         // LAN only: anything off the networks this is for is closed unanswered. The
         // Swift server drops it at accept; here it gets a bare 400 and the connection
         // closes after.
         if !peer_is_local(peer) {
-            return Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap();
+            return Response::builder()
+                .status(StatusCode::BAD_REQUEST)
+                .body(Body::empty())
+                .unwrap();
         }
 
         let authenticated = self.device_for(headers, peer).is_some();
@@ -441,7 +468,10 @@ impl ControlServer {
                 };
                 let device = self.device_for(headers, peer);
                 if let Some(device) = device {
-                    self.state.lock().unwrap().meet(&peer_info, device.id, Some(peer), &self.devices_path());
+                    self.state
+                        .lock()
+                        .unwrap()
+                        .meet(&peer_info, device.id, Some(peer), &self.devices_path());
                 }
                 status(StatusCode::NO_CONTENT)
             }
@@ -517,7 +547,11 @@ impl ControlServer {
                 if !authenticated {
                     return status(StatusCode::UNAUTHORIZED);
                 }
-                let kind = if self.is_local_token(headers, peer) { Kind::Local } else { Kind::Phone };
+                let kind = if self.is_local_token(headers, peer) {
+                    Kind::Local
+                } else {
+                    Kind::Phone
+                };
                 self.sse(kind)
             }
             ("POST", "/v1/command") => {
@@ -555,7 +589,10 @@ impl ControlServer {
                     return status(StatusCode::UNAUTHORIZED);
                 }
                 let ids = self.downloaded_ids();
-                json(StatusCode::OK, &serde_json::to_value(super::RemoteMediaIndex { ids }).unwrap())
+                json(
+                    StatusCode::OK,
+                    &serde_json::to_value(super::RemoteMediaIndex { ids }).unwrap(),
+                )
             }
             _ => {
                 // The car's routes and the local pages come here; neither is wired yet.
@@ -589,7 +626,12 @@ impl ControlServer {
                     }
                     return json(
                         StatusCode::OK,
-                        &serde_json::to_value(pairing::Grant { token: device.token, id: self.id.clone(), name: self.name() }).unwrap(),
+                        &serde_json::to_value(pairing::Grant {
+                            token: device.token,
+                            id: self.id.clone(),
+                            name: self.name(),
+                        })
+                        .unwrap(),
                     );
                 }
             }
@@ -609,11 +651,13 @@ impl ControlServer {
                     return status(StatusCode::FORBIDDEN);
                 }
                 super::server::CodeResult::Expired | super::server::CodeResult::Gone => {
-                    return status(StatusCode::GONE)
+                    return status(StatusCode::GONE);
                 }
             }
         };
-        let Some(device_name) = confirmed else { return status(StatusCode::GONE) };
+        let Some(device_name) = confirmed else {
+            return status(StatusCode::GONE);
+        };
         let device = {
             let mut state = self.state.lock().unwrap();
             state.grant(&device_name, confirm.peer.as_ref(), Some(peer), &self.devices_path())
@@ -624,7 +668,12 @@ impl ControlServer {
         }
         json(
             StatusCode::OK,
-            &serde_json::to_value(pairing::Grant { token: device.token, id: self.id.clone(), name: self.name() }).unwrap(),
+            &serde_json::to_value(pairing::Grant {
+                token: device.token,
+                id: self.id.clone(),
+                name: self.name(),
+            })
+            .unwrap(),
         )
     }
 
@@ -634,7 +683,11 @@ impl ControlServer {
         RemoteNow {
             id: self.id.clone(),
             name: self.name(),
-            list_id: if queue.order.is_empty() { String::new() } else { queue.list_id() },
+            list_id: if queue.order.is_empty() {
+                String::new()
+            } else {
+                queue.list_id()
+            },
             count: queue.order.len(),
             state: self.player.remote_state(),
             saved_at: self.player.last_saved_at(),
@@ -683,10 +736,21 @@ impl ControlServer {
         let (id, rx) = self.registry.open(kind);
         // A follower is greeted at once: who this is, and the music server it plays from.
         if kind != Kind::Watcher {
-            let hello = super::RemoteHello { id: self.id.clone(), name: self.name(), server: self.uplink.server() };
-            let _ = self.registry.send_to(id, super::events::frame("hello", &serde_json::to_string(&hello).unwrap_or_default()));
+            let hello = super::RemoteHello {
+                id: self.id.clone(),
+                name: self.name(),
+                server: self.uplink.server(),
+            };
+            let _ = self.registry.send_to(
+                id,
+                super::events::frame("hello", &serde_json::to_string(&hello).unwrap_or_default()),
+            );
         }
-        let body = TrackedStream { id, registry: self.registry.clone(), rx };
+        let body = TrackedStream {
+            id,
+            registry: self.registry.clone(),
+            rx,
+        };
         Response::builder()
             .header(header::CONTENT_TYPE, "text/event-stream")
             .header(header::CACHE_CONTROL, "no-store")
@@ -705,7 +769,10 @@ fn status(code: StatusCode) -> Response {
 }
 
 fn bad_request() -> Response {
-    Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap()
+    Response::builder()
+        .status(StatusCode::BAD_REQUEST)
+        .body(Body::empty())
+        .unwrap()
 }
 
 fn json(code: StatusCode, value: &serde_json::Value) -> Response {
@@ -752,7 +819,10 @@ pub async fn listen(server: Arc<ControlServer>, preferred: u16) -> Option<u16> {
 
 /// As `listen`, with the way to stop again: send on (or drop) the sender and the socket
 /// closes, and every open event stream with it (Swift's `stopListening`).
-pub async fn listen_until(server: Arc<ControlServer>, preferred: u16) -> Option<(u16, tokio::sync::oneshot::Sender<()>)> {
+pub async fn listen_until(
+    server: Arc<ControlServer>,
+    preferred: u16,
+) -> Option<(u16, tokio::sync::oneshot::Sender<()>)> {
     for candidate in [preferred, 0] {
         let Ok(listener) = tokio::net::TcpListener::bind(("0.0.0.0", candidate)).await else {
             continue;
@@ -787,7 +857,9 @@ mod tests {
     /// A raw HTTP/1.1 request over a fresh connection, as any client sends it.
     fn request(port: u16, raw: &str) -> (u16, Vec<String>, String) {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
         stream.write_all(raw.as_bytes()).unwrap();
         let mut buf = Vec::new();
         let _ = stream.read_to_end(&mut buf);
@@ -796,7 +868,11 @@ mod tests {
         let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text.as_str(), ""));
         let mut lines = head.lines();
         let status_line = lines.next().unwrap_or("");
-        let code: u16 = status_line.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+        let code: u16 = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|c| c.parse().ok())
+            .unwrap_or(0);
         let headers: Vec<String> = lines.map(str::to_string).collect();
         (code, headers, body.to_string())
     }
@@ -830,8 +906,12 @@ mod tests {
         fn queue(&self) -> crate::queue::PlaybackQueue {
             crate::queue::PlaybackQueue::default()
         }
-        fn is_playing(&self) -> bool { false }
-        fn is_buffering(&self) -> bool { false }
+        fn is_playing(&self) -> bool {
+            false
+        }
+        fn is_buffering(&self) -> bool {
+            false
+        }
         fn play(&self, _h: bool) {}
         fn pause(&self) {}
         fn next(&self) {}
@@ -840,8 +920,25 @@ mod tests {
         fn skip(&self, _b: f64) {}
         fn set_speed(&self, _v: f32) {}
         fn start_over(&self) {}
-        fn play_songs(&self, _s: Vec<crate::models::Song>, _i: usize, _src: &str, _sh: bool, _at: f64, _st: Option<crate::stations::Station>) {}
-        fn adopt(&self, _s: Vec<crate::models::Song>, _id: &str, _pos: f64, _src: &str, _st: Option<crate::stations::Station>) {}
+        fn play_songs(
+            &self,
+            _s: Vec<crate::models::Song>,
+            _i: usize,
+            _src: &str,
+            _sh: bool,
+            _at: f64,
+            _st: Option<crate::stations::Station>,
+        ) {
+        }
+        fn adopt(
+            &self,
+            _s: Vec<crate::models::Song>,
+            _id: &str,
+            _pos: f64,
+            _src: &str,
+            _st: Option<crate::stations::Station>,
+        ) {
+        }
         fn play_next(&self, _s: Vec<crate::models::Song>) {}
         fn add_to_up_next(&self, _s: Vec<crate::models::Song>) {}
         fn append(&self, _s: Vec<crate::models::Song>) {}
@@ -851,10 +948,16 @@ mod tests {
         fn clear_queue(&self) {}
         fn toggle_shuffle(&self) {}
         fn cycle_repeat(&self) {}
-        fn volume(&self) -> f64 { 1.0 }
+        fn volume(&self) -> f64 {
+            1.0
+        }
         fn set_volume(&self, _v: f64) {}
-        fn remote_state(&self) -> crate::remote::RemoteState { crate::remote::RemoteState::default() }
-        fn last_saved_at(&self) -> Option<crate::dates::Date> { None }
+        fn remote_state(&self) -> crate::remote::RemoteState {
+            crate::remote::RemoteState::default()
+        }
+        fn last_saved_at(&self) -> Option<crate::dates::Date> {
+            None
+        }
         fn release(&self, _to: Option<&str>) {}
     }
 
@@ -933,10 +1036,18 @@ mod tests {
         let (code, _, _) = post(port, "/v1/pair/request", r#"{"device":"iPhone"}"#, None);
         assert_eq!(code, 202);
         let pairing_code = codes.lock().unwrap().last().cloned().expect("a code was shown");
-        let (code, _, body) =
-            post(port, "/v1/pair/confirm", &format!(r#"{{"device":"iPhone","code":"{}"}}"#, pairing_code), None);
+        let (code, _, body) = post(
+            port,
+            "/v1/pair/confirm",
+            &format!(r#"{{"device":"iPhone","code":"{}"}}"#, pairing_code),
+            None,
+        );
         assert_eq!(code, 200);
-        assert_eq!(cleared.load(std::sync::atomic::Ordering::SeqCst), 1, "the code left the screen once paired");
+        assert_eq!(
+            cleared.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the code left the screen once paired"
+        );
         let grant: serde_json::Value = serde_json::from_str(&body).unwrap();
         let token = grant["token"].as_str().unwrap().to_string();
         assert_eq!(grant["id"], "test-id");

@@ -24,7 +24,13 @@ pub struct Advertisement {
 pub async fn publish(name: &str, service_type: &str, port: u16, txt: Vec<String>) -> zbus::Result<Advertisement> {
     let connection = Connection::system().await?;
     let reply = connection
-        .call_method(Some("org.freedesktop.Avahi"), "/", Some("org.freedesktop.Avahi.Server"), "EntryGroupNew", &())
+        .call_method(
+            Some("org.freedesktop.Avahi"),
+            "/",
+            Some("org.freedesktop.Avahi.Server"),
+            "EntryGroupNew",
+            &(),
+        )
         .await?;
     let group: (zbus::OwnedObjectPath,) = reply.body().deserialize()?;
     let group = group.0;
@@ -53,9 +59,17 @@ pub async fn publish(name: &str, service_type: &str, port: u16, txt: Vec<String>
             continue;
         }
         let _ = connection
-            .call_method(Some("org.freedesktop.Avahi"), group.as_str(), Some("org.freedesktop.Avahi.EntryGroup"), "Commit", &())
+            .call_method(
+                Some("org.freedesktop.Avahi"),
+                group.as_str(),
+                Some("org.freedesktop.Avahi.EntryGroup"),
+                "Commit",
+                &(),
+            )
             .await;
-        return Ok(Advertisement { _connection: connection });
+        return Ok(Advertisement {
+            _connection: connection,
+        });
     }
     // Every candidate taken: unannounced, as a desktop without Avahi is.
     Err(zbus::Error::Failure("every service name was taken".into()))

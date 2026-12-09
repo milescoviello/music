@@ -78,8 +78,18 @@ impl ItemDate {
             return None;
         }
         const MONTHS: [&str; 12] = [
-            "January", "February", "March", "April", "May", "June", "July", "August",
-            "September", "October", "November", "December",
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
         ];
         let month_name = match self.month {
             Some(m) if (1..=12).contains(&m) => MONTHS[(m - 1) as usize],
@@ -165,12 +175,8 @@ impl ReleaseKind {
     /// every release was before tags said otherwise -- unless it holds one song: a lone
     /// download of a hit, untyped, sat among the albums under the song's own name.
     pub fn from_album(album: &Album) -> ReleaseKind {
-        let types: std::collections::HashSet<String> = album
-            .release_types
-            .iter()
-            .flatten()
-            .map(|t| t.to_lowercase())
-            .collect();
+        let types: std::collections::HashSet<String> =
+            album.release_types.iter().flatten().map(|t| t.to_lowercase()).collect();
         if types.contains("live") {
             ReleaseKind::Live
         } else if types.contains("soundtrack") {
@@ -438,7 +444,12 @@ pub struct AlbumRef {
 
 impl AlbumRef {
     pub fn new(id: &str, name: &str, artist: Option<String>, cover_art: Option<String>) -> Self {
-        Self { id: id.into(), name: name.into(), artist, cover_art }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            artist,
+            cover_art,
+        }
     }
 
     pub fn from_album(album: &Album) -> Self {
@@ -455,7 +466,11 @@ pub struct ArtistRef {
 
 impl ArtistRef {
     pub fn new(id: &str, name: &str, cover_art: Option<String>) -> Self {
-        Self { id: id.into(), name: name.into(), cover_art }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            cover_art,
+        }
     }
 
     pub fn from_artist(artist: &Artist) -> Self {
@@ -472,7 +487,11 @@ pub struct PlaylistRef {
 
 impl PlaylistRef {
     pub fn new(id: &str, name: &str, cover_art: Option<String>) -> Self {
-        Self { id: id.into(), name: name.into(), cover_art }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            cover_art,
+        }
     }
 
     pub fn from_playlist(playlist: &Playlist) -> Self {
@@ -493,7 +512,9 @@ pub trait PayloadKeyed: serde::de::DeserializeOwned {
 
 /// Reach through the envelope: `{"albumList2": [...]}` becomes the payload itself.
 pub fn decode_payload<T: PayloadKeyed>(json: &serde_json::Value) -> Result<T, String> {
-    let payload = json.get(T::PAYLOAD_KEY).ok_or_else(|| format!("missing payload key `{}`", T::PAYLOAD_KEY))?;
+    let payload = json
+        .get(T::PAYLOAD_KEY)
+        .ok_or_else(|| format!("missing payload key `{}`", T::PAYLOAD_KEY))?;
     serde_json::from_value(payload.clone()).map_err(|e| e.to_string())
 }
 
@@ -542,11 +563,7 @@ impl PayloadKeyed for MusicDirectory {
 
 impl MusicDirectory {
     pub fn folders(&self) -> Vec<&DirectoryChild> {
-        self.child
-            .iter()
-            .flatten()
-            .filter(|child| child.is_dir)
-            .collect()
+        self.child.iter().flatten().filter(|child| child.is_dir).collect()
     }
 
     pub fn songs(&self) -> Vec<Song> {
@@ -665,11 +682,8 @@ impl AlbumDetail {
     }
 
     pub fn has_multiple_discs(&self) -> bool {
-        let discs: std::collections::HashSet<i64> = self
-            .songs()
-            .iter()
-            .map(|song| song.disc_number.unwrap_or(1))
-            .collect();
+        let discs: std::collections::HashSet<i64> =
+            self.songs().iter().map(|song| song.disc_number.unwrap_or(1)).collect();
         discs.len() > 1
     }
 

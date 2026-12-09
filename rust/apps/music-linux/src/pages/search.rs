@@ -15,9 +15,9 @@ use music_engine::station_service::StationService;
 use music_engine::stations::Station;
 
 use crate::artwork::{ArtworkView, Shape, Size};
-use crate::components::{self, album_card, artist_card, ellipsized, label, shelf, song_list, RowStyle, CARD_SIDE};
+use crate::components::{self, CARD_SIDE, RowStyle, album_card, artist_card, ellipsized, label, shelf, song_list};
 use crate::env::{Destination, Env};
-use crate::page::{self, status, Page, PageOptions};
+use crate::page::{self, Page, PageOptions, status};
 use crate::pages::home::scope_menu;
 
 /// Which side of Search: the library, YouTube's music videos, or Soulseek's catalog of
@@ -48,7 +48,15 @@ pub fn make(env: &Env) -> Page {
     let last_text = Rc::new(RefCell::new(String::new()));
     let last_unanswered = Rc::new(Cell::new(false));
     let search: Rc<dyn Fn(String)> = {
-        let (env, stack, results, generation, last_text, last_unanswered, source) = (env.clone(), stack.clone(), results.clone(), generation.clone(), last_text.clone(), last_unanswered.clone(), source.clone());
+        let (env, stack, results, generation, last_text, last_unanswered, source) = (
+            env.clone(),
+            stack.clone(),
+            results.clone(),
+            generation.clone(),
+            last_text.clone(),
+            last_unanswered.clone(),
+            source.clone(),
+        );
         Rc::new(move |text: String| {
             let trimmed = text.trim().to_string();
             *last_text.borrow_mut() = text;
@@ -76,13 +84,18 @@ pub fn make(env: &Env) -> Page {
                     let found = app.sonic.client(&app).catalog_search(&q, 12).await.ok();
                     let _ = tx.send(found).await;
                 });
-                let (env, stack, results, generation) = (env.clone(), stack.clone(), results.clone(), generation.clone());
+                let (env, stack, results, generation) =
+                    (env.clone(), stack.clone(), results.clone(), generation.clone());
                 glib::spawn_future_local(async move {
                     while let Ok(found) = rx.recv().await {
                         if generation.get() != current {
                             return;
                         }
-                        results.set_child(Some(&crate::pages::requests::catalog_view(&env, &trimmed, found.as_ref())));
+                        results.set_child(Some(&crate::pages::requests::catalog_view(
+                            &env,
+                            &trimmed,
+                            found.as_ref(),
+                        )));
                         stack.set_visible_child_name("results");
                         return;
                     }
@@ -100,7 +113,8 @@ pub fn make(env: &Env) -> Page {
                     let found = app.video.search(&app, &q).await;
                     let _ = tx.send(found).await;
                 });
-                let (env, stack, results, generation) = (env.clone(), stack.clone(), results.clone(), generation.clone());
+                let (env, stack, results, generation) =
+                    (env.clone(), stack.clone(), results.clone(), generation.clone());
                 glib::spawn_future_local(async move {
                     while let Ok(found) = rx.recv().await {
                         if generation.get() != current {
@@ -127,7 +141,13 @@ pub fn make(env: &Env) -> Page {
                 .await;
                 let _ = tx.send((true, found)).await;
             });
-            let (env, stack, results, generation, unanswered) = (env.clone(), stack.clone(), results.clone(), generation.clone(), last_unanswered.clone());
+            let (env, stack, results, generation, unanswered) = (
+                env.clone(),
+                stack.clone(),
+                results.clone(),
+                generation.clone(),
+                last_unanswered.clone(),
+            );
             glib::spawn_future_local(async move {
                 while let Ok((last, outcome)) = rx.recv().await {
                     if generation.get() != current {
@@ -151,7 +171,13 @@ pub fn make(env: &Env) -> Page {
     entry.connect_activate(move |e| SearchService::record(&a, &e.text()));
     // Asked again when the server comes back, if it had not answered -- the library's
     // search only; the catalog side asks for itself.
-    let (s, last, lt, lu, src_guard) = (search.clone(), Rc::new(Cell::new(env.hub.with(|h| h.server_returns))), last_text.clone(), last_unanswered.clone(), source.clone());
+    let (s, last, lt, lu, src_guard) = (
+        search.clone(),
+        Rc::new(Cell::new(env.hub.with(|h| h.server_returns))),
+        last_text.clone(),
+        last_unanswered.clone(),
+        source.clone(),
+    );
     env.hub.watch(&stack, move |_, hub| {
         if last.replace(hub.server_returns) != hub.server_returns && lu.get() && src_guard.get() == Source::Library {
             s(lt.borrow().clone());
@@ -208,7 +234,11 @@ pub fn make(env: &Env) -> Page {
     switcher.append(&youtube_button);
     switcher.append(&soulseek_button);
     // The placeholder says what this side searches for.
-    for (button, side) in [(&library_button, Source::Library), (&youtube_button, Source::YouTube), (&soulseek_button, Source::Soulseek)] {
+    for (button, side) in [
+        (&library_button, Source::Library),
+        (&youtube_button, Source::YouTube),
+        (&soulseek_button, Source::Soulseek),
+    ] {
         let en = entry.clone();
         button.connect_toggled(move |b| {
             if b.is_active() {
@@ -220,7 +250,12 @@ pub fn make(env: &Env) -> Page {
             }
         });
     }
-    let (yb, sb, sw, src2) = (youtube_button.clone(), soulseek_button.clone(), switcher.clone(), source.clone());
+    let (yb, sb, sw, src2) = (
+        youtube_button.clone(),
+        soulseek_button.clone(),
+        switcher.clone(),
+        source.clone(),
+    );
     let app = env.app.clone();
     let shown = Rc::new(Cell::new((u64::MAX, u64::MAX, Source::Library)));
     let show_sides: Rc<dyn Fn()> = Rc::new(move || {
@@ -263,7 +298,16 @@ pub fn make(env: &Env) -> Page {
     entry.connect_map(move |_| {
         en.grab_focus();
     });
-    let page = page::make("Search", &body, PageOptions { scrolls: true, clamp: Some(1600), heading: true, tag: Some("search".into()) });
+    let page = page::make(
+        "Search",
+        &body,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(1600),
+            heading: true,
+            tag: Some("search".into()),
+        },
+    );
     page.header.pack_end(&scope_menu(env));
     page
 }
@@ -276,7 +320,9 @@ fn idle_view(env: &Env, pick: impl Fn(String) + 'static) -> gtk::Widget {
         let group = adw::PreferencesGroup::new();
         group.set_title("Recent");
         let a = env.app.clone();
-        group.set_header_suffix(Some(&components::button("Clear", &["flat"], move || SearchService::clear_recent(&a))));
+        group.set_header_suffix(Some(&components::button("Clear", &["flat"], move || {
+            SearchService::clear_recent(&a)
+        })));
         for term in terms {
             let row = adw::ActionRow::new();
             row.set_title(&glib::markup_escape_text(&term));
@@ -300,19 +346,26 @@ fn idle_view(env: &Env, pick: impl Fn(String) + 'static) -> gtk::Widget {
     genre_group.add(&genres);
     body.append(&genre_group);
     let (client, scope, e, g) = (env.client(), env.app.library_scope(), env.clone(), genres.clone());
-    env.load(async move { client.genres(&scope).await.unwrap_or_default() }, move |mut list| {
-        list.sort_by(|a, b| b.album_count.unwrap_or(0).cmp(&a.album_count.unwrap_or(0)));
-        for genre in list.into_iter().take(30) {
-            let (e2, name) = (e.clone(), genre.value.clone());
-            let b = components::button(&genre.value, &["card-button"], move || e2.open(Destination::Genre(name.clone())));
-            b.set_size_request(-1, 64);
-            g.append(&b);
-        }
-    });
+    env.load(
+        async move { client.genres(&scope).await.unwrap_or_default() },
+        move |mut list| {
+            list.sort_by(|a, b| b.album_count.unwrap_or(0).cmp(&a.album_count.unwrap_or(0)));
+            for genre in list.into_iter().take(30) {
+                let (e2, name) = (e.clone(), genre.value.clone());
+                let b = components::button(&genre.value, &["card-button"], move || {
+                    e2.open(Destination::Genre(name.clone()))
+                });
+                b.set_size_request(-1, 64);
+                g.append(&b);
+            }
+        },
+    );
     let decades = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     for start in (1960..=2020).step_by(10) {
         let e = env.clone();
-        decades.append(&components::button(&format!("{start}s"), &["pill"], move || e.open(Destination::Decade(start))));
+        decades.append(&components::button(&format!("{start}s"), &["pill"], move || {
+            e.open(Destination::Decade(start))
+        }));
     }
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_child(Some(&decades));
@@ -327,10 +380,18 @@ fn idle_view(env: &Env, pick: impl Fn(String) + 'static) -> gtk::Widget {
 
 fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widget {
     let Some(outcome) = outcome else {
-        return status("network-offline-symbolic", "Can\u{2019}t Reach the Server", Some("Search needs the server. Downloads are in Library."));
+        return status(
+            "network-offline-symbolic",
+            "Can\u{2019}t Reach the Server",
+            Some("Search needs the server. Downloads are in Library."),
+        );
     };
     if outcome.is_offline && outcome.is_empty() {
-        return status("network-offline-symbolic", "Can\u{2019}t Reach the Server", Some(&format!("Nothing downloaded matches \u{201C}{query}\u{201D}.")));
+        return status(
+            "network-offline-symbolic",
+            "Can\u{2019}t Reach the Server",
+            Some(&format!("Nothing downloaded matches \u{201C}{query}\u{201D}.")),
+        );
     }
     if outcome.is_empty() {
         // The one moment a request button is genuinely useful: you have just established
@@ -352,7 +413,14 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
         body.append(&label("Offline · showing what is downloaded", &["caption", "dim"]));
     }
     if let Some(correction) = &outcome.correction {
-        body.append(&label(&if outcome.is_correction_only { format!("Showing results for \u{201C}{correction}\u{201D}") } else { format!("Including results for \u{201C}{correction}\u{201D}") }, &["caption", "dim"]));
+        body.append(&label(
+            &if outcome.is_correction_only {
+                format!("Showing results for \u{201C}{correction}\u{201D}")
+            } else {
+                format!("Including results for \u{201C}{correction}\u{201D}")
+            },
+            &["caption", "dim"],
+        ));
     }
     let top = SearchRanking::top_result(&outcome.ranked_for(), &outcome.results);
     let results = SearchRanking::rest(&outcome.results, top.as_ref());
@@ -371,14 +439,24 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
         row.append(&card);
         row.append(&songs_box);
         let r = row.clone();
-        body.append(&crate::widths::sizer(move |width| r.set_orientation(if width < 760 { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal })));
+        body.append(&crate::widths::sizer(move |width| {
+            r.set_orientation(if width < 760 {
+                gtk::Orientation::Vertical
+            } else {
+                gtk::Orientation::Horizontal
+            })
+        }));
         body.append(&row);
     }
     // The rest a step at a time, so the first rows show before the last are built.
     let artists = results.artist.clone().unwrap_or_default();
     let albums = results.album.clone().unwrap_or_default();
     let rest: Vec<_> = songs.iter().skip(leading.len()).take(20).cloned().collect();
-    let lyrics: Vec<(music_core::models::Song, String)> = outcome.lyrics.iter().map(|m| (m.song.clone(), m.line.clone())).collect();
+    let lyrics: Vec<(music_core::models::Song, String)> = outcome
+        .lyrics
+        .iter()
+        .map(|m| (m.song.clone(), m.line.clone()))
+        .collect();
     let (e, b, q, rec) = (env.clone(), body.clone(), query.trim().to_string(), record.clone());
     let had_leading = !leading.is_empty();
     let steps: Vec<Box<dyn FnOnce()>> = vec![
@@ -386,7 +464,12 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
             let (e, b) = (e.clone(), b.clone());
             Box::new(move || {
                 if !artists.is_empty() {
-                    b.append(&shelf("Artists", None, None, artists.iter().take(12).map(|a| artist_card(&e, a, 96)).collect()));
+                    b.append(&shelf(
+                        "Artists",
+                        None,
+                        None,
+                        artists.iter().take(12).map(|a| artist_card(&e, a, 96)).collect(),
+                    ));
                 }
             })
         },
@@ -394,7 +477,12 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
             let (e, b) = (e.clone(), b.clone());
             Box::new(move || {
                 if !albums.is_empty() {
-                    b.append(&shelf("Albums", None, None, albums.iter().take(12).map(|a| album_card(&e, a, CARD_SIDE)).collect()));
+                    b.append(&shelf(
+                        "Albums",
+                        None,
+                        None,
+                        albums.iter().take(12).map(|a| album_card(&e, a, CARD_SIDE)).collect(),
+                    ));
                 }
             })
         },
@@ -402,7 +490,13 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
             let (e, b, rec) = (e.clone(), b.clone(), rec.clone());
             Box::new(move || {
                 let wanted = q.to_lowercase();
-                let playlists: Vec<_> = e.app.playlist_store.playlists().into_iter().filter(|p| p.name.to_lowercase().contains(&wanted)).collect();
+                let playlists: Vec<_> = e
+                    .app
+                    .playlist_store
+                    .playlists()
+                    .into_iter()
+                    .filter(|p| p.name.to_lowercase().contains(&wanted))
+                    .collect();
                 if playlists.is_empty() {
                     return;
                 }
@@ -410,7 +504,13 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
                 group.set_title("Playlists");
                 for playlist in playlists.into_iter().take(4) {
                     let artwork = ArtworkView::new(Some(40), Shape::Thumb);
-                    artwork.show_playlist(&e, playlist.cover_art.as_deref(), &playlist.id, Size::Thumb, &playlist.name);
+                    artwork.show_playlist(
+                        &e,
+                        playlist.cover_art.as_deref(),
+                        &playlist.id,
+                        Size::Thumb,
+                        &playlist.name,
+                    );
                     let row = adw::ActionRow::new();
                     row.set_title(&glib::markup_escape_text(&playlist.name));
                     if let Some(n) = playlist.song_count {
@@ -432,7 +532,10 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
             let (e, b) = (e.clone(), b.clone());
             Box::new(move || {
                 if !rest.is_empty() {
-                    b.append(&label(if had_leading { "More Songs" } else { "Songs" }, &["shelf-title"]));
+                    b.append(&label(
+                        if had_leading { "More Songs" } else { "Songs" },
+                        &["shelf-title"],
+                    ));
                     b.append(&song_list(&e, &rest, "Search", RowStyle::Artwork, None));
                 }
             })
@@ -447,10 +550,18 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
                 group.set_title("Lyrics");
                 for (song, line) in lyrics {
                     let artwork = ArtworkView::new(Some(40), Shape::Thumb);
-                    artwork.show(&e, song.cover_art.as_deref(), Size::Thumb, song.album.as_deref().unwrap_or(&song.title));
+                    artwork.show(
+                        &e,
+                        song.cover_art.as_deref(),
+                        Size::Thumb,
+                        song.album.as_deref().unwrap_or(&song.title),
+                    );
                     let row = adw::ActionRow::new();
                     row.set_title(&glib::markup_escape_text(&song.title));
-                    row.set_subtitle(&glib::markup_escape_text(&format!("\u{201C}{line}\u{201D} · {}", song.artist.as_deref().unwrap_or(""))));
+                    row.set_subtitle(&glib::markup_escape_text(&format!(
+                        "\u{201C}{line}\u{201D} · {}",
+                        song.artist.as_deref().unwrap_or("")
+                    )));
                     row.set_subtitle_lines(2);
                     row.add_prefix(&artwork.root);
                     row.set_activatable(true);
@@ -468,14 +579,12 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
         },
     ];
     let steps = Rc::new(RefCell::new(steps.into_iter()));
-    glib::idle_add_local(move || {
-        match steps.borrow_mut().next() {
-            Some(step) => {
-                step();
-                glib::ControlFlow::Continue
-            }
-            None => glib::ControlFlow::Break,
+    glib::idle_add_local(move || match steps.borrow_mut().next() {
+        Some(step) => {
+            step();
+            glib::ControlFlow::Continue
         }
+        None => glib::ControlFlow::Break,
     });
     body.upcast()
 }
@@ -491,32 +600,56 @@ fn top_card(env: &Env, top: &TopResult, record: Rc<dyn Fn()>) -> gtk::Widget {
             name = artist.name.clone();
             kind = "Artist".into();
             let (e, a) = (env.clone(), artist.clone());
-            open = Rc::new(move || e.open(Destination::Artist { id: a.id.clone(), name: a.name.clone(), cover_art: a.cover_art.clone() }));
+            open = Rc::new(move || {
+                e.open(Destination::Artist {
+                    id: a.id.clone(),
+                    name: a.name.clone(),
+                    cover_art: a.cover_art.clone(),
+                })
+            });
             let (app, a) = (env.app.clone(), artist.clone());
-            play = Rc::new(move || StationService::play(&app, Station::artist_mix(vec![a.id.clone()], vec![a.name.clone()])));
+            play = Rc::new(move || {
+                StationService::play(&app, Station::artist_mix(vec![a.id.clone()], vec![a.name.clone()]))
+            });
         }
         TopResult::Album(album) => {
             artwork = ArtworkView::new(Some(112), Shape::Card);
             artwork.show(env, album.cover_art.as_deref(), Size::Card, &album.name);
             name = album.name.clone();
-            kind = ["Album".to_string()].into_iter().chain(album.artist.clone()).collect::<Vec<_>>().join(" · ");
+            kind = ["Album".to_string()]
+                .into_iter()
+                .chain(album.artist.clone())
+                .collect::<Vec<_>>()
+                .join(" · ");
             let (e, a) = (env.clone(), album.clone());
             open = Rc::new(move || e.open(Destination::album(&a)));
             let (e, a) = (env.clone(), album.clone());
             play = Rc::new(move || {
                 let (client, id, n, e2) = (e.client(), a.id.clone(), a.name.clone(), e.clone());
-                e.load(async move { client.album_detail(&id).await.ok().and_then(|d| d.song) }, move |songs| {
-                    if let Some(songs) = songs.filter(|s| !s.is_empty()) {
-                        e2.play(songs, 0, &n, false);
-                    }
-                });
+                e.load(
+                    async move { client.album_detail(&id).await.ok().and_then(|d| d.song) },
+                    move |songs| {
+                        if let Some(songs) = songs.filter(|s| !s.is_empty()) {
+                            e2.play(songs, 0, &n, false);
+                        }
+                    },
+                );
             });
         }
         TopResult::Song(song) => {
             artwork = ArtworkView::new(Some(112), Shape::Card);
-            artwork.show(env, song.cover_art.as_deref(), Size::Card, song.album.as_deref().unwrap_or(&song.title));
+            artwork.show(
+                env,
+                song.cover_art.as_deref(),
+                Size::Card,
+                song.album.as_deref().unwrap_or(&song.title),
+            );
             name = song.title.clone();
-            kind = ["Song".to_string()].into_iter().chain(song.artist.clone()).collect::<Vec<_>>().join(" · ");
+            kind = ["Song".to_string()]
+                .into_iter()
+                .chain(song.artist.clone())
+                .collect::<Vec<_>>()
+                .join(" · ");
             let (e, s) = (env.clone(), song.clone());
             open = Rc::new(move || e.play(vec![s.clone()], 0, "Search", false));
             play = open.clone();
@@ -538,10 +671,15 @@ fn top_card(env: &Env, top: &TopResult, record: Rc<dyn Fn()>) -> gtk::Widget {
         o();
     });
     let (r, p) = (record, play);
-    let play_button = components::icon_button("media-playback-start-symbolic", &["circular", "tile-play", "top-play"], "Play", move || {
-        r();
-        p();
-    });
+    let play_button = components::icon_button(
+        "media-playback-start-symbolic",
+        &["circular", "tile-play", "top-play"],
+        "Play",
+        move || {
+            r();
+            p();
+        },
+    );
     play_button.set_halign(gtk::Align::End);
     play_button.set_valign(gtk::Align::End);
     for m in [&play_button] {

@@ -13,7 +13,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use music_core::models::Song;
 use music_engine::opinion_store::OpinionStore;
-use music_engine::opinions::{self, About, Basis, Item, Outcome, Score, Source, PLACED_AT};
+use music_engine::opinions::{self, About, Basis, Item, Outcome, PLACED_AT, Score, Source};
 
 use crate::artwork::{ArtworkView, Shape, Size};
 use crate::components::{self, ellipsized, label};
@@ -43,8 +43,14 @@ impl RankScope {
     pub fn from_raw(raw: &str) -> RankScope {
         let parts: Vec<&str> = raw.split('\u{1F}').collect();
         match parts.as_slice() {
-            ["album", id, name] => RankScope::Album { id: id.to_string(), name: name.to_string() },
-            ["artist", id, name] => RankScope::Artist { id: id.to_string(), name: name.to_string() },
+            ["album", id, name] => RankScope::Album {
+                id: id.to_string(),
+                name: name.to_string(),
+            },
+            ["artist", id, name] => RankScope::Artist {
+                id: id.to_string(),
+                name: name.to_string(),
+            },
             ["queue"] => RankScope::Queue,
             _ => RankScope::All,
         }
@@ -52,15 +58,23 @@ impl RankScope {
 }
 
 pub fn glyph(score: &Score) -> String {
-    format!("{} {}", if score.basis == Basis::Yours { "★" } else { "☆" }, score.text())
+    format!(
+        "{} {}",
+        if score.basis == Basis::Yours { "★" } else { "☆" },
+        score.text()
+    )
 }
 
 pub fn spoken(score: &Score) -> String {
-    format!("{} out of 10{}", score.text(), match score.basis {
-        Basis::Yours => "",
-        Basis::Picks => ", from picks",
-        _ => ", a guess",
-    })
+    format!(
+        "{} out of 10{}",
+        score.text(),
+        match score.basis {
+            Basis::Yours => "",
+            Basis::Picks => ", from picks",
+            _ => ", a guess",
+        }
+    )
 }
 
 pub fn basis(score: Option<&Score>, entry: Option<&opinions::Entry>, placed: usize) -> String {
@@ -105,7 +119,9 @@ pub fn score_button(env: &Env, song: Rc<dyn Fn() -> Option<Song>>) -> gtk::Butto
             let score = e.app.opinions.score_of_song(&e.app, &song);
             b.set_label(&score.as_ref().map(glyph).unwrap_or_else(|| "☆ Rate".into()));
             set_class(&b, "filled", score.as_ref().is_some_and(|x| x.basis == Basis::Yours));
-            b.set_tooltip_text(Some(&score.as_ref().map(spoken).unwrap_or_else(|| "Rate and Note".into())));
+            b.set_tooltip_text(Some(
+                &score.as_ref().map(spoken).unwrap_or_else(|| "Rate and Note".into()),
+            ));
         }
     };
     let r = refresh.clone();
@@ -124,13 +140,30 @@ pub fn panel(env: &Env, item: Item, rank: RankScope, server_stars: Rc<dyn Fn() -
     note.set_lines(4);
     note.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let (e, i) = (env.clone(), item.clone());
-    let rate = pill("Rate and Note", "starred-symbolic", &["flat"], move || present(&e, i.clone()));
+    let rate = pill("Rate and Note", "starred-symbolic", &["flat"], move || {
+        present(&e, i.clone())
+    });
     let e = env.clone();
-    let rank_button = pill(if item.about == About::Album { "Rank Its Songs" } else { "Rank Their Songs" }, "view-sort-descending-symbolic", &["flat"], move || e.open(Destination::Rank(rank.raw())));
+    let rank_button = pill(
+        if item.about == About::Album {
+            "Rank Its Songs"
+        } else {
+            "Rank Their Songs"
+        },
+        "view-sort-descending-symbolic",
+        &["flat"],
+        move || e.open(Destination::Rank(rank.raw())),
+    );
     rate.set_halign(gtk::Align::Start);
     rank_button.set_halign(gtk::Align::Start);
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    for w in [heading.upcast_ref::<gtk::Widget>(), value.upcast_ref(), note.upcast_ref(), rate.upcast_ref(), rank_button.upcast_ref()] {
+    for w in [
+        heading.upcast_ref::<gtk::Widget>(),
+        value.upcast_ref(),
+        note.upcast_ref(),
+        rate.upcast_ref(),
+        rank_button.upcast_ref(),
+    ] {
         panel.append(w);
     }
     panel.add_css_class("glass");
@@ -139,12 +172,25 @@ pub fn panel(env: &Env, item: Item, rank: RankScope, server_stars: Rc<dyn Fn() -
     env.hub.watch(&panel, move |_, _| {
         let score = e.app.opinions.score_of(&e.app, &item, server_stars());
         let words = e.app.opinions.note(&item);
-        value.set_text(&score.as_ref().map(|s| s.text()).unwrap_or_else(|| "No score yet".into()));
+        value.set_text(
+            &score
+                .as_ref()
+                .map(|s| s.text())
+                .unwrap_or_else(|| "No score yet".into()),
+        );
         let yours = score.as_ref().is_some_and(|s| s.basis == Basis::Yours);
         set_class(&value, "accent", yours);
         set_class(&value, "dim-label", !yours);
-        let guess = score.as_ref().is_some_and(|s| matches!(s.basis, Basis::Guess | Basis::Stars));
-        note.set_text(&words.unwrap_or_else(|| if guess { "A guess, until you rate it or picks place it.".into() } else { String::new() }));
+        let guess = score
+            .as_ref()
+            .is_some_and(|s| matches!(s.basis, Basis::Guess | Basis::Stars));
+        note.set_text(&words.unwrap_or_else(|| {
+            if guess {
+                "A guess, until you rate it or picks place it.".into()
+            } else {
+                String::new()
+            }
+        }));
         note.set_visible(!note.text().is_empty());
     });
     panel.upcast()
@@ -154,7 +200,11 @@ pub fn panel(env: &Env, item: Item, rank: RankScope, server_stars: Rc<dyn Fn() -
 pub fn present(env: &Env, item: Item) {
     let app = env.app.clone();
     let current = app.opinions.score_of(&app, &item, 0);
-    let entry = if item.about == About::Song { app.opinions.entry(&item) } else { None };
+    let entry = if item.about == About::Song {
+        app.opinions.entry(&item)
+    } else {
+        None
+    };
     let given = app.opinions.given(&item);
     let value = Rc::new(Cell::new(given.or(current.map(|c| c.value)).unwrap_or(5.0)));
     let scoring = Rc::new(Cell::new(given.is_some()));
@@ -172,9 +222,20 @@ pub fn present(env: &Env, item: Item) {
     }
     let placed = app.opinions.built().ranking.order.len();
     let show: Rc<dyn Fn()> = {
-        let (number, basis_label, value, scoring, current, entry) = (number.clone(), basis_label.clone(), value.clone(), scoring.clone(), current, entry.clone());
+        let (number, basis_label, value, scoring, current, entry) = (
+            number.clone(),
+            basis_label.clone(),
+            value.clone(),
+            scoring.clone(),
+            current,
+            entry.clone(),
+        );
         Rc::new(move || {
-            number.set_text(&if scoring.get() { opinions::text(value.get()) } else { current.map(|c| c.text()).unwrap_or_else(|| opinions::text(value.get())) });
+            number.set_text(&if scoring.get() {
+                opinions::text(value.get())
+            } else {
+                current.map(|c| c.text()).unwrap_or_else(|| opinions::text(value.get()))
+            });
             set_class(&number, "accent", scoring.get());
             set_class(&number, "dim-label", !scoring.get() && current.is_none());
             basis_label.set_text(&if scoring.get() {
@@ -188,7 +249,13 @@ pub fn present(env: &Env, item: Item) {
     };
     let adjusting = Rc::new(Cell::new(false));
     let set: Rc<dyn Fn(f64)> = {
-        let (value, scoring, scale, show, adjusting) = (value.clone(), scoring.clone(), scale.clone(), show.clone(), adjusting.clone());
+        let (value, scoring, scale, show, adjusting) = (
+            value.clone(),
+            scoring.clone(),
+            scale.clone(),
+            show.clone(),
+            adjusting.clone(),
+        );
         Rc::new(move |new: f64| {
             value.set(opinions::tenth(new));
             scoring.set(true);
@@ -207,9 +274,13 @@ pub fn present(env: &Env, item: Item) {
         }
     });
     let (s, v) = (set.clone(), value.clone());
-    let minus = components::icon_button("list-remove-symbolic", &["circular"], "A tenth lower", move || s(v.get() - 0.1));
+    let minus = components::icon_button("list-remove-symbolic", &["circular"], "A tenth lower", move || {
+        s(v.get() - 0.1)
+    });
     let (s, v) = (set.clone(), value.clone());
-    let plus = components::icon_button("list-add-symbolic", &["circular"], "A tenth higher", move || s(v.get() + 0.1));
+    let plus = components::icon_button("list-add-symbolic", &["circular"], "A tenth higher", move || {
+        s(v.get() + 0.1)
+    });
     show();
     let note = gtk::TextView::new();
     note.buffer().set_text(&app.opinions.note(&item).unwrap_or_default());
@@ -252,7 +323,11 @@ pub fn present(env: &Env, item: Item) {
     if let (Some(placed_score), Some(given)) = (entry.as_ref().and_then(|e| e.score), given) {
         if (placed_score - given).abs() >= 1.0 {
             let s = set.clone();
-            let b = components::button(&format!("Your picks put it at {}: use that", opinions::text(placed_score)), &["flat"], move || s(placed_score));
+            let b = components::button(
+                &format!("Your picks put it at {}: use that", opinions::text(placed_score)),
+                &["flat"],
+                move || s(placed_score),
+            );
             b.set_halign(gtk::Align::Center);
             content.append(&b);
         }
@@ -269,7 +344,9 @@ pub fn present(env: &Env, item: Item) {
                 d.close();
             }
         });
-        take_back.set_tooltip_text(Some("Picks, or a guess from your listening and old stars, give it a score again"));
+        take_back.set_tooltip_text(Some(
+            "Picks, or a guess from your listening and old stars, give it a score again",
+        ));
         buttons.append(&take_back);
     }
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -281,7 +358,14 @@ pub fn present(env: &Env, item: Item) {
             d.close();
         }
     }));
-    let (a, i, nt, d, sc, v) = (app.clone(), item.clone(), note_text, dialog.clone(), scoring.clone(), value.clone());
+    let (a, i, nt, d, sc, v) = (
+        app.clone(),
+        item.clone(),
+        note_text,
+        dialog.clone(),
+        scoring.clone(),
+        value.clone(),
+    );
     buttons.append(&components::button("Save", &["suggested-action"], move || {
         if sc.get() && Some(v.get()) != a.opinions.given(&i) {
             OpinionStore::set_score(&a, Some(v.get()), &i);
@@ -305,7 +389,11 @@ pub fn present(env: &Env, item: Item) {
 }
 
 fn wins(w: f64) -> String {
-    if w == w.round() { format!("{}", w as i64) } else { format!("{w:.1}") }
+    if w == w.round() {
+        format!("{}", w as i64)
+    } else {
+        format!("{w:.1}")
+    }
 }
 
 fn action_row(title: &str, subtitle: Option<&str>) -> adw::ActionRow {
@@ -364,13 +452,29 @@ fn groups(env: &Env, summary: &opinions::Summary) -> Vec<gtk::Widget> {
     let e = env.clone();
     rank.connect_activated(move |_| e.open(Destination::Rank("all".into())));
     main.add(&rank);
-    let counts = action_row(&format!("{scored} songs with a score"), Some(&format!("{} yours · {} from picks · {} guessed", summary.yours, summary.from_picks, summary.guessed)));
+    let counts = action_row(
+        &format!("{scored} songs with a score"),
+        Some(&format!(
+            "{} yours · {} from picks · {} guessed",
+            summary.yours, summary.from_picks, summary.guessed
+        )),
+    );
     if let Some(avg) = summary.average {
-        counts.add_suffix(&label(&format!("average {}", opinions::text(avg)), &["dim-label", "numeric"]));
+        counts.add_suffix(&label(
+            &format!("average {}", opinions::text(avg)),
+            &["dim-label", "numeric"],
+        ));
     }
     main.add(&counts);
-    let notes = if summary.notes > 0 { format!(" · {} note{}", summary.notes, if summary.notes == 1 { "" } else { "s" }) } else { String::new() };
-    main.add(&action_row(&format!("{} picks, {} this week", summary.picks, summary.last_week), Some(&format!("{} songs placed{notes}", summary.placed))));
+    let notes = if summary.notes > 0 {
+        format!(" · {} note{}", summary.notes, if summary.notes == 1 { "" } else { "s" })
+    } else {
+        String::new()
+    };
+    main.add(&action_row(
+        &format!("{} picks, {} this week", summary.picks, summary.last_week),
+        Some(&format!("{} songs placed{notes}", summary.placed)),
+    ));
     main.add(&spread(&summary.spread));
     groups.push(main.upcast());
     if !summary.top.is_empty() {
@@ -379,7 +483,10 @@ fn groups(env: &Env, summary: &opinions::Summary) -> Vec<gtk::Widget> {
         for row in summary.top.iter().take(10) {
             let line = action_row(&row.item.title, row.item.artist.as_deref());
             line.add_prefix(&label(&row.rank.to_string(), &["song-number"]));
-            line.add_suffix(&label(&format!("{} · {} of {}", opinions::text(row.score), wins(row.wins), row.games), &["dim-label", "numeric"]));
+            line.add_suffix(&label(
+                &format!("{} · {} of {}", opinions::text(row.score), wins(row.wins), row.games),
+                &["dim-label", "numeric"],
+            ));
             line.set_activatable(true);
             let (e, song) = (env.clone(), row.item.as_song());
             line.connect_activated(move |_| hear(&e, song.clone()));
@@ -399,7 +506,14 @@ fn groups(env: &Env, summary: &opinions::Summary) -> Vec<gtk::Widget> {
         group.set_description(Some("A point or more apart. Click one to look at its score again."));
         for row in summary.disagreements.iter().take(6) {
             let line = action_row(&row.item.title, row.item.artist.as_deref());
-            line.add_suffix(&label(&format!("yours {} · picks {}", opinions::text(row.yours), opinions::text(row.picks)), &["accent", "numeric"]));
+            line.add_suffix(&label(
+                &format!(
+                    "yours {} · picks {}",
+                    opinions::text(row.yours),
+                    opinions::text(row.picks)
+                ),
+                &["accent", "numeric"],
+            ));
             line.set_activatable(true);
             let (e, item) = (env.clone(), row.item.clone());
             line.connect_activated(move |_| present(&e, item.clone()));
@@ -407,7 +521,10 @@ fn groups(env: &Env, summary: &opinions::Summary) -> Vec<gtk::Widget> {
         }
         groups.push(group.upcast());
     }
-    for (title, list, album) in [("Best-Scored Albums", &summary.albums, true), ("Best-Scored Artists", &summary.artists, false)] {
+    for (title, list, album) in [
+        ("Best-Scored Albums", &summary.albums, true),
+        ("Best-Scored Artists", &summary.artists, false),
+    ] {
         if list.is_empty() {
             continue;
         }
@@ -417,12 +534,28 @@ fn groups(env: &Env, summary: &opinions::Summary) -> Vec<gtk::Widget> {
         for (index, entry) in list.iter().take(5).enumerate() {
             let line = action_row(&entry.title, entry.artist.as_deref());
             line.add_prefix(&label(&(index + 1).to_string(), &["song-number"]));
-            line.add_suffix(&label(&format!("{} · {} songs", opinions::text(entry.average), entry.songs), &["accent", "numeric"]));
+            line.add_suffix(&label(
+                &format!("{} · {} songs", opinions::text(entry.average), entry.songs),
+                &["accent", "numeric"],
+            ));
             line.set_activatable(true);
             let (e, entry) = (env.clone(), entry.clone());
             line.connect_activated(move |_| {
                 let Some(id) = entry.id.clone() else { return };
-                e.open(if album { Destination::Album { id, name: entry.title.clone(), artist: entry.artist.clone(), cover_art: None } } else { Destination::Artist { id, name: entry.title.clone(), cover_art: None } });
+                e.open(if album {
+                    Destination::Album {
+                        id,
+                        name: entry.title.clone(),
+                        artist: entry.artist.clone(),
+                        cover_art: None,
+                    }
+                } else {
+                    Destination::Artist {
+                        id,
+                        name: entry.title.clone(),
+                        cover_art: None,
+                    }
+                });
             });
             group.add(&line);
         }
@@ -443,7 +576,10 @@ fn spread(counts: &[usize; 10]) -> gtk::Widget {
         bar.set_valign(gtk::Align::End);
         set_class(&bar, "empty", *count == 0);
         let column = gtk::Box::new(gtk::Orientation::Vertical, 3);
-        column.append(&label(&if *count > 0 { count.to_string() } else { String::new() }, &["caption", "dim-label", "numeric"]));
+        column.append(&label(
+            &if *count > 0 { count.to_string() } else { String::new() },
+            &["caption", "dim-label", "numeric"],
+        ));
         column.append(&bar);
         column.append(&label(&score.to_string(), &["caption", "dim-label", "numeric"]));
         column.set_valign(gtk::Align::End);
@@ -469,12 +605,33 @@ struct CompareState {
 pub fn compare_page(env: &Env, scope: RankScope) -> Page {
     let app = env.app.clone();
     let (source, sources, title) = match &scope {
-        RankScope::All => (Source::Close, vec![Source::Close, Source::Played, Source::Queue], "Rank Songs".to_string()),
-        RankScope::Album { name, .. } => (Source::Album, vec![Source::Album, Source::Close, Source::Played, Source::Queue], name.clone()),
-        RankScope::Artist { name, .. } => (Source::Artist, vec![Source::Artist, Source::Close, Source::Played, Source::Queue], name.clone()),
-        RankScope::Queue => (Source::Queue, vec![Source::Close, Source::Played, Source::Queue], "Rank Against the Queue".to_string()),
+        RankScope::All => (
+            Source::Close,
+            vec![Source::Close, Source::Played, Source::Queue],
+            "Rank Songs".to_string(),
+        ),
+        RankScope::Album { name, .. } => (
+            Source::Album,
+            vec![Source::Album, Source::Close, Source::Played, Source::Queue],
+            name.clone(),
+        ),
+        RankScope::Artist { name, .. } => (
+            Source::Artist,
+            vec![Source::Artist, Source::Close, Source::Played, Source::Queue],
+            name.clone(),
+        ),
+        RankScope::Queue => (
+            Source::Queue,
+            vec![Source::Close, Source::Played, Source::Queue],
+            "Rank Against the Queue".to_string(),
+        ),
     };
-    let state = Rc::new(CompareState { source: Cell::new(source), songs: RefCell::new(Vec::new()), pair: RefCell::new(None), made: RefCell::new(Vec::new()) });
+    let state = Rc::new(CompareState {
+        source: Cell::new(source),
+        songs: RefCell::new(Vec::new()),
+        pair: RefCell::new(None),
+        made: RefCell::new(Vec::new()),
+    });
     let picking = gtk::Box::new(gtk::Orientation::Vertical, 18);
     let ranking = gtk::Box::new(gtk::Orientation::Vertical, 18);
     let stack = gtk::Stack::new();
@@ -493,12 +650,19 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
             let app = &env.app;
             let (queue_songs, current): (Vec<Song>, Option<Song>) = app
                 .engine()
-                .and_then(|e| e.ask(|e| {
-                    let q = e.playback.queue();
-                    (q.up_next().into_iter().chain(q.earlier()).take(500).collect(), q.current().cloned())
-                }))
+                .and_then(|e| {
+                    e.ask(|e| {
+                        let q = e.playback.queue();
+                        (
+                            q.up_next().into_iter().chain(q.earlier()).take(500).collect(),
+                            q.current().cloned(),
+                        )
+                    })
+                })
                 .unwrap_or_default();
-            let first = (state.source.get() == Source::Queue).then(|| current.map(|c| Item::song(&c))).flatten();
+            let first = (state.source.get() == Source::Queue)
+                .then(|| current.map(|c| Item::song(&c)))
+                .flatten();
             let pool = match state.source.get() {
                 Source::Album | Source::Artist => app.opinions.pool(app, state.source.get(), &state.songs.borrow()),
                 Source::Queue => app.opinions.pool(app, Source::Queue, &queue_songs),
@@ -513,7 +677,9 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
     let choose: Rc<dyn Fn(Outcome)> = {
         let (app, state, undo, next) = (app.clone(), state.clone(), undo.clone(), next.clone());
         Rc::new(move |result: Outcome| {
-            let Some(pair) = state.pair.borrow().clone() else { return };
+            let Some(pair) = state.pair.borrow().clone() else {
+                return;
+            };
             let id = OpinionStore::pick(&app, &pair.0, &pair.1, result, state.source.get());
             state.made.borrow_mut().push((id, pair));
             undo.set_sensitive(true);
@@ -524,17 +690,32 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
         let (env, choose) = (env.clone(), choose.clone());
         move |item: &Item, result: Outcome| -> gtk::Widget {
             let artwork = ArtworkView::new(Some(220), Shape::Card);
-            artwork.show(&env, item.cover_art.as_deref(), Size::Card, item.album.as_deref().unwrap_or(&item.title));
+            artwork.show(
+                &env,
+                item.cover_art.as_deref(),
+                Size::Card,
+                item.album.as_deref().unwrap_or(&item.title),
+            );
             let (e, song) = (env.clone(), item.as_song());
-            let play = components::icon_button("media-playback-start-symbolic", &["circular", "osd"], "", move || hear(&e, song.clone()));
+            let play = components::icon_button("media-playback-start-symbolic", &["circular", "osd"], "", move || {
+                hear(&e, song.clone())
+            });
             let e = env.clone();
             let ahead = components::button("+30s", &["flat"], move || e.command(|p| p.skip_by(30.0)));
             ahead.set_tooltip_text(Some("Thirty seconds on"));
             let (id, t) = (item.id.clone(), item.title.clone());
             env.playback.watch(&play, move |b, s| {
                 let playing = s.current.as_ref().is_some_and(|c| c.id == id);
-                b.set_icon_name(if playing && s.is_playing { "media-playback-pause-symbolic" } else { "media-playback-start-symbolic" });
-                b.set_tooltip_text(Some(&if playing && s.is_playing { "Pause".to_string() } else { format!("Play “{t}”") }));
+                b.set_icon_name(if playing && s.is_playing {
+                    "media-playback-pause-symbolic"
+                } else {
+                    "media-playback-start-symbolic"
+                });
+                b.set_tooltip_text(Some(&if playing && s.is_playing {
+                    "Pause".to_string()
+                } else {
+                    format!("Play “{t}”")
+                }));
                 ahead.set_visible(playing);
             });
             let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -575,7 +756,11 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
                     Source::Close => "Songs with a score show up here: rate a few, or pick from the most played.",
                     Source::Album | Source::Artist => "Not enough songs here to compare.",
                 };
-                picking.append(&page::status("view-sort-descending-symbolic", "Nothing to Compare", Some(why)));
+                picking.append(&page::status(
+                    "view-sort-descending-symbolic",
+                    "Nothing to Compare",
+                    Some(why),
+                ));
                 return;
             };
             let built = app.opinions.built();
@@ -595,7 +780,15 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
             more.append(&components::button("Can't Say", &[], move || c2(Outcome::Skip)));
             more.set_halign(gtk::Align::Center);
             picking.append(&more);
-            let counts = label(&format!("{picks} pick{} · {placed} song{} placed · from {}", if picks == 1 { "" } else { "s" }, if placed == 1 { "" } else { "s" }, state.source.get().title().to_lowercase()), &["dim-label", "caption"]);
+            let counts = label(
+                &format!(
+                    "{picks} pick{} · {placed} song{} placed · from {}",
+                    if picks == 1 { "" } else { "s" },
+                    if placed == 1 { "" } else { "s" },
+                    state.source.get().title().to_lowercase()
+                ),
+                &["dim-label", "caption"],
+            );
             counts.set_halign(gtk::Align::Center);
             picking.append(&counts);
         })
@@ -622,7 +815,9 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
     let (app2, st, sh) = (app.clone(), state.clone(), show.clone());
     let u = undo.clone();
     undo.connect_clicked(move |_| {
-        let Some((id, pair)) = st.made.borrow_mut().pop() else { return };
+        let Some((id, pair)) = st.made.borrow_mut().pop() else {
+            return;
+        };
         OpinionStore::unpick(&app2, &id);
         u.set_sensitive(!st.made.borrow().is_empty());
         *st.pair.borrow_mut() = Some(pair);
@@ -636,34 +831,65 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
             }
             let app = &env.app;
             let all = app.opinions.ranked();
-            let here: Option<HashSet<opinions::Subject>> = (!state.songs.borrow().is_empty()).then(|| state.songs.borrow().iter().map(|s| Item::song(s).subject()).collect());
+            let here: Option<HashSet<opinions::Subject>> = (!state.songs.borrow().is_empty())
+                .then(|| state.songs.borrow().iter().map(|s| Item::song(s).subject()).collect());
             let shown: Vec<_> = match &here {
-                Some(subjects) => all.into_iter().filter(|(i, _)| subjects.contains(&i.subject())).collect(),
+                Some(subjects) => all
+                    .into_iter()
+                    .filter(|(i, _)| subjects.contains(&i.subject()))
+                    .collect(),
                 None => all,
             };
             let built = app.opinions.built();
             let waiting: Vec<Item> = match &here {
-                Some(subjects) => state.songs.borrow().iter().map(Item::song).filter(|i| subjects.contains(&i.subject()) && built.ranking.score(&i.subject()).is_none()).collect(),
+                Some(subjects) => state
+                    .songs
+                    .borrow()
+                    .iter()
+                    .map(Item::song)
+                    .filter(|i| subjects.contains(&i.subject()) && built.ranking.score(&i.subject()).is_none())
+                    .collect(),
                 None => Vec::new(),
             };
             if shown.is_empty() && waiting.is_empty() {
-                ranking.append(&page::status("view-sort-descending-symbolic", "No Ranking Yet", Some(&format!("Pick between songs to rank them: a song is placed after {PLACED_AT} picks."))));
+                ranking.append(&page::status(
+                    "view-sort-descending-symbolic",
+                    "No Ranking Yet",
+                    Some(&format!(
+                        "Pick between songs to rank them: a song is placed after {PLACED_AT} picks."
+                    )),
+                ));
                 return;
             }
             let line = |item: &Item, place: Option<usize>| -> adw::ActionRow {
                 let entry = built.ranking.entry(&item.subject()).cloned();
                 let row = action_row(&item.title, item.artist.as_deref());
                 let artwork = ArtworkView::new(Some(37), Shape::Thumb);
-                artwork.show(&env, item.cover_art.as_deref(), Size::Thumb, item.album.as_deref().unwrap_or(&item.title));
-                row.add_prefix(&label(&place.map(|p| p.to_string()).unwrap_or_else(|| "–".into()), &["song-number"]));
+                artwork.show(
+                    &env,
+                    item.cover_art.as_deref(),
+                    Size::Thumb,
+                    item.album.as_deref().unwrap_or(&item.title),
+                );
+                row.add_prefix(&label(
+                    &place.map(|p| p.to_string()).unwrap_or_else(|| "–".into()),
+                    &["song-number"],
+                ));
                 row.add_prefix(&artwork.root);
-                let mut text = entry.as_ref().and_then(|e| e.score).map(opinions::text).or_else(|| app.opinions.score_of(app, item, 0).map(|s| s.text())).unwrap_or_default();
+                let mut text = entry
+                    .as_ref()
+                    .and_then(|e| e.score)
+                    .map(opinions::text)
+                    .or_else(|| app.opinions.score_of(app, item, 0).map(|s| s.text()))
+                    .unwrap_or_default();
                 if let Some(e) = entry.as_ref().filter(|e| e.games > 0) {
                     text += &format!("  {} of {}", wins(e.wins), e.games);
                 }
                 row.add_suffix(&label(&text, &["dim-label", "numeric"]));
                 let (e, song) = (env.clone(), item.as_song());
-                let menu = crate::menus::menu_button("view-more-symbolic", &["flat"], "", move || crate::actions::song(&e, &song, true, true, true));
+                let menu = crate::menus::menu_button("view-more-symbolic", &["flat"], "", move || {
+                    crate::actions::song(&e, &song, true, true, true)
+                });
                 menu.set_valign(gtk::Align::Center);
                 row.add_suffix(&menu);
                 row.set_activatable(true);
@@ -675,7 +901,14 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
                 let group = adw::PreferencesGroup::new();
                 group.set_description(Some(&format!("A song is placed after {PLACED_AT} picks. Its score here is where its picks put it; one you gave it yourself comes first everywhere else.")));
                 for (index, (item, entry)) in shown.iter().take(1000).enumerate() {
-                    group.add(&line(item, Some(if here.is_none() { entry.rank.unwrap_or(index + 1) } else { index + 1 })));
+                    group.add(&line(
+                        item,
+                        Some(if here.is_none() {
+                            entry.rank.unwrap_or(index + 1)
+                        } else {
+                            index + 1
+                        }),
+                    ));
                 }
                 ranking.append(&group);
             }
@@ -715,7 +948,16 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
     body.set_margin_end(12);
     body.set_margin_top(12);
     body.set_margin_bottom(12);
-    let page = page::make(&title, &body, PageOptions { scrolls: true, clamp: Some(900), heading: true, tag: None });
+    let page = page::make(
+        &title,
+        &body,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(900),
+            heading: true,
+            tag: None,
+        },
+    );
     page.header.pack_end(&undo);
     // While this is open, a song played to judge it does not count as a play's skip.
     let e = env.clone();
@@ -729,7 +971,12 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
     env.load(
         async move {
             match scope2 {
-                RankScope::Album { id, .. } => client.album_detail(&id).await.ok().and_then(|d| d.song).unwrap_or_default(),
+                RankScope::Album { id, .. } => client
+                    .album_detail(&id)
+                    .await
+                    .ok()
+                    .and_then(|d| d.song)
+                    .unwrap_or_default(),
                 RankScope::Artist { id, .. } => client.artist_songs(&id).await.unwrap_or_default(),
                 _ => Vec::new(),
             }

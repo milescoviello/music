@@ -41,7 +41,11 @@ pub fn grouped(n: i64) -> String {
 }
 
 pub fn plays_text(count: usize) -> String {
-    if count == 1 { "1 play".into() } else { format!("{} plays", grouped(count as i64)) }
+    if count == 1 {
+        "1 play".into()
+    } else {
+        format!("{} plays", grouped(count as i64))
+    }
 }
 
 pub fn percent(share: f64) -> String {
@@ -92,7 +96,16 @@ pub fn activate(row: &adw::ActionRow, action: impl Fn() + 'static) {
     row.connect_activated(move |_| action());
 }
 
-pub fn artwork_row(env: &Env, title: &str, subtitle: Option<&str>, cover: Option<&str>, round: bool, rank: Option<usize>, trailing: &str, action: Option<Box<dyn Fn()>>) -> adw::ActionRow {
+pub fn artwork_row(
+    env: &Env,
+    title: &str,
+    subtitle: Option<&str>,
+    cover: Option<&str>,
+    round: bool,
+    rank: Option<usize>,
+    trailing: &str,
+    action: Option<Box<dyn Fn()>>,
+) -> adw::ActionRow {
     let artwork = ArtworkView::new(Some(40), if round { Shape::Round } else { Shape::Thumb });
     artwork.show(env, cover, Size::Thumb, title);
     let row = action_row(title, subtitle);
@@ -112,11 +125,24 @@ pub fn artist_subject(row: &ChartRow) -> ListeningSubject {
 }
 
 pub fn song_subject(row: &ChartRow, artist: Option<&str>) -> ListeningSubject {
-    ListeningSubject::song(&row.title, row.subtitle.as_deref().or(artist).unwrap_or(""), row.song_id.as_deref(), row.album_id.as_deref(), row.artist_id.as_deref(), row.cover_art.as_deref())
+    ListeningSubject::song(
+        &row.title,
+        row.subtitle.as_deref().or(artist).unwrap_or(""),
+        row.song_id.as_deref(),
+        row.album_id.as_deref(),
+        row.artist_id.as_deref(),
+        row.cover_art.as_deref(),
+    )
 }
 
 pub fn album_subject(row: &ChartRow) -> ListeningSubject {
-    ListeningSubject::album(&row.title, row.subtitle.as_deref(), row.album_id.as_deref(), row.artist_id.as_deref(), row.cover_art.as_deref())
+    ListeningSubject::album(
+        &row.title,
+        row.subtitle.as_deref(),
+        row.album_id.as_deref(),
+        row.artist_id.as_deref(),
+        row.cover_art.as_deref(),
+    )
 }
 
 pub fn figures(pairs: &[(String, String)]) -> gtk::Widget {
@@ -184,7 +210,14 @@ pub fn bars(values: Vec<f64>, height: i32, labels: &[String], centered: bool) ->
         for (i, v) in values.iter().enumerate() {
             let bar = (v / peak * chart_height).max(2.0);
             cairo.set_source_rgba(TINT.0, TINT.1, TINT.2, if *v == 0.0 { 0.15 } else { 0.9 });
-            rounded(cairo, i as f64 * slot + 1.0, chart_height - bar, (slot - 2.0).max(1.0), bar, 1.5);
+            rounded(
+                cairo,
+                i as f64 * slot + 1.0,
+                chart_height - bar,
+                (slot - 2.0).max(1.0),
+                bar,
+                1.5,
+            );
             let _ = cairo.fill();
         }
     });
@@ -234,7 +267,14 @@ fn year_grid(year: insights::CalendarYear, on_tap: impl Fn(NaiveDate) + 'static)
             } else {
                 cairo.set_source_rgba(TINT.0, TINT.1, TINT.2, [0.35, 0.6, 0.8, 1.0][shade - 1]);
             }
-            rounded(cairo, cell.column as f64 * step, cell.row as f64 * step, side, side, 2.5);
+            rounded(
+                cairo,
+                cell.column as f64 * step,
+                cell.row as f64 * step,
+                side,
+                side,
+                2.5,
+            );
             let _ = cairo.fill();
         }
     });
@@ -275,7 +315,11 @@ pub fn clear(b: &gtk::Box) {
 }
 
 /// Runs `work` on the history once loaded, off the main thread, then `then` with its answer.
-pub fn with_plays<T: Send + 'static>(env: &Env, work: impl FnOnce(&[Play]) -> T + Send + 'static, then: impl FnOnce(T) + 'static) {
+pub fn with_plays<T: Send + 'static>(
+    env: &Env,
+    work: impl FnOnce(&[Play]) -> T + Send + 'static,
+    then: impl FnOnce(T) + 'static,
+) {
     let history = env.app.history.clone();
     env.load(
         async move {
@@ -302,7 +346,9 @@ pub fn panel(env: &Env, subject: ListeningSubject) -> gtk::Widget {
     summary.set_wrap(true);
     summary.set_max_width_chars(30);
     let (e, s) = (env.clone(), subject.clone());
-    let open = pill("Your Listening", "view-list-bullet-symbolic", &["flat"], move || e.open(Destination::Listening(Box::new(s.clone()))));
+    let open = pill("Your Listening", "view-list-bullet-symbolic", &["flat"], move || {
+        e.open(Destination::Listening(Box::new(s.clone())))
+    });
     open.set_halign(gtk::Align::Start);
     let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
     column.append(&label("Your Listening", &["side-heading"]));
@@ -313,20 +359,24 @@ pub fn panel(env: &Env, subject: ListeningSubject) -> gtk::Widget {
     column.set_visible(false);
     let (e, c) = (env.clone(), column.clone());
     let s = subject.clone();
-    with_plays(env, move |plays| insights::focus(&s, plays), move |focus| {
-        c.set_visible(focus.plays > 0);
-        let mut parts = vec![plays_text(focus.plays), charts::listened(focus.seconds)];
-        if let Some(rank) = focus.rank {
-            parts.push(format!("#{rank} of your {}", subject.kind.plural()));
-        }
-        if let Some(first) = focus.first {
-            parts.push(format!("since {}", local(first).format("%b %Y")));
-        }
-        summary.set_text(&parts.join(" · "));
-        // As Swift's label setter does: the text alone, the icon gone.
-        open.set_label("See All");
-        let _ = &e;
-    });
+    with_plays(
+        env,
+        move |plays| insights::focus(&s, plays),
+        move |focus| {
+            c.set_visible(focus.plays > 0);
+            let mut parts = vec![plays_text(focus.plays), charts::listened(focus.seconds)];
+            if let Some(rank) = focus.rank {
+                parts.push(format!("#{rank} of your {}", subject.kind.plural()));
+            }
+            if let Some(first) = focus.first {
+                parts.push(format!("since {}", local(first).format("%b %Y")));
+            }
+            summary.set_text(&parts.join(" · "));
+            // As Swift's label setter does: the text alone, the icon gone.
+            open.set_label("See All");
+            let _ = &e;
+        },
+    );
     column.upcast()
 }
 
@@ -334,10 +384,20 @@ pub fn panel(env: &Env, subject: ListeningSubject) -> gtk::Widget {
 
 pub fn listening_page(env: &Env, subject: ListeningSubject) -> Page {
     let body = gtk::Box::new(gtk::Orientation::Vertical, 24);
-    let artwork = ArtworkView::new(Some(96), if subject.kind == SubjectKind::Artist { Shape::Round } else { Shape::Card });
+    let artwork = ArtworkView::new(
+        Some(96),
+        if subject.kind == SubjectKind::Artist {
+            Shape::Round
+        } else {
+            Shape::Card
+        },
+    );
     artwork.show(env, subject.cover_art.as_deref(), Size::Card, &subject.title);
     let names = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    names.append(&label(&format!("Your Listening · {}", subject.kind.title()), &["caption", "dim"]));
+    names.append(&label(
+        &format!("Your Listening · {}", subject.kind.title()),
+        &["caption", "dim"],
+    ));
     let t = label(&subject.title, &["title-2"]);
     t.set_wrap(true);
     names.append(&t);
@@ -352,23 +412,55 @@ pub fn listening_page(env: &Env, subject: ListeningSubject) -> Page {
     body.append(&header);
     let links = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     let go_artist = |links: &gtk::Box| {
-        if let (Some(id), Some(name)) = (subject.artist_id.clone(), if subject.kind == SubjectKind::Artist { Some(subject.title.clone()) } else { subject.artist.clone() }) {
-            let (e, cover) = (env.clone(), if subject.kind == SubjectKind::Artist { subject.cover_art.clone() } else { None });
-            links.append(&pill("Go to Artist", "avatar-default-symbolic", &["pill"], move || e.open(Destination::Artist { id: id.clone(), name: name.clone(), cover_art: cover.clone() })));
+        if let (Some(id), Some(name)) = (
+            subject.artist_id.clone(),
+            if subject.kind == SubjectKind::Artist {
+                Some(subject.title.clone())
+            } else {
+                subject.artist.clone()
+            },
+        ) {
+            let (e, cover) = (
+                env.clone(),
+                if subject.kind == SubjectKind::Artist {
+                    subject.cover_art.clone()
+                } else {
+                    None
+                },
+            );
+            links.append(&pill("Go to Artist", "avatar-default-symbolic", &["pill"], move || {
+                e.open(Destination::Artist {
+                    id: id.clone(),
+                    name: name.clone(),
+                    cover_art: cover.clone(),
+                })
+            }));
         }
     };
     match subject.kind {
         SubjectKind::Song => {
             if let Some(id) = subject.song_id.clone() {
                 let (e, t) = (env.clone(), subject.title.clone());
-                links.append(&pill("Play", "media-playback-start-symbolic", &["suggested-action", "pill"], move || play_ids(&e, vec![id.clone()], &t)));
+                links.append(&pill(
+                    "Play",
+                    "media-playback-start-symbolic",
+                    &["suggested-action", "pill"],
+                    move || play_ids(&e, vec![id.clone()], &t),
+                ));
             }
             go_artist(&links);
         }
         SubjectKind::Album => {
             if let Some(id) = subject.album_id.clone() {
                 let (e, s) = (env.clone(), subject.clone());
-                links.append(&pill("Go to Album", "media-optical-symbolic", &["pill"], move || e.open(Destination::Album { id: id.clone(), name: s.title.clone(), artist: s.artist.clone(), cover_art: s.cover_art.clone() })));
+                links.append(&pill("Go to Album", "media-optical-symbolic", &["pill"], move || {
+                    e.open(Destination::Album {
+                        id: id.clone(),
+                        name: s.title.clone(),
+                        artist: s.artist.clone(),
+                        cover_art: s.cover_art.clone(),
+                    })
+                }));
             }
             go_artist(&links);
         }
@@ -382,78 +474,171 @@ pub fn listening_page(env: &Env, subject: ListeningSubject) -> Page {
     body.append(&content);
     let (e, c, l, s2) = (env.clone(), content.clone(), links.clone(), subject.clone());
     let s3 = subject.clone();
-    with_plays(env, move |plays| insights::focus(&s3, plays), move |focus| {
-        clear(&c);
-        if s2.kind == SubjectKind::Song {
-            if let (Some(id), Some(name)) = (focus.album_id.clone(), focus.album.clone()) {
-                let (e2, a, cover) = (e.clone(), s2.artist.clone(), s2.cover_art.clone());
-                l.append(&pill("Go to Album", "media-optical-symbolic", &["pill"], move || e2.open(Destination::Album { id: id.clone(), name: name.clone(), artist: a.clone(), cover_art: cover.clone() })));
+    with_plays(
+        env,
+        move |plays| insights::focus(&s3, plays),
+        move |focus| {
+            clear(&c);
+            if s2.kind == SubjectKind::Song {
+                if let (Some(id), Some(name)) = (focus.album_id.clone(), focus.album.clone()) {
+                    let (e2, a, cover) = (e.clone(), s2.artist.clone(), s2.cover_art.clone());
+                    l.append(&pill("Go to Album", "media-optical-symbolic", &["pill"], move || {
+                        e2.open(Destination::Album {
+                            id: id.clone(),
+                            name: name.clone(),
+                            artist: a.clone(),
+                            cover_art: cover.clone(),
+                        })
+                    }));
+                }
             }
-        }
-        if focus.plays == 0 {
-            c.append(&label("Not in your play log yet.", &["dim"]));
-            return;
-        }
-        let mut pairs = vec![(grouped(focus.plays as i64), if focus.plays == 1 { "play".into() } else { "plays".into() }), (charts::listened(focus.seconds), "listened".into())];
-        if let Some(rank) = focus.rank {
-            pairs.push((format!("#{rank}"), format!("of {} {}", grouped(focus.of_kind as i64), s2.kind.plural())));
-        }
-        c.append(&figures(&pairs));
-        let facts = adw::PreferencesGroup::new();
-        if let Some(first) = focus.first {
-            let row = action_row("First heard", if s2.kind == SubjectKind::Song { None } else { focus.first_song.as_deref() });
-            suffix(&row, &day_text(local(first).date_naive()), &["dim"]);
-            facts.add(&row);
-        }
-        if let Some(last) = focus.last {
-            let row = action_row("Last played", None);
-            suffix(&row, &relative(last), &["dim"]);
-            facts.add(&row);
-        }
-        let row = action_row("Days played", None);
-        suffix(&row, &grouped(focus.days as i64), &["dim"]);
-        facts.add(&row);
-        let row = action_row("Share of your listening", None);
-        suffix(&row, &percent(focus.share), &["dim"]);
-        facts.add(&row);
-        if let Some((date, count)) = focus.biggest_day {
-            let row = action_row("Most in one day", Some(&day_text(date)));
-            suffix(&row, &plays_text(count), &["dim"]);
-            let e2 = e.clone();
-            activate(&row, move || e2.open(Destination::ListeningDay(date.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp())));
-            facts.add(&row);
-        }
-        c.append(&facts);
-        let months = &focus.by_month;
-        let labels: Vec<String> = [months.first(), if months.len() > 1 { months.last() } else { None }].into_iter().flatten().map(|m| month_year(m.month)).collect();
-        c.append(&section("Over Time", None, &bars(months.iter().map(|m| m.plays as f64).collect(), 70, &labels, false)));
-        if !focus.top_songs.is_empty() {
-            let group = adw::PreferencesGroup::new();
-            group.set_title("Most Played Songs");
-            let songs = Rc::new(focus.top_songs.clone());
-            for (index, row) in songs.iter().enumerate() {
-                let (e2, r, artist) = (e.clone(), row.clone(), if s2.kind == SubjectKind::Artist { Some(s2.title.clone()) } else { s2.artist.clone() });
-                let line = artwork_row(&e, &row.title, None, row.cover_art.as_deref(), false, Some(index + 1), &plays_text(row.plays), Some(Box::new(move || e2.open(Destination::Listening(Box::new(song_subject(&r, artist.as_deref())))))));
-                let (e2, list, t) = (e.clone(), songs.clone(), s2.title.clone());
-                let play = components::icon_button("media-playback-start-symbolic", &["flat", "circular"], "Play from Here", move || play_ids(&e2, list[index..].iter().filter_map(|r| r.song_id.clone()).collect(), &t));
-                play.set_valign(gtk::Align::Center);
-                line.add_suffix(&play);
-                group.add(&line);
+            if focus.plays == 0 {
+                c.append(&label("Not in your play log yet.", &["dim"]));
+                return;
             }
-            c.append(&group);
-        }
-        if !focus.top_albums.is_empty() {
-            let group = adw::PreferencesGroup::new();
-            group.set_title("Most Played Albums");
-            for (index, row) in focus.top_albums.iter().enumerate() {
-                let (e2, r) = (e.clone(), row.clone());
-                group.add(&artwork_row(&e, &row.title, None, row.cover_art.as_deref(), false, Some(index + 1), &plays_text(row.plays), Some(Box::new(move || e2.open(Destination::Listening(Box::new(album_subject(&r))))))));
+            let mut pairs = vec![
+                (
+                    grouped(focus.plays as i64),
+                    if focus.plays == 1 {
+                        "play".into()
+                    } else {
+                        "plays".into()
+                    },
+                ),
+                (charts::listened(focus.seconds), "listened".into()),
+            ];
+            if let Some(rank) = focus.rank {
+                pairs.push((
+                    format!("#{rank}"),
+                    format!("of {} {}", grouped(focus.of_kind as i64), s2.kind.plural()),
+                ));
             }
-            c.append(&group);
-        }
-    });
+            c.append(&figures(&pairs));
+            let facts = adw::PreferencesGroup::new();
+            if let Some(first) = focus.first {
+                let row = action_row(
+                    "First heard",
+                    if s2.kind == SubjectKind::Song {
+                        None
+                    } else {
+                        focus.first_song.as_deref()
+                    },
+                );
+                suffix(&row, &day_text(local(first).date_naive()), &["dim"]);
+                facts.add(&row);
+            }
+            if let Some(last) = focus.last {
+                let row = action_row("Last played", None);
+                suffix(&row, &relative(last), &["dim"]);
+                facts.add(&row);
+            }
+            let row = action_row("Days played", None);
+            suffix(&row, &grouped(focus.days as i64), &["dim"]);
+            facts.add(&row);
+            let row = action_row("Share of your listening", None);
+            suffix(&row, &percent(focus.share), &["dim"]);
+            facts.add(&row);
+            if let Some((date, count)) = focus.biggest_day {
+                let row = action_row("Most in one day", Some(&day_text(date)));
+                suffix(&row, &plays_text(count), &["dim"]);
+                let e2 = e.clone();
+                activate(&row, move || {
+                    e2.open(Destination::ListeningDay(
+                        date.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp(),
+                    ))
+                });
+                facts.add(&row);
+            }
+            c.append(&facts);
+            let months = &focus.by_month;
+            let labels: Vec<String> = [months.first(), if months.len() > 1 { months.last() } else { None }]
+                .into_iter()
+                .flatten()
+                .map(|m| month_year(m.month))
+                .collect();
+            c.append(&section(
+                "Over Time",
+                None,
+                &bars(months.iter().map(|m| m.plays as f64).collect(), 70, &labels, false),
+            ));
+            if !focus.top_songs.is_empty() {
+                let group = adw::PreferencesGroup::new();
+                group.set_title("Most Played Songs");
+                let songs = Rc::new(focus.top_songs.clone());
+                for (index, row) in songs.iter().enumerate() {
+                    let (e2, r, artist) = (
+                        e.clone(),
+                        row.clone(),
+                        if s2.kind == SubjectKind::Artist {
+                            Some(s2.title.clone())
+                        } else {
+                            s2.artist.clone()
+                        },
+                    );
+                    let line = artwork_row(
+                        &e,
+                        &row.title,
+                        None,
+                        row.cover_art.as_deref(),
+                        false,
+                        Some(index + 1),
+                        &plays_text(row.plays),
+                        Some(Box::new(move || {
+                            e2.open(Destination::Listening(Box::new(song_subject(&r, artist.as_deref()))))
+                        })),
+                    );
+                    let (e2, list, t) = (e.clone(), songs.clone(), s2.title.clone());
+                    let play = components::icon_button(
+                        "media-playback-start-symbolic",
+                        &["flat", "circular"],
+                        "Play from Here",
+                        move || {
+                            play_ids(
+                                &e2,
+                                list[index..].iter().filter_map(|r| r.song_id.clone()).collect(),
+                                &t,
+                            )
+                        },
+                    );
+                    play.set_valign(gtk::Align::Center);
+                    line.add_suffix(&play);
+                    group.add(&line);
+                }
+                c.append(&group);
+            }
+            if !focus.top_albums.is_empty() {
+                let group = adw::PreferencesGroup::new();
+                group.set_title("Most Played Albums");
+                for (index, row) in focus.top_albums.iter().enumerate() {
+                    let (e2, r) = (e.clone(), row.clone());
+                    group.add(&artwork_row(
+                        &e,
+                        &row.title,
+                        None,
+                        row.cover_art.as_deref(),
+                        false,
+                        Some(index + 1),
+                        &plays_text(row.plays),
+                        Some(Box::new(move || {
+                            e2.open(Destination::Listening(Box::new(album_subject(&r))))
+                        })),
+                    ));
+                }
+                c.append(&group);
+            }
+        },
+    );
     margins(&body, 12, 24);
-    page::make(&subject.title, &body, PageOptions { scrolls: true, clamp: Some(900), heading: true, tag: None })
+    page::make(
+        &subject.title,
+        &body,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(900),
+            heading: true,
+            tag: None,
+        },
+    )
 }
 
 // MARK: One day (Swift: `ListeningDayPage`)
@@ -468,46 +653,90 @@ pub fn day_page(env: &Env, date: NaiveDate) -> Page {
     content.append(&components::spinner(32));
     body.append(&content);
     let (e, c) = (env.clone(), content.clone());
-    with_plays(env, move |plays| insights::day(date, plays), move |day| {
-        clear(&c);
-        let artists: std::collections::HashSet<String> = day.plays.iter().map(|p| music_core::search::SearchRanking::normalised(&p.artist)).collect();
-        c.append(&figures(&[
-            (charts::listened(day.seconds), "listened".into()),
-            (grouped(day.plays.len() as i64), if day.plays.len() == 1 { "play".into() } else { "plays".into() }),
-            (grouped(artists.len() as i64), "artists".into()),
-        ]));
-        if day.plays.is_empty() {
-            c.append(&label("No music this day.", &["dim"]));
-            return;
-        }
-        let top = adw::PreferencesGroup::new();
-        top.set_title("Top Artists");
-        for (index, row) in day.artists.iter().enumerate() {
-            let (e2, r) = (e.clone(), row.clone());
-            top.add(&artwork_row(&e, &row.title, None, row.cover_art.as_deref(), true, Some(index + 1), &plays_text(row.plays), Some(Box::new(move || e2.open(Destination::Listening(Box::new(artist_subject(&r))))))));
-        }
-        c.append(&top);
-        let every = adw::PreferencesGroup::new();
-        every.set_title("Every Play");
-        every.set_description(Some("Click a song to play the day from there."));
-        let plays = Rc::new(day.plays.clone());
-        for (index, play) in plays.iter().enumerate() {
-            let artwork = ArtworkView::new(Some(36), Shape::Thumb);
-            artwork.show(&e, play.cover_art.as_deref(), Size::Thumb, &play.title);
-            let row = action_row(&play.title, Some(&play.artist));
-            row.add_prefix(&artwork.root);
-            let time = label(&play.local().format("%-I:%M %p").to_string(), &["caption", "dim", "numeric"]);
-            time.set_width_chars(8);
-            row.add_prefix(&time);
-            row.set_activatable(true);
-            let (e2, list) = (e.clone(), plays.clone());
-            row.connect_activated(move |_| play_ids(&e2, list[index..].iter().take(50).map(|p| p.song_id.clone()).collect(), &day_text(date)));
-            every.add(&row);
-        }
-        c.append(&every);
-    });
+    with_plays(
+        env,
+        move |plays| insights::day(date, plays),
+        move |day| {
+            clear(&c);
+            let artists: std::collections::HashSet<String> = day
+                .plays
+                .iter()
+                .map(|p| music_core::search::SearchRanking::normalised(&p.artist))
+                .collect();
+            c.append(&figures(&[
+                (charts::listened(day.seconds), "listened".into()),
+                (
+                    grouped(day.plays.len() as i64),
+                    if day.plays.len() == 1 {
+                        "play".into()
+                    } else {
+                        "plays".into()
+                    },
+                ),
+                (grouped(artists.len() as i64), "artists".into()),
+            ]));
+            if day.plays.is_empty() {
+                c.append(&label("No music this day.", &["dim"]));
+                return;
+            }
+            let top = adw::PreferencesGroup::new();
+            top.set_title("Top Artists");
+            for (index, row) in day.artists.iter().enumerate() {
+                let (e2, r) = (e.clone(), row.clone());
+                top.add(&artwork_row(
+                    &e,
+                    &row.title,
+                    None,
+                    row.cover_art.as_deref(),
+                    true,
+                    Some(index + 1),
+                    &plays_text(row.plays),
+                    Some(Box::new(move || {
+                        e2.open(Destination::Listening(Box::new(artist_subject(&r))))
+                    })),
+                ));
+            }
+            c.append(&top);
+            let every = adw::PreferencesGroup::new();
+            every.set_title("Every Play");
+            every.set_description(Some("Click a song to play the day from there."));
+            let plays = Rc::new(day.plays.clone());
+            for (index, play) in plays.iter().enumerate() {
+                let artwork = ArtworkView::new(Some(36), Shape::Thumb);
+                artwork.show(&e, play.cover_art.as_deref(), Size::Thumb, &play.title);
+                let row = action_row(&play.title, Some(&play.artist));
+                row.add_prefix(&artwork.root);
+                let time = label(
+                    &play.local().format("%-I:%M %p").to_string(),
+                    &["caption", "dim", "numeric"],
+                );
+                time.set_width_chars(8);
+                row.add_prefix(&time);
+                row.set_activatable(true);
+                let (e2, list) = (e.clone(), plays.clone());
+                row.connect_activated(move |_| {
+                    play_ids(
+                        &e2,
+                        list[index..].iter().take(50).map(|p| p.song_id.clone()).collect(),
+                        &day_text(date),
+                    )
+                });
+                every.add(&row);
+            }
+            c.append(&every);
+        },
+    );
     margins(&body, 12, 24);
-    page::make(&day_text(date), &body, PageOptions { scrolls: true, clamp: Some(900), heading: true, tag: None })
+    page::make(
+        &day_text(date),
+        &body,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(900),
+            heading: true,
+            tag: None,
+        },
+    )
 }
 
 // MARK: Stats (Swift: `StatsPage`)
@@ -521,14 +750,25 @@ pub fn stats_page(env: &Env) -> Page {
     let server = gtk::Box::new(gtk::Orientation::Vertical, 24);
     let data = gtk::Box::new(gtk::Orientation::Vertical, 24);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 24);
-    for w in [wrapped.upcast_ref::<gtk::Widget>(), local_box.upcast_ref(), charts_section(env).upcast_ref(), patterns.upcast_ref(), crate::pages::opinions::stats_box(env).upcast_ref(), library_box.upcast_ref(), server.upcast_ref(), data.upcast_ref()] {
+    for w in [
+        wrapped.upcast_ref::<gtk::Widget>(),
+        local_box.upcast_ref(),
+        charts_section(env).upcast_ref(),
+        patterns.upcast_ref(),
+        crate::pages::opinions::stats_box(env).upcast_ref(),
+        library_box.upcast_ref(),
+        server.upcast_ref(),
+        data.upcast_ref(),
+    ] {
         body.append(w);
     }
     margins(&body, 12, 24);
     // The wrapped year first: Recap.
     let year = Local::now().year();
     let group = adw::PreferencesGroup::new();
-    group.set_description(Some("Your year so far: top songs, artists and albums, and how you listened."));
+    group.set_description(Some(
+        "Your year so far: top songs, artists and albums, and how you listened.",
+    ));
     let button = adw::ButtonRow::new();
     button.set_title(&format!("Your {year} in Music"));
     button.set_start_icon_name(Some("starred-symbolic"));
@@ -538,16 +778,30 @@ pub fn stats_page(env: &Env) -> Page {
     group.add(&button);
     wrapped.append(&group);
 
-    let (e, lb, pt, dt, wr, lib) = (env.clone(), local_box.clone(), patterns.clone(), data.clone(), group.clone(), library_box.clone());
+    let (e, lb, pt, dt, wr, lib) = (
+        env.clone(),
+        local_box.clone(),
+        patterns.clone(),
+        data.clone(),
+        group.clone(),
+        library_box.clone(),
+    );
     let skips: Vec<music_engine::skip::Skip> = app.skips.lock().unwrap().skips().to_vec();
     with_plays(
         env,
         move |plays| {
             let numbers = insights::Numbers::of(plays);
-            let recent = (insights::on_repeat(plays, 14, 2, 10), insights::movers(plays, 30, 5, 5), insights::new_artists(plays, 30, 15));
+            let recent = (
+                insights::on_repeat(plays, 14, 2, 10),
+                insights::movers(plays, 30, 5, 5),
+                insights::new_artists(plays, 30, 15),
+            );
             let genres = {
                 let mut counts: std::collections::HashMap<String, usize> = Default::default();
-                for p in plays.iter().filter(|p| p.genre.as_deref().is_some_and(|g| !g.is_empty())) {
+                for p in plays
+                    .iter()
+                    .filter(|p| p.genre.as_deref().is_some_and(|g| !g.is_empty()))
+                {
                     *counts.entry(p.genre.clone().unwrap()).or_insert(0) += 1;
                 }
                 let mut v: Vec<(String, usize)> = counts.into_iter().collect();
@@ -575,28 +829,73 @@ pub fn stats_page(env: &Env) -> Page {
             let skips_count = skips.len();
             let first = plays.first().map(|p| p.unix());
             let count = plays.len();
-            (numbers, recent, genres, by_hour, by_weekday, by_month, seconds, years, skipped, total, skips_count, first, count)
+            (
+                numbers,
+                recent,
+                genres,
+                by_hour,
+                by_weekday,
+                by_month,
+                seconds,
+                years,
+                skipped,
+                total,
+                skips_count,
+                first,
+                count,
+            )
         },
-        move |(numbers, (on_repeat, (rising, cooling), (found, found_count)), genres, by_hour, by_weekday, by_month, seconds, years, skipped, total, skips_count, first, count)| {
+        move |(
+            numbers,
+            (on_repeat, (rising, cooling), (found, found_count)),
+            genres,
+            by_hour,
+            by_weekday,
+            by_month,
+            seconds,
+            years,
+            skipped,
+            total,
+            skips_count,
+            first,
+            count,
+        )| {
             // Earlier years' recaps, as `Recap.years` lists them, minus this year.
             let this_year = Local::now().year();
-            let earlier: Vec<insights::Year> = music_engine::recap::years(&years, this_year).into_iter().filter(|y| y.year != this_year).collect();
+            let earlier: Vec<insights::Year> = music_engine::recap::years(&years, this_year)
+                .into_iter()
+                .filter(|y| y.year != this_year)
+                .collect();
             if !earlier.is_empty() {
                 let expander = adw::ExpanderRow::new();
                 expander.set_title("Earlier Years");
                 expander.set_subtitle("Every year in your play log");
                 for past in &earlier {
-                    let row = action_row(&format!("Your {} in Music", past.year), Some(&format!("{} plays", grouped(past.plays as i64))));
+                    let row = action_row(
+                        &format!("Your {} in Music", past.year),
+                        Some(&format!("{} plays", grouped(past.plays as i64))),
+                    );
                     let (e2, y) = (e.clone(), past.year);
                     activate(&row, move || e2.open(Destination::Recap(y as i64)));
                     expander.add_row(&row);
                 }
                 wr.add(&expander);
             }
-            let hours = if total < 3600 { format!("{}m", total / 60) } else if (total as f64) / 3600.0 < 10.0 { format!("{:.1}h", total as f64 / 3600.0) } else { format!("{}h", total / 3600) };
+            let hours = if total < 3600 {
+                format!("{}m", total / 60)
+            } else if (total as f64) / 3600.0 < 10.0 {
+                format!("{:.1}h", total as f64 / 3600.0)
+            } else {
+                format!("{}h", total / 3600)
+            };
             let streak = e.app.history.streak();
             let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
-            column.append(&figures(&[(count.to_string(), "plays".into()), (hours, "listened".into()), (streak.to_string(), "day streak".into()), (skips_count.to_string(), "skipped".into())]));
+            column.append(&figures(&[
+                (count.to_string(), "plays".into()),
+                (hours, "listened".into()),
+                (streak.to_string(), "day streak".into()),
+                (skips_count.to_string(), "skipped".into()),
+            ]));
             if numbers.plays > 0 {
                 let rows = gtk::ListBox::new();
                 rows.add_css_class("boxed-list");
@@ -606,42 +905,112 @@ pub fn stats_page(env: &Env) -> Page {
                     suffix(&line, v, &["accent"]);
                     rows.append(&line);
                 };
-                let p = |share: f64| if share > 0.0 && share < 0.01 { "<1%".to_string() } else { format!("{}%", (share * 100.0).round() as i64) };
-                row("Days with music", &p(numbers.listened_share()), Some(&format!("{} of {}", numbers.days_listened, numbers.days)));
+                let p = |share: f64| {
+                    if share > 0.0 && share < 0.01 {
+                        "<1%".to_string()
+                    } else {
+                        format!("{}%", (share * 100.0).round() as i64)
+                    }
+                };
+                row(
+                    "Days with music",
+                    &p(numbers.listened_share()),
+                    Some(&format!("{} of {}", numbers.days_listened, numbers.days)),
+                );
                 row("A day on average", &format!("{} min", numbers.minutes_per_day()), None);
                 row("Longest streak", &format!("{} days", numbers.longest_streak), None);
                 if let Some((date, s)) = numbers.biggest_day {
-                    row("Your biggest day", &format!("{} h {} min", s / 3600, s % 3600 / 60), Some(&day_text(date)));
+                    row(
+                        "Your biggest day",
+                        &format!("{} h {} min", s / 3600, s % 3600 / 60),
+                        Some(&day_text(date)),
+                    );
                 }
                 if let Some(weekday) = numbers.favourite_weekday {
-                    let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-                    row("Your day of the week", names[(weekday - 1) as usize], Some(&format!("{} of plays", p(numbers.weekday_share))));
+                    let names = [
+                        "Sunday",
+                        "Monday",
+                        "Tuesday",
+                        "Wednesday",
+                        "Thursday",
+                        "Friday",
+                        "Saturday",
+                    ];
+                    row(
+                        "Your day of the week",
+                        names[(weekday - 1) as usize],
+                        Some(&format!("{} of plays", p(numbers.weekday_share))),
+                    );
                 }
                 row("After 10 PM", &p(numbers.night_share), None);
-                row("Different songs", &numbers.songs.to_string(), Some(&format!("{} artists, {} albums", numbers.artists, numbers.albums)));
+                row(
+                    "Different songs",
+                    &numbers.songs.to_string(),
+                    Some(&format!("{} artists, {} albums", numbers.artists, numbers.albums)),
+                );
                 if let Some(top) = &numbers.top_artist {
                     row("Your top artist", &p(numbers.top_artist_share), Some(top));
                 }
                 row("From your top 10 artists", &p(numbers.top_ten_share), None);
-                row("On repeat", &p(numbers.repeat_share), Some("songs played 10 or more times"));
+                row(
+                    "On repeat",
+                    &p(numbers.repeat_share),
+                    Some("songs played 10 or more times"),
+                );
                 column.append(&rows);
             }
-            let since = first.map(|f| format!(" since {}", local(f).format("%B %Y"))).unwrap_or_default();
-            let footer = if count == 0 { "Nothing yet. The server's play log comes in when the app next reaches it.".to_string() } else { format!("Every play your server has logged{since}, from any player, with what this app recorded here and on your other devices.") };
+            let since = first
+                .map(|f| format!(" since {}", local(f).format("%B %Y")))
+                .unwrap_or_default();
+            let footer = if count == 0 {
+                "Nothing yet. The server's play log comes in when the app next reaches it.".to_string()
+            } else {
+                format!(
+                    "Every play your server has logged{since}, from any player, with what this app recorded here and on your other devices."
+                )
+            };
             lb.append(&section("Your Listening, All Time", Some(&footer), &column));
             // Recent: on repeat, movers, new artists.
             if !on_repeat.is_empty() {
                 let group = adw::PreferencesGroup::new();
                 group.set_title("On Repeat");
-                group.set_description(Some("What you've played most in the last two weeks. Click a song to play the list from there."));
+                group.set_description(Some(
+                    "What you've played most in the last two weeks. Click a song to play the list from there.",
+                ));
                 let rows = Rc::new(on_repeat.clone());
                 for (index, row) in rows.iter().enumerate() {
                     let (e2, list) = (e.clone(), rows.clone());
-                    group.add(&artwork_row(&e, &row.title, row.subtitle.as_deref(), row.cover_art.as_deref(), false, Some(index + 1), &plays_text(row.plays), Some(Box::new(move || play_ids(&e2, list[index..].iter().filter_map(|r| r.song_id.clone()).collect(), "On Repeat")))));
+                    group.add(&artwork_row(
+                        &e,
+                        &row.title,
+                        row.subtitle.as_deref(),
+                        row.cover_art.as_deref(),
+                        false,
+                        Some(index + 1),
+                        &plays_text(row.plays),
+                        Some(Box::new(move || {
+                            play_ids(
+                                &e2,
+                                list[index..].iter().filter_map(|r| r.song_id.clone()).collect(),
+                                "On Repeat",
+                            )
+                        })),
+                    ));
                 }
                 lb.append(&group);
             }
-            for (title, movers, footer) in [("On the Rise", rising, "Played more in the last 30 days than in the 30 before."), ("Cooling Off", cooling, "Played less in the last 30 days than in the 30 before.")] {
+            for (title, movers, footer) in [
+                (
+                    "On the Rise",
+                    rising,
+                    "Played more in the last 30 days than in the 30 before.",
+                ),
+                (
+                    "Cooling Off",
+                    cooling,
+                    "Played less in the last 30 days than in the 30 before.",
+                ),
+            ] {
                 if movers.is_empty() {
                     continue;
                 }
@@ -649,20 +1018,70 @@ pub fn stats_page(env: &Env) -> Page {
                 group.set_title(title);
                 group.set_description(Some(footer));
                 for m in movers {
-                    let change = if m.change() > 0 { format!("+{}", m.change()) } else { format!("\u{2212}{}", -m.change()) };
+                    let change = if m.change() > 0 {
+                        format!("+{}", m.change())
+                    } else {
+                        format!("\u{2212}{}", -m.change())
+                    };
                     let (e2, r) = (e.clone(), m.artist.clone());
-                    group.add(&artwork_row(&e, &m.artist.title, Some(&format!("{} plays, {} from {}", m.recent, if m.change() > 0 { "up" } else { "down" }, m.before)), m.artist.cover_art.as_deref(), true, None, &change, Some(Box::new(move || e2.open(Destination::Listening(Box::new(artist_subject(&r))))))));
+                    group.add(&artwork_row(
+                        &e,
+                        &m.artist.title,
+                        Some(&format!(
+                            "{} plays, {} from {}",
+                            m.recent,
+                            if m.change() > 0 { "up" } else { "down" },
+                            m.before
+                        )),
+                        m.artist.cover_art.as_deref(),
+                        true,
+                        None,
+                        &change,
+                        Some(Box::new(move || {
+                            e2.open(Destination::Listening(Box::new(artist_subject(&r))))
+                        })),
+                    ));
                 }
                 lb.append(&group);
             }
             if !found.is_empty() {
-                let description = if found_count == 1 { "The artist you played for the first time in the last 30 days.".to_string() } else { format!("Artists you played for the first time in the last 30 days: {found_count} in all{}.", if found_count > found.len() { ", the most played shown" } else { "" }) };
+                let description = if found_count == 1 {
+                    "The artist you played for the first time in the last 30 days.".to_string()
+                } else {
+                    format!(
+                        "Artists you played for the first time in the last 30 days: {found_count} in all{}.",
+                        if found_count > found.len() {
+                            ", the most played shown"
+                        } else {
+                            ""
+                        }
+                    )
+                };
                 let group = adw::PreferencesGroup::new();
                 group.set_title("New to You");
                 group.set_description(Some(&description));
                 for d in found {
                     let (e2, a, id, cover) = (e.clone(), d.artist.clone(), d.artist_id.clone(), d.cover_art.clone());
-                    group.add(&artwork_row(&e, &d.artist, Some(&format!("Found {} with {}", local(d.first_heard).format("%b %-d"), d.first_song)), d.cover_art.as_deref(), true, None, &plays_text(d.plays), Some(Box::new(move || e2.open(Destination::Listening(Box::new(ListeningSubject::artist(&a, id.as_deref(), cover.as_deref()))))))));
+                    group.add(&artwork_row(
+                        &e,
+                        &d.artist,
+                        Some(&format!(
+                            "Found {} with {}",
+                            local(d.first_heard).format("%b %-d"),
+                            d.first_song
+                        )),
+                        d.cover_art.as_deref(),
+                        true,
+                        None,
+                        &plays_text(d.plays),
+                        Some(Box::new(move || {
+                            e2.open(Destination::Listening(Box::new(ListeningSubject::artist(
+                                &a,
+                                id.as_deref(),
+                                cover.as_deref(),
+                            ))))
+                        })),
+                    ));
                 }
                 lb.append(&group);
             }
@@ -678,17 +1097,39 @@ pub fn stats_page(env: &Env) -> Page {
                 pt.append(&group);
             }
             let when = gtk::Box::new(gtk::Orientation::Vertical, 12);
-            when.append(&bars(by_hour.iter().map(|v| *v as f64).collect(), 70, &["12a".into(), "12p".into(), "11p".into()], false));
-            when.append(&bars(by_weekday.iter().map(|v| *v as f64).collect(), 50, &["S", "M", "T", "W", "T", "F", "S"].map(String::from), true));
-            let month_label = by_month.first().map(|(m, _)| vec![format!("By month, since {}", month_year(*m))]).unwrap_or_default();
-            when.append(&bars(by_month.iter().map(|(_, n)| *n as f64).collect(), 50, &month_label, false));
+            when.append(&bars(
+                by_hour.iter().map(|v| *v as f64).collect(),
+                70,
+                &["12a".into(), "12p".into(), "11p".into()],
+                false,
+            ));
+            when.append(&bars(
+                by_weekday.iter().map(|v| *v as f64).collect(),
+                50,
+                &["S", "M", "T", "W", "T", "F", "S"].map(String::from),
+                true,
+            ));
+            let month_label = by_month
+                .first()
+                .map(|(m, _)| vec![format!("By month, since {}", month_year(*m))])
+                .unwrap_or_default();
+            when.append(&bars(
+                by_month.iter().map(|(_, n)| *n as f64).collect(),
+                50,
+                &month_label,
+                false,
+            ));
             pt.append(&section("When You Listen", None, &when));
             let grids: Vec<gtk::Widget> = years
                 .iter()
                 .filter_map(|y| insights::calendar_year(y.year, &seconds))
                 .map(|c| {
                     let e2 = e.clone();
-                    year_grid(c, move |day| e2.open(Destination::ListeningDay(day.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp())))
+                    year_grid(c, move |day| {
+                        e2.open(Destination::ListeningDay(
+                            day.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp(),
+                        ))
+                    })
                 })
                 .collect();
             if !grids.is_empty() {
@@ -705,7 +1146,11 @@ pub fn stats_page(env: &Env) -> Page {
                 for (index, song) in skipped.iter().enumerate() {
                     let row = action_row(&song.title, Some(&song.artist));
                     row.add_prefix(&label(&(index + 1).to_string(), &["song-number"]));
-                    suffix(&row, &format!("{} skipped · {} plays", song.skips, song.plays), &["accent"]);
+                    suffix(
+                        &row,
+                        &format!("{} skipped · {} plays", song.skips, song.plays),
+                        &["accent"],
+                    );
                     group.add(&row);
                 }
                 pt.append(&group);
@@ -730,7 +1175,11 @@ pub fn stats_page(env: &Env) -> Page {
     let client = env.client();
     env.load(
         async move {
-            let (scan, starred, playing) = tokio::join!(client.scan_status(), client.starred(&music_core::cache::LibraryScope::All), client.now_playing());
+            let (scan, starred, playing) = tokio::join!(
+                client.scan_status(),
+                client.starred(&music_core::cache::LibraryScope::All),
+                client.now_playing()
+            );
             (scan.ok(), starred.ok(), playing.unwrap_or_default())
         },
         move |(scan, starred, playing)| {
@@ -740,8 +1189,16 @@ pub fn stats_page(env: &Env) -> Page {
                 group.set_description(Some("Anything your account is playing, on any device."));
                 for entry in playing {
                     let artwork = ArtworkView::new(Some(40), Shape::Thumb);
-                    artwork.show(&e, entry.cover_art.as_deref(), Size::Thumb, entry.title.as_deref().unwrap_or(""));
-                    let detail: Vec<String> = [entry.artist.clone(), entry.player_name.clone()].into_iter().flatten().collect();
+                    artwork.show(
+                        &e,
+                        entry.cover_art.as_deref(),
+                        Size::Thumb,
+                        entry.title.as_deref().unwrap_or(""),
+                    );
+                    let detail: Vec<String> = [entry.artist.clone(), entry.player_name.clone()]
+                        .into_iter()
+                        .flatten()
+                        .collect();
                     let row = action_row(entry.title.as_deref().unwrap_or("Unknown"), Some(&detail.join(" · ")));
                     row.add_prefix(&artwork.root);
                     group.add(&row);
@@ -760,12 +1217,21 @@ pub fn stats_page(env: &Env) -> Page {
                 value("Tracks", &n.to_string());
             }
             if let Some(s) = &starred {
-                value("Favourite songs", &s.song.as_ref().map(|v| v.len()).unwrap_or(0).to_string());
-                value("Favourite albums", &s.album.as_ref().map(|v| v.len()).unwrap_or(0).to_string());
+                value(
+                    "Favourite songs",
+                    &s.song.as_ref().map(|v| v.len()).unwrap_or(0).to_string(),
+                );
+                value(
+                    "Favourite albums",
+                    &s.album.as_ref().map(|v| v.len()).unwrap_or(0).to_string(),
+                );
             }
             if let Some(last) = scan.as_ref().and_then(|s| s.last_scan.clone()) {
                 if let Some(d) = music_core::server_date::ServerDate::parse(Some(&last)) {
-                    value("Last scan", &d.with_timezone(&Local).format("%b %-d, %Y at %-I:%M %p").to_string());
+                    value(
+                        "Last scan",
+                        &d.with_timezone(&Local).format("%b %-d, %Y at %-I:%M %p").to_string(),
+                    );
                 }
             }
             sv.append(&library);
@@ -776,7 +1242,11 @@ pub fn stats_page(env: &Env) -> Page {
                 let c = d.catalog();
                 (c.entries.len(), c.total_bytes())
             };
-            for (t, v) in [("Downloaded", format!("{count} tracks")), ("Audio", crate::components::file_size(bytes)), ("Artwork", crate::components::file_size(dir_size(&e.app.paths.artwork)))] {
+            for (t, v) in [
+                ("Downloaded", format!("{count} tracks")),
+                ("Audio", crate::components::file_size(bytes)),
+                ("Artwork", crate::components::file_size(dir_size(&e.app.paths.artwork))),
+            ] {
                 let row = action_row(t, None);
                 suffix(&row, &v, &["dim"]);
                 storage.add(&row);
@@ -784,7 +1254,16 @@ pub fn stats_page(env: &Env) -> Page {
             sv.append(&storage);
         },
     );
-    page::make("Stats", &body, PageOptions { scrolls: true, clamp: Some(900), heading: true, tag: None })
+    page::make(
+        "Stats",
+        &body,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(900),
+            heading: true,
+            tag: None,
+        },
+    )
 }
 
 fn fill_library(env: &Env, container: &gtk::Box) {
@@ -854,7 +1333,6 @@ fn fill_library(env: &Env, container: &gtk::Box) {
     });
 }
 
-
 fn dir_size(path: &std::path::Path) -> i64 {
     std::fs::read_dir(path)
         .map(|entries| {
@@ -875,19 +1353,32 @@ fn export_history(env: &Env) {
     let escaped = |f: &str| format!("\"{}\"", f.replace('"', "\"\""));
     let mut csv = String::from("played_at,title,artist,album,genre,seconds");
     for p in &plays {
-        let at = chrono::DateTime::<chrono::Utc>::from_timestamp(p.unix() as i64, 0).map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default();
-        csv += &format!("\n{at},{},{},{},{},{}", escaped(&p.title), escaped(&p.artist), escaped(&p.album), escaped(p.genre.as_deref().unwrap_or("")), p.duration);
+        let at = chrono::DateTime::<chrono::Utc>::from_timestamp(p.unix() as i64, 0)
+            .map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+            .unwrap_or_default();
+        csv += &format!(
+            "\n{at},{},{},{},{},{}",
+            escaped(&p.title),
+            escaped(&p.artist),
+            escaped(&p.album),
+            escaped(p.genre.as_deref().unwrap_or("")),
+            p.duration
+        );
     }
     let dialog = gtk::FileDialog::new();
     dialog.set_title("Export Listening History");
     dialog.set_initial_name(Some("listening-history.csv"));
-    dialog.save(crate::dialogs::window().as_ref(), gtk::gio::Cancellable::NONE, move |result| {
-        if let Ok(file) = result {
-            if let Some(path) = file.path() {
-                let _ = std::fs::write(path, &csv);
+    dialog.save(
+        crate::dialogs::window().as_ref(),
+        gtk::gio::Cancellable::NONE,
+        move |result| {
+            if let Ok(file) = result {
+                if let Some(path) = file.path() {
+                    let _ = std::fs::write(path, &csv);
+                }
             }
-        }
-    });
+        },
+    );
 }
 
 // MARK: Charts (Swift: `ChartsPage.section`)
@@ -902,10 +1393,27 @@ enum ChartKind {
 pub fn charts_section(env: &Env) -> gtk::Box {
     let app = env.app.clone();
     let settings = app.settings.clone();
-    let span = Rc::new(Cell::new(settings.string("charts.span").and_then(|s| ChartSpan::ALL.into_iter().find(|x| x.raw() == s)).unwrap_or(ChartSpan::All)));
+    let span = Rc::new(Cell::new(
+        settings
+            .string("charts.span")
+            .and_then(|s| ChartSpan::ALL.into_iter().find(|x| x.raw() == s))
+            .unwrap_or(ChartSpan::All),
+    ));
     let limit = Rc::new(Cell::new(settings.int("charts.limit").unwrap_or(25) as usize));
-    let hemisphere = Rc::new(Cell::new(if settings.string("charts.hemisphere").as_deref() == Some("south") { Hemisphere::South } else { Hemisphere::North }));
-    let measure = Rc::new(Cell::new(if settings.string("charts.measure").as_deref() == Some("minutes") { ChartMeasure::Minutes } else { ChartMeasure::Plays }));
+    let hemisphere = Rc::new(Cell::new(
+        if settings.string("charts.hemisphere").as_deref() == Some("south") {
+            Hemisphere::South
+        } else {
+            Hemisphere::North
+        },
+    ));
+    let measure = Rc::new(Cell::new(
+        if settings.string("charts.measure").as_deref() == Some("minutes") {
+            ChartMeasure::Minutes
+        } else {
+            ChartMeasure::Plays
+        },
+    ));
     let period: Rc<Cell<Option<ChartPeriod>>> = Rc::new(Cell::new(None));
     let kind = Rc::new(Cell::new(ChartKind::Tracks));
     let generation = Rc::new(Cell::new(0u64));
@@ -946,7 +1454,20 @@ pub fn charts_section(env: &Env) -> gtk::Box {
     };
     let refresh: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
     let f: Rc<dyn Fn()> = {
-        let (env, span, limit, hemisphere, measure, kind, generation, title, forward, period_row, list, shown) = (env.clone(), span.clone(), limit.clone(), hemisphere.clone(), measure.clone(), kind.clone(), generation.clone(), title.clone(), forward.clone(), period_row.clone(), list.clone(), shown.clone());
+        let (env, span, limit, hemisphere, measure, kind, generation, title, forward, period_row, list, shown) = (
+            env.clone(),
+            span.clone(),
+            limit.clone(),
+            hemisphere.clone(),
+            measure.clone(),
+            kind.clone(),
+            generation.clone(),
+            title.clone(),
+            forward.clone(),
+            period_row.clone(),
+            list.clone(),
+            shown.clone(),
+        );
         Rc::new(move || {
             let current = shown();
             period_row.set_visible(span.get() != ChartSpan::All);
@@ -955,7 +1476,8 @@ pub fn charts_section(env: &Env) -> gtk::Box {
             generation.set(generation.get() + 1);
             let mine = generation.get();
             let (k, l, m, sp) = (kind.get(), limit.get(), measure.get(), span.get());
-            let (env2, list, generation, hemisphere) = (env.clone(), list.clone(), generation.clone(), hemisphere.clone());
+            let (env2, list, generation, hemisphere) =
+                (env.clone(), list.clone(), generation.clone(), hemisphere.clone());
             let show = move |rows: Vec<ChartRow>| {
                 if generation.get() != mine {
                     return;
@@ -966,22 +1488,47 @@ pub fn charts_section(env: &Env) -> gtk::Box {
                 let (client, scope) = (env.client(), env.app.library_scope());
                 env.load(
                     async move {
-                        let frequent = client.albums_in("frequent", ((l * 3) as i64).min(500), 0, &scope, None).await.unwrap_or_default();
-                        charts::merging_copies(&frequent).into_iter().take(l).map(|a| ChartRow { id: a.id.clone(), title: a.name.clone(), subtitle: a.artist.clone(), plays: a.play_count.unwrap_or(0) as usize, song_id: None, album_id: Some(a.id.clone()), artist_id: a.artist_id.clone(), cover_art: a.cover_art.clone(), seconds: 0 }).collect::<Vec<_>>()
+                        let frequent = client
+                            .albums_in("frequent", ((l * 3) as i64).min(500), 0, &scope, None)
+                            .await
+                            .unwrap_or_default();
+                        charts::merging_copies(&frequent)
+                            .into_iter()
+                            .take(l)
+                            .map(|a| ChartRow {
+                                id: a.id.clone(),
+                                title: a.name.clone(),
+                                subtitle: a.artist.clone(),
+                                plays: a.play_count.unwrap_or(0) as usize,
+                                song_id: None,
+                                album_id: Some(a.id.clone()),
+                                artist_id: a.artist_id.clone(),
+                                cover_art: a.cover_art.clone(),
+                                seconds: 0,
+                            })
+                            .collect::<Vec<_>>()
                     },
                     show,
                 );
             } else {
-                with_plays(&env, move |plays| match k {
-                    ChartKind::Tracks => charts::top_tracks(plays, &current, l, m),
-                    ChartKind::Albums => charts::top_albums(plays, &current, l, m),
-                    ChartKind::Artists => charts::top_artists(plays, &current, l, m),
-                }, show);
+                with_plays(
+                    &env,
+                    move |plays| match k {
+                        ChartKind::Tracks => charts::top_tracks(plays, &current, l, m),
+                        ChartKind::Albums => charts::top_albums(plays, &current, l, m),
+                        ChartKind::Artists => charts::top_artists(plays, &current, l, m),
+                    },
+                    show,
+                );
             }
         })
     };
     *refresh.borrow_mut() = Some(f.clone());
-    for (option, name) in [(ChartKind::Tracks, "Tracks"), (ChartKind::Albums, "Albums"), (ChartKind::Artists, "Artists")] {
+    for (option, name) in [
+        (ChartKind::Tracks, "Tracks"),
+        (ChartKind::Albums, "Albums"),
+        (ChartKind::Artists, "Artists"),
+    ] {
         let toggle = gtk::ToggleButton::with_label(name);
         if let Some(first) = kinds.first_child().and_then(|c| c.downcast::<gtk::ToggleButton>().ok()) {
             toggle.set_group(Some(&first));
@@ -996,9 +1543,15 @@ pub fn charts_section(env: &Env) -> gtk::Box {
         });
         kinds.append(&toggle);
     }
-    for (option, name, raw) in [(ChartMeasure::Plays, "Plays", "plays"), (ChartMeasure::Minutes, "Minutes", "minutes")] {
+    for (option, name, raw) in [
+        (ChartMeasure::Plays, "Plays", "plays"),
+        (ChartMeasure::Minutes, "Minutes", "minutes"),
+    ] {
         let toggle = gtk::ToggleButton::with_label(name);
-        if let Some(first) = measures.first_child().and_then(|c| c.downcast::<gtk::ToggleButton>().ok()) {
+        if let Some(first) = measures
+            .first_child()
+            .and_then(|c| c.downcast::<gtk::ToggleButton>().ok())
+        {
             toggle.set_group(Some(&first));
         }
         toggle.set_active(option == measure.get());
@@ -1044,17 +1597,37 @@ pub fn charts_section(env: &Env) -> gtk::Box {
         let (l1, r1, s1) = (l.clone(), r.clone(), st.clone());
         let (h2, r2, s2) = (h.clone(), r.clone(), st.clone());
         vec![vec![
-            menus::choice("Length", charts::LIMITS.iter().map(|n| (n.to_string(), format!("Top {n}"))).collect(), &l.get().to_string(), move |v| {
-                let n: usize = v.parse().unwrap_or(25);
-                l1.set(n);
-                s1.set("charts.limit", n as i64);
-                r1();
-            }),
-            menus::choice("Hemisphere", vec![("north".into(), "Northern Hemisphere".into()), ("south".into(), "Southern Hemisphere".into())], if h.get() == Hemisphere::South { "south" } else { "north" }, move |v| {
-                h2.set(if v == "south" { Hemisphere::South } else { Hemisphere::North });
-                s2.set("charts.hemisphere", v);
-                r2();
-            }),
+            menus::choice(
+                "Length",
+                charts::LIMITS
+                    .iter()
+                    .map(|n| (n.to_string(), format!("Top {n}")))
+                    .collect(),
+                &l.get().to_string(),
+                move |v| {
+                    let n: usize = v.parse().unwrap_or(25);
+                    l1.set(n);
+                    s1.set("charts.limit", n as i64);
+                    r1();
+                },
+            ),
+            menus::choice(
+                "Hemisphere",
+                vec![
+                    ("north".into(), "Northern Hemisphere".into()),
+                    ("south".into(), "Southern Hemisphere".into()),
+                ],
+                if h.get() == Hemisphere::South { "south" } else { "north" },
+                move |v| {
+                    h2.set(if v == "south" {
+                        Hemisphere::South
+                    } else {
+                        Hemisphere::North
+                    });
+                    s2.set("charts.hemisphere", v);
+                    r2();
+                },
+            ),
         ]]
     });
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -1069,19 +1642,41 @@ pub fn charts_section(env: &Env) -> gtk::Box {
     section
 }
 
-fn show_chart(env: &Env, list: &gtk::ListBox, rows: Vec<ChartRow>, kind: ChartKind, measure: ChartMeasure, span: ChartSpan, period_title: String) {
+fn show_chart(
+    env: &Env,
+    list: &gtk::ListBox,
+    rows: Vec<ChartRow>,
+    kind: ChartKind,
+    measure: ChartMeasure,
+    span: ChartSpan,
+    period_title: String,
+) {
     while let Some(c) = list.first_child() {
         list.remove(&c);
     }
     if rows.is_empty() {
-        let l = label(&if span == ChartSpan::All { "Nothing played yet.".to_string() } else { format!("Nothing played in this {}.", span.title().to_lowercase()) }, &["dim"]);
+        let l = label(
+            &if span == ChartSpan::All {
+                "Nothing played yet.".to_string()
+            } else {
+                format!("Nothing played in this {}.", span.title().to_lowercase())
+            },
+            &["dim"],
+        );
         margins(&l, 24, 24);
         list.set_placeholder(Some(&l));
         return;
     }
     let rows = Rc::new(rows);
     for (index, row) in rows.iter().enumerate() {
-        let artwork = ArtworkView::new(Some(40), if kind == ChartKind::Artists { Shape::Round } else { Shape::Thumb });
+        let artwork = ArtworkView::new(
+            Some(40),
+            if kind == ChartKind::Artists {
+                Shape::Round
+            } else {
+                Shape::Thumb
+            },
+        );
         artwork.show(env, row.cover_art.as_deref(), Size::Thumb, &row.title);
         let number = label(&(index + 1).to_string(), &["heading", "dim"]);
         number.set_width_chars(3);
@@ -1097,11 +1692,29 @@ fn show_chart(env: &Env, list: &gtk::ListBox, rows: Vec<ChartRow>, kind: ChartKi
         line.append(&number);
         line.append(&artwork.root);
         line.append(&names);
-        line.append(&label(&if measure == ChartMeasure::Minutes { charts::listened(row.seconds) } else { plays_text(row.plays) }, &["song-meta"]));
+        line.append(&label(
+            &if measure == ChartMeasure::Minutes {
+                charts::listened(row.seconds)
+            } else {
+                plays_text(row.plays)
+            },
+            &["song-meta"],
+        ));
         margins(&line, 12, 6);
         if kind == ChartKind::Tracks {
             let (e, list_rows, t) = (env.clone(), rows.clone(), format!("Charts · {period_title}"));
-            let play = components::icon_button("media-playback-start-symbolic", &["flat", "circular"], "Play from Here", move || play_ids(&e, list_rows[index..].iter().filter_map(|r| r.song_id.clone()).collect(), &t));
+            let play = components::icon_button(
+                "media-playback-start-symbolic",
+                &["flat", "circular"],
+                "Play from Here",
+                move || {
+                    play_ids(
+                        &e,
+                        list_rows[index..].iter().filter_map(|r| r.song_id.clone()).collect(),
+                        &t,
+                    )
+                },
+            );
             play.set_valign(gtk::Align::Center);
             line.append(&play);
         }

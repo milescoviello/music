@@ -67,7 +67,9 @@ pub fn button(env: &Env) -> gtk::Button {
         } else {
             b.remove_css_class("active");
         }
-        let tip = session.map(|s| format!("Playing on {}", s.computer.name)).unwrap_or_else(|| "Play On".into());
+        let tip = session
+            .map(|s| format!("Playing on {}", s.computer.name))
+            .unwrap_or_else(|| "Play On".into());
         b.set_tooltip_text(Some(&tip));
     });
     button
@@ -100,13 +102,19 @@ pub fn banner(env: &Env) -> gtk::Widget {
     banner.append(&back);
     let (e, b) = (env.clone(), banner.clone());
     observe(&banner, move || {
-        let Some(remote) = e.remote.as_ref() else { return b.set_visible(false) };
-        let Some(session) = remote.session() else { return b.set_visible(false) };
+        let Some(remote) = e.remote.as_ref() else {
+            return b.set_visible(false);
+        };
+        let Some(session) = remote.session() else {
+            return b.set_visible(false);
+        };
         b.set_visible(true);
         let name = &session.computer.name;
         label.set_text(&match session.status() {
             Status::Connecting => format!("Connecting to {name}…"),
-            Status::Connected if remote.plays_from_another_server() => format!("{name} is signed in to a different server"),
+            Status::Connected if remote.plays_from_another_server() => {
+                format!("{name} is signed in to a different server")
+            }
             Status::Connected => format!("Playing on {name}"),
             Status::Reconnecting => format!("Reconnecting to {name}…"),
             Status::Unreachable => format!("Can't reach {name}"),
@@ -172,9 +180,23 @@ fn detail(env: &Env, computer: &Computer, nearby: bool, linked: bool, is_current
         return Some("Your device, not seen lately".into());
     }
     if !computer.is_paired() {
-        return Some(if nearby { "On this network: choose it to connect" } else { "Choose it to connect" }.into());
+        return Some(
+            if nearby {
+                "On this network: choose it to connect"
+            } else {
+                "Choose it to connect"
+            }
+            .into(),
+        );
     }
-    Some(if nearby || computer.host.is_some() { "Paired" } else { "Paired, not seen on this network" }.into())
+    Some(
+        if nearby || computer.host.is_some() {
+            "Paired"
+        } else {
+            "Paired, not seen on this network"
+        }
+        .into(),
+    )
 }
 
 pub fn present(env: &Env) {
@@ -243,7 +265,13 @@ pub fn present(env: &Env) {
     }
     let shown: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
     let fill = {
-        let (env, remote, rows, problem, asking) = (env.clone(), remote.clone(), rows.clone(), problem.clone(), asking.clone());
+        let (env, remote, rows, problem, asking) = (
+            env.clone(),
+            remote.clone(),
+            rows.clone(),
+            problem.clone(),
+            asking.clone(),
+        );
         let (actions, shown) = (actions.clone(), shown.clone());
         move || {
             let (computers, nearby, linked) = remote.computers();
@@ -267,7 +295,12 @@ pub fn present(env: &Env) {
                 rows.remove(&child);
             }
             let here = gtk::ListBoxRow::new();
-            here.set_child(Some(&row("computer-symbolic", "This Computer", None, session.is_none())));
+            here.set_child(Some(&row(
+                "computer-symbolic",
+                "This Computer",
+                None,
+                session.is_none(),
+            )));
             rows.append(&here);
             let mut actions_now: Vec<Box<dyn Fn()>> = Vec::new();
             {
@@ -276,9 +309,20 @@ pub fn present(env: &Env) {
             }
             for computer in computers.into_iter().filter(|c| c.id != remote.server.id) {
                 let is_current = session.as_ref().is_some_and(|s| s.computer.id == computer.id);
-                let detail = detail(&env, &computer, nearby.contains(&computer.id), linked.contains(&computer.id), is_current);
+                let detail = detail(
+                    &env,
+                    &computer,
+                    nearby.contains(&computer.id),
+                    linked.contains(&computer.id),
+                    is_current,
+                );
                 let line = gtk::ListBoxRow::new();
-                line.set_child(Some(&row("video-display-symbolic", &computer.name, detail.as_deref(), is_current)));
+                line.set_child(Some(&row(
+                    "video-display-symbolic",
+                    &computer.name,
+                    detail.as_deref(),
+                    is_current,
+                )));
                 if computer.is_paired() {
                     // Forget, from the row's own menu.
                     let click = gtk::GestureClick::new();

@@ -36,12 +36,21 @@ impl DownloadButton {
         let root = gtk::Button::new();
         root.set_child(Some(&ring));
         root.add_css_class("flat");
-        let button = DownloadButton { root, ring, state, songs, env: env.clone(), group_id: group_id.to_string() };
+        let button = DownloadButton {
+            root,
+            ring,
+            state,
+            songs,
+            env: env.clone(),
+            group_id: group_id.to_string(),
+        };
         let (b, name) = (button.clone(), group_name.to_string());
         button.root.connect_clicked(move |_| {
             let list = b.songs.borrow().clone();
             match b.state.get() {
-                CollectionState::None => DownloadCenter::download(&b.env.app, &list, Some((&b.group_id, &name)), DownloadQuality::Original),
+                CollectionState::None => {
+                    DownloadCenter::download(&b.env.app, &list, Some((&b.group_id, &name)), DownloadQuality::Original)
+                }
                 _ => DownloadCenter::remove_group(&b.env.app, &b.group_id, None),
             }
         });
@@ -52,7 +61,11 @@ impl DownloadButton {
 
     pub fn songs_changed(&self) {
         let list = self.songs.borrow().clone();
-        let state = self.env.app.downloads_center.collection_state(&self.env.app, &list, &self.group_id);
+        let state = self
+            .env
+            .app
+            .downloads_center
+            .collection_state(&self.env.app, &list, &self.group_id);
         self.state.set(state);
         self.root.set_tooltip_text(Some(match state {
             CollectionState::Working(_) => "Downloading — click to remove",
@@ -74,7 +87,13 @@ fn draw(cairo: &gtk::cairo::Context, width: f64, height: f64, state: CollectionS
             cairo.set_line_width(2.5);
             let _ = cairo.stroke();
             cairo.set_source_rgb(TINT.0, TINT.1, TINT.2);
-            cairo.arc(cx, cy, radius, -PI / 2.0, -PI / 2.0 + 2.0 * PI * fraction.clamp(0.03, 1.0));
+            cairo.arc(
+                cx,
+                cy,
+                radius,
+                -PI / 2.0,
+                -PI / 2.0 + 2.0 * PI * fraction.clamp(0.03, 1.0),
+            );
             let _ = cairo.stroke();
             rounded(cairo, cx - 3.5, cy - 3.5, 7.0, 7.0, 1.5);
             let _ = cairo.fill();

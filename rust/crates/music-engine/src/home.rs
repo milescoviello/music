@@ -109,13 +109,20 @@ pub const LAYOUT_KEY: &str = "home.layout";
 
 impl Default for HomeLayout {
     fn default() -> Self {
-        HomeLayout { order: HomeHub::ALL.to_vec(), hidden: HashSet::new() }
+        HomeLayout {
+            order: HomeHub::ALL.to_vec(),
+            hidden: HashSet::new(),
+        }
     }
 }
 
 impl HomeLayout {
     pub fn visible(&self) -> Vec<HomeHub> {
-        self.order.iter().copied().filter(|h| !self.hidden.contains(h)).collect()
+        self.order
+            .iter()
+            .copied()
+            .filter(|h| !self.hidden.contains(h))
+            .collect()
     }
 
     pub fn is_visible(&self, hub: HomeHub) -> bool {
@@ -141,9 +148,16 @@ impl HomeLayout {
     }
 
     pub fn restored(data: Option<&[u8]>) -> HomeLayout {
-        let Some(stored) = data.and_then(|d| serde_json::from_slice::<StoredLayout>(d).ok()) else { return HomeLayout::default() };
+        let Some(stored) = data.and_then(|d| serde_json::from_slice::<StoredLayout>(d).ok()) else {
+            return HomeLayout::default();
+        };
         let mut seen = HashSet::new();
-        let mut order: Vec<HomeHub> = stored.order.iter().filter_map(|r| HomeHub::from_raw(r)).filter(|h| seen.insert(*h)).collect();
+        let mut order: Vec<HomeHub> = stored
+            .order
+            .iter()
+            .filter_map(|r| HomeHub::from_raw(r))
+            .filter(|h| seen.insert(*h))
+            .collect();
         let hidden: HashSet<HomeHub> = stored.hidden.iter().filter_map(|r| HomeHub::from_raw(r)).collect();
         for (index, hub) in HomeHub::ALL.iter().enumerate() {
             if !seen.contains(hub) {
@@ -156,7 +170,11 @@ impl HomeLayout {
     pub fn encoded(&self) -> Vec<u8> {
         let mut hidden: Vec<String> = self.hidden.iter().map(|h| h.raw().to_string()).collect();
         hidden.sort();
-        serde_json::to_vec(&StoredLayout { order: self.order.iter().map(|h| h.raw().to_string()).collect(), hidden }).unwrap_or_default()
+        serde_json::to_vec(&StoredLayout {
+            order: self.order.iter().map(|h| h.raw().to_string()).collect(),
+            hidden,
+        })
+        .unwrap_or_default()
     }
 
     pub fn load(app: &App) -> HomeLayout {
@@ -164,7 +182,8 @@ impl HomeLayout {
     }
 
     pub fn save(&self, app: &App) {
-        app.settings.set(LAYOUT_KEY, music_core::settings::Value::Data(self.encoded()));
+        app.settings
+            .set(LAYOUT_KEY, music_core::settings::Value::Data(self.encoded()));
     }
 }
 
@@ -179,7 +198,11 @@ pub struct Forgotten {
 impl Forgotten {
     /// The ones not heard in the last 30 days, at most `limit`.
     pub fn remaining(&self, app: &App, limit: usize) -> Vec<Song> {
-        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) - 30.0 * 86_400.0;
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0)
+            - 30.0 * 86_400.0;
         let mut played = HashSet::new();
         for p in app.history.plays().iter().rev() {
             if p.unix() < since {
@@ -187,7 +210,12 @@ impl Forgotten {
             }
             played.insert(crate::mix::identity(&p.title, Some(&p.artist)));
         }
-        self.songs.iter().filter(|s| !played.contains(&crate::mix::identity(&s.title, s.artist.as_deref()))).take(limit).cloned().collect()
+        self.songs
+            .iter()
+            .filter(|s| !played.contains(&crate::mix::identity(&s.title, s.artist.as_deref())))
+            .take(limit)
+            .cloned()
+            .collect()
     }
 }
 
@@ -212,7 +240,10 @@ pub fn last_year() -> i64 {
 }
 
 pub fn month_title() -> String {
-    format!("Most Played in {}", ChartPeriod::now(ChartSpan::Month).start_date().format("%B"))
+    format!(
+        "Most Played in {}",
+        ChartPeriod::now(ChartSpan::Month).start_date().format("%B")
+    )
 }
 
 impl HomeModel {
@@ -236,7 +267,13 @@ impl HomeModel {
             .into_iter()
             .filter_map(|row| {
                 let id = row.album_id?;
-                Some(Album { id, name: row.title, artist: row.subtitle, cover_art: row.cover_art, ..Default::default() })
+                Some(Album {
+                    id,
+                    name: row.title,
+                    artist: row.subtitle,
+                    cover_art: row.cover_art,
+                    ..Default::default()
+                })
             })
             .collect()
     }
@@ -260,7 +297,12 @@ impl HomeModel {
             move || {
                 let client = client.clone_for_tasks();
                 let scope = scope.clone();
-                async move { client.albums_in(sort, size, 0, &scope, None).await.map_err(|e| e.message()) }
+                async move {
+                    client
+                        .albums_in(sort, size, 0, &scope, None)
+                        .await
+                        .map_err(|e| e.message())
+                }
             }
         };
         let starred_fetch = {
@@ -273,8 +315,12 @@ impl HomeModel {
             }
         };
         let native = app.native.clone();
-        let (recent_key, newest_key, frequent_key, starred_key) =
-            (CacheKey::shelf("recent", &key), CacheKey::shelf("newest", &key), CacheKey::shelf("frequent-40", &key), CacheKey::starred(&key));
+        let (recent_key, newest_key, frequent_key, starred_key) = (
+            CacheKey::shelf("recent", &key),
+            CacheKey::shelf("newest", &key),
+            CacheKey::shelf("frequent-40", &key),
+            CacheKey::starred(&key),
+        );
         let (played, added, frequent, starred, ordering) = tokio::join!(
             app.cached::<Vec<Album>, _, _>(&recent_key, shelf("recent", 12)),
             app.cached::<Vec<Album>, _, _>(&newest_key, shelf("newest", 12)),
@@ -286,7 +332,10 @@ impl HomeModel {
         let mut model = HomeModel {
             recently_played: SearchRanking::one_of_each_albums(&played.unwrap_or_default()),
             recently_added: SearchRanking::one_of_each_albums(&added.unwrap_or_default()),
-            most_played: charts::merging_copies(&frequent.unwrap_or_default()).into_iter().take(12).collect(),
+            most_played: charts::merging_copies(&frequent.unwrap_or_default())
+                .into_iter()
+                .take(12)
+                .collect(),
             ..Default::default()
         };
         let starred_songs = starred.and_then(|s| s.song).unwrap_or_default();
@@ -296,14 +345,26 @@ impl HomeModel {
         step(&model);
 
         let app2 = app.clone();
-        model.most_played_this_month = tokio::task::spawn_blocking(move || HomeModel::month(&app2)).await.unwrap_or_default();
+        model.most_played_this_month = tokio::task::spawn_blocking(move || HomeModel::month(&app2))
+            .await
+            .unwrap_or_default();
         note("month", &mut mark);
         step(&model);
 
-        if let Some(genre) = model.recently_played.iter().filter_map(music_core::genre::album_main_genre).find(|g| !g.is_empty()) {
+        if let Some(genre) = model
+            .recently_played
+            .iter()
+            .filter_map(music_core::genre::album_main_genre)
+            .find(|g| !g.is_empty())
+        {
             let seen: HashSet<String> = model.recently_played.iter().map(|a| a.id.clone()).collect();
-            let albums = client.albums_in("random", 20, 0, scope, Some(&genre)).await.unwrap_or_default();
-            let fresh = SearchRanking::one_of_each_albums(&albums.into_iter().filter(|a| !seen.contains(&a.id)).collect::<Vec<_>>());
+            let albums = client
+                .albums_in("random", 20, 0, scope, Some(&genre))
+                .await
+                .unwrap_or_default();
+            let fresh = SearchRanking::one_of_each_albums(
+                &albums.into_iter().filter(|a| !seen.contains(&a.id)).collect::<Vec<_>>(),
+            );
             model.more_in_genre = if fresh.is_empty() { None } else { Some((genre, fresh)) };
             note("genre", &mut mark);
             step(&model);
@@ -313,7 +374,9 @@ impl HomeModel {
         note("all albums", &mut mark);
         let albums = app.library_index.albums();
         let year = last_year();
-        let six_months_ago = chrono::Utc::now().checked_sub_months(chrono::Months::new(6)).unwrap_or_else(chrono::Utc::now);
+        let six_months_ago = chrono::Utc::now()
+            .checked_sub_months(chrono::Months::new(6))
+            .unwrap_or_else(chrono::Utc::now);
         let (on_this_day, best_of, not_played) = tokio::task::spawn_blocking(move || {
             (
                 LibraryFacets::on_this_day(&albums, chrono::Utc::now()),
@@ -328,7 +391,10 @@ impl HomeModel {
         model.not_played_lately = not_played;
         note("calendar", &mut mark);
         step(&model);
-        app.log("home", &format!("loaded in {:.2}s: {}", began.elapsed().as_secs_f64(), steps.join(", ")));
+        app.log(
+            "home",
+            &format!("loaded in {:.2}s: {}", began.elapsed().as_secs_f64(), steps.join(", ")),
+        );
     }
 }
 
@@ -356,7 +422,10 @@ pub fn forgotten(starred: &[Song], ordering: Vec<music_core::navidrome::NativeSo
     }
     result.extend(starred.iter().filter(|s| !seen.contains(&s.id)).cloned());
     result.truncate(limit);
-    Forgotten { songs: result, last_played }
+    Forgotten {
+        songs: result,
+        last_played,
+    }
 }
 
 #[cfg(test)]

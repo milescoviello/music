@@ -21,11 +21,19 @@ pub struct SearchVocabulary {
     pub built_at: SwiftDate,
 }
 
-const WRAPPING: &[char] = &['(', ')', '[', ']', '{', '}', '"', '“', '”', '‘', '’', '\'', '«', '»', ',', ';', ':', '!', '?'];
+const WRAPPING: &[char] = &[
+    '(', ')', '[', ']', '{', '}', '"', '“', '”', '‘', '’', '\'', '«', '»', ',', ';', ':', '!', '?',
+];
 
 /// Case, accents and width folded away, only letters and digits kept.
 pub fn normalised(text: &str) -> String {
-    text.nfkd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).flat_map(|c| c.to_lowercase()).filter(|c| c.is_alphanumeric()).collect::<String>().nfc().collect()
+    text.nfkd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .flat_map(|c| c.to_lowercase())
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .nfc()
+        .collect()
 }
 
 impl SearchVocabulary {
@@ -51,10 +59,15 @@ impl SearchVocabulary {
         }
         let mut keys: Vec<String> = tally.keys().cloned().collect();
         keys.sort();
-        let mut v = SearchVocabulary { built_at: at, ..Default::default() };
+        let mut v = SearchVocabulary {
+            built_at: at,
+            ..Default::default()
+        };
         for key in keys {
             let spellings = &tally[&key];
-            let Some(best) = spellings.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))) else { continue };
+            let Some(best) = spellings.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))) else {
+                continue;
+            };
             v.words.push(key.clone());
             v.counts.push(spellings.values().sum());
             v.spellings.push(best.0.clone());
@@ -118,7 +131,9 @@ impl SearchVocabulary {
             if candidate.len().abs_diff(typed.len()) > limit {
                 continue;
             }
-            let Some(d) = distance(typed, &candidate, limit) else { continue };
+            let Some(d) = distance(typed, &candidate, limit) else {
+                continue;
+            };
             let contains = is_subsequence(typed, &candidate);
             let same_start = candidate.first() == typed.first();
             if typed.len() <= 3 && !(contains && same_start) {
@@ -145,7 +160,9 @@ impl SearchVocabulary {
         for cut in 2..=(chars.len() - 2) {
             let left: String = chars[..cut].iter().collect();
             let right: String = chars[cut..].iter().collect();
-            let (Some(l), Some(r)) = (self.index_of(&left), self.index_of(&right)) else { continue };
+            let (Some(l), Some(r)) = (self.index_of(&left), self.index_of(&right)) else {
+                continue;
+            };
             let weight = self.counts[l].min(self.counts[r]);
             if weight > best.as_ref().map(|b| b.1).unwrap_or(0) {
                 best = Some((format!("{} {}", self.spellings[l], self.spellings[r]), weight));
@@ -229,7 +246,10 @@ mod tests {
 
     #[test]
     fn puts_right_a_typo_and_splits_a_run_on() {
-        let v = SearchVocabulary::build(["Cloud Nine", "Night Owl", "Owl Hollow", "Moonlight Drive"], SwiftDate(0.0));
+        let v = SearchVocabulary::build(
+            ["Cloud Nine", "Night Owl", "Owl Hollow", "Moonlight Drive"],
+            SwiftDate(0.0),
+        );
         assert_eq!(v.correction("clod").as_deref(), Some("Cloud"));
         assert_eq!(v.correction("nightowl").as_deref(), Some("Night Owl"));
         assert_eq!(v.correction("cloud"), None, "a word in the library stands");

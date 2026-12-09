@@ -88,19 +88,12 @@ fn local_day(unix: f64) -> NaiveDate {
 }
 
 fn local(unix: f64) -> chrono::DateTime<Local> {
-    Local
-        .timestamp_opt(unix as i64, 0)
-        .single()
-        .unwrap_or_else(Local::now)
+    Local.timestamp_opt(unix as i64, 0).single().unwrap_or_else(Local::now)
 }
 
 /// How plays are told apart as one song, artist or album, here and in the stories.
 pub fn song_key(play: &Play) -> Option<String> {
-    Some(format!(
-        "{}|{}",
-        play.artist.to_lowercase(),
-        play.title.to_lowercase()
-    ))
+    Some(format!("{}|{}", play.artist.to_lowercase(), play.title.to_lowercase()))
 }
 
 pub fn artist_key(play: &Play) -> Option<String> {
@@ -115,11 +108,7 @@ pub fn album_key(play: &Play) -> Option<String> {
     if play.album == UNKNOWN_ALBUM {
         None
     } else {
-        Some(format!(
-            "{}|{}",
-            play.artist.to_lowercase(),
-            play.album.to_lowercase()
-        ))
+        Some(format!("{}|{}", play.artist.to_lowercase(), play.album.to_lowercase()))
     }
 }
 
@@ -229,11 +218,7 @@ pub fn make(
     release_year: Option<&dyn Fn(&Play) -> Option<i32>>,
 ) -> Recap {
     let mut plays: Vec<&Play> = all.iter().filter(|p| p.local().year() == year).collect();
-    plays.sort_by(|a, b| {
-        a.unix()
-            .partial_cmp(&b.unix())
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    plays.sort_by(|a, b| a.unix().partial_cmp(&b.unix()).unwrap_or(std::cmp::Ordering::Equal));
     let minutes = |group: &[&Play]| group.iter().map(|p| p.duration).sum::<i64>() as usize / 60;
 
     // When each song, artist and album was first played, over the whole log.
@@ -268,10 +253,7 @@ pub fn make(
         let first = first_song.get(&key).copied();
         Entry {
             id: key,
-            song_id: group
-                .last()
-                .map(|p| p.song_id.clone())
-                .filter(|s| !s.is_empty()),
+            song_id: group.last().map(|p| p.song_id.clone()).filter(|s| !s.is_empty()),
             name: group[0].title.clone(),
             detail: Some(group[0].artist.clone()),
             cover_art: group.last().and_then(|p| p.cover_art.clone()),
@@ -440,10 +422,7 @@ pub fn make(
             }
         }
     }
-    recap.skips = skips
-        .iter()
-        .filter(|d| local(d.unix()).year() == year)
-        .count();
+    recap.skips = skips.iter().filter(|d| local(d.unix()).year() == year).count();
     let earlier: Vec<&Play> = all.iter().filter(|p| p.local().year() < year).collect();
     let has_earlier_years = !earlier.is_empty();
     recap.artist_cards = artist_cards(
@@ -454,19 +433,12 @@ pub fn make(
     );
     recap.sound_status = sound_status(&recap, &plays, &artists, has_earlier_years);
     if let Some(release_year) = release_year {
-        let last_year: Vec<&Play> = all
-            .iter()
-            .filter(|p| p.local().year() == year - 1)
-            .collect();
+        let last_year: Vec<&Play> = all.iter().filter(|p| p.local().year() == year - 1).collect();
         recap.listening_age = listening_age(year, &plays, &last_year, release_year);
     }
     let mut by_plays = artists.clone();
     by_plays.sort_by(|a, b| b.plays.cmp(&a.plays));
-    recap.artist_plays = by_plays
-        .iter()
-        .take(100)
-        .map(|e| (e.name.clone(), e.plays))
-        .collect();
+    recap.artist_plays = by_plays.iter().take(100).map(|e| (e.name.clone(), e.plays)).collect();
     recap.place = listening_place(&recap);
     recap.book = year_book(&recap);
     recap.time_machine = time_machine(&earlier);
@@ -481,12 +453,7 @@ fn earliest(table: &mut HashMap<String, f64>, key: &str, at: f64) {
 
 /// Groups the year's plays by a key and ranks the groups: by minutes or by plays, the
 /// other measure beside, then the name.
-fn rank<F>(
-    plays: &[&Play],
-    key: F,
-    by_minutes: bool,
-    make: impl Fn(String, Vec<&Play>) -> Entry,
-) -> Vec<Entry>
+fn rank<F>(plays: &[&Play], key: F, by_minutes: bool, make: impl Fn(String, Vec<&Play>) -> Entry) -> Vec<Entry>
 where
     F: Fn(&Play) -> Option<String>,
 {
@@ -496,10 +463,7 @@ where
             groups.entry(k).or_default().push(play);
         }
     }
-    let mut entries: Vec<Entry> = groups
-        .into_iter()
-        .map(|(k, group)| make(k, group))
-        .collect();
+    let mut entries: Vec<Entry> = groups.into_iter().map(|(k, group)| make(k, group)).collect();
     entries.sort_by(|a, b| {
         let (first, second) = if by_minutes {
             (a.minutes, b.minutes)
@@ -511,10 +475,7 @@ where
         } else {
             (a.minutes, b.minutes)
         };
-        second
-            .cmp(&first)
-            .then(fourth.cmp(&third))
-            .then(a.name.cmp(&b.name))
+        second.cmp(&first).then(fourth.cmp(&third)).then(a.name.cmp(&b.name))
     });
     entries
 }
@@ -580,12 +541,7 @@ pub struct ArtistCard {
 
 /// `has_earlier_years`: whether the log reaches back before the year; in a log that starts
 /// in it, every artist was "new this year".
-pub fn artist_cards(
-    top: &[Entry],
-    plays: &[&Play],
-    recap: &Recap,
-    has_earlier_years: bool,
-) -> Vec<ArtistCard> {
+pub fn artist_cards(top: &[Entry], plays: &[&Play], recap: &Recap, has_earlier_years: bool) -> Vec<ArtistCard> {
     top.iter()
         .enumerate()
         .map(|(place, entry)| {
@@ -606,12 +562,8 @@ pub fn artist_cards(
                 .max_by(|a, b| a.1.len().cmp(&b.1.len()).then(b.0.cmp(&a.0)))
                 .map(|(k, g)| (k.clone(), g.clone()));
             let share = entry.minutes as f64 / recap.minutes.max(1) as f64;
-            let is_new = has_earlier_years
-                && entry
-                    .first_played
-                    .is_some_and(|at| local(at).year() == recap.year);
-            let days: std::collections::HashSet<NaiveDate> =
-                theirs.iter().map(|p| local_day(p.unix())).collect();
+            let is_new = has_earlier_years && entry.first_played.is_some_and(|at| local(at).year() == recap.year);
+            let days: std::collections::HashSet<NaiveDate> = theirs.iter().map(|p| local_day(p.unix())).collect();
             let run = longest_run(&days);
             let topped: Vec<u32> = recap
                 .months
@@ -654,10 +606,7 @@ fn standout(card: &ArtistCard, topped: &[u32]) -> String {
     }
     if card.is_new {
         if let Some(first) = card.first_played {
-            return format!(
-                "New to you this year, since {}",
-                local(first).format("%B %-e")
-            );
+            return format!("New to you this year, since {}", local(first).format("%B %-e"));
         }
     }
     if topped.len() >= 2 {
@@ -710,12 +659,7 @@ pub struct SoundStatus {
     pub line: String,
 }
 
-pub fn sound_status(
-    recap: &Recap,
-    plays: &[&Play],
-    artists: &[Entry],
-    has_earlier_years: bool,
-) -> Option<SoundStatus> {
+pub fn sound_status(recap: &Recap, plays: &[&Play], artists: &[Entry], has_earlier_years: bool) -> Option<SoundStatus> {
     let top = artists.first()?;
     if recap.minutes == 0 {
         return None;
@@ -739,9 +683,7 @@ pub fn sound_status(
         .filter(|day| {
             let mut by_artist: HashMap<String, i64> = HashMap::new();
             for play in *day {
-                *by_artist
-                    .entry(artist_key(play).unwrap_or_default())
-                    .or_insert(0) += play.duration;
+                *by_artist.entry(artist_key(play).unwrap_or_default()).or_insert(0) += play.duration;
             }
             // The day's most played artist, by minutes; a tie takes the alphabetically first.
             let best = by_artist
@@ -756,9 +698,7 @@ pub fn sound_status(
     // Two close favourites first: each of them owns half the days, which alone reads as married.
     if artists.len() > 1 {
         let second = &artists[1];
-        if second.minutes as f64 >= top.minutes as f64 * 0.75
-            && (top.minutes + second.minutes) as f64 / total >= 0.25
-        {
+        if second.minutes as f64 >= top.minutes as f64 * 0.75 && (top.minutes + second.minutes) as f64 / total >= 0.25 {
             return Some(SoundStatus {
                 kind: SoundStatusKind::LoveTriangle,
                 line: format!(
@@ -785,10 +725,7 @@ pub fn sound_status(
     if has_earlier_years && top_share < 0.12 {
         let new = artists
             .iter()
-            .filter(|e| {
-                e.first_played
-                    .is_some_and(|at| local(at).year() == recap.year)
-            })
+            .filter(|e| e.first_played.is_some_and(|at| local(at).year() == recap.year))
             .count();
         if new as f64 / artists.len().max(1) as f64 >= 0.4 {
             return Some(SoundStatus {
@@ -813,20 +750,13 @@ pub fn sound_status(
         });
     }
     // The top artist's time packed into two months of a year that ran longer.
-    let mut by_month: Vec<(usize, usize)> =
-        top.monthly_minutes.iter().copied().enumerate().collect();
+    let mut by_month: Vec<(usize, usize)> = top.monthly_minutes.iter().copied().enumerate().collect();
     by_month.sort_by(|a, b| b.1.cmp(&a.1));
     let active_months = recap.months.len();
-    if active_months >= 4
-        && by_month.len() >= 2
-        && (by_month[0].1 + by_month[1].1) as f64 >= top.minutes as f64 * 0.6
-    {
+    if active_months >= 4 && by_month.len() >= 2 && (by_month[0].1 + by_month[1].1) as f64 >= top.minutes as f64 * 0.6 {
         let mut names = [by_month[0].0, by_month[1].0];
         names.sort();
-        let names: Vec<String> = names
-            .iter()
-            .map(|i| month_name(*i as u32 + 1).to_string())
-            .collect();
+        let names: Vec<String> = names.iter().map(|i| month_name(*i as u32 + 1).to_string()).collect();
         return Some(SoundStatus {
             kind: SoundStatusKind::Situationship,
             line: format!(
@@ -882,8 +812,7 @@ impl ListeningAge {
     }
 
     pub fn change_line(&self) -> Option<String> {
-        let (change, last_year_age, last_year_era) =
-            (self.change()?, self.last_year_age?, self.last_year_era?);
+        let (change, last_year_age, last_year_era) = (self.change()?, self.last_year_age?, self.last_year_era?);
         let before = Self::name(last_year_era);
         Some(match change {
             AgeChange::Younger if before == self.era_name() => format!(
@@ -902,10 +831,7 @@ impl ListeningAge {
                 "You grew up: your listening went back from {before} to {}.",
                 self.era_name()
             ),
-            AgeChange::Same => format!(
-                "The same age as last year: still mostly {}.",
-                self.era_name()
-            ),
+            AgeChange::Same => format!("The same age as last year: still mostly {}.", self.era_name()),
         })
     }
 
@@ -1001,8 +927,7 @@ const FAMILIES: &[Family] = &[
     },
     Family {
         words: &[
-            "house", "techno", "electro", "edm", "dance", "trance", "drum", "dubstep", "garage",
-            "hyperpop",
+            "house", "techno", "electro", "edm", "dance", "trance", "drum", "dubstep", "garage", "hyperpop",
         ],
         night: ("A warehouse after the doors close", "building.2.fill"),
         day: ("A rooftop at golden hour", "sun.horizon.fill"),
@@ -1067,14 +992,7 @@ const FAMILIES: &[Family] = &[
         day: ("A shower with great acoustics", "shower.fill"),
     },
     Family {
-        words: &[
-            "indie",
-            "alternative",
-            "shoegaze",
-            "dream",
-            "bedroom",
-            "post",
-        ],
+        words: &["indie", "alternative", "shoegaze", "dream", "bedroom", "post"],
         night: ("An all-night diner booth", "fork.knife"),
         day: ("A record store on a rainy afternoon", "opticaldisc.fill"),
     },
@@ -1148,10 +1066,7 @@ pub fn year_book(recap: &Recap) -> Option<YearBook> {
         SoundStatusKind::Married => "Till Death Do Us Play".to_string(),
         SoundStatusKind::LoveTriangle => {
             if recap.top_artists.len() > 1 {
-                format!(
-                    "{}, {} and Me",
-                    recap.top_artists[0].name, recap.top_artists[1].name
-                )
+                format!("{}, {} and Me", recap.top_artists[0].name, recap.top_artists[1].name)
             } else {
                 "Two Hearts, One Queue".to_string()
             }
@@ -1278,14 +1193,8 @@ pub fn time_machine(earlier: &[&Play]) -> Option<TimeMachine> {
             minutes: plays.iter().map(|p| p.duration).sum::<i64>() as usize / 60,
             top_artist,
             top_artist_cover,
-            top_song: best
-                .as_ref()
-                .and_then(|group| group.first())
-                .map(|p| p.title.clone()),
-            top_song_artist: best
-                .as_ref()
-                .and_then(|group| group.first())
-                .map(|p| p.artist.clone()),
+            top_song: best.as_ref().and_then(|group| group.first()).map(|p| p.title.clone()),
+            top_song_artist: best.as_ref().and_then(|group| group.first()).map(|p| p.artist.clone()),
         });
     }
     looks.sort_by(|a, b| b.year.cmp(&a.year));
@@ -1435,8 +1344,7 @@ impl Party {
             is_you: false,
         }));
         // The most of one measure, ties to the alphabetically first name.
-        let best =
-            |value: fn(&Guest) -> f64| best_of(&guests, value).unwrap_or_else(|| you.clone());
+        let best = |value: fn(&Guest) -> f64| best_of(&guests, value).unwrap_or_else(|| you.clone());
         let listener = best(|g: &Guest| g.listens as f64);
         let widest = best(|g: &Guest| g.artists as f64);
         let devoted = best(|g: &Guest| g.top_share);
@@ -1588,20 +1496,14 @@ impl FanStanding {
                     format!("Top {share}% of listeners")
                 };
                 let detail = match listeners {
-                    Some(listeners) => format!(
-                        "Global fan #{rank} of {} on ListenBrainz",
-                        grouped(listeners)
-                    ),
+                    Some(listeners) => format!("Global fan #{rank} of {} on ListenBrainz", grouped(listeners)),
                     None => format!("Global fan #{rank} on ListenBrainz"),
                 };
                 return Some(FanStanding { headline, detail });
             }
         }
         let detail = match listeners {
-            Some(listeners) => format!(
-                "Estimated, among {} listeners on ListenBrainz",
-                grouped(listeners)
-            ),
+            Some(listeners) => format!("Estimated, among {} listeners on ListenBrainz", grouped(listeners)),
             None => "Estimated, on ListenBrainz".to_string(),
         };
         Some(FanStanding {
@@ -1649,17 +1551,7 @@ mod tests {
 
     fn this_year_play(title: &str, artist: &str, month: u32, day: u32) -> Play {
         let year = Local::now().year();
-        play(
-            title,
-            artist,
-            year,
-            month,
-            day,
-            21,
-            4,
-            "Indie",
-            "Glass Harbor",
-        )
+        play(title, artist, year, month, day, 21, 4, "Indie", "Glass Harbor")
     }
 
     fn at(month: u32, day: u32, hour: u32) -> f64 {
@@ -1668,11 +1560,7 @@ mod tests {
             .unwrap()
             .and_hms_opt(hour, 0, 0)
             .unwrap();
-        Local
-            .from_local_datetime(&naive)
-            .single()
-            .unwrap()
-            .timestamp() as f64
+        Local.from_local_datetime(&naive).single().unwrap().timestamp() as f64
     }
 
     fn day(year: i32, month: u32, day: u32) -> f64 {
@@ -1680,11 +1568,7 @@ mod tests {
             .unwrap()
             .and_hms_opt(21, 0, 0)
             .unwrap();
-        Local
-            .from_local_datetime(&naive)
-            .single()
-            .unwrap()
-            .timestamp() as f64
+        Local.from_local_datetime(&naive).single().unwrap().timestamp() as f64
     }
 
     fn skip(at_unix: f64) -> Date {
@@ -1699,25 +1583,12 @@ mod tests {
             this_year_play("Paper Lanterns", "Mira Vale", 9, 2),
             this_year_play("paper lanterns", "Mira Vale", 9, 3),
             this_year_play("Driftwood", "Northwind Choir", 9, 3),
-            play(
-                "Old",
-                "Last Year",
-                year - 1,
-                12,
-                31,
-                21,
-                4,
-                "Indie",
-                "Glass Harbor",
-            ),
+            play("Old", "Last Year", year - 1, 12, 31, 21, 4, "Indie", "Glass Harbor"),
         ];
         let recap = make_quick(&plays, year);
         assert_eq!(recap.plays, 4);
         assert_eq!(recap.minutes, 16);
-        assert_eq!(
-            recap.top_songs.first().map(|e| e.name.as_str()),
-            Some("Paper Lanterns")
-        );
+        assert_eq!(recap.top_songs.first().map(|e| e.name.as_str()), Some("Paper Lanterns"));
         assert_eq!(recap.top_songs.first().map(|e| e.plays), Some(3));
         let artists: Vec<&str> = recap.top_artists.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(artists, ["Mira Vale", "Northwind Choir"]);
@@ -1742,19 +1613,7 @@ mod tests {
         let year = Local::now().year();
         let plays: Vec<Play> = [1, 2, 3, 5, 6, 7, 8, 20]
             .iter()
-            .map(|&d| {
-                play(
-                    "A",
-                    "Mira Vale",
-                    year,
-                    10,
-                    d,
-                    21,
-                    4,
-                    "Indie",
-                    "Glass Harbor",
-                )
-            })
+            .map(|&d| play("A", "Mira Vale", year, 10, d, 21, 4, "Indie", "Glass Harbor"))
             .collect();
         let recap = make_quick(&plays, year);
         assert_eq!(recap.longest_streak, 4);
@@ -1765,49 +1624,16 @@ mod tests {
         let year = Local::now().year();
         let plays = vec![
             play("A", "Mira Vale", year, 10, 1, 9, 4, "Indie", "Glass Harbor"),
-            play(
-                "B",
-                "Mira Vale",
-                year,
-                10,
-                4,
-                21,
-                30,
-                "Indie",
-                "Glass Harbor",
-            ),
-            play(
-                "C",
-                "Mira Vale",
-                year,
-                10,
-                4,
-                21,
-                4,
-                "Indie",
-                "Glass Harbor",
-            ),
-            play(
-                "D",
-                "Northwind Choir",
-                year,
-                11,
-                2,
-                21,
-                4,
-                "Indie",
-                "Glass Harbor",
-            ),
+            play("B", "Mira Vale", year, 10, 4, 21, 30, "Indie", "Glass Harbor"),
+            play("C", "Mira Vale", year, 10, 4, 21, 4, "Indie", "Glass Harbor"),
+            play("D", "Northwind Choir", year, 11, 2, 21, 4, "Indie", "Glass Harbor"),
         ];
         let recap = make_quick(&plays, year);
         assert_eq!(recap.biggest_day.map(|(_, m)| m), Some(34));
         assert_eq!(recap.favourite_hour, Some(21));
         let months: Vec<u32> = recap.months.iter().map(|m| m.month).collect();
         assert_eq!(months, [10, 11]);
-        assert_eq!(
-            recap.months.last().map(|m| m.artist.as_str()),
-            Some("Northwind Choir")
-        );
+        assert_eq!(recap.months.last().map(|m| m.artist.as_str()), Some("Northwind Choir"));
         assert_eq!(hour_name(21), "9 PM");
         assert_eq!(hour_name(0), "12 AM");
     }
@@ -1887,39 +1713,9 @@ mod tests {
     fn each_genre_has_its_most_played_song_for_a_sample() {
         let year = Local::now().year();
         let plays = vec![
-            play(
-                "Static Bloom",
-                "Volt Hour",
-                year,
-                4,
-                1,
-                21,
-                4,
-                "Techno",
-                "Glass Harbor",
-            ),
-            play(
-                "Static Bloom",
-                "Volt Hour",
-                year,
-                4,
-                2,
-                21,
-                4,
-                "Techno",
-                "Glass Harbor",
-            ),
-            play(
-                "Low Tide",
-                "Volt Hour",
-                year,
-                4,
-                3,
-                21,
-                4,
-                "Techno",
-                "Glass Harbor",
-            ),
+            play("Static Bloom", "Volt Hour", year, 4, 1, 21, 4, "Techno", "Glass Harbor"),
+            play("Static Bloom", "Volt Hour", year, 4, 2, 21, 4, "Techno", "Glass Harbor"),
+            play("Low Tide", "Volt Hour", year, 4, 3, 21, 4, "Techno", "Glass Harbor"),
             this_year_play("Paper Lanterns", "Mira Vale", 4, 4),
         ];
         let recap = make_quick(&plays, year);
@@ -1983,11 +1779,7 @@ mod tests {
         assert!(cards[0].is_new);
         assert!(!cards[1].is_new);
         // With nothing before the year, nobody is new.
-        let fresh_plays: Vec<Play> = plays
-            .iter()
-            .filter(|p| p.local().year() == year)
-            .cloned()
-            .collect();
+        let fresh_plays: Vec<Play> = plays.iter().filter(|p| p.local().year() == year).cloned().collect();
         let fresh = make_quick(&fresh_plays, year);
         assert!(!fresh.artist_cards[0].is_new);
     }
@@ -2024,11 +1816,7 @@ mod tests {
         let recap = make_quick(&plays, year);
         let status = recap.sound_status.as_ref().unwrap();
         assert_eq!(status.kind, SoundStatusKind::Married);
-        assert!(
-            status
-                .line
-                .starts_with("95% of your listening days went to Mira Vale")
-        );
+        assert!(status.line.starts_with("95% of your listening days went to Mira Vale"));
     }
 
     #[test]
@@ -2094,10 +1882,7 @@ mod tests {
         assert_eq!(recap.skips, 10);
         let status = recap.sound_status.as_ref().unwrap();
         assert_eq!(status.kind, SoundStatusKind::Complicated);
-        assert_eq!(
-            status.line,
-            "You skipped 10 songs, 50% of what you started."
-        );
+        assert_eq!(status.line, "You skipped 10 songs, 50% of what you started.");
     }
 
     #[test]
@@ -2134,11 +1919,7 @@ mod tests {
             })
             .collect();
         let release = |p: &Play| {
-            if p.album == "Old" {
-                Some(1998)
-            } else {
-                Some(2024)
-            }
+            if p.album == "Old" { Some(1998) } else { Some(2024) }
         };
         let mut all = this_year.clone();
         all.extend(last_year.clone());
@@ -2160,9 +1941,7 @@ mod tests {
             Some(2000)
         }
         let little: Vec<Play> = this_year.iter().take(5).cloned().collect();
-        assert!(
-            listening_age(year, &little.iter().collect::<Vec<_>>(), &[], &always_2000).is_none()
-        );
+        assert!(listening_age(year, &little.iter().collect::<Vec<_>>(), &[], &always_2000).is_none());
     }
 
     #[test]
@@ -2186,16 +1965,10 @@ mod tests {
         let recap = make_quick(&plays, year);
         let place = recap.place.as_ref().unwrap();
         assert_eq!(place.name, "A warehouse after the doors close");
-        assert_eq!(
-            place.reason,
-            "Because you played Deep House most, mostly after dark."
-        );
+        assert_eq!(place.reason, "Because you played Deep House most, mostly after dark.");
         let book = recap.book.as_ref().unwrap();
         assert_eq!(book.title, "Till Death Do Us Play");
-        assert_eq!(
-            book.subtitle,
-            "A Deep House story, written mostly after dark"
-        );
+        assert_eq!(book.subtitle, "A Deep House story, written mostly after dark");
     }
 
     #[test]
@@ -2252,15 +2025,9 @@ mod tests {
         let machine = machine_recap.time_machine.as_ref().unwrap();
         let years: Vec<i32> = machine.years.iter().map(|l| l.year).collect();
         assert_eq!(years, [year - 2, year - 3]);
-        assert_eq!(
-            machine.years[0].top_artist.as_deref(),
-            Some("Northwind Choir")
-        );
+        assert_eq!(machine.years[0].top_artist.as_deref(), Some("Northwind Choir"));
         assert_eq!(machine.years[1].top_song.as_deref(), Some("Paper Lanterns"));
-        assert_eq!(
-            machine.constant.as_ref().map(|(n, _)| n.as_str()),
-            Some("Mira Vale")
-        );
+        assert_eq!(machine.constant.as_ref().map(|(n, _)| n.as_str()), Some("Mira Vale"));
         assert_eq!(machine.constant.as_ref().map(|(_, y)| y), Some(&2));
         assert_eq!(machine.biggest.as_ref().map(|l| l.year), Some(year - 2));
         assert!(
@@ -2302,29 +2069,25 @@ mod tests {
             ));
         }
         let recap = make_quick(&plays, year);
-        let listener = |alias: &str,
-                        listens: usize,
-                        artists: usize,
-                        top: &str,
-                        share: f64,
-                        shared: Vec<(&str, usize)>| Listener {
-            alias: alias.into(),
-            similarity: 0.4,
-            listens,
-            artists,
-            top_artist: top.into(),
-            top_share: share,
-            shared: shared
-                .into_iter()
-                .map(|(name, listens)| SharedArtist {
-                    name: name.into(),
-                    listens,
-                })
-                .collect(),
-            gift: None,
-            weekday: None,
-            all_time: None,
-        };
+        let listener =
+            |alias: &str, listens: usize, artists: usize, top: &str, share: f64, shared: Vec<(&str, usize)>| Listener {
+                alias: alias.into(),
+                similarity: 0.4,
+                listens,
+                artists,
+                top_artist: top.into(),
+                top_share: share,
+                shared: shared
+                    .into_iter()
+                    .map(|(name, listens)| SharedArtist {
+                        name: name.into(),
+                        listens,
+                    })
+                    .collect(),
+                gift: None,
+                weekday: None,
+                all_time: None,
+            };
         let twin = listener(
             "The Mira Vale fan",
             900,
@@ -2333,14 +2096,7 @@ mod tests {
             0.3,
             vec![("Mira Vale", 270), ("Northwind Choir", 40)],
         );
-        let other = listener(
-            "The Volt Hour fan",
-            50,
-            300,
-            "Volt Hour",
-            0.9,
-            vec![("Mira Vale", 3)],
-        );
+        let other = listener("The Volt Hour fan", 50, 300, "Volt Hour", 0.9, vec![("Mira Vale", 3)]);
         let company = Company {
             range: Some("this_year".into()),
             twin: Some(twin.clone()),
@@ -2365,10 +2121,7 @@ mod tests {
         );
         let quiz = party.quiz.as_ref().unwrap();
         assert_eq!(quiz.question, "Who played Mira Vale the most this year?");
-        assert_eq!(
-            quiz.options,
-            ["You", "The Mira Vale fan", "The Volt Hour fan"]
-        );
+        assert_eq!(quiz.options, ["You", "The Mira Vale fan", "The Volt Hour fan"]);
         assert_eq!(quiz.answer, 1);
         assert_eq!(quiz.reveal, "The Mira Vale fan, with 270 plays. You: 20.");
         assert!(
@@ -2393,20 +2146,11 @@ mod tests {
         assert_eq!(ninth.headline, "Top 0.06% of listeners");
         let guess = FanStanding::new(Some(3.42), None, Some(false), Some(5_000)).unwrap();
         assert_eq!(guess.headline, "Top 3.4% of listeners");
-        assert_eq!(
-            guess.detail,
-            "Estimated, among 5,000 listeners on ListenBrainz"
-        );
+        assert_eq!(guess.detail, "Estimated, among 5,000 listeners on ListenBrainz");
         assert!(FanStanding::new(None, None, None, None).is_none());
         let now = day(Local::now().year(), 12, 2);
-        assert_eq!(
-            listen_brainz_range(Local::now().year(), now),
-            Some("this_year")
-        );
-        assert_eq!(
-            listen_brainz_range(Local::now().year() - 1, now),
-            Some("year")
-        );
+        assert_eq!(listen_brainz_range(Local::now().year(), now), Some("this_year"));
+        assert_eq!(listen_brainz_range(Local::now().year() - 1, now), Some("year"));
         assert_eq!(listen_brainz_range(Local::now().year() - 3, now), None);
     }
 
@@ -2427,10 +2171,7 @@ mod tests {
                 .and_then(|g| g.song_id.as_deref()),
             Some("s1")
         );
-        assert_eq!(
-            company.twin.as_ref().and_then(|t| t.weekday.as_deref()),
-            Some("Sunday")
-        );
+        assert_eq!(company.twin.as_ref().and_then(|t| t.weekday.as_deref()), Some("Sunday"));
         assert!(company.party.first().unwrap().gift.is_none());
     }
 }

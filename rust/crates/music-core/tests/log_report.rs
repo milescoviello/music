@@ -13,7 +13,9 @@ async fn fake_server(answer: &'static str) -> (Url, std::sync::Arc<std::sync::Mu
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { break };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             let mut buf = vec![0u8; 65536];
             let mut total = 0;
@@ -30,7 +32,11 @@ async fn fake_server(answer: &'static str) -> (Url, std::sync::Arc<std::sync::Mu
                         let headers = &text[..head_end];
                         let length: usize = headers
                             .lines()
-                            .filter_map(|line| line.to_ascii_lowercase().starts_with("content-length:") .then(|| line.trim_start_matches(|c: char| c == ' ' || c == ':').parse().ok()))
+                            .filter_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .starts_with("content-length:")
+                                    .then(|| line.trim_start_matches(|c: char| c == ' ' || c == ':').parse().ok())
+                            })
                             .flatten()
                             .next()
                             .unwrap_or(0);
@@ -71,13 +77,22 @@ async fn settle(seen: &std::sync::Arc<std::sync::Mutex<String>>, filled: bool) {
 #[tokio::test]
 async fn the_report_goes_up_as_it_is() {
     let (base, seen) = fake_server(r#"{"name":"kept-1.txt"}"#).await;
-    let client = SonicClient::new(Configuration { base_url: base, token: Some("abc".into()) });
-    let name = client.send_logs("Music logs\nüñí", "linux-gentoo", std::time::Duration::from_secs(5)).await.unwrap();
+    let client = SonicClient::new(Configuration {
+        base_url: base,
+        token: Some("abc".into()),
+    });
+    let name = client
+        .send_logs("Music logs\nüñí", "linux-gentoo", std::time::Duration::from_secs(5))
+        .await
+        .unwrap();
     assert_eq!(name, "kept-1.txt");
     settle(&seen, true).await;
     let request = seen.lock().unwrap().clone();
     assert!(request.starts_with("POST /v1/logs HTTP/1.1"), "{request}");
-    assert!(request.to_ascii_lowercase().contains("x-log-source: linux-gentoo"), "{request}");
+    assert!(
+        request.to_ascii_lowercase().contains("x-log-source: linux-gentoo"),
+        "{request}"
+    );
     assert!(request.to_ascii_lowercase().contains("x-sonic-token: abc"), "{request}");
     assert!(request.contains("Music logs\nüñí"), "{request}");
 }
@@ -85,8 +100,14 @@ async fn the_report_goes_up_as_it_is() {
 #[tokio::test]
 async fn without_a_token_none_is_sent() {
     let (base, seen) = fake_server(r#"{"name":"kept-2.txt"}"#).await;
-    let client = SonicClient::new(Configuration { base_url: base, token: None });
-    client.send_logs("x", "ios", std::time::Duration::from_secs(5)).await.unwrap();
+    let client = SonicClient::new(Configuration {
+        base_url: base,
+        token: None,
+    });
+    client
+        .send_logs("x", "ios", std::time::Duration::from_secs(5))
+        .await
+        .unwrap();
     settle(&seen, true).await;
     let request = seen.lock().unwrap().clone();
     assert!(!request.to_ascii_lowercase().contains("x-sonic-token"), "{request}");
@@ -94,11 +115,23 @@ async fn without_a_token_none_is_sent() {
 #[tokio::test]
 async fn a_piece_sent_by_itself_goes_to_the_devices_daily_file() {
     let (base, seen) = fake_server("{}").await;
-    let client = SonicClient::new(Configuration { base_url: base, token: None });
-    client.send_auto_logs("\n=== 12-04 08:15:02 · every 15 minutes ===\n  (nothing new)\n", "linux-desk-ab12").await.unwrap();
+    let client = SonicClient::new(Configuration {
+        base_url: base,
+        token: None,
+    });
+    client
+        .send_auto_logs(
+            "\n=== 12-04 08:15:02 · every 15 minutes ===\n  (nothing new)\n",
+            "linux-desk-ab12",
+        )
+        .await
+        .unwrap();
     settle(&seen, true).await;
     let request = seen.lock().unwrap().clone();
     assert!(request.starts_with("POST /v1/logs/auto HTTP/1.1"), "{request}");
-    assert!(request.to_ascii_lowercase().contains("x-log-source: linux-desk-ab12"), "{request}");
+    assert!(
+        request.to_ascii_lowercase().contains("x-log-source: linux-desk-ab12"),
+        "{request}"
+    );
     assert!(request.contains("(nothing new)"), "{request}");
 }

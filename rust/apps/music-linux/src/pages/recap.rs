@@ -44,14 +44,8 @@ pub fn make(env: &Env, year: i32) -> Page {
             let scope = app.library_scope();
             app.library_index.ensure_loaded(&app, &scope).await;
             let albums = app.library_index.albums();
-            let skips: Vec<music_engine::dates::Date> = app
-                .skips
-                .lock()
-                .unwrap()
-                .skips()
-                .iter()
-                .map(|s| s.at)
-                .collect();
+            let skips: Vec<music_engine::dates::Date> =
+                app.skips.lock().unwrap().skips().iter().map(|s| s.at).collect();
             tokio::task::spawn_blocking(move || {
                 history.wait_loaded();
                 let plays = history.plays();
@@ -89,7 +83,11 @@ fn fill(env: &Env, body: &gtk::Box, recap: Recap, wanted: i32) {
         let status = adw::StatusPage::new();
         status.set_icon_name(Some("audio-x-generic-symbolic"));
         status.set_title("Nothing Yet");
-        let nothing = if wanted == this_year { "Nothing has been played this year.".to_string() } else { format!("Nothing was played in {year}.") };
+        let nothing = if wanted == this_year {
+            "Nothing has been played this year.".to_string()
+        } else {
+            format!("Nothing was played in {year}.")
+        };
         status.set_description(Some(&nothing));
         body.append(&status);
         return;
@@ -98,10 +96,7 @@ fn fill(env: &Env, body: &gtk::Box, recap: Recap, wanted: i32) {
     let intro = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let title = components::label(&format!("Your {year} in music"), &["title-1"]);
     title.set_xalign(0.5);
-    let minutes = components::label(
-        &grouped(recap.minutes),
-        &["recap-big", "accent", "numeric"],
-    );
+    let minutes = components::label(&grouped(recap.minutes), &["recap-big", "accent", "numeric"]);
     minutes.set_xalign(0.5);
     let heard = components::label("minutes listened", &["title-4", "dim"]);
     heard.set_xalign(0.5);
@@ -125,10 +120,7 @@ fn fill(env: &Env, body: &gtk::Box, recap: Recap, wanted: i32) {
         let d = stats::local(since);
         if d.date_naive().ordinal() > 7 {
             let line = components::label(
-                &format!(
-                    "Counted since {}, when the play log began.",
-                    d.format("%B %-e")
-                ),
+                &format!("Counted since {}, when the play log began.", d.format("%B %-e")),
                 &["caption", "dim"],
             );
             line.set_xalign(0.5);
@@ -171,10 +163,7 @@ fn fill(env: &Env, body: &gtk::Box, recap: Recap, wanted: i32) {
             }
             parts.push(format!("{} minutes", grouped(genre.minutes)));
             let row = stats::action_row(&genre.name, Some(&parts.join(" · ")));
-            row.add_prefix(&components::label(
-                &(place + 1).to_string(),
-                &["song-number"],
-            ));
+            row.add_prefix(&components::label(&(place + 1).to_string(), &["song-number"]));
             if let Some(id) = song.and_then(|s| s.song_id.clone()) {
                 let (e2, source) = (env.clone(), format!("Your {year}: {}", genre.name));
                 let play = components::icon_button(
@@ -220,10 +209,7 @@ fn fill(env: &Env, body: &gtk::Box, recap: Recap, wanted: i32) {
             }
             let row = stats::action_row(&song.name, Some(&parts.join(" · ")));
             row.set_subtitle_lines(2);
-            row.add_prefix(&components::label(
-                &(place + 1).to_string(),
-                &["song-number"],
-            ));
+            row.add_prefix(&components::label(&(place + 1).to_string(), &["song-number"]));
             artwork_prefix(env, song.cover_art.as_deref(), &song.name, &row);
             group.add(&row);
         }
@@ -294,11 +280,7 @@ fn fill(env: &Env, body: &gtk::Box, recap: Recap, wanted: i32) {
         fact("Favourite hour", &recap::hour_name(hour), &habits);
     }
     if recap.skips > 0 {
-        fact(
-            "Skipped early",
-            &format!("{} songs", grouped(recap.skips)),
-            &habits,
-        );
+        fact("Skipped early", &format!("{} songs", grouped(recap.skips)), &habits);
     }
     body.append(&habits);
 
@@ -339,9 +321,7 @@ fn fill(env: &Env, body: &gtk::Box, recap: Recap, wanted: i32) {
     if let Some(machine) = &recap.time_machine {
         let mut notes: Vec<String> = Vec::new();
         if let Some((name, years)) = &machine.constant {
-            notes.push(format!(
-                "{name} made your top five in {years} of these years."
-            ));
+            notes.push(format!("{name} made your top five in {years} of these years."));
         }
         match &machine.biggest {
             Some(biggest) if biggest.minutes > recap.minutes => notes.push(format!(
@@ -424,10 +404,7 @@ fn receipt_box(
         let row = adw::ExpanderRow::new();
         row.set_title(&entry.name);
         row.set_subtitle(&parts.join(" · "));
-        row.add_prefix(&components::label(
-            &(place + 1).to_string(),
-            &["song-number"],
-        ));
+        row.add_prefix(&components::label(&(place + 1).to_string(), &["song-number"]));
         if art {
             let artwork = ArtworkView::new(Some(40), Shape::Thumb);
             artwork.show(env, entry.cover_art.as_deref(), Size::Thumb, &entry.name);
@@ -443,13 +420,7 @@ fn receipt_box(
             .iter()
             .enumerate()
             .filter(|(_, v)| **v > 0)
-            .map(|(i, v)| {
-                format!(
-                    "{} {}",
-                    recap::short_month_name(i as u32 + 1),
-                    grouped(*v)
-                )
-            })
+            .map(|(i, v)| format!("{} {}", recap::short_month_name(i as u32 + 1), grouped(*v)))
             .collect();
         let inner = stats::action_row(
             if by_minutes {
@@ -463,11 +434,7 @@ fn receipt_box(
         row.add_row(&inner);
         if let Some(first) = entry.first_played {
             let fact = stats::action_row("First played", None);
-            stats::suffix(
-                &fact,
-                &stats::local(first).format("%B %-d, %Y").to_string(),
-                &["dim"],
-            );
+            stats::suffix(&fact, &stats::local(first).format("%B %-d, %Y").to_string(), &["dim"]);
             row.add_row(&fact);
         }
         row
@@ -496,20 +463,11 @@ fn load_company(
     twin_slot: &gtk::Box,
     party_slot: &gtk::Box,
 ) {
-    let cards: Vec<(String, usize)> = recap
-        .artist_cards
-        .iter()
-        .map(|c| (c.name.clone(), c.plays))
-        .collect();
+    let cards: Vec<(String, usize)> = recap.artist_cards.iter().map(|c| (c.name.clone(), c.plays)).collect();
     let range = recap::listen_brainz_range(recap.year, Local::now().timestamp() as f64);
     // Each card artist's standing among their listeners.
     if let (Some(range), false) = (range, cards.is_empty()) {
-        let (app, e, labels, cards2) = (
-            env.app.clone(),
-            env.clone(),
-            fan_labels.clone(),
-            cards.clone(),
-        );
+        let (app, e, labels, cards2) = (env.app.clone(), env.clone(), fan_labels.clone(), cards.clone());
         env.load(
             async move { app.sonic.standing(&app, &cards2, Some(range)).await },
             move |ranked| {
@@ -555,8 +513,7 @@ fn load_company(
 /// Spotify's Audio Twin: the listener whose year was most like yours, on ListenBrainz, and a
 /// song of theirs you have never played.
 fn audio_twin(env: &Env, twin: &Listener) -> adw::PreferencesGroup {
-    let mut facts: Vec<String> =
-        vec!["The listener on ListenBrainz whose year sounded most like yours.".to_string()];
+    let mut facts: Vec<String> = vec!["The listener on ListenBrainz whose year sounded most like yours.".to_string()];
     if !twin.shared.is_empty() {
         let names: Vec<String> = twin.shared.iter().take(3).map(|s| s.name.clone()).collect();
         facts.push(format!("You both played {}.", recap::list(&names)));
@@ -655,11 +612,7 @@ fn wrapped_party(party: &Party) -> Vec<gtk::Widget> {
         for (index, option) in quiz.options.iter().enumerate() {
             let (g, a, c, picked) = (group.clone(), answer.clone(), choices.clone(), index);
             let button = components::button(option, &["pill"], move || {
-                a.set_title(if picked == answer_index {
-                    "Right!"
-                } else {
-                    "Not quite"
-                });
+                a.set_title(if picked == answer_index { "Right!" } else { "Not quite" });
                 g.remove(&c);
                 g.add(&a);
             });
@@ -761,20 +714,12 @@ fn trading_card(env: &Env, card: &recap::ArtistCard, year: i32) -> (gtk::Widget,
     let box_ = gtk::Box::new(gtk::Orientation::Vertical, 6);
     box_.add_css_class("trading-card");
     box_.set_size_request(182, -1);
-    box_.append(&line(
-        &format!("#{} · {year}", card.rank),
-        &["caption", "dim"],
-        3,
-    ));
+    box_.append(&line(&format!("#{} · {year}", card.rank), &["caption", "dim"], 3));
     artwork.root.set_halign(gtk::Align::Center);
     box_.append(&artwork.root);
     box_.append(&line(&card.name, &["title-3"], 2));
     box_.append(&line(
-        &format!(
-            "{} minutes · {} plays",
-            grouped(card.minutes),
-            grouped(card.plays)
-        ),
+        &format!("{} minutes · {} plays", grouped(card.minutes), grouped(card.plays)),
         &["caption"],
         3,
     ));
@@ -807,7 +752,10 @@ fn listening_age(env: &Env, age: &recap::ListeningAge) -> gtk::Widget {
         Some(&format!(
             "Mostly music from {}. {}",
             age.era_name(),
-            age.change_line().unwrap_or_else(|| format!("Most of what you played came out around {}, the music people tend to love at eighteen.", age.era))
+            age.change_line().unwrap_or_else(|| format!(
+                "Most of what you played came out around {}, the music people tend to love at eighteen.",
+                age.era
+            ))
         )),
     );
     answer.set_subtitle_lines(3);
@@ -823,11 +771,7 @@ fn listening_age(env: &Env, age: &recap::ListeningAge) -> gtk::Widget {
                 g.remove(&q);
                 a.set_title(&format!(
                     "{age_value}: {}",
-                    if picked == change {
-                        "you called it"
-                    } else {
-                        "not quite"
-                    }
+                    if picked == change { "you called it" } else { "not quite" }
                 ));
                 g.add(&a);
             });

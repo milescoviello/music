@@ -40,7 +40,11 @@ fn choice(env: &Env) -> Observable<&'static str> {
     CHOICE.with(|c| {
         c.borrow_mut()
             .get_or_insert_with(|| {
-                let name = env.app.settings.string(programs::STORAGE_KEY).unwrap_or_else(|| programs::DEFAULT_NAME.to_string());
+                let name = env
+                    .app
+                    .settings
+                    .string(programs::STORAGE_KEY)
+                    .unwrap_or_else(|| programs::DEFAULT_NAME.to_string());
                 Observable::new(programs::named(&name).name)
             })
             .clone()
@@ -74,11 +78,17 @@ impl Fft {
         let size = spectrum::FFT_SIZE;
         let bits = (size as f64).log2() as usize;
         Fft {
-            window: (0..size).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos()).collect(),
+            window: (0..size)
+                .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos())
+                .collect(),
             real: vec![0.0; size],
             imaginary: vec![0.0; size],
-            cosines: (0..size / 2).map(|i| (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos()).collect(),
-            sines: (0..size / 2).map(|i| -(2.0 * std::f32::consts::PI * i as f32 / size as f32).sin()).collect(),
+            cosines: (0..size / 2)
+                .map(|i| (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos())
+                .collect(),
+            sines: (0..size / 2)
+                .map(|i| -(2.0 * std::f32::consts::PI * i as f32 / size as f32).sin())
+                .collect(),
             reversed: (0..size)
                 .map(|index| {
                     let mut value = 0;
@@ -227,7 +237,11 @@ impl Feed {
             let (bands, data) = (self.bands.clone(), self.data.clone());
             self.host.tick(&bands, &data);
         }
-        self.progress = if duration > 0.0 { (elapsed / duration * 100.0).round() as f32 } else { 0.0 };
+        self.progress = if duration > 0.0 {
+            (elapsed / duration * 100.0).round() as f32
+        } else {
+            0.0
+        };
         self.crossfade.advance();
         self.crossfade_value = self.crossfade.value();
     }
@@ -241,7 +255,10 @@ fn proc_address(name: &str) -> *const std::ffi::c_void {
     static LOADERS: OnceLock<Vec<(libloading::Library, GetProc)>> = OnceLock::new();
     let loaders = LOADERS.get_or_init(|| {
         let mut found = Vec::new();
-        for (library, symbol) in [("libEGL.so.1", &b"eglGetProcAddress\0"[..]), ("libGL.so.1", &b"glXGetProcAddressARB\0"[..])] {
+        for (library, symbol) in [
+            ("libEGL.so.1", &b"eglGetProcAddress\0"[..]),
+            ("libGL.so.1", &b"glXGetProcAddressARB\0"[..]),
+        ] {
             // SAFETY: loading the system's own GL loader libraries, which GTK has loaded already.
             unsafe {
                 if let Ok(lib) = libloading::Library::new(library) {
@@ -254,7 +271,9 @@ fn proc_address(name: &str) -> *const std::ffi::c_void {
         }
         found
     });
-    let Ok(name) = std::ffi::CString::new(name) else { return std::ptr::null() };
+    let Ok(name) = std::ffi::CString::new(name) else {
+        return std::ptr::null();
+    };
     for (_, get) in loaders {
         // SAFETY: the loader is given a NUL-terminated name, as it asks.
         let address = unsafe { get(name.as_ptr()) };
@@ -329,22 +348,69 @@ impl Gl {
         let gl = unsafe { glow::Context::from_loader_function(proc_address) };
         unsafe {
             let vertex_array = gl.create_vertex_array()?;
-            let texture = |internal: u32, width: usize, height: usize, format: u32, ty: u32, filter: u32| -> Result<glow::Texture, String> {
+            let texture = |internal: u32,
+                           width: usize,
+                           height: usize,
+                           format: u32,
+                           ty: u32,
+                           filter: u32|
+             -> Result<glow::Texture, String> {
                 let t = gl.create_texture()?;
                 gl.bind_texture(glow::TEXTURE_2D, Some(t));
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, filter as i32);
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, filter as i32);
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
-                gl.tex_image_2d(glow::TEXTURE_2D, 0, internal as i32, width as i32, height as i32, 0, format, ty, glow::PixelUnpackData::Slice(None));
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    internal as i32,
+                    width as i32,
+                    height as i32,
+                    0,
+                    format,
+                    ty,
+                    glow::PixelUnpackData::Slice(None),
+                );
                 Ok(t)
             };
-            let palette = texture(glow::RGBA8, music_player::palette::SIZE, 2, glow::RGBA, glow::UNSIGNED_BYTE, glow::LINEAR)?;
+            let palette = texture(
+                glow::RGBA8,
+                music_player::palette::SIZE,
+                2,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::LINEAR,
+            )?;
             let frequencies = texture(glow::R16F, viz::BANDS, 2, glow::RED, glow::FLOAT, glow::LINEAR)?;
             // Nearest, as Plexamp's loudness DataTexture is: the spokes are steps, not a slope.
-            let loudness = texture(glow::R16F, viz::LOUDNESS_TEXELS, 2, glow::RED, glow::FLOAT, glow::NEAREST)?;
-            let history = texture(glow::R16F, viz::BANDS, viz::HISTORY_ROWS, glow::RED, glow::FLOAT, glow::LINEAR)?;
-            Ok(Gl { gl, is_es, vertex_array, palette, frequencies, loudness, history, compiled: HashMap::new(), broken: HashSet::new() })
+            let loudness = texture(
+                glow::R16F,
+                viz::LOUDNESS_TEXELS,
+                2,
+                glow::RED,
+                glow::FLOAT,
+                glow::NEAREST,
+            )?;
+            let history = texture(
+                glow::R16F,
+                viz::BANDS,
+                viz::HISTORY_ROWS,
+                glow::RED,
+                glow::FLOAT,
+                glow::LINEAR,
+            )?;
+            Ok(Gl {
+                gl,
+                is_es,
+                vertex_array,
+                palette,
+                frequencies,
+                loudness,
+                history,
+                compiled: HashMap::new(),
+                broken: HashSet::new(),
+            })
         }
     }
 
@@ -370,7 +436,11 @@ impl Gl {
             return None;
         }
         let source = fragment(function)?;
-        let version = if self.is_es { "#version 300 es\n" } else { "#version 150\n" };
+        let version = if self.is_es {
+            "#version 300 es\n"
+        } else {
+            "#version 150\n"
+        };
         let gl = &self.gl;
         let compile = |kind: u32, text: String| -> Option<glow::Shader> {
             unsafe {
@@ -379,14 +449,24 @@ impl Gl {
                 gl.compile_shader(shader);
                 if !gl.get_shader_compile_status(shader) {
                     let log = gl.get_shader_info_log(shader);
-                    app.log("visualizer", &format!("{} failed to build: {}", program.name, log.chars().take(300).collect::<String>()));
+                    app.log(
+                        "visualizer",
+                        &format!(
+                            "{} failed to build: {}",
+                            program.name,
+                            log.chars().take(300).collect::<String>()
+                        ),
+                    );
                     gl.delete_shader(shader);
                     return None;
                 }
                 Some(shader)
             }
         };
-        let (Some(vertex), Some(frag)) = (compile(glow::VERTEX_SHADER, format!("{version}{VERTEX}")), compile(glow::FRAGMENT_SHADER, format!("{version}{PRELUDE}\n{source}"))) else {
+        let (Some(vertex), Some(frag)) = (
+            compile(glow::VERTEX_SHADER, format!("{version}{VERTEX}")),
+            compile(glow::FRAGMENT_SHADER, format!("{version}{PRELUDE}\n{source}")),
+        ) else {
             self.broken.insert(function);
             return None;
         };
@@ -398,7 +478,14 @@ impl Gl {
             gl.delete_shader(vertex);
             gl.delete_shader(frag);
             if !gl.get_program_link_status(id) {
-                app.log("visualizer", &format!("{} failed to link: {}", program.name, gl.get_program_info_log(id).chars().take(300).collect::<String>()));
+                app.log(
+                    "visualizer",
+                    &format!(
+                        "{} failed to link: {}",
+                        program.name,
+                        gl.get_program_info_log(id).chars().take(300).collect::<String>()
+                    ),
+                );
                 gl.delete_program(id);
                 self.broken.insert(function);
                 return None;
@@ -428,7 +515,17 @@ impl Gl {
         let floats = |values: &[f32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_ne_bytes()).collect() };
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D, Some(self.palette));
-            gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, music_player::palette::SIZE as i32, 2, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&feed.palette)));
+            gl.tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                0,
+                0,
+                music_player::palette::SIZE as i32,
+                2,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&feed.palette)),
+            );
             for (texture, values, width, height) in [
                 (self.frequencies, &feed.host.frequency_texels, viz::BANDS, 2),
                 (self.loudness, &feed.loudness, viz::LOUDNESS_TEXELS, 2),
@@ -438,7 +535,17 @@ impl Gl {
                     continue;
                 }
                 gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-                gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, width as i32, height as i32, glow::RED, glow::FLOAT, glow::PixelUnpackData::Slice(Some(&floats(&values[..width * height]))));
+                gl.tex_sub_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    0,
+                    0,
+                    width as i32,
+                    height as i32,
+                    glow::RED,
+                    glow::FLOAT,
+                    glow::PixelUnpackData::Slice(Some(&floats(&values[..width * height]))),
+                );
             }
         }
     }
@@ -569,7 +676,12 @@ impl VisualizerPane {
                 return;
             }
             *shown.borrow_mut() = Some(cover.clone());
-            artwork.show(&e, cover.as_deref(), Size::Full, s.current.as_ref().and_then(|c| c.album.as_deref()).unwrap_or(""));
+            artwork.show(
+                &e,
+                cover.as_deref(),
+                Size::Full,
+                s.current.as_ref().and_then(|c| c.album.as_deref()).unwrap_or(""),
+            );
         });
         // The chosen program, and the artwork in its place while paused if it is not one that
         // stays up.
@@ -587,7 +699,13 @@ impl VisualizerPane {
                 p.shown_program.set(Some(program.name));
                 let playing = p.env.playback.with(|s| s.is_playing);
                 let idle = !playing && !program.display_when_idle;
-                let page = if idle { "artwork" } else if p.spectrum.borrow().is_some() { "spectrum" } else { "canvas" };
+                let page = if idle {
+                    "artwork"
+                } else if p.spectrum.borrow().is_some() {
+                    "spectrum"
+                } else {
+                    "canvas"
+                };
                 if p.stack.visible_child_name().as_deref() != Some(page) {
                     p.stack.set_visible_child_name(page);
                 }
@@ -607,7 +725,9 @@ impl VisualizerPane {
         let weak = Rc::downgrade(&pane);
         let last_cover = RefCell::new(None::<String>);
         env.playback.watch(&pane.root, move |_, s| {
-            let Some(cover) = s.current.as_ref().and_then(|c| c.cover_art.clone()) else { return };
+            let Some(cover) = s.current.as_ref().and_then(|c| c.cover_art.clone()) else {
+                return;
+            };
             if last_cover.borrow().as_deref() == Some(cover.as_str()) {
                 return;
             }
@@ -615,7 +735,9 @@ impl VisualizerPane {
             let Some(p) = weak.upgrade() else { return };
             let weak = Rc::downgrade(&p);
             crate::backdrop::colours(&p.env, &cover, move |colours| {
-                let (Some(p), Some(colours)) = (weak.upgrade(), colours) else { return };
+                let (Some(p), Some(colours)) = (weak.upgrade(), colours) else {
+                    return;
+                };
                 p.feed.borrow_mut().set_palette(&colours);
                 *p.colours.borrow_mut() = colours;
             });
@@ -626,11 +748,15 @@ impl VisualizerPane {
         let last_levels = RefCell::new(None::<String>);
         let loudness = Rc::new(move |e: &Env| {
             let Some(p) = weak.upgrade() else { return };
-            let Some(id) = e.playback.with(|s| s.current.as_ref().map(|c| c.id.clone())) else { return };
+            let Some(id) = e.playback.with(|s| s.current.as_ref().map(|c| c.id.clone())) else {
+                return;
+            };
             if last_levels.borrow().as_deref() == Some(id.as_str()) {
                 return;
             }
-            let Some(levels) = e.app.seekbar_levels.levels(&id) else { return };
+            let Some(levels) = e.app.seekbar_levels.levels(&id) else {
+                return;
+            };
             *last_levels.borrow_mut() = Some(id);
             p.feed.borrow_mut().set_loudness(&viz::loudness_texels(&levels));
         });
@@ -713,7 +839,15 @@ impl VisualizerPane {
                 gl.gl.clear(glow::COLOR_BUFFER_BIT);
                 return;
             };
-            let (id, resolution, time, progress, crossfade, pixel_ratio, history_index) = (shader.program, shader.resolution.clone(), shader.time.clone(), shader.progress.clone(), shader.crossfade.clone(), shader.pixel_ratio.clone(), shader.history_index.clone());
+            let (id, resolution, time, progress, crossfade, pixel_ratio, history_index) = (
+                shader.program,
+                shader.resolution.clone(),
+                shader.time.clone(),
+                shader.progress.clone(),
+                shader.crossfade.clone(),
+                shader.pixel_ratio.clone(),
+                shader.history_index.clone(),
+            );
             let logical = area.width().max(1);
             let ratio = crate::now_playing::ZOOM * width as f64 / logical as f64;
             gl.upload(&feed);
@@ -725,7 +859,10 @@ impl VisualizerPane {
             g.uniform_1_f32(crossfade.as_ref(), feed.crossfade_value);
             g.uniform_1_f32(pixel_ratio.as_ref(), ratio as f32);
             g.uniform_1_f32(history_index.as_ref(), feed.host.history_index as f32);
-            for (unit, texture) in [gl.palette, gl.frequencies, gl.loudness, gl.history].into_iter().enumerate() {
+            for (unit, texture) in [gl.palette, gl.frequencies, gl.loudness, gl.history]
+                .into_iter()
+                .enumerate()
+            {
                 g.active_texture(glow::TEXTURE0 + unit as u32);
                 g.bind_texture(glow::TEXTURE_2D, Some(texture));
             }
@@ -774,7 +911,11 @@ impl VisualizerPane {
             pending = FRAME;
         }
         let mut stepped = false;
-        let (playing, elapsed, duration) = (self.env.is_time_moving(), self.env.elapsed_now(), self.env.playback.with(|s| s.duration));
+        let (playing, elapsed, duration) = (
+            self.env.is_time_moving(),
+            self.env.elapsed_now(),
+            self.env.playback.with(|s| s.duration),
+        );
         while pending >= FRAME - 0.001 {
             self.feed.borrow_mut().tick(playing, elapsed, duration);
             pending -= FRAME;
@@ -801,7 +942,9 @@ impl VisualizerPane {
         });
         self.root.add_controller(swipe);
         // Touchpads scroll sideways; each deliberate flick is one step.
-        let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::HORIZONTAL | gtk::EventControllerScrollFlags::DISCRETE);
+        let scroll = gtk::EventControllerScroll::new(
+            gtk::EventControllerScrollFlags::HORIZONTAL | gtk::EventControllerScrollFlags::DISCRETE,
+        );
         let weak = Rc::downgrade(self);
         scroll.connect_scroll(move |_, dx, _| {
             if dx == 0.0 {
@@ -818,12 +961,23 @@ impl VisualizerPane {
     /// The next or previous visualiser, at most one per half second.
     fn cycle(&self, forward: bool) {
         let now = Instant::now();
-        if self.last_switch.get().is_some_and(|l| now.duration_since(l) < Duration::from_millis(500)) {
+        if self
+            .last_switch
+            .get()
+            .is_some_and(|l| now.duration_since(l) < Duration::from_millis(500))
+        {
             return;
         }
         self.last_switch.set(Some(now));
         let program = chosen(&self.env);
-        choose(&self.env, if forward { programs::next(program) } else { programs::previous(program) });
+        choose(
+            &self.env,
+            if forward {
+                programs::next(program)
+            } else {
+                programs::previous(program)
+            },
+        );
     }
 
     /// The name, briefly, whenever the visualiser changes.
@@ -856,7 +1010,12 @@ impl VisualizerPane {
         });
         self.stack.add_named(&area, Some("spectrum"));
         *self.spectrum.borrow_mut() = Some(area);
-        self.feed.borrow_mut().select(&VisualizerData { frequency: true, frequency_history: false, peaks: true, alpha: 0.3 });
+        self.feed.borrow_mut().select(&VisualizerData {
+            frequency: true,
+            frequency_history: false,
+            peaks: true,
+            alpha: 0.3,
+        });
         if self.stack.visible_child_name().as_deref() == Some("canvas") {
             self.stack.set_visible_child_name("spectrum");
         }
@@ -875,7 +1034,11 @@ impl VisualizerPane {
         let bar = (slot * 0.7).max(1.0);
         let scale = height / 0.48;
         for band in 0..count {
-            let c = if colours.is_empty() { (250.0, 71.0, 92.0) } else { colours[band * colours.len() / count] };
+            let c = if colours.is_empty() {
+                (250.0, 71.0, 92.0)
+            } else {
+                colours[band * colours.len() / count]
+            };
             let (r, g, b) = (c.0 / 255.0, c.1 / 255.0, c.2 / 255.0);
             let level = (texels[band] as f64 * scale).min(height);
             let x = band as f64 * slot + (slot - bar) / 2.0;

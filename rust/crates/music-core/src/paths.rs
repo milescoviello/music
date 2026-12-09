@@ -94,7 +94,9 @@ impl Paths {
     /// fourteen, a few weeks old. Any older than a day go; a younger one may be a write
     /// still under way in another copy of the app.
     pub fn remove_abandoned_writes(&self, directory: &Path, age_seconds: i64) {
-        let Ok(entries) = std::fs::read_dir(directory) else { return };
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            return;
+        };
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -133,7 +135,13 @@ impl Paths {
 
     /// What else a download keeps beside its lyrics (`DownloadExtras`), so they work
     /// offline as they do online.
-    pub const KEPT_LYRICS: [&'static str; 5] = ["words.json", "translation.json", "readings.json", "no-lyrics", "no-translation"];
+    pub const KEPT_LYRICS: [&'static str; 5] = [
+        "words.json",
+        "translation.json",
+        "readings.json",
+        "no-lyrics",
+        "no-translation",
+    ];
 
     pub fn kept_lyrics_file(&self, kind: &str, song_id: &str) -> PathBuf {
         self.lyrics.join(format!("{song_id}.{kind}"))
@@ -142,7 +150,11 @@ impl Paths {
     /// Every file kept for a downloaded song's lyrics, for when the download goes.
     pub fn kept_lyrics_files(&self, song_id: &str) -> Vec<PathBuf> {
         let mut files = vec![self.lyrics_file(song_id)];
-        files.extend(Self::KEPT_LYRICS.iter().map(|kind| self.kept_lyrics_file(kind, song_id)));
+        files.extend(
+            Self::KEPT_LYRICS
+                .iter()
+                .map(|kind| self.kept_lyrics_file(kind, song_id)),
+        );
         files
     }
 
@@ -156,14 +168,18 @@ impl Paths {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 /// `statvfs`: free blocks available to us times the fragment size, through libc's own
 /// struct for each platform (Apple's block counts are 32-bit; guessing offsets was wrong).
 fn free_bytes(path: &Path) -> i64 {
     use std::os::unix::ffi::OsStrExt;
-    let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return 0 };
+    let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return 0;
+    };
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } != 0 {
         return 0;
@@ -197,7 +213,10 @@ mod tests {
     fn media_and_lyrics_files_are_named_as_swift_named_them() {
         let paths = Paths::new(Some(PathBuf::from("/tmp/x")), Some(PathBuf::from("/tmp/y")));
         assert_eq!(paths.media_file("s1", "flac"), PathBuf::from("/tmp/x/Media/s1.flac"));
-        assert_eq!(paths.part_file("s1", "flac"), PathBuf::from("/tmp/x/Media/incoming/s1.flac.part"));
+        assert_eq!(
+            paths.part_file("s1", "flac"),
+            PathBuf::from("/tmp/x/Media/incoming/s1.flac.part")
+        );
         assert_eq!(paths.lyrics_file("s1"), PathBuf::from("/tmp/x/Lyrics/s1.json"));
         let kept = paths.kept_lyrics_files("s1");
         assert_eq!(kept.len(), 6);

@@ -282,7 +282,10 @@ impl TasteSync {
         // A test copy sends nothing (PORT.md rule 5).
         if !app.is_test_copy() {
             for chunk in outgoing.chunks(2_000) {
-                let batch = TasteBatch { device: &device, events: chunk };
+                let batch = TasteBatch {
+                    device: &device,
+                    events: chunk,
+                };
                 let (_, status) = match sonic.post("v1/taste", &batch, Duration::from_secs(30)).await {
                     Ok(answer) => answer,
                     Err(error) => {
@@ -306,12 +309,20 @@ impl TasteSync {
         if reads_again {
             Self::read_server_log_again(app);
         }
-        let mut seq = if reads_again { 0 } else { app.settings.int("taste.seq").unwrap_or(0) };
+        let mut seq = if reads_again {
+            0
+        } else {
+            app.settings.int("taste.seq").unwrap_or(0)
+        };
         let mut new_plays: Vec<Play> = Vec::new();
         let mut new_skips: Vec<Skip> = Vec::new();
         loop {
             let page = match sonic
-                .get::<TastePage>("v1/taste", &[("device".into(), device.clone()), ("since".into(), seq.to_string())], Duration::from_secs(30))
+                .get::<TastePage>(
+                    "v1/taste",
+                    &[("device".into(), device.clone()), ("since".into(), seq.to_string())],
+                    Duration::from_secs(30),
+                )
                 .await
             {
                 Ok(page) => page,
@@ -350,7 +361,10 @@ impl TasteSync {
         // Set with the cursor, not before: a launch that ends first reads again next time.
         if reads_again {
             app.settings.set("taste.readAgainVersion", READ_AGAIN_VERSION);
-            app.log("taste", "read every device's plays and the server's log again from the start");
+            app.log(
+                "taste",
+                "read every device's plays and the server's log again from the start",
+            );
         }
         // Only as far back as the next send can look: a day before this one, and a day of
         // slack for a clock that moved.
@@ -387,7 +401,11 @@ impl TasteSync {
         let mut incoming: Vec<Play> = Vec::new();
         loop {
             let page = match sonic
-                .get_if_present::<ServerPlays>("v1/history/plays", &[("after".into(), after.to_string()), ("user".into(), user.clone())], Duration::from_secs(30))
+                .get_if_present::<ServerPlays>(
+                    "v1/history/plays",
+                    &[("after".into(), after.to_string()), ("user".into(), user.clone())],
+                    Duration::from_secs(30),
+                )
                 .await
             {
                 Ok(Some(page)) => page,
@@ -423,7 +441,11 @@ impl TasteSync {
         let sonic = app.sonic.client(app);
         let user = app.sign_in_secret().map(|(username, _)| username).unwrap_or_default();
         let summary = match sonic
-            .get_if_present::<ServerPlaysSummary>("v1/history/summary", &[("user".into(), user)], Duration::from_secs(30))
+            .get_if_present::<ServerPlaysSummary>(
+                "v1/history/summary",
+                &[("user".into(), user)],
+                Duration::from_secs(30),
+            )
             .await
         {
             Ok(Some(summary)) => summary,
@@ -440,7 +462,10 @@ impl TasteSync {
                 history.len(),
                 history.iter().map(|p| p.duration.max(0)).sum::<i64>(),
                 history.iter().filter(|p| p.duration <= 0).count(),
-                history.first().map(|p| day(p.at.0 + REF_EPOCH)).unwrap_or_else(|| "none".into()),
+                history
+                    .first()
+                    .map(|p| day(p.at.0 + REF_EPOCH))
+                    .unwrap_or_else(|| "none".into()),
             )
         };
         let server_first = summary.first.map(day).unwrap_or_else(|| "none".into());
@@ -494,7 +519,10 @@ mod tests {
         let back = play_of(&event).expect("the id survives");
         assert_eq!(back.id, play.id);
         assert_eq!(back.at.0, play.at.0);
-        assert_eq!((back.title.as_str(), back.artist.as_str(), back.album.as_str()), ("Song A", "Test Artist", "Test Album"));
+        assert_eq!(
+            (back.title.as_str(), back.artist.as_str(), back.album.as_str()),
+            ("Song A", "Test Artist", "Test Album")
+        );
         assert_eq!(back.duration, 201);
         assert_eq!(back.genre.as_deref(), Some("Rock"));
 
@@ -510,14 +538,42 @@ mod tests {
 
     #[test]
     fn a_record_without_a_uuid_is_dropped() {
-        let event = TasteEvent { id: "not-a-uuid".into(), kind: "play".into(), at: 0.0, song_id: "s1".into(), title: "T".into(), artist: "A".into(), album: None, genre: None, duration: None, position: None, album_id: None, artist_id: None, cover_art: None };
+        let event = TasteEvent {
+            id: "not-a-uuid".into(),
+            kind: "play".into(),
+            at: 0.0,
+            song_id: "s1".into(),
+            title: "T".into(),
+            artist: "A".into(),
+            album: None,
+            genre: None,
+            duration: None,
+            position: None,
+            album_id: None,
+            artist_id: None,
+            cover_art: None,
+        };
         assert!(play_of(&event).is_none());
         assert!(skip_of(&event).is_none());
     }
 
     #[test]
     fn the_wire_shape_is_what_swift_wrote() {
-        let event = TasteEvent { id: "0C5C05E2-5E5E-4A5E-9E5E-000000000001".into(), kind: "play".into(), at: 1_765_000_000.0, song_id: "s1".into(), title: "Song A".into(), artist: "Test Artist".into(), album: Some("Test Album".into()), genre: None, duration: Some(201), position: None, album_id: Some("al1".into()), artist_id: None, cover_art: None };
+        let event = TasteEvent {
+            id: "0C5C05E2-5E5E-4A5E-9E5E-000000000001".into(),
+            kind: "play".into(),
+            at: 1_765_000_000.0,
+            song_id: "s1".into(),
+            title: "Song A".into(),
+            artist: "Test Artist".into(),
+            album: Some("Test Album".into()),
+            genre: None,
+            duration: Some(201),
+            position: None,
+            album_id: Some("al1".into()),
+            artist_id: None,
+            cover_art: None,
+        };
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json["songID"], "s1");
         assert_eq!(json["albumID"], "al1");

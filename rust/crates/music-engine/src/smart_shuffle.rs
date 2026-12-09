@@ -38,7 +38,9 @@ pub fn order(
         .filter(|&&i| i < tracks.len())
         .map(|&i| {
             let identity = crate::mix::song_identity(&tracks[i]);
-            let days = last_played.get(&identity).map(|at| ((now_unix - at) / 86_400.0).max(0.0));
+            let days = last_played
+                .get(&identity)
+                .map(|at| ((now_unix - at) / 86_400.0).max(0.0));
             let weight = weight(days, skipped.get(&identity).copied().unwrap_or(0.0));
             let draw = random().max(f64::EPSILON);
             (i, draw.powf(1.0 / weight))
@@ -49,8 +51,14 @@ pub fn order(
     // The same artist twice running only when nothing else is within reach.
     let mut result = Vec::with_capacity(pending.len());
     while !pending.is_empty() {
-        let last = result.last().map(|&i: &usize| crate::mix::artist_key(tracks[i].artist.as_deref()));
-        let pick = pending.iter().take(LOOKAHEAD).position(|&i| Some(crate::mix::artist_key(tracks[i].artist.as_deref())) != last).unwrap_or(0);
+        let last = result
+            .last()
+            .map(|&i: &usize| crate::mix::artist_key(tracks[i].artist.as_deref()));
+        let pick = pending
+            .iter()
+            .take(LOOKAHEAD)
+            .position(|&i| Some(crate::mix::artist_key(tracks[i].artist.as_deref())) != last)
+            .unwrap_or(0);
         result.push(pending.remove(pick));
     }
     result
@@ -61,7 +69,12 @@ mod tests {
     use super::*;
 
     fn song(id: &str, artist: &str) -> Song {
-        Song { id: id.into(), title: format!("Song {id}"), artist: Some(artist.into()), ..Default::default() }
+        Song {
+            id: id.into(),
+            title: format!("Song {id}"),
+            artist: Some(artist.into()),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -74,7 +87,20 @@ mod tests {
 
     #[test]
     fn every_song_once_and_no_artist_twice_running_when_avoidable() {
-        let tracks: Vec<Song> = (0..12).map(|i| song(&i.to_string(), if i % 3 == 0 { "Band A" } else if i % 3 == 1 { "Band B" } else { "Band C" })).collect();
+        let tracks: Vec<Song> = (0..12)
+            .map(|i| {
+                song(
+                    &i.to_string(),
+                    if i % 3 == 0 {
+                        "Band A"
+                    } else if i % 3 == 1 {
+                        "Band B"
+                    } else {
+                        "Band C"
+                    },
+                )
+            })
+            .collect();
         let indices: Vec<usize> = (0..tracks.len()).collect();
         let mut seed = 7u64;
         let mut random = move || {

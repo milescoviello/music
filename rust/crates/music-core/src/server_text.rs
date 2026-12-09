@@ -19,11 +19,7 @@ impl ServerText {
         let tags = TAGS.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
         text = tags.replace_all(&text, "").to_string();
         let text = text.trim().to_string();
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
-        }
+        if text.is_empty() { None } else { Some(text) }
     }
 }
 

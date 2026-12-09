@@ -62,7 +62,11 @@ fn icon(name: &str, size: i32, classes: &[&str]) -> gtk::Image {
 
 pub fn duration_text(seconds: i64) -> String {
     let (m, s) = (seconds / 60, seconds % 60);
-    if m >= 60 { format!("{}:{:02}:{:02}", m / 60, m % 60, s) } else { format!("{m}:{s:02}") }
+    if m >= 60 {
+        format!("{}:{:02}:{:02}", m / 60, m % 60, s)
+    } else {
+        format!("{m}:{s:02}")
+    }
 }
 
 fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
@@ -159,7 +163,21 @@ impl SongRowView {
         root.add_css_class("song-row");
         root.set_margin_top(2);
         root.set_margin_bottom(2);
-        let row = SongRowView { root, style, number, playing, artwork, title, subtitle, downloaded, heart, trailing, song: Rc::new(RefCell::new(None)), env: env.clone(), own_items: Rc::new(RefCell::new(None)) };
+        let row = SongRowView {
+            root,
+            style,
+            number,
+            playing,
+            artwork,
+            title,
+            subtitle,
+            downloaded,
+            heart,
+            trailing,
+            song: Rc::new(RefCell::new(None)),
+            env: env.clone(),
+            own_items: Rc::new(RefCell::new(None)),
+        };
         let (e, s, own) = (env.clone(), row.song.clone(), row.own_items.clone());
         crate::menus::context_menu(&row.root, move || {
             let song = s.borrow().clone()?;
@@ -184,20 +202,35 @@ impl SongRowView {
         match self.style {
             RowStyle::Numbered => {
                 let artist = song.artist.as_deref().unwrap_or("");
-                self.subtitle.set_text(if Some(artist) == album_artist { "" } else { artist });
-                let n = position.map(|p| p.to_string()).or_else(|| song.track.map(|t| t.to_string())).unwrap_or_default();
+                self.subtitle
+                    .set_text(if Some(artist) == album_artist { "" } else { artist });
+                let n = position
+                    .map(|p| p.to_string())
+                    .or_else(|| song.track.map(|t| t.to_string()))
+                    .unwrap_or_default();
                 self.number.set_text(&n);
             }
             RowStyle::Artwork => {
-                let parts: Vec<&str> = [song.artist.as_deref(), song.album.as_deref()].into_iter().flatten().collect();
+                let parts: Vec<&str> = [song.artist.as_deref(), song.album.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .collect();
                 self.subtitle.set_text(&parts.join(" — "));
                 if let Some(a) = &self.artwork {
-                    a.show(&self.env, song.cover_art.as_deref(), Size::Thumb, song.album.as_deref().unwrap_or(&song.title));
+                    a.show(
+                        &self.env,
+                        song.cover_art.as_deref(),
+                        Size::Thumb,
+                        song.album.as_deref().unwrap_or(&song.title),
+                    );
                 }
             }
         }
         self.subtitle.set_visible(!self.subtitle.text().is_empty());
-        let text = trailing.map(String::from).or_else(|| song.duration.map(duration_text)).unwrap_or_default();
+        let text = trailing
+            .map(String::from)
+            .or_else(|| song.duration.map(duration_text))
+            .unwrap_or_default();
         self.trailing.set_text(&text);
         self.refresh_marks();
     }
@@ -209,14 +242,21 @@ impl SongRowView {
     fn refresh_marks(&self) {
         let Some(song) = self.song.borrow().clone() else { return };
         let app = &self.env.app;
-        self.downloaded.set_visible(app.downloads_center.is_downloaded(app, &song));
+        self.downloaded
+            .set_visible(app.downloads_center.is_downloaded(app, &song));
         self.heart.set_visible(app.user_state.song_starred(&song));
-        let is_current = self.env.playback.with(|p| p.current.as_ref().is_some_and(|c| music_engine::models::is_same_recording(&song, c)));
+        let is_current = self.env.playback.with(|p| {
+            p.current
+                .as_ref()
+                .is_some_and(|c| music_engine::models::is_same_recording(&song, c))
+        });
         set_class(&self.title, "current", is_current);
         set_class(&self.title, "accent", is_current);
         // With no server, a song neither downloaded nor cached can't play: dimmed, so the
         // ones that can stand out.
-        let dim = app.is_server_unreachable() && app.download_path_of(&song.id).is_none() && app.stream_cache.any_file(&song.id).is_none();
+        let dim = app.is_server_unreachable()
+            && app.download_path_of(&song.id).is_none()
+            && app.stream_cache.any_file(&song.id).is_none();
         self.root.set_opacity(if dim { 0.4 } else { 1.0 });
         if self.style == RowStyle::Numbered {
             self.playing.set_visible(is_current);
@@ -226,7 +266,13 @@ impl SongRowView {
 }
 
 /// A short list of songs; a click plays the list from that song.
-pub fn song_list(env: &Env, songs: &[Song], source: &str, style: RowStyle, trailing: Option<&dyn Fn(&Song) -> Option<String>>) -> gtk::ListBox {
+pub fn song_list(
+    env: &Env,
+    songs: &[Song],
+    source: &str,
+    style: RowStyle,
+    trailing: Option<&dyn Fn(&Song) -> Option<String>>,
+) -> gtk::ListBox {
     let list = gtk::ListBox::new();
     list.add_css_class("boxed-list");
     list.set_selection_mode(gtk::SelectionMode::None);
@@ -273,7 +319,14 @@ impl AlbumCardView {
         root.append(&subtitle);
         root.set_size_request(side, -1);
         root.set_halign(gtk::Align::Center);
-        AlbumCardView { root, artwork, title, subtitle, env: env.clone(), album: Rc::new(RefCell::new(None)) }
+        AlbumCardView {
+            root,
+            artwork,
+            title,
+            subtitle,
+            env: env.clone(),
+            album: Rc::new(RefCell::new(None)),
+        }
     }
 
     pub fn bind_text(&self, title: &str, subtitle: Option<&str>, cover: Option<&str>) {
@@ -288,9 +341,16 @@ impl AlbumCardView {
         // The edition apart, before the artist: two editions of a record looked the same
         // once the name was cut off (`AlbumEdition`).
         let (title, edition) = music_core::search::AlbumEdition::split(&album.name);
-        let detail: Vec<&str> = [edition.as_deref(), album.artist.as_deref()].into_iter().flatten().collect();
+        let detail: Vec<&str> = [edition.as_deref(), album.artist.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
         let detail = detail.join(" · ");
-        self.bind_text(&title, (!detail.is_empty()).then_some(detail.as_str()), album.cover_art.as_deref());
+        self.bind_text(
+            &title,
+            (!detail.is_empty()).then_some(detail.as_str()),
+            album.cover_art.as_deref(),
+        );
     }
 }
 
@@ -318,11 +378,16 @@ pub fn album_grid(env: &Env) -> crate::item_list::ItemList<Album> {
     let e = env.clone();
     let e2 = env.clone();
     crate::item_list::ItemList::new(
-        crate::item_list::Layout::Grid { min_columns: 2, max_columns: 12 },
+        crate::item_list::Layout::Grid {
+            min_columns: 2,
+            max_columns: 12,
+        },
         move || {
             let card = AlbumCardView::new(&e, CARD_SIDE);
             let (env, album) = (e.clone(), card.album.clone());
-            crate::menus::context_menu(&card.root, move || album.borrow().as_ref().map(|a| crate::actions::album(&env, a)));
+            crate::menus::context_menu(&card.root, move || {
+                album.borrow().as_ref().map(|a| crate::actions::album(&env, a))
+            });
             (card.root.clone().upcast(), card)
         },
         |card: &AlbumCardView, album: &Album, _| card.bind(album),
@@ -341,7 +406,9 @@ pub fn long_song_list(env: &Env, source: &str, style: RowStyle) -> crate::item_l
             (row.root.clone().upcast(), row)
         },
         |row: &SongRowView, song: &Song, _| row.bind(song, None, None, None),
-        Some(Box::new(move |_, index, all: &[Song]| e2.play(all.to_vec(), index, &source, false))),
+        Some(Box::new(move |_, index, all: &[Song]| {
+            e2.play(all.to_vec(), index, &source, false)
+        })),
     )
 }
 
@@ -371,8 +438,19 @@ pub fn artist_card(env: &Env, artist: &Artist, side: i32) -> gtk::Widget {
     column.append(&artwork.root);
     column.append(&name);
     column.set_size_request(side, -1);
-    let (e, id, n, c) = (env.clone(), artist.id.clone(), artist.name.clone(), artist.cover_art.clone());
-    let button = card_button(&column, move || e.open(Destination::Artist { id: id.clone(), name: n.clone(), cover_art: c.clone() }));
+    let (e, id, n, c) = (
+        env.clone(),
+        artist.id.clone(),
+        artist.name.clone(),
+        artist.cover_art.clone(),
+    );
+    let button = card_button(&column, move || {
+        e.open(Destination::Artist {
+            id: id.clone(),
+            name: n.clone(),
+            cover_art: c.clone(),
+        })
+    });
     let (e, a) = (env.clone(), artist.clone());
     crate::menus::context_menu(&button, move || Some(crate::actions::artist(&e, &a)));
     button.upcast()
@@ -418,13 +496,21 @@ pub fn passes_wheel_to_page(shelf: &gtk::ScrolledWindow) {
         if dx != 0.0 || dy == 0.0 {
             return glib::Propagation::Proceed;
         }
-        let Some(page) = s.parent().and_then(|p| p.ancestor(gtk::ScrolledWindow::static_type())).and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok()) else {
+        let Some(page) = s
+            .parent()
+            .and_then(|p| p.ancestor(gtk::ScrolledWindow::static_type()))
+            .and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok())
+        else {
             return glib::Propagation::Proceed;
         };
         let adjustment = page.vadjustment();
         let page_size = adjustment.page_size();
         // A wheel's notch is GTK's own step; a touchpad's delta is already in pixels.
-        let step = if c.unit() == gtk::gdk::ScrollUnit::Wheel { page_size.powf(2.0 / 3.0) } else { 1.0 };
+        let step = if c.unit() == gtk::gdk::ScrollUnit::Wheel {
+            page_size.powf(2.0 / 3.0)
+        } else {
+            1.0
+        };
         let upper = adjustment.upper() - page_size;
         adjustment.set_value((adjustment.value() + dy * step).clamp(0.0, upper.max(0.0)));
         glib::Propagation::Stop
@@ -461,7 +547,9 @@ pub fn tile_grid(tiles: Vec<gtk::Widget>, tile_width: i32, max_columns: usize) -
     };
     arrange(1);
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    root.append(&crate::widths::sizer(move |width| arrange((width / tile_width).clamp(1, max_columns as i32) as usize)));
+    root.append(&crate::widths::sizer(move |width| {
+        arrange((width / tile_width).clamp(1, max_columns as i32) as usize)
+    }));
     root.append(&grid);
     root
 }
@@ -519,7 +607,11 @@ pub fn on_scrolled_into_view(widget: &impl IsA<gtk::Widget>, f: impl Fn() + 'sta
 pub fn file_size(bytes: i64) -> String {
     let b = bytes.max(0) as f64;
     if b < 1000.0 {
-        return if bytes == 1 { "1 byte".into() } else { format!("{bytes} bytes") };
+        return if bytes == 1 {
+            "1 byte".into()
+        } else {
+            format!("{bytes} bytes")
+        };
     }
     let (value, unit, places) = if b >= 1e12 {
         (b / 1e12, "TB", 2)

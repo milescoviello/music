@@ -6,8 +6,8 @@
 //! report (settings, downloads and all). What could not be sent goes with the next piece.
 //! (Swift: `App/Core/AutoLogs.swift`.)
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use music_core::diagnostics::Diagnostics;
@@ -106,7 +106,9 @@ impl AutoLogs {
             if piece == 0 {
                 self.report_sent.store(true, Ordering::SeqCst);
             }
-            let Some(last) = lines.last().and_then(|l| l.time()) else { break };
+            let Some(last) = lines.last().and_then(|l| l.time()) else {
+                break;
+            };
             let unix = last.timestamp() as f64 + last.timestamp_subsec_nanos() as f64 / 1e9;
             since = Some(unix);
             self.app.settings.set(MARK_KEY, unix);
@@ -118,8 +120,11 @@ impl AutoLogs {
     fn header(&self, reason: &str) -> String {
         let zone = music_core::log_report::default_zone();
         let when = chrono::Utc::now().with_timezone(&zone).format("%m-%d %H:%M:%S");
-        let mut text =
-            format!("\n=== {when} · {reason} · {} on {} ===\n", self.version, LogReport::current_system());
+        let mut text = format!(
+            "\n=== {when} · {reason} · {} on {} ===\n",
+            self.version,
+            LogReport::current_system()
+        );
         // A piece after the first of one send: what the app is doing was said already.
         if reason == "continued" {
             return text;
@@ -132,8 +137,16 @@ impl AutoLogs {
             text.push_str(&whole[..cut]);
             text.push('\n');
         } else {
-            for section in report.sections.iter().filter(|s| s.title == "Playback" || s.title == "Connection") {
-                let rows: Vec<String> = section.rows.iter().map(|r| format!("  {}: {}", r.label, r.value)).collect();
+            for section in report
+                .sections
+                .iter()
+                .filter(|s| s.title == "Playback" || s.title == "Connection")
+            {
+                let rows: Vec<String> = section
+                    .rows
+                    .iter()
+                    .map(|r| format!("  {}: {}", r.label, r.value))
+                    .collect();
                 text.push_str(&rows.join("\n"));
                 text.push('\n');
             }

@@ -25,7 +25,21 @@ fn main() {
         })
         .await;
     });
-    println!("recent plays: {}; cached data shown: {}", app.recent_plays.lock().unwrap().origins.len(), app.is_showing_cached_data());
-    let lines: Vec<String> = app.diagnostics.recent().iter().take(3).map(|l| format!("{} {}", l.area, l.message)).collect();
-    for l in lines { if l.starts_with("home") { println!("log: {l}"); } }
+    println!(
+        "recent plays: {}; cached data shown: {}",
+        app.recent_plays.lock().unwrap().origins.len(),
+        app.is_showing_cached_data()
+    );
+    let lines: Vec<String> = app
+        .diagnostics
+        .recent()
+        .iter()
+        .take(3)
+        .map(|l| format!("{} {}", l.area, l.message))
+        .collect();
+    for l in lines {
+        if l.starts_with("home") {
+            println!("log: {l}");
+        }
+    }
 }

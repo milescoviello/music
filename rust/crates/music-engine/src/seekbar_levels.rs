@@ -27,7 +27,9 @@ struct State {
 pub struct SeekbarLevels(Mutex<State>);
 
 fn file(app: &App, song_id: &str) -> PathBuf {
-    app.paths.seekbar_levels.join(format!("{}.json", song_id.replace('/', "_")))
+    app.paths
+        .seekbar_levels
+        .join(format!("{}.json", song_id.replace('/', "_")))
 }
 
 impl SeekbarLevels {
@@ -46,7 +48,10 @@ impl SeekbarLevels {
                 return;
             }
             if state.looked.insert(song_id.to_string()) {
-                let stored: Option<Vec<f32>> = std::fs::read(file(app, song_id)).ok().and_then(|d| serde_json::from_slice(&d).ok()).filter(|l: &Vec<f32>| !l.is_empty());
+                let stored: Option<Vec<f32>> = std::fs::read(file(app, song_id))
+                    .ok()
+                    .and_then(|d| serde_json::from_slice(&d).ok())
+                    .filter(|l: &Vec<f32>| !l.is_empty());
                 if let Some(stored) = stored {
                     state.fetched.insert(song_id.to_string(), stored);
                     drop(state);
@@ -55,7 +60,13 @@ impl SeekbarLevels {
                 }
             }
             let now = Instant::now();
-            if state.in_flight.contains(song_id) || state.unreachable_until.is_some_and(|u| now < u) || state.not_analysed.get(song_id).is_some_and(|at| now.duration_since(*at) < NOT_ANALYSED_RETRY) {
+            if state.in_flight.contains(song_id)
+                || state.unreachable_until.is_some_and(|u| now < u)
+                || state
+                    .not_analysed
+                    .get(song_id)
+                    .is_some_and(|at| now.duration_since(*at) < NOT_ANALYSED_RETRY)
+            {
                 return;
             }
             state.in_flight.insert(song_id.to_string());

@@ -32,12 +32,19 @@ pub fn resources_dir() -> Option<PathBuf> {
             candidates.push(dir.join("../share/com.milescoviello.Music/resources"));
         }
     }
-    candidates.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../Linux/Resources")));
-    candidates.into_iter().find(|p| p.join("fonts").exists() || p.join("icons").exists())
+    candidates.push(PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../Linux/Resources"
+    )));
+    candidates
+        .into_iter()
+        .find(|p| p.join("fonts").exists() || p.join("icons").exists())
 }
 
 pub fn is_slow_machine() -> bool {
-    std::thread::available_parallelism().map(|n| n.get() <= 2).unwrap_or(false)
+    std::thread::available_parallelism()
+        .map(|n| n.get() <= 2)
+        .unwrap_or(false)
 }
 
 pub fn install() {
@@ -76,8 +83,12 @@ fn install_fonts() {
         folders.push(dir.join("fonts"));
     }
     for name in ["InterVariable.ttf", "InterVariable-Italic.ttf"] {
-        let Some(path) = folders.iter().map(|f| f.join(name)).find(|p| p.exists()) else { continue };
-        let Ok(c) = std::ffi::CString::new(path.to_string_lossy().as_bytes()) else { continue };
+        let Some(path) = folders.iter().map(|f| f.join(name)).find(|p| p.exists()) else {
+            continue;
+        };
+        let Ok(c) = std::ffi::CString::new(path.to_string_lossy().as_bytes()) else {
+            continue;
+        };
         unsafe {
             fontconfig_sys::FcConfigAppFontAddFile(std::ptr::null_mut(), c.as_ptr() as *const u8);
         }
@@ -94,8 +105,19 @@ pub fn set_accent(colour: Option<(f64, f64, f64)>) {
             let saturation = s.clamp(0.45, 0.85);
             let text = from_hsl(h, saturation, 0.7);
             let fill = from_hsl(h, saturation, 0.42);
-            let f = |c: (f64, f64, f64)| format!("rgb({}, {}, {})", (c.0 * 255.0) as i64, (c.1 * 255.0) as i64, (c.2 * 255.0) as i64);
-            format!(":root {{ --accent-color: {}; --accent-bg-color: {}; }}", f(text), f(fill))
+            let f = |c: (f64, f64, f64)| {
+                format!(
+                    "rgb({}, {}, {})",
+                    (c.0 * 255.0) as i64,
+                    (c.1 * 255.0) as i64,
+                    (c.2 * 255.0) as i64
+                )
+            };
+            format!(
+                ":root {{ --accent-color: {}; --accent-bg-color: {}; }}",
+                f(text),
+                f(fill)
+            )
         }
     };
     ACCENT.with(|cell| {
@@ -103,7 +125,11 @@ pub fn set_accent(colour: Option<(f64, f64, f64)>) {
         if cell.is_none() {
             let Some(display) = gdk::Display::default() else { return };
             let provider = gtk::CssProvider::new();
-            gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2);
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
+            );
             *cell = Some((provider, String::new()));
         }
         if let Some((provider, last)) = cell.as_mut() {
@@ -126,7 +152,11 @@ pub fn hsl(c: (f64, f64, f64)) -> (f64, f64, f64) {
         return (0.0, 0.0, l);
     }
     let d = high - low;
-    let s = if l > 0.5 { d / (2.0 - high - low) } else { d / (high + low) };
+    let s = if l > 0.5 {
+        d / (2.0 - high - low)
+    } else {
+        d / (high + low)
+    };
     let h = if high == r {
         (g - b) / d + if g < b { 6.0 } else { 0.0 }
     } else if high == g {

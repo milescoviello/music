@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone};
 
-use serde::Serialize;
 use music_core::models::Album;
 use music_core::search::SearchRanking;
+use serde::Serialize;
 
 use crate::history::Play;
 
@@ -22,7 +22,14 @@ pub enum ChartSpan {
 }
 
 impl ChartSpan {
-    pub const ALL: [ChartSpan; 6] = [ChartSpan::Week, ChartSpan::Month, ChartSpan::Season, ChartSpan::Year, ChartSpan::Decade, ChartSpan::All];
+    pub const ALL: [ChartSpan; 6] = [
+        ChartSpan::Week,
+        ChartSpan::Month,
+        ChartSpan::Season,
+        ChartSpan::Year,
+        ChartSpan::Decade,
+        ChartSpan::All,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -92,9 +99,15 @@ fn add_months(date: NaiveDate, months: i32) -> NaiveDate {
 impl ChartPeriod {
     pub fn current(span: ChartSpan, now: f64) -> ChartPeriod {
         let containing = Self::containing(span, now);
-        let Some(minimum) = span.minimum_progress() else { return containing };
+        let Some(minimum) = span.minimum_progress() else {
+            return containing;
+        };
         let progress = (now - containing.start) / (containing.end - containing.start) * 100.0;
-        if progress < minimum { containing.offset(-1) } else { containing }
+        if progress < minimum {
+            containing.offset(-1)
+        } else {
+            containing
+        }
     }
 
     pub fn now(span: ChartSpan) -> ChartPeriod {
@@ -105,7 +118,11 @@ impl ChartPeriod {
         if self.span == ChartSpan::All || count == 0 {
             return *self;
         }
-        let start = Local.timestamp_opt(self.start as i64, 0).single().map(|d| d.date_naive()).unwrap_or(NaiveDate::MIN);
+        let start = Local
+            .timestamp_opt(self.start as i64, 0)
+            .single()
+            .map(|d| d.date_naive())
+            .unwrap_or(NaiveDate::MIN);
         let moved = match self.span {
             ChartSpan::Week => start + Duration::weeks(count as i64),
             ChartSpan::Month => add_months(start, count),
@@ -126,7 +143,11 @@ impl ChartPeriod {
     }
 
     fn containing(span: ChartSpan, at: f64) -> ChartPeriod {
-        let date = Local.timestamp_opt(at as i64, 0).single().map(|d| d.date_naive()).unwrap_or(NaiveDate::MIN);
+        let date = Local
+            .timestamp_opt(at as i64, 0)
+            .single()
+            .map(|d| d.date_naive())
+            .unwrap_or(NaiveDate::MIN);
         let (start, end) = match span {
             ChartSpan::Week => {
                 let monday = date - Duration::days(date.weekday().num_days_from_monday() as i64);
@@ -153,13 +174,26 @@ impl ChartPeriod {
                 let first = date.year() - date.year().rem_euclid(10);
                 (first_of(first, 1), first_of(first + 10, 1))
             }
-            ChartSpan::All => return ChartPeriod { span, start: f64::NEG_INFINITY, end: f64::INFINITY },
+            ChartSpan::All => {
+                return ChartPeriod {
+                    span,
+                    start: f64::NEG_INFINITY,
+                    end: f64::INFINITY,
+                };
+            }
         };
-        ChartPeriod { span, start: local_midnight(start), end: local_midnight(end) }
+        ChartPeriod {
+            span,
+            start: local_midnight(start),
+            end: local_midnight(end),
+        }
     }
 
     pub fn start_date(&self) -> chrono::DateTime<Local> {
-        Local.timestamp_opt(self.start as i64, 0).single().unwrap_or_else(Local::now)
+        Local
+            .timestamp_opt(self.start as i64, 0)
+            .single()
+            .unwrap_or_else(Local::now)
     }
 
     pub fn title(&self, hemisphere: Hemisphere) -> String {
@@ -167,7 +201,10 @@ impl ChartPeriod {
         let year = start.year();
         match self.span {
             ChartSpan::Week => {
-                let last = Local.timestamp_opt(self.end as i64 - 86_400, 0).single().unwrap_or(start);
+                let last = Local
+                    .timestamp_opt(self.end as i64 - 86_400, 0)
+                    .single()
+                    .unwrap_or(start);
                 format!("{} – {}", start.format("%b %-d, %Y"), last.format("%b %-d, %Y"))
             }
             ChartSpan::Month => start.format("%B %Y").to_string(),
@@ -182,10 +219,34 @@ impl ChartPeriod {
 pub fn season_name(start_month: u32, hemisphere: Hemisphere) -> &'static str {
     let north = hemisphere == Hemisphere::North;
     match start_month {
-        3 => if north { "Spring" } else { "Fall" },
-        6 => if north { "Summer" } else { "Winter" },
-        9 => if north { "Fall" } else { "Spring" },
-        _ => if north { "Winter" } else { "Summer" },
+        3 => {
+            if north {
+                "Spring"
+            } else {
+                "Fall"
+            }
+        }
+        6 => {
+            if north {
+                "Summer"
+            } else {
+                "Winter"
+            }
+        }
+        9 => {
+            if north {
+                "Fall"
+            } else {
+                "Spring"
+            }
+        }
+        _ => {
+            if north {
+                "Winter"
+            } else {
+                "Summer"
+            }
+        }
     }
 }
 
@@ -217,25 +278,46 @@ pub const UNKNOWN_ALBUM: &str = "Unknown Album";
 
 pub fn listened(seconds: i64) -> String {
     let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
-    if hours > 0 { format!("{hours} h {minutes} min") } else { format!("{minutes} min") }
+    if hours > 0 {
+        format!("{hours} h {minutes} min")
+    } else {
+        format!("{minutes} min")
+    }
 }
 
 pub fn track_key(p: &Play) -> String {
-    format!("{}\u{1F}{}", SearchRanking::normalised(&p.title), SearchRanking::normalised(&p.artist))
+    format!(
+        "{}\u{1F}{}",
+        SearchRanking::normalised(&p.title),
+        SearchRanking::normalised(&p.artist)
+    )
 }
 
 pub fn album_key(p: &Play) -> String {
     if p.album == UNKNOWN_ALBUM {
         return String::new();
     }
-    format!("{}\u{1F}{}", SearchRanking::normalised(&p.album), p.artist_id.clone().unwrap_or_else(|| SearchRanking::normalised(&p.artist)))
+    format!(
+        "{}\u{1F}{}",
+        SearchRanking::normalised(&p.album),
+        p.artist_id
+            .clone()
+            .unwrap_or_else(|| SearchRanking::normalised(&p.artist))
+    )
 }
 
 pub fn artist_key(p: &Play) -> String {
     p.artist_id.clone().unwrap_or_else(|| p.artist.clone())
 }
 
-fn rank(plays: &[Play], period: &ChartPeriod, limit: usize, measure: ChartMeasure, key: impl Fn(&Play) -> String, row: impl Fn(&Play) -> ChartRow) -> Vec<ChartRow> {
+fn rank(
+    plays: &[Play],
+    period: &ChartPeriod,
+    limit: usize,
+    measure: ChartMeasure,
+    key: impl Fn(&Play) -> String,
+    row: impl Fn(&Play) -> ChartRow,
+) -> Vec<ChartRow> {
     struct Count<'a> {
         count: usize,
         seconds: i64,
@@ -264,7 +346,15 @@ fn rank(plays: &[Play], period: &ChartPeriod, limit: usize, measure: ChartMeasur
                 c.days.insert(day);
             }
             None => {
-                counts.insert(name, Count { count: 1, seconds: p.duration, latest: p, days: HashSet::from([day]) });
+                counts.insert(
+                    name,
+                    Count {
+                        count: 1,
+                        seconds: p.duration,
+                        latest: p,
+                        days: HashSet::from([day]),
+                    },
+                );
             }
         }
     }
@@ -274,9 +364,13 @@ fn rank(plays: &[Play], period: &ChartPeriod, limit: usize, measure: ChartMeasur
             ChartMeasure::Plays => b.count.cmp(&a.count),
             ChartMeasure::Minutes => b.seconds.cmp(&a.seconds),
         };
-        first
-            .then_with(|| b.days.len().cmp(&a.days.len()))
-            .then_with(|| b.latest.at.0.partial_cmp(&a.latest.at.0).unwrap_or(std::cmp::Ordering::Equal))
+        first.then_with(|| b.days.len().cmp(&a.days.len())).then_with(|| {
+            b.latest
+                .at
+                .0
+                .partial_cmp(&a.latest.at.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
     });
     entries
         .into_iter()
@@ -335,7 +429,15 @@ pub fn top_artists(plays: &[Play], period: &ChartPeriod, limit: usize, measure: 
 /// Copies of one album (re-imports, deluxe splits sharing a name and artist) folded into
 /// the first, their plays added; most played first, ties in the order given.
 pub fn merging_copies(albums: &[Album]) -> Vec<Album> {
-    let key = |a: &Album| format!("{}\u{1F}{}", SearchRanking::normalised(&a.name), a.artist_id.clone().unwrap_or_else(|| SearchRanking::normalised(a.artist.as_deref().unwrap_or(""))));
+    let key = |a: &Album| {
+        format!(
+            "{}\u{1F}{}",
+            SearchRanking::normalised(&a.name),
+            a.artist_id
+                .clone()
+                .unwrap_or_else(|| SearchRanking::normalised(a.artist.as_deref().unwrap_or("")))
+        )
+    };
     let mut order: Vec<String> = Vec::new();
     let mut first: HashMap<String, Album> = HashMap::new();
     let mut totals: HashMap<String, i64> = HashMap::new();
@@ -373,7 +475,10 @@ mod tests {
         assert_eq!(p.start_date().month(), 11);
         let later = Local.with_ymd_and_hms(2026, 12, 20, 12, 0, 0).unwrap().timestamp() as f64;
         assert_eq!(ChartPeriod::current(ChartSpan::Month, later).start_date().month(), 12);
-        assert_eq!(ChartPeriod::current(ChartSpan::Month, later).title(Hemisphere::North), "December 2026");
+        assert_eq!(
+            ChartPeriod::current(ChartSpan::Month, later).title(Hemisphere::North),
+            "December 2026"
+        );
     }
 
     #[test]

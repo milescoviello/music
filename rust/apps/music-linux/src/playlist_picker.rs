@@ -30,9 +30,17 @@ fn song_count(p: &Playlist) -> String {
 
 pub fn show(env: &Env, songs: &[Song], suggested: &str) {
     let app = env.app.clone();
-    let subject = if songs.len() == 1 { format!("“{}”", songs[0].title) } else { format!("{} songs", songs.len()) };
+    let subject = if songs.len() == 1 {
+        format!("“{}”", songs[0].title)
+    } else {
+        format!("{} songs", songs.len())
+    };
     let dialog = adw::AlertDialog::new(Some("Add to Playlist"), Some(&format!("Add {subject} to")));
-    for (id, label, look) in [("cancel", "Cancel", adw::ResponseAppearance::Default), ("new", "New Playlist…", adw::ResponseAppearance::Default), ("add", "Add", adw::ResponseAppearance::Suggested)] {
+    for (id, label, look) in [
+        ("cancel", "Cancel", adw::ResponseAppearance::Default),
+        ("new", "New Playlist…", adw::ResponseAppearance::Default),
+        ("add", "Add", adw::ResponseAppearance::Suggested),
+    ] {
         dialog.add_response(id, label);
         dialog.set_response_appearance(id, look);
     }
@@ -59,11 +67,24 @@ pub fn show(env: &Env, songs: &[Song], suggested: &str) {
         Rc::new(move || {
             let count = choice.borrow().chosen.len();
             dialog.set_response_enabled("add", count > 0);
-            dialog.set_response_label("add", &if count > 1 { format!("Add to {count}") } else { "Add".into() });
+            dialog.set_response_label(
+                "add",
+                &if count > 1 {
+                    format!("Add to {count}")
+                } else {
+                    "Add".into()
+                },
+            );
         })
     };
     let fill = {
-        let (app, list, note, choice, update_add) = (app.clone(), list.clone(), note.clone(), choice.clone(), update_add.clone());
+        let (app, list, note, choice, update_add) = (
+            app.clone(),
+            list.clone(),
+            note.clone(),
+            choice.clone(),
+            update_add.clone(),
+        );
         Rc::new(move || {
             while let Some(child) = list.first_child() {
                 list.remove(&child);
@@ -86,7 +107,11 @@ pub fn show(env: &Env, songs: &[Song], suggested: &str) {
             note.set_visible(!notes.is_empty());
             if order.is_empty() {
                 let row = adw::ActionRow::new();
-                row.set_title(if app.playlist_store.is_loading() { "Loading playlists…" } else { "No playlists yet" });
+                row.set_title(if app.playlist_store.is_loading() {
+                    "Loading playlists…"
+                } else {
+                    "No playlists yet"
+                });
                 list.append(&row);
                 return;
             }
@@ -128,26 +153,32 @@ pub fn show(env: &Env, songs: &[Song], suggested: &str) {
         Rc::new(move || {
             for playlist in env.app.playlist_store.writable() {
                 let (app, id) = (env.app.clone(), playlist.id.clone());
-                let (choice, update_add, songs, p) = (choice.clone(), update_add.clone(), songs.clone(), playlist.clone());
-                env.load(async move { app.playlist(&id).await.0.and_then(|d| d.entry) }, move |entries| {
-                    let Some((row, check)) = choice.borrow().rows.get(&p.id).cloned() else { return };
-                    let Some(entries) = entries else {
-                        row.set_subtitle(&song_count(&p));
-                        return;
-                    };
-                    let held = Membership::of(&songs, &entries);
-                    row.set_subtitle(&held.summary().unwrap_or_else(|| song_count(&p)));
-                    if held.has_all() {
-                        {
-                            let mut c = choice.borrow_mut();
-                            c.full.insert(p.id.clone());
-                            c.chosen.remove(&p.id);
+                let (choice, update_add, songs, p) =
+                    (choice.clone(), update_add.clone(), songs.clone(), playlist.clone());
+                env.load(
+                    async move { app.playlist(&id).await.0.and_then(|d| d.entry) },
+                    move |entries| {
+                        let Some((row, check)) = choice.borrow().rows.get(&p.id).cloned() else {
+                            return;
+                        };
+                        let Some(entries) = entries else {
+                            row.set_subtitle(&song_count(&p));
+                            return;
+                        };
+                        let held = Membership::of(&songs, &entries);
+                        row.set_subtitle(&held.summary().unwrap_or_else(|| song_count(&p)));
+                        if held.has_all() {
+                            {
+                                let mut c = choice.borrow_mut();
+                                c.full.insert(p.id.clone());
+                                c.chosen.remove(&p.id);
+                            }
+                            check.set_active(true);
+                            row.set_sensitive(false);
+                            update_add();
                         }
-                        check.set_active(true);
-                        row.set_sensitive(false);
-                        update_add();
-                    }
-                });
+                    },
+                );
             }
         })
     };
@@ -159,14 +190,23 @@ pub fn show(env: &Env, songs: &[Song], suggested: &str) {
     {
         let (app, fill, read, choice) = (app.clone(), fill.clone(), read_membership.clone(), choice.clone());
         let a = app.clone();
-        env.load(async move { a.playlist_store.refresh_if_stale(&a, 60).await }, move |_| {
-            if choice.borrow().rows.is_empty() {
-                fill();
-            }
-            read();
-        });
+        env.load(
+            async move { a.playlist_store.refresh_if_stale(&a, 60).await },
+            move |_| {
+                if choice.borrow().rows.is_empty() {
+                    fill();
+                }
+                read();
+            },
+        );
     }
-    let (e, songs, suggested, c, a) = (env.clone(), songs.to_vec(), suggested.to_string(), choice.clone(), app.clone());
+    let (e, songs, suggested, c, a) = (
+        env.clone(),
+        songs.to_vec(),
+        suggested.to_string(),
+        choice.clone(),
+        app.clone(),
+    );
     dialog.connect_response(None, move |_, response| match response {
         "add" => {
             let targets: Vec<Playlist> = {
@@ -174,7 +214,8 @@ pub fn show(env: &Env, songs: &[Song], suggested: &str) {
                 c.order.iter().filter(|p| c.chosen.contains(&p.id)).cloned().collect()
             };
             let (a2, s) = (a.clone(), songs.clone());
-            a.runtime.spawn(async move { a2.playlist_store.add(&a2, &s, &targets).await });
+            a.runtime
+                .spawn(async move { a2.playlist_store.add(&a2, &s, &targets).await });
         }
         "new" => crate::actions::new_playlist(&e, &songs, &suggested),
         _ => {}
@@ -184,7 +225,11 @@ pub fn show(env: &Env, songs: &[Song], suggested: &str) {
 
 /// Dragging a row moves it, the rows making way as it goes; `moved` gets where it began,
 /// where it ended, and the order before.
-fn reorder_by_dragging(list: &gtk::ListBox, choice: Rc<RefCell<Choice>>, moved: impl Fn(usize, usize, Vec<Playlist>) + 'static) {
+fn reorder_by_dragging(
+    list: &gtk::ListBox,
+    choice: Rc<RefCell<Choice>>,
+    moved: impl Fn(usize, usize, Vec<Playlist>) + 'static,
+) {
     let drag = gtk::GestureDrag::new();
     let press_y = Rc::new(Cell::new(0.0));
     let start: Rc<RefCell<Option<(usize, Vec<Playlist>)>>> = Rc::new(RefCell::new(None));
@@ -195,7 +240,14 @@ fn reorder_by_dragging(list: &gtk::ListBox, choice: Rc<RefCell<Choice>>, moved: 
         py.set(y);
         *st.borrow_mut() = None;
     });
-    let (l, py, st, cur, bt, ch) = (list.clone(), press_y.clone(), start.clone(), current.clone(), bottoms.clone(), choice.clone());
+    let (l, py, st, cur, bt, ch) = (
+        list.clone(),
+        press_y.clone(),
+        start.clone(),
+        current.clone(),
+        bottoms.clone(),
+        choice.clone(),
+    );
     drag.connect_drag_update(move |g, dx, dy| {
         let count = ch.borrow().order.len();
         if count < 2 {
@@ -205,13 +257,20 @@ fn reorder_by_dragging(list: &gtk::ListBox, choice: Rc<RefCell<Choice>>, moved: 
             if (dx * dx + dy * dy).sqrt() < 4.0 {
                 return;
             }
-            let Some(pressed) = l.row_at_y(py.get() as i32) else { return };
+            let Some(pressed) = l.row_at_y(py.get() as i32) else {
+                return;
+            };
             let index = pressed.index().max(0) as usize;
             if index >= count {
                 return;
             }
             *bt.borrow_mut() = (0..count)
-                .map(|i| l.row_at_index(i as i32).and_then(|r| r.compute_bounds(&l)).map(|b| (b.y() + b.height()) as f64).unwrap_or(f64::INFINITY))
+                .map(|i| {
+                    l.row_at_index(i as i32)
+                        .and_then(|r| r.compute_bounds(&l))
+                        .map(|b| (b.y() + b.height()) as f64)
+                        .unwrap_or(f64::INFINITY)
+                })
                 .collect();
             g.set_state(gtk::EventSequenceState::Claimed);
             *st.borrow_mut() = Some((index, ch.borrow().order.clone()));
@@ -236,7 +295,9 @@ fn reorder_by_dragging(list: &gtk::ListBox, choice: Rc<RefCell<Choice>>, moved: 
     });
     let (l, st, cur) = (list.clone(), start, current);
     drag.connect_drag_end(move |_, _, _| {
-        let Some((begun, before)) = st.borrow_mut().take() else { return };
+        let Some((begun, before)) = st.borrow_mut().take() else {
+            return;
+        };
         if let Some(row) = l.row_at_index(cur.get() as i32) {
             row.remove_css_class("dragging");
         }

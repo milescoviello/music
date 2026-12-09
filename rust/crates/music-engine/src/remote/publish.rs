@@ -16,7 +16,7 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use super::http::ControlServer;
-use super::{events, Place, RemoteNow, RemoteQueue, RemoteState, SharedSession, Version};
+use super::{Place, RemoteNow, RemoteQueue, RemoteState, SharedSession, Version, events};
 use crate::dates::Date;
 
 /// One frame for the home server: its event name and its JSON data.
@@ -73,7 +73,11 @@ impl ControlServer {
         };
         if fresh {
             if let Some(send) = uplink {
-                let hello = super::RemoteHello { id: self.id.clone(), name: self.name(), server: self.uplink.server() };
+                let hello = super::RemoteHello {
+                    id: self.id.clone(),
+                    name: self.name(),
+                    server: self.uplink.server(),
+                };
                 send("hello", &serde_json::to_string(&hello).unwrap_or_default());
             }
         }
@@ -116,11 +120,21 @@ impl ControlServer {
                 if command.action == super::Action::Quit {
                     return (409, None);
                 }
-                (if super::server::perform(&*self.player, &command) { 204 } else { 409 }, None)
+                (
+                    if super::server::perform(&*self.player, &command) {
+                        204
+                    } else {
+                        409
+                    },
+                    None,
+                )
             }
             // The server already knows every device and where: nothing to keep.
             ("POST", "/v1/peer") => (204, None),
-            ("GET", "/v1/clock") => (200, encode(serde_json::json!({ "uptime": crate::remote::http::system_uptime() }))),
+            ("GET", "/v1/clock") => (
+                200,
+                encode(serde_json::json!({ "uptime": crate::remote::http::system_uptime() })),
+            ),
             _ => (404, None),
         }
     }
@@ -146,7 +160,9 @@ pub const TICK: Duration = Duration::from_millis(250);
 /// Starts following the player for `server`'s followers; ends with the server.
 pub fn start(server: &Arc<ControlServer>) {
     let weak: Weak<ControlServer> = Arc::downgrade(server);
-    let _ = std::thread::Builder::new().name("remote publish".into()).spawn(move || run(weak));
+    let _ = std::thread::Builder::new()
+        .name("remote publish".into())
+        .spawn(move || run(weak));
 }
 
 fn run(weak: Weak<ControlServer>) {
@@ -158,7 +174,10 @@ fn run(weak: Weak<ControlServer>) {
         let followers = server.registry.count() > 0;
         let watchers = server.registry.watcher_count() > 0;
         if !followers && !watchers && uplink.is_none() {
-            sent = Sent { list: sent.list.take(), ..Sent::default() };
+            sent = Sent {
+                list: sent.list.take(),
+                ..Sent::default()
+            };
             last_ping = Instant::now();
         } else {
             let (joined, watched) = server.registry.generations();
@@ -220,7 +239,8 @@ fn publish(server: &ControlServer, sent: &mut Sent, uplink: Option<&UplinkFn>, f
         return;
     }
     let range = super::window_range(live.position, live.count);
-    if sent.window.as_ref().map(|(list, kept)| (list.as_str(), kept.clone())) != Some((list_id.as_str(), range.clone())) {
+    if sent.window.as_ref().map(|(list, kept)| (list.as_str(), kept.clone())) != Some((list_id.as_str(), range.clone()))
+    {
         sent.window = Some((list_id.clone(), range));
         let window: RemoteQueue = player.window();
         let text = json(&window);
@@ -251,7 +271,11 @@ fn timed(mut state: RemoteState, live: &super::server::Live) -> RemoteState {
     let latency = 0.0;
     state.media_time = Some((live.elapsed_now - latency).max(0.0));
     state.at_uptime = Some(crate::remote::http::system_uptime());
-    state.rate = Some(if state.is_playing && !state.is_buffering { state.speed } else { 0.0 });
+    state.rate = Some(if state.is_playing && !state.is_buffering {
+        state.speed
+    } else {
+        0.0
+    });
     state.output_latency = Some(latency);
     state
 }
@@ -276,12 +300,18 @@ fn publish_now(
     };
     // Following another device itself, its time is that one's, which the follower can
     // hear from there: only what changes here is news.
-    let tolerance = if !state.is_playing && live.is_time_moving { f64::INFINITY } else { 0.3 };
+    let tolerance = if !state.is_playing && live.is_time_moving {
+        f64::INFINITY
+    } else {
+        0.3
+    };
     if let Some((previous, when)) = &sent.now {
         if previous.list_id == now.list_id
             && previous.count == now.count
             && previous.name == now.name
-            && !now.state.differs_from(&previous.state, at.duration_since(*when).as_secs_f64(), tolerance)
+            && !now
+                .state
+                .differs_from(&previous.state, at.duration_since(*when).as_secs_f64(), tolerance)
         {
             return;
         }
@@ -310,15 +340,24 @@ fn publish_session(
     }
     let mark = (list_id.to_string(), live.count, live.position, state.is_playing);
     let now = Date::now();
-    let jumped = sent.place.as_ref().is_some_and(|place| place.is_off(live.elapsed_now, state.is_playing, state.speed, now));
+    let jumped = sent
+        .place
+        .as_ref()
+        .is_some_and(|place| place.is_off(live.elapsed_now, state.is_playing, state.speed, now));
     if sent.session.as_ref() == Some(&mark) && !jumped {
         return;
     }
     let Some(queue) = server.handoff_queue() else { return };
     sent.session = Some(mark);
-    sent.place = Some(Place { elapsed: live.elapsed_now, at: now });
+    sent.place = Some(Place {
+        elapsed: live.elapsed_now,
+        at: now,
+    });
     let session = SharedSession {
-        version: Version { counter: (now.unix() * 1000.0) as i64, device: server.id.clone() },
+        version: Version {
+            counter: (now.unix() * 1000.0) as i64,
+            device: server.id.clone(),
+        },
         device: server.id.clone(),
         device_name: server.name(),
         list_id: queue.list_id.clone(),
@@ -349,16 +388,32 @@ mod tests {
 
     impl Playing {
         fn queue_of() -> PlaybackQueue {
-            let tracks: Vec<_> = ["a", "b", "c"].iter().map(|id| crate::models::song(id, &format!("Song {id}"))).collect();
-            PlaybackQueue { order: (0..tracks.len()).collect(), tracks, position: 1, ..PlaybackQueue::default() }
+            let tracks: Vec<_> = ["a", "b", "c"]
+                .iter()
+                .map(|id| crate::models::song(id, &format!("Song {id}")))
+                .collect();
+            PlaybackQueue {
+                order: (0..tracks.len()).collect(),
+                tracks,
+                position: 1,
+                ..PlaybackQueue::default()
+            }
         }
     }
 
     impl Player for Playing {
-        fn queue(&self) -> PlaybackQueue { Self::queue_of() }
-        fn is_playing(&self) -> bool { self.playing.load(Ordering::SeqCst) }
-        fn is_buffering(&self) -> bool { false }
-        fn play(&self, _h: bool) { self.playing.store(true, Ordering::SeqCst); }
+        fn queue(&self) -> PlaybackQueue {
+            Self::queue_of()
+        }
+        fn is_playing(&self) -> bool {
+            self.playing.load(Ordering::SeqCst)
+        }
+        fn is_buffering(&self) -> bool {
+            false
+        }
+        fn play(&self, _h: bool) {
+            self.playing.store(true, Ordering::SeqCst);
+        }
         fn pause(&self) {
             self.commands.lock().unwrap().push("pause".into());
             self.playing.store(false, Ordering::SeqCst);
@@ -369,8 +424,25 @@ mod tests {
         fn skip(&self, _b: f64) {}
         fn set_speed(&self, _v: f32) {}
         fn start_over(&self) {}
-        fn play_songs(&self, _s: Vec<crate::models::Song>, _i: usize, _src: &str, _sh: bool, _at: f64, _st: Option<crate::stations::Station>) {}
-        fn adopt(&self, _s: Vec<crate::models::Song>, _id: &str, _pos: f64, _src: &str, _st: Option<crate::stations::Station>) {}
+        fn play_songs(
+            &self,
+            _s: Vec<crate::models::Song>,
+            _i: usize,
+            _src: &str,
+            _sh: bool,
+            _at: f64,
+            _st: Option<crate::stations::Station>,
+        ) {
+        }
+        fn adopt(
+            &self,
+            _s: Vec<crate::models::Song>,
+            _id: &str,
+            _pos: f64,
+            _src: &str,
+            _st: Option<crate::stations::Station>,
+        ) {
+        }
         fn play_next(&self, _s: Vec<crate::models::Song>) {}
         fn add_to_up_next(&self, _s: Vec<crate::models::Song>) {}
         fn append(&self, _s: Vec<crate::models::Song>) {}
@@ -380,7 +452,9 @@ mod tests {
         fn clear_queue(&self) {}
         fn toggle_shuffle(&self) {}
         fn cycle_repeat(&self) {}
-        fn volume(&self) -> f64 { 0.5 }
+        fn volume(&self) -> f64 {
+            0.5
+        }
         fn set_volume(&self, _v: f64) {}
         fn remote_state(&self) -> RemoteState {
             let queue = Self::queue_of();
@@ -389,14 +463,21 @@ mod tests {
                 is_playing: self.is_playing(),
                 duration: 200.0,
                 // The time runs while playing, as a real player's does.
-                elapsed: 12.0 + if self.is_playing() { self.started.elapsed().as_secs_f64() } else { 0.0 },
+                elapsed: 12.0
+                    + if self.is_playing() {
+                        self.started.elapsed().as_secs_f64()
+                    } else {
+                        0.0
+                    },
                 speed: 1.0,
                 volume: 0.5,
                 position: 1,
                 ..RemoteState::default()
             }
         }
-        fn last_saved_at(&self) -> Option<Date> { None }
+        fn last_saved_at(&self) -> Option<Date> {
+            None
+        }
         fn release(&self, _to: Option<&str>) {}
     }
 
@@ -411,7 +492,11 @@ mod tests {
             devices_path: devices.clone(),
             state: Arc::new(Mutex::new(ServerState::load(&devices))),
             local_token: "local".into(),
-            player: Arc::new(Playing { playing: AtomicBool::new(true), commands: Mutex::new(Vec::new()), started: Instant::now() }),
+            player: Arc::new(Playing {
+                playing: AtomicBool::new(true),
+                commands: Mutex::new(Vec::new()),
+                started: Instant::now(),
+            }),
             registry: Arc::new(Registry::new()),
             on_paired: None,
             on_pairing: None,
@@ -428,7 +513,11 @@ mod tests {
         while Instant::now() < until {
             match rx.try_recv() {
                 Ok(frame) => {
-                    let name = frame.lines().find_map(|l| l.strip_prefix("event: ")).unwrap_or(":ping").to_string();
+                    let name = frame
+                        .lines()
+                        .find_map(|l| l.strip_prefix("event: "))
+                        .unwrap_or(":ping")
+                        .to_string();
                     seen.push(name);
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(20)),
@@ -447,7 +536,10 @@ mod tests {
         let phone_saw = names(&mut phone, Duration::from_millis(700));
         assert!(phone_saw.contains(&"queue".to_string()), "{phone_saw:?}");
         assert!(phone_saw.contains(&"state".to_string()), "{phone_saw:?}");
-        assert!(!phone_saw.contains(&"now".to_string()), "phones are not watchers: {phone_saw:?}");
+        assert!(
+            !phone_saw.contains(&"now".to_string()),
+            "phones are not watchers: {phone_saw:?}"
+        );
         let watcher_saw = names(&mut watcher, Duration::from_millis(200));
         assert_eq!(watcher_saw.iter().filter(|n| *n == "now").count(), 1, "{watcher_saw:?}");
         assert!(!watcher_saw.contains(&"state".to_string()), "{watcher_saw:?}");
@@ -470,7 +562,11 @@ mod tests {
         let heard = heard.lock().unwrap().clone();
         let names: Vec<&str> = heard.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names.first(), Some(&"hello"));
-        assert!(heard[0].1.contains("192.0.2.1:4533"), "the music server is said: {}", heard[0].1);
+        assert!(
+            heard[0].1.contains("192.0.2.1:4533"),
+            "the music server is said: {}",
+            heard[0].1
+        );
         for expected in ["now", "session", "queue", "state"] {
             assert!(names.contains(&expected), "{expected} in {names:?}");
         }

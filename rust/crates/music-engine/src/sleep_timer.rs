@@ -38,7 +38,10 @@ pub struct SleepTimer {
 
 impl Default for SleepTimer {
     fn default() -> Self {
-        Self { mode: Mode::Off, on_fire: None }
+        Self {
+            mode: Mode::Off,
+            on_fire: None,
+        }
     }
 }
 
@@ -79,7 +82,11 @@ impl SleepTimer {
             Mode::At(_) => {
                 let remaining = self.remaining()?;
                 let minutes = (remaining / 60.0).floor() as i64 + if remaining % 60.0 > 0.0 { 1 } else { 0 };
-                Some(if minutes <= 1 { "1 min".into() } else { format!("{} min", minutes) })
+                Some(if minutes <= 1 {
+                    "1 min".into()
+                } else {
+                    format!("{} min", minutes)
+                })
             }
         }
     }

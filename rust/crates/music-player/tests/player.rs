@@ -49,7 +49,12 @@ fn wav(path: &Path, frames: usize, value: impl Fn(usize) -> f32) {
 }
 
 fn song(id: &str, seconds: i64) -> Song {
-    Song { id: id.into(), title: format!("Test {id}"), duration: Some(seconds), ..Default::default() }
+    Song {
+        id: id.into(),
+        title: format!("Test {id}"),
+        duration: Some(seconds),
+        ..Default::default()
+    }
 }
 
 struct TestPolicy {
@@ -59,13 +64,21 @@ struct TestPolicy {
 
 impl Policy for TestPolicy {
     fn locate(&self, song: &Song) -> Option<MediaLocation> {
-        self.paths.get(&song.id).map(|p| MediaLocation { url: p.to_string_lossy().into_owned(), mime_type: None, is_local: true })
+        self.paths.get(&song.id).map(|p| MediaLocation {
+            url: p.to_string_lossy().into_owned(),
+            mime_type: None,
+            is_local: true,
+        })
     }
     fn make_chain(&self, _song: &Song) -> Option<DspChain> {
         None
     }
     fn transition(&self, from: &Song, to: &Song) -> Option<Fade> {
-        self.fades.lock().unwrap().get(&(from.id.clone(), to.id.clone())).map(|&overlap| Fade { overlap, beats: None })
+        self.fades
+            .lock()
+            .unwrap()
+            .get(&(from.id.clone(), to.id.clone()))
+            .map(|&overlap| Fade { overlap, beats: None })
     }
 }
 
@@ -79,11 +92,20 @@ fn rig(paths: &[(&str, PathBuf)], fades: &[(&str, &str, f64)]) -> Rig {
     let backend = Arc::new(ManualBackend::new(RATE));
     let policy = Arc::new(TestPolicy {
         paths: paths.iter().map(|(id, p)| (id.to_string(), p.clone())).collect(),
-        fades: Mutex::new(fades.iter().map(|(a, b, o)| ((a.to_string(), b.to_string()), *o)).collect()),
+        fades: Mutex::new(
+            fades
+                .iter()
+                .map(|(a, b, o)| ((a.to_string(), b.to_string()), *o))
+                .collect(),
+        ),
     });
     let (tx, rx) = channel();
     let output = QueueOutput::new(backend.clone() as Arc<dyn Backend>, policy, tx);
-    Rig { backend, output, events: rx }
+    Rig {
+        backend,
+        output,
+        events: rx,
+    }
 }
 
 /// Pulls in 1024-frame buffers until `n` frames of left channel are collected. Waits for the
@@ -143,7 +165,11 @@ fn an_album_split_in_two_joins_without_a_gap() {
     rig.output.play();
     settle();
     let got = pull(&rig, total, true);
-    let worst = got.iter().enumerate().map(|(i, v)| (v - value(i)).abs()).fold(0f32, f32::max);
+    let worst = got
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (v - value(i)).abs())
+        .fold(0f32, f32::max);
     assert!(worst < 2e-4, "the join is off by {worst}");
     // The step across the join is the ramp's own step, not a gap.
     let step = (got[cut] - got[cut - 1]).abs();
@@ -188,7 +214,10 @@ fn a_skip_to_the_waiting_next_song_is_heard_at_once() {
     // Next, as the controller does it: a load of the window from the next song.
     let pressed = Instant::now();
     rig.output.load(&[song("b", 10), song("c", 10)], 0.0);
-    assert!(rig.output.reused_waiting(), "the waiting source was played, not rebuilt");
+    assert!(
+        rig.output.reused_waiting(),
+        "the waiting source was played, not rebuilt"
+    );
     let first = rig.backend.pull(1024);
     let latency = pressed.elapsed();
     assert!((first[0] - 0.6).abs() < 1e-3, "the very next buffer is b: {}", first[0]);
@@ -215,7 +244,11 @@ fn moving_on_by_itself_is_reported() {
         }
     }
     assert_eq!(advanced.as_deref(), Some("b"));
-    assert!((rig.output.elapsed() - 0.5).abs() < 0.05, "elapsed {}", rig.output.elapsed());
+    assert!(
+        (rig.output.elapsed() - 0.5).abs() < 0.05,
+        "elapsed {}",
+        rig.output.elapsed()
+    );
 }
 
 #[test]
@@ -252,5 +285,10 @@ fn a_track_that_will_not_open_is_joined_past_and_reported() {
     assert!((got[0] - 0.4).abs() < 1e-3);
     rig.output.tick();
     let events: Vec<PlayerEvent> = rig.events.try_iter().collect();
-    assert!(events.iter().any(|e| matches!(e, PlayerEvent::CouldNotOpen(id, true) if id == "x")), "{events:?}");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, PlayerEvent::CouldNotOpen(id, true) if id == "x")),
+        "{events:?}"
+    );
 }
