@@ -690,6 +690,8 @@ pub trait PhoneHooks: Send + Sync {
     fn played(&self, song_json: String, at_unix: f64);
     /// `song_json` skipped by hand, `position` seconds in.
     fn skipped(&self, song_json: String, position: f64);
+    /// The sleep timer's end of track (or album) came, and the player stopped.
+    fn sleep_stopped(&self);
 }
 
 fn phone_hooks_slot() -> &'static Mutex<Option<std::sync::Arc<dyn PhoneHooks>>> {
@@ -710,6 +712,24 @@ impl music_engine::app::PlayHooks for PhonePlays {
         if let Ok(json) = serde_json::to_string(song) {
             self.0.skipped(json, position);
         }
+    }
+
+    fn sleep_stopped(&self) {
+        self.0.sleep_stopped();
+    }
+}
+
+/// The phone's sleep timer, set to stop at a track's end: the player, which knows when a
+/// track ends, stops there. `mode` is "track", "album" (with `album_id`) or "off". A timer
+/// with a deadline stays the Swift side's, which fades the player out itself.
+#[uniffi::export]
+pub fn set_sleep_at_track_end(mode: String, album_id: Option<String>) {
+    let Some(app) = app_slot().lock().unwrap().clone() else { return };
+    let mut timer = app.sleep_timer.lock().unwrap();
+    match (mode.as_str(), album_id) {
+        ("track", _) => timer.arm_end_of_track(),
+        ("album", Some(id)) => timer.arm_end_of_album(&id),
+        _ => timer.cancel(),
     }
 }
 

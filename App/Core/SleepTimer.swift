@@ -30,6 +30,8 @@ final class SleepTimer {
 
     /// Set by whoever owns playback; the timer itself knows nothing about audio.
     var onFire: (() -> Void)?
+    /// Told of every change of mode, for a player that stops at a track's end itself.
+    @ObservationIgnored var onModeChange: ((Mode) -> Void)?
 
     private var task: Task<Void, Never>?
     /// Bumped as each minute of a countdown passes. `label` reads it, so what shows it
@@ -91,11 +93,13 @@ final class SleepTimer {
     func armEndOfTrack() {
         cancel()
         mode = .endOfTrack
+        onModeChange?(mode)
     }
 
     func armEndOfAlbum(albumID: String) {
         cancel()
         mode = .endOfAlbum(albumID: albumID)
+        onModeChange?(mode)
     }
 
     func cancel() {
@@ -104,6 +108,15 @@ final class SleepTimer {
         ticker?.cancel()
         ticker = nil
         mode = .off
+        onModeChange?(mode)
+    }
+
+    /// The player stopped at the track's (or album's) end itself.
+    func trackModeDone() {
+        switch mode {
+        case .endOfTrack, .endOfAlbum: stop()
+        case .off, .at: break
+        }
     }
 
     /// Called by the player when a track finishes, with the one it is moving on to (nil
