@@ -1,12 +1,14 @@
-//! Search: the server's answer for what was typed and for its correction, side by side,
-//! lyric lines for a phrase, and what is downloaded when there is no server. (Swift:
+//! Search: the whole library searched on this device (`library_search`) once its listing is
+//! here, else the server's answer for what was typed and for its correction, side by side;
+//! lyric lines for a phrase; and what is downloaded when there is no server. (Swift:
 //! `SearchService`, `RecentSearches`.)
 
 use std::sync::{Arc, Mutex};
 
 use music_core::download_catalog::SwiftDate;
-use music_core::models::SearchResult3;
-use music_core::search::{SearchRanking, adding};
+use music_core::library_search::{Found, LibrarySearch, Listing, Plays};
+use music_core::models::{Album, SearchResult3, Song};
+use music_core::search::{SearchRanking, TopResult, adding};
 use music_core::subsonic::SubsonicClient;
 use music_core::vocabulary::SearchVocabulary;
 
@@ -20,6 +22,9 @@ pub struct Outcome {
     pub is_correction_only: bool,
     pub lyrics: Vec<LyricMatch>,
     pub is_offline: bool,
+    /// The one thing the search most probably meant, when the library on this device
+    /// answered; else the page picks it from the server's results.
+    pub top: Option<TopResult>,
 }
 
 impl Outcome {
@@ -42,19 +47,44 @@ pub fn is_empty(r: &SearchResult3) -> bool {
         && r.song.as_ref().is_none_or(|v| v.is_empty())
 }
 
-const FRESH_FOR: f64 = 24.0 * 3600.0;
+/// How old the library's listing may be before it is fetched again: a song added this
+/// afternoon is found this evening, and until then by the server's search.
+const FRESH_FOR: f64 = 6.0 * 3600.0;
+/// How old the ranking's play counts may be before they are read again.
+const PLAYS_FRESH_FOR: f64 = 15.0 * 60.0;
 const PAGE_SIZE: i64 = 500;
 const RECENT_KEY: &str = "search.recent";
 
 #[derive(Default)]
 pub struct SearchService {
     vocabulary: Mutex<Option<Arc<SearchVocabulary>>>,
+    /// The whole library, searched on this device, and when its play counts were read.
+    library: Mutex<Option<(LibrarySearch, SwiftDate)>>,
     building: std::sync::atomic::AtomicBool,
     loaded: std::sync::atomic::AtomicBool,
 }
 
 fn file(app: &App) -> std::path::PathBuf {
     app.paths.metadata.join("search-vocabulary.json")
+}
+
+fn listing_file(app: &App) -> std::path::PathBuf {
+    app.paths.metadata.join("search-library.json")
+}
+
+/// Every play the history holds, and the server's counts where they say more.
+struct AllTime;
+
+impl Plays for AllTime {
+    fn song(&self, song: &Song) -> u32 {
+        crate::play_counts::song(song)
+    }
+    fn album(&self, album: &Album) -> u32 {
+        crate::play_counts::album(album)
+    }
+    fn artist(&self, name: &str) -> u32 {
+        crate::play_counts::artist(name)
+    }
 }
 
 fn api(app: &App) -> SubsonicClient {
@@ -73,21 +103,67 @@ impl SearchService {
         {
             self.vocabulary.lock().unwrap().get_or_insert(Arc::new(v));
         }
+        if let Some(listing) = std::fs::read(listing_file(app))
+            .ok()
+            .and_then(|d| serde_json::from_slice::<Listing>(&d).ok())
+        {
+            let index = LibrarySearch::new(listing, &AllTime);
+            self.library.lock().unwrap().get_or_insert((index, SwiftDate::now()));
+        }
     }
 
-    /// Builds the vocabulary from every name in the library, when it is a day old.
-    pub fn prepare(app: &Arc<App>) {
-        let me = &app.search;
-        me.load(app);
-        if app.phase() != crate::app::Phase::Ready || app.is_server_unreachable() {
-            return;
-        }
-        if me
-            .vocabulary
+    /// The library searched on this device, or None until its listing has been fetched.
+    pub fn search_library(&self, query: &str) -> Option<Found> {
+        let library = self.library.lock().unwrap();
+        let (index, _) = library.as_ref().filter(|(index, _)| !index.is_empty())?;
+        Some(index.search(query))
+    }
+
+    /// Reads the play counts again when they are a while old, so the ranking follows what
+    /// is played.
+    fn rank_again(app: &Arc<App>) {
+        let stale = app
+            .search
+            .library
             .lock()
             .unwrap()
             .as_ref()
-            .is_some_and(|v| SwiftDate::now().0 - v.built_at.0 < FRESH_FOR)
+            .is_some_and(|(_, at)| SwiftDate::now().0 - at.0 > PLAYS_FRESH_FOR);
+        if !stale {
+            return;
+        }
+        let app = app.clone();
+        app.runtime.handle().clone().spawn_blocking(move || {
+            if let Some((index, at)) = app.search.library.lock().unwrap().as_mut() {
+                index.rank_again(&AllTime);
+                *at = SwiftDate::now();
+            }
+        });
+    }
+
+    /// Fetches the library's whole listing when it is missing or old, and builds from it the
+    /// index searched on this device and the vocabulary that puts a misspelt query right.
+    pub fn prepare(app: &Arc<App>) {
+        let me = &app.search;
+        me.load(app);
+        Self::rank_again(app);
+        if app.phase() != crate::app::Phase::Ready || app.is_server_unreachable() {
+            return;
+        }
+        let fresh = |at: &SwiftDate| SwiftDate::now().0 - at.0 < FRESH_FOR;
+        let listed = me
+            .library
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|(i, _)| fresh(&i.built_at));
+        if listed
+            && me
+                .vocabulary
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|v| fresh(&v.built_at))
         {
             return;
         }
@@ -97,9 +173,19 @@ impl SearchService {
         let app = app.clone();
         let runtime = app.runtime.handle().clone();
         runtime.spawn(async move {
-            match all_names(&api(&app)).await {
-                Ok(names) => {
+            match all_listed(&api(&app)).await {
+                Ok(listing) => {
+                    let names = names_in(&listing);
                     let count = names.len();
+                    save(&listing_file(&app), &listing);
+                    let songs = listing.songs.len();
+                    let index = tokio::task::spawn_blocking(move || LibrarySearch::new(listing, &AllTime))
+                        .await
+                        .ok();
+                    if let Some(index) = index {
+                        app.log("search", &format!("library on this device: {songs} songs"));
+                        *app.search.library.lock().unwrap() = Some((index, SwiftDate::now()));
+                    }
                     let built = tokio::task::spawn_blocking(move || {
                         SearchVocabulary::build(names.iter().map(String::as_str), SwiftDate::now())
                     })
@@ -140,6 +226,26 @@ impl SearchService {
             return Some(downloaded(app, &query));
         }
         Self::prepare(app);
+        // The library on this device answers for the whole library; a folder of it, or a
+        // song added since its listing, is the server's to find.
+        if matches!(scope, music_core::cache::LibraryScope::All)
+            && let Some(found) = app.search.search_library(&query).filter(|f| !is_empty(&f.results))
+        {
+            let lyrics = if query.split_whitespace().count() >= 2 {
+                app.sonic.lyric_matches(app, &query, 5).await.unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            return Some(Outcome {
+                query,
+                results: found.results,
+                correction: None,
+                is_correction_only: false,
+                lyrics,
+                is_offline: false,
+                top: found.top,
+            });
+        }
         let correction = app
             .search
             .vocabulary
@@ -180,6 +286,7 @@ impl SearchService {
                 is_correction_only: false,
                 lyrics: Vec::new(),
                 is_offline: false,
+                top: None,
             });
         }
         let (corrected, phrase_lyrics) = tokio::join!(corrected, phrase);
@@ -209,6 +316,7 @@ impl SearchService {
             query,
             lyrics,
             is_offline: false,
+            top: None,
         })
     }
 
@@ -242,7 +350,6 @@ fn downloaded(app: &App, query: &str) -> Outcome {
         song: Some(folders.search(query).songs),
         ..Default::default()
     };
-    // TODO(lyrics): lines from the lyrics kept with downloads (Swift: `KeptLyricsSearch`).
     Outcome {
         query: query.into(),
         results: SearchRanking::arranged(&results, query),
@@ -250,11 +357,17 @@ fn downloaded(app: &App, query: &str) -> Outcome {
         is_correction_only: false,
         lyrics: Vec::new(),
         is_offline: true,
+        top: None,
     }
 }
 
-async fn all_names(client: &SubsonicClient) -> Result<Vec<String>, music_core::subsonic::ClientError> {
-    let mut names = Vec::new();
+/// Every artist, album and song the server lists, kept lean: what a result shows and
+/// plays, not every tag.
+async fn all_listed(client: &SubsonicClient) -> Result<Listing, music_core::subsonic::ClientError> {
+    let mut listing = Listing {
+        built_at: SwiftDate::now(),
+        ..Default::default()
+    };
     let (mut oa, mut ob, mut os) = (0, 0, 0);
     let (mut ma, mut mb, mut ms) = (true, true, true);
     while ma || mb || ms {
@@ -275,14 +388,6 @@ async fn all_names(client: &SubsonicClient) -> Result<Vec<String>, music_core::s
             page.album.unwrap_or_default(),
             page.song.unwrap_or_default(),
         );
-        names.extend(artists.iter().map(|a| a.name.clone()));
-        names.extend(albums.iter().map(|a| a.name.clone()));
-        for s in &songs {
-            names.push(s.title.clone());
-            if let Some(a) = &s.artist {
-                names.push(a.clone());
-            }
-        }
         if ma {
             ma = artists.len() as i64 == PAGE_SIZE;
             oa += PAGE_SIZE;
@@ -295,6 +400,54 @@ async fn all_names(client: &SubsonicClient) -> Result<Vec<String>, music_core::s
             ms = songs.len() as i64 == PAGE_SIZE;
             os += PAGE_SIZE;
         }
+        listing.artists.extend(artists);
+        listing.albums.extend(albums.into_iter().map(lean_album));
+        listing.songs.extend(songs.into_iter().map(lean_song));
     }
-    Ok(names)
+    Ok(listing)
+}
+
+fn lean_song(song: Song) -> Song {
+    Song {
+        genres: None,
+        moods: None,
+        artists: None,
+        album_artists: None,
+        comment: None,
+        created: None,
+        played: None,
+        ..song
+    }
+}
+
+fn lean_album(album: Album) -> Album {
+    Album {
+        genres: None,
+        moods: None,
+        record_labels: None,
+        created: None,
+        played: None,
+        ..album
+    }
+}
+
+/// Every artist, album and song name, and every song's artist credit, which carries the
+/// featured artists the artist list does not: what the vocabulary is built from.
+fn names_in(listing: &Listing) -> Vec<String> {
+    let mut names: Vec<String> = listing.artists.iter().map(|a| a.name.clone()).collect();
+    names.extend(listing.albums.iter().map(|a| a.name.clone()));
+    for s in &listing.songs {
+        names.push(s.title.clone());
+        if let Some(a) = &s.artist {
+            names.push(a.clone());
+        }
+    }
+    names
+}
+
+fn save(path: &std::path::Path, listing: &Listing) {
+    if let Ok(data) = serde_json::to_vec(listing) {
+        let temporary = path.with_extension("json.new");
+        let _ = std::fs::write(&temporary, data).and_then(|_| std::fs::rename(&temporary, path));
+    }
 }

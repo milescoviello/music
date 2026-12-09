@@ -8,6 +8,7 @@ pub mod fetch_retry;
 pub mod genre;
 pub mod grab;
 pub mod keychain;
+pub mod library_search;
 pub mod log_report;
 pub mod lyrics;
 pub mod models;

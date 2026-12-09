@@ -207,7 +207,7 @@ struct SearchView: View {
     }
 
     private var resultsList: some View {
-        let top = outcome.flatMap { SearchRanking.topResult(for: $0.rankedFor, in: $0.results) }
+        let top = outcome.flatMap { $0.top ?? SearchRanking.topResult(for: $0.rankedFor, in: $0.results) }
         // The sections below without it, so it is not listed twice.
         let rest = results.map { SearchRanking.rest($0, after: top) }
 

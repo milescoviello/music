@@ -119,6 +119,11 @@ pub fn song_named(title: &str, artist: Option<&str>, server: Option<i64>) -> u32
     history.max(server.unwrap_or(0).max(0) as u32)
 }
 
+/// Every play of an artist's songs, all time.
+pub fn artist(name: &str) -> u32 {
+    SHARED.read().unwrap().as_ref().map_or(0, |c| c.artist(name))
+}
+
 /// As [`song`], for every song of an album.
 pub fn album(album: &Album) -> u32 {
     album_named(&album.name, album.artist.as_deref(), album.play_count)

@@ -418,7 +418,10 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
             &["caption", "dim"],
         ));
     }
-    let top = SearchRanking::top_result(&outcome.ranked_for(), &outcome.results);
+    let top = outcome
+        .top
+        .clone()
+        .or_else(|| SearchRanking::top_result(&outcome.ranked_for(), &outcome.results));
     let results = SearchRanking::rest(&outcome.results, top.as_ref());
     let songs = results.song.clone().unwrap_or_default();
     let leading: Vec<_> = songs.iter().take(if top.is_none() { 0 } else { 4 }).cloned().collect();
