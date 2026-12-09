@@ -86,6 +86,10 @@ extension AppState {
             .init(label: "EQ for \(entry.name)", value: curve(entry.curve.isOn, entry.curve.presetName, entry.curve.bands, entry.curve.preamp))
         }
 
+        // What the app costs the device: memory, processor, heat, battery.
+        let resources = ResourceUse.rows()
+        await Diagnostics.shared.record("resources", ResourceUse.line())
+
         // Every page and mode opened here since the counting began, most used first.
         let since = usage.since.formatted(date: .abbreviated, time: .omitted)
         let used: [LogReport.Row] = usage.ranked.isEmpty
@@ -102,6 +106,7 @@ extension AppState {
                 .init(title: "Connection", rows: connection),
                 .init(title: "Sync", rows: sync),
                 .init(title: "Settings", rows: settings),
+                .init(title: "Resources", rows: resources),
                 .init(title: "Used since \(since)", rows: used),
             ],
             log: await Diagnostics.shared.export()
