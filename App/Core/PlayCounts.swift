@@ -18,23 +18,24 @@ struct PlayCounts: Sendable, Equatable {
 
     init() {}
 
-    init(_ plays: some Sequence<ListeningHistory.Play>) {
-        for play in plays { add(play) }
-    }
-
-    mutating func add(_ play: ListeningHistory.Play) {
-        songs[Self.song(play.title, play.artist), default: 0] += 1
-        let artist = Self.name(play.artist)
-        artists[artist, default: 0] += 1
-        guard play.album != Charts.unknownAlbum, !play.album.isEmpty else { return }
-        let album = Self.name(play.album)
-        albums["\(album)\u{1F}\(artist)", default: 0] += 1
-        albumNames[album, default: 0] += 1
+    /// One play: its song's title, artist and album as the history keeps them.
+    mutating func add(title: String, artist: String, album: String) {
+        songs[Self.song(title, artist), default: 0] += 1
+        let artistKey = Self.name(artist)
+        artists[artistKey, default: 0] += 1
+        guard album != Charts.unknownAlbum, !album.isEmpty else { return }
+        let albumKey = Self.name(album)
+        albums["\(albumKey)\u{1F}\(artistKey)", default: 0] += 1
+        albumNames[albumKey, default: 0] += 1
     }
 
     /// Every play of this recording, from either library's copy.
     func of(_ song: Song) -> Int {
-        songs[Self.song(song.title, song.artist ?? "Unknown Artist")] ?? 0
+        of(title: song.title, artist: song.artist)
+    }
+
+    func of(title: String, artist: String?) -> Int {
+        songs[Self.song(title, artist ?? "Unknown Artist")] ?? 0
     }
 
     /// Every play of this album's songs. A compilation's plays are under each track's own
@@ -93,5 +94,17 @@ extension Album {
     /// As `Song.allTimePlays`, for every song of the album.
     var allTimePlays: Int {
         max(SharedPlayCounts.shared.read().of(self), playCount ?? 0)
+    }
+}
+
+/// A song with its all-time plays and its place in the list it came from: sorted by plays
+/// without working the count out at every comparison.
+struct CountedSong {
+    let offset: Int
+    let song: Song
+    let plays: Int
+
+    static func counting(_ songs: [Song]) -> [CountedSong] {
+        songs.enumerated().map { CountedSong(offset: $0.offset, song: $0.element, plays: $0.element.allTimePlays) }
     }
 }

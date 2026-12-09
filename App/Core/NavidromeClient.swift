@@ -356,3 +356,11 @@ actor NavidromeClient {
         throw SubsonicClient.ClientError.server("Navidrome would not authenticate.")
     }
 }
+
+extension NavidromeClient.Song {
+    /// As `Song.allTimePlays`: the whole history's plays of this recording, or the server's
+    /// count for this copy where that says more.
+    var allTimePlays: Int {
+        max(SharedPlayCounts.shared.read().of(title: title, artist: artist), playCount ?? 0)
+    }
+}

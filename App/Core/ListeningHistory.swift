@@ -128,7 +128,7 @@ final class ListeningHistory {
         let snapshot = plays
         countTask?.cancel()
         countTask = Task { [weak self] in
-            var counted = await Task.detached(priority: .userInitiated) { PlayCounts(snapshot) }.value
+            var counted = await Task.detached(priority: .userInitiated) { PlayCounts(plays: snapshot) }.value
             guard !Task.isCancelled, let self else { return }
             if plays.count > snapshot.count, plays.first?.id == snapshot.first?.id {
                 for play in plays.dropFirst(snapshot.count) { counted.add(play) }
@@ -515,5 +515,16 @@ extension ListeningHistory {
 
     func secondsByDay() -> [Date: Int] {
         ListeningShape.secondsByDay(plays)
+    }
+}
+
+extension PlayCounts {
+    init(plays: [ListeningHistory.Play]) {
+        self.init()
+        for play in plays { add(play) }
+    }
+
+    mutating func add(_ play: ListeningHistory.Play) {
+        add(title: play.title, artist: play.artist, album: play.album)
     }
 }
