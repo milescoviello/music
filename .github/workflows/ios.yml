@@ -84,24 +84,40 @@ jobs:
               run: CARGO_TARGET_DIR="$HOME/src/build/rust-target" bash tools/ios-core/build.sh
 
             # Booted and settled first: a simulator's first boot runs a data migration, and a
-            # test runner launched into that fails with "Mach error -308 (server died)".
+            # test runner launched into that fails with "Mach error -308 (server died)". By
+            # its id, on the runtime the tests use: by name alone `simctl` picked the iPhone 17
+            # Pro on iOS 27.2, the tests then booted the iOS 26.5 one too, and two simulators
+            # starved the VM (12-09). Any left running by an earlier run is shut down first.
             - name: Boot the test simulator
-              run: xcrun simctl bootstatus 'iPhone 17 Pro' -b
+              run: |
+                  xcrun simctl shutdown all || true  # none running is fine
+                  id=$(xcrun simctl list devices available --json | python3 -c '
+                  import json, sys
+                  devices = json.load(sys.stdin)["devices"]
+                  print(next(d["udid"] for runtime, ds in devices.items() if runtime.endswith("iOS-26-5")
+                             for d in ds if d["name"] == "iPhone 17 Pro"))')
+                  echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+                  xcrun simctl bootstatus "$id" -b
 
             # Built the way the phone build is (~/src/build/xb27: the iOS 27.2 SDK, whose
             # simulator SDK still has x86_64, with the Swift 6.4.2 toolchain), and run on the
             # VM's iOS 26.5 simulator: the app uses iOS 27 API, which the iOS 26.5 SDK does
-            # not have. The OS is named: without it the destination means the newest runtime
-            # installed, and an iOS 27 one (no iPhone 17 Pro there) failed the job on 11-28.
+            # not have. The device is the one booted above, by id: by name the destination
+            # means the newest runtime installed.
             - name: Test the app in the simulator
               run: |
                   ~/src/build/xb27 test \
                     -project Music.xcodeproj \
                     -scheme Music \
-                    -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+                    -destination "platform=iOS Simulator,id=$SIMULATOR" \
                     CODE_SIGN_STYLE=Manual \
                     CODE_SIGN_IDENTITY="-" \
                     DEVELOPMENT_TEAM=""
+
+            # A simulator left running holds about 2 GB of the VM's memory from every job after.
+            - name: Shut the simulator down
+              if: always()
+              run: xcrun simctl shutdown all || true  # none running is fine
 
     # The phone build, on the VM with the iOS 27 SDK (see the top of this file). Music only:
     # the watch app is no longer built (11-28).
