@@ -1,5 +1,4 @@
 //! The desktop's lock screen, Control Centre and media keys: MPRIS over D-Bus.
-//! (Swift: `Linux/Sources/MusicLogic/Platform/NowPlayingCenter.swift`.)
 //!
 //! Plasma's media controls, GNOME's, the keyboard's media keys, `playerctl` and a paired
 //! phone's KDE Connect all drive whatever player publishes `org.mpris.MediaPlayer2`, so

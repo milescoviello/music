@@ -1,6 +1,5 @@
 //! The music-video screens: a YouTube result's row, the Change Video sheet, and Search's
-//! YouTube side. (Swift: `VideoViews` and `YouTubeResultsView` in
-//! Linux/Sources/MusicLogic/UI/Video.)
+//! YouTube side.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

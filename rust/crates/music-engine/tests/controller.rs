@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use music_core::models::Song;
-use music_engine::context::no_app;
+use music_engine::app::{App, EngineContext, PlayHooks};
+use music_engine::context::{AppContext, no_app};
 use music_engine::controller::{Job, PlayTrouble, PlaybackController, PlaybackPolicy, TroubleStep};
 use music_engine::queue_store::PlaybackQueueStore;
 use music_player::output::{AudioOutput, PlayerEvent, Unopened};
@@ -435,4 +436,75 @@ fn a_restored_track_with_nothing_to_play_it_from_stays_put() {
     player.play(true);
     assert!(output.lock().unwrap().loads.len() > loads, "play loads it again");
     assert_eq!(output.lock().unwrap().loads.last().unwrap().0[0], "b");
+}
+
+// MARK: - The phone's path: the engine plays, the app keeps the history and Autoplay
+
+/// The phone's hooks: the plays the app counted, and its Autoplay's songs.
+struct PhoneHooks {
+    plays: Arc<Mutex<Vec<String>>>,
+    autoplay: Vec<Song>,
+}
+
+impl PlayHooks for PhoneHooks {
+    fn played(&self, song: &Song, _at_unix: f64) {
+        self.plays.lock().unwrap().push(song.id.clone());
+    }
+    fn skipped(&self, _song: &Song, _position: f64) {}
+    fn has_autoplay(&self) -> bool {
+        true
+    }
+    fn autoplay_songs(&self) -> Vec<Song> {
+        self.autoplay.clone()
+    }
+}
+
+fn phone() -> (Arc<App>, Arc<Mutex<Vec<String>>>) {
+    let dir = std::env::temp_dir().join(format!("controller-phone-{}", uuid::Uuid::new_v4()));
+    let app = App::with(
+        music_core::paths::Paths::new(Some(dir), None),
+        music_core::settings::Settings::memory(),
+    );
+    let plays = Arc::new(Mutex::new(Vec::new()));
+    *app.play_hooks.write().unwrap() = Some(Box::new(PhoneHooks {
+        plays: plays.clone(),
+        autoplay: songs(&["x", "y"]),
+    }));
+    (app, plays)
+}
+
+#[test]
+fn the_end_of_the_queue_gets_the_songs_the_phones_up_next_showed() {
+    let (app, _) = phone();
+    let added = EngineContext(app).autoplay_extend(0);
+    assert_eq!(added.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["x", "y"]);
+}
+
+#[test]
+fn a_track_played_to_its_end_is_counted_once_and_by_the_phone() {
+    let (app, plays) = phone();
+    let before = app.history.count();
+    let context: Arc<dyn AppContext> = Arc::new(EngineContext(app.clone()));
+    let dir = std::env::temp_dir().join(format!("controller-phone-queue-{}", uuid::Uuid::new_v4()));
+    let (tx, _rx) = channel();
+    let output = Arc::new(Mutex::new(Fake::default()));
+    let mut player = PlaybackController::new(
+        Box::new(FakeOutput(output)),
+        context.clone(),
+        PlaybackPolicy::new(context),
+        PlaybackQueueStore::new(&dir, None),
+        tx,
+    );
+    player.play_songs(songs(&["a", "b"]), 0, "test", false, 0.0, None);
+    // Ticks a second apart, as the output's are (it ticks four times a second).
+    for second in 0..=200 {
+        player.handle(PlayerEvent::Tick(second as f64, true));
+    }
+    player.handle(PlayerEvent::Advanced(Some("b".into())));
+    assert_eq!(*plays.lock().unwrap(), ["a"], "counted once");
+    assert_eq!(
+        app.history.count(),
+        before,
+        "the phone keeps the history, not the engine"
+    );
 }

@@ -3,8 +3,7 @@ import Observation
 
 /// The player as the Rust engine drives it: every observable the screens read is
 /// republished from the engine's snapshot -- the engine's dedup is the only dedup --
-/// and every action crosses the bridge as JSON. The Swift `PlaybackController` this
-/// replaces kept the same state locally; here the engine is the only source of truth,
+/// and every action crosses the bridge as JSON. The engine is the only source of truth,
 /// and this is its view.
 ///
 /// The snapshot arrives on the engine thread (the sink the bridge sets); each one hops

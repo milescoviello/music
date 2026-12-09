@@ -77,7 +77,7 @@ take as many columns as fit. The Linux app is GTK 4 and libadwaita, in Rust.
 |---|---|
 | `App/` | The iPhone app: SwiftUI screens over the Rust core (`App/Generated/MusicFFI` is its generated bridge) |
 | `rust/` | The core, the player and the Linux app, in Rust (see [Rust](#rust)) |
-| `Linux/` | The Linux installer, launcher entry, icons and typeface; `Linux/Sources` is the earlier Swift desktop app, kept as the reference the Rust one was checked against |
+| `Linux/` | The Linux installer, launcher entry, icons and typeface |
 | `server/sonic/` | The companion service and music API: sonic analysis, lyric search, keys, devices, history, events, MCP ([README](server/sonic/README.md)) |
 | `server/homeassistant/` | The Home Assistant integration ([README](server/homeassistant/README.md)) |
 | `Tests/` | The Swift logic tests (`swift test`); the Rust ones run with `cargo test` in `rust/` |
@@ -241,17 +241,12 @@ listening-time sensors from `server/homeassistant`
 App/Core        Subsonic client, models, playback, queue, downloads, search, stores
 App/Features    One directory per screen
 rust            The core, player, engine and iPhone bridge (crates/) and the Linux app (apps/music-linux)
-Linux           install.sh, get.sh and the launcher entry, icons and fonts (Resources/);
-                Sources/ and Modules/ are the earlier Swift desktop app, kept as the reference
+Linux           install.sh, get.sh and the launcher entry, icons and fonts (Resources/)
 server/sonic    The companion service and music API (Python: Essentia, FastAPI, MCP), Docker Compose
 server/homeassistant  The Home Assistant integration (custom_components/music_server)
 Tests           Logic tests for the Foundation-only parts of App/Core
 tools           ios-core (the phone's Rust core), linux-release (packing), phone-refresh, plex-to-navidrome
 ```
-
-`Linux/Sources/MusicLogic/Core` is a link to `App/Core`: the Swift desktop app compiled
-the phone's Swift side as it is, apart from the few Apple-only files that
-`Linux/Sources/MusicLogic/Platform` replaced with same-named Linux versions.
 
 `Music.xcodeproj` uses a file-system synchronized group, so new Swift files
 under `App/` are picked up without editing the project file.

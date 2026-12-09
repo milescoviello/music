@@ -257,7 +257,7 @@ final class ListeningHistory {
     ///
     /// At the 20,000-entry cap that is a multi-megabyte encode and an atomic write, and it
     /// was running at every track boundary -- precisely when the player is also
-    /// rebuilding its output window. Same idiom as `PlaybackController.persist()`:
+    /// rebuilding its output window. The same idiom as the player's queue save:
     /// coalesce the writes, and force one when the app goes to the background, which is
     /// the only moment the process may not come back.
     private func scheduleSave() {

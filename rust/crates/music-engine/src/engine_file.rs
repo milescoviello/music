@@ -1,5 +1,4 @@
-//! The engine's calling card (Linux/Sources/MusicLogic/Platform/EngineFile.swift): where
-//! the control server listens and the token its local clients (the TUI, the tests)
+//! The engine's calling card: where the control server listens and the token its local clients (the TUI, the tests)
 //! present, written on start and removed on exit.
 //!
 //! `$XDG_RUNTIME_DIR/com.milescoviello.Music/engine.json`, mode 0600, or wherever
