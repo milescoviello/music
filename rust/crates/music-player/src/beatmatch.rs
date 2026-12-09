@@ -111,7 +111,9 @@ impl std::fmt::Display for Refusal {
             ),
             Refusal::NoLength => write!(f, "the outgoing track's length is not known"),
             Refusal::FewBeats => write!(f, "too few beats at the end of one or the start of the other"),
-            Refusal::Tempos(out, into) => write!(f, "tempos too far apart: {:.0} and {:.0} BPM", out, into),
+            Refusal::Tempos(out, into) => {
+                write!(f, "tempos too far apart: {:.0} and {:.0} BPM", out, into)
+            }
             Refusal::Unsteady { outgoing, incoming } => {
                 let mut parts: Vec<&str> = Vec::new();
                 if *outgoing {

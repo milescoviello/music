@@ -123,11 +123,11 @@ impl MomentaryLoudness {
             self.total += self.power[index];
             self.frames += 1;
             // Windows fill in the order they began, so only the oldest can be full.
-            if let Some(&(start, total)) = self.open.first() {
-                if self.frames - start == self.window_frames {
-                    self.close(start, total);
-                    self.open.remove(0);
-                }
+            if let Some(&(start, total)) = self.open.first()
+                && self.frames - start == self.window_frames
+            {
+                self.close(start, total);
+                self.open.remove(0);
             }
         }
     }

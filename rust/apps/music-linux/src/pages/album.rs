@@ -179,7 +179,7 @@ pub fn make(env: &Env, album: AlbumRef) -> Page {
             );
             env.clone().load(
                 async move {
-                    let client = app.client.read().unwrap().clone_for_tasks();
+                    let client = app.tasks_client();
                     let id2 = id.clone();
                     app.cached::<AlbumDetail, _, _>(&CacheKey::album(&id), move || {
                         let client = client.clone_for_tasks();
@@ -219,15 +219,15 @@ pub fn make(env: &Env, album: AlbumRef) -> Page {
         }
     });
     // The saved copy at once, while the server is asked.
-    if let Some(saved) = app.cache.load::<AlbumDetail>(&CacheKey::album(&album.id)) {
-        if !answered.get() {
-            *songs.borrow_mut() = saved.song.clone().unwrap_or_default();
-            download.songs_changed();
-            if page_cover(&page.page).is_none() {
-                set_page_cover(&page.page, saved.cover_art.as_deref());
-            }
-            loader.show(&content(env, &album, &saved, &selection, songs.clone(), false));
+    if let Some(saved) = app.cache.load::<AlbumDetail>(&CacheKey::album(&album.id))
+        && !answered.get()
+    {
+        *songs.borrow_mut() = saved.song.clone().unwrap_or_default();
+        download.songs_changed();
+        if page_cover(&page.page).is_none() {
+            set_page_cover(&page.page, saved.cover_art.as_deref());
         }
+        loader.show(&content(env, &album, &saved, &selection, songs.clone(), false));
     }
     page
 }
@@ -478,7 +478,7 @@ fn content(
     let a = app.clone();
     env.load(
         async move {
-            let client = a.client.read().unwrap().clone_for_tasks();
+            let client = a.tasks_client();
             let info = client.album_info(&id);
             let similar = a.sonic.similar_albums_with_singles(&a, &id, 6);
             let more = async {
@@ -654,31 +654,29 @@ fn numbered_list(
 
 fn describe(detail: &AlbumDetail, songs: &[Song]) -> Vec<String> {
     let mut parts = Vec::new();
-    if let Some(first) = songs.first() {
-        if let Some(suffix) = first.suffix.as_ref().map(|s| s.to_uppercase()) {
-            if songs
-                .iter()
-                .all(|s| s.suffix.as_ref().map(|x| x.to_uppercase()).as_deref() == Some(suffix.as_str()))
+    if let Some(first) = songs.first()
+        && let Some(suffix) = first.suffix.as_ref().map(|s| s.to_uppercase())
+        && songs
+            .iter()
+            .all(|s| s.suffix.as_ref().map(|x| x.to_uppercase()).as_deref() == Some(suffix.as_str()))
+    {
+        match (first.bit_depth, first.sampling_rate) {
+            (Some(depth), Some(rate))
+                if depth > 0
+                    && rate > 0
+                    && songs
+                        .iter()
+                        .all(|s| s.bit_depth == Some(depth) && s.sampling_rate == Some(rate)) =>
             {
-                match (first.bit_depth, first.sampling_rate) {
-                    (Some(depth), Some(rate))
-                        if depth > 0
-                            && rate > 0
-                            && songs
-                                .iter()
-                                .all(|s| s.bit_depth == Some(depth) && s.sampling_rate == Some(rate)) =>
-                    {
-                        let khz = rate as f64 / 1000.0;
-                        let k = if khz == khz.round() {
-                            format!("{}", khz as i64)
-                        } else {
-                            format!("{khz:.1}")
-                        };
-                        parts.push(format!("{suffix} {depth}/{k}"));
-                    }
-                    _ => parts.push(suffix),
-                }
+                let khz = rate as f64 / 1000.0;
+                let k = if khz == khz.round() {
+                    format!("{}", khz as i64)
+                } else {
+                    format!("{khz:.1}")
+                };
+                parts.push(format!("{suffix} {depth}/{k}"));
             }
+            _ => parts.push(suffix),
         }
     }
     if let Some(labels) = &detail.record_labels {

@@ -133,7 +133,7 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         "audio.leveling",
         None,
         |a| a.audio.state().loudness_leveling,
-        |a, on| AudioSettings::set_leveling(a, on),
+        AudioSettings::set_leveling,
     ));
     all.push(pick(
         "playback",
@@ -143,7 +143,7 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         music_player::dsp::leveling::PREAMP_OPTIONS.to_vec(),
         |v| preamp_label(*v),
         |a| a.audio.state().preamp,
-        |a, v| AudioSettings::set_preamp(a, v),
+        AudioSettings::set_preamp,
     ));
     all.push(toggle(
         "playback",
@@ -152,7 +152,7 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         "audio.limiter",
         None,
         |a| a.audio.state().limiter,
-        |a, on| AudioSettings::set_limiter(a, on),
+        AudioSettings::set_limiter,
     ));
     all.push(toggle(
         "playback",
@@ -161,7 +161,7 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         "audio.sweetFades",
         None,
         |a| a.audio.state().sweet_fades,
-        |a, on| AudioSettings::set_sweet_fades(a, on),
+        AudioSettings::set_sweet_fades,
     ));
     all.push(toggle(
         "playback",
@@ -170,7 +170,7 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         "audio.beatFades",
         None,
         |a| a.audio.state().beat_matched_fades,
-        |a, on| AudioSettings::set_beat_matched_fades(a, on),
+        AudioSettings::set_beat_matched_fades,
     ));
     all.push(toggle(
         "playback",
@@ -179,7 +179,7 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         "autoplay.enabled",
         Some("When the queue is about to run out, keep going with whatever is chosen at the bottom of Up Next."),
         |a| a.autoplay.is_enabled(),
-        |a, on| crate::autoplay::AutoplayService::set_enabled(a, on),
+        crate::autoplay::AutoplayService::set_enabled,
     ));
     all.push(pick(
         "playback",
@@ -245,7 +245,7 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         "eq.enabled",
         None,
         |a| a.audio.state().equalizer,
-        |a, on| AudioSettings::set_equalizer(a, on),
+        AudioSettings::set_equalizer,
     ));
     let presets: Vec<(String, Value)> = app
         .audio
@@ -265,7 +265,9 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         subtitle: None,
         read: Box::new(|a| json!(a.audio.state().preset_name)),
         write: Box::new(|a, value| {
-            let Some(name) = value.as_str() else { return false };
+            let Some(name) = value.as_str() else {
+                return false;
+            };
             let Some(preset) = a.audio.state().all_presets().into_iter().find(|p| p.name == name) else {
                 return false;
             };
@@ -397,7 +399,9 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         "Keep Downloaded",
         "mostPlayed.keep",
         MOST_PLAYED_CHOICES.to_vec(),
-        |n| if *n == 0 { "Off".into() } else { format!("Top {n}") },
+        |n| {
+            if *n == 0 { "Off".into() } else { format!("Top {n}") }
+        },
         |a| a.settings.int(MOST_PLAYED_KEY).unwrap_or(300),
         |a, n| a.settings.set(MOST_PLAYED_KEY, n),
     ));
@@ -428,7 +432,7 @@ fn settings(app: &Arc<App>) -> Vec<Setting> {
         "sync.unmeteredOnly",
         None,
         |a| a.playlist_sync.is_wifi_only(),
-        |a, on| PlaylistSync::set_wifi_only(a, on),
+        PlaylistSync::set_wifi_only,
     ));
     all.push(toggle(
         "offline",
@@ -1018,29 +1022,29 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 return Some(failed(&format!("No setting called {key}")));
             };
             let mut given = value.clone();
-            if setting.kind == "choice" {
-                if let Some(text) = value.as_str() {
-                    // A choice by its label, or its index.
-                    if let Some((_, found)) = setting
-                        .choices
-                        .iter()
-                        .find(|(l, _)| l.to_lowercase() == text.to_lowercase())
-                    {
-                        given = found.clone();
-                    } else if let Ok(index) = text.parse::<u64>() {
-                        given = json!(index);
-                    }
+            if setting.kind == "choice"
+                && let Some(text) = value.as_str()
+            {
+                // A choice by its label, or its index.
+                if let Some((_, found)) = setting
+                    .choices
+                    .iter()
+                    .find(|(l, _)| l.to_lowercase() == text.to_lowercase())
+                {
+                    given = found.clone();
+                } else if let Ok(index) = text.parse::<u64>() {
+                    given = json!(index);
                 }
             }
-            if setting.kind == "toggle" {
-                if let Some(text) = value.as_str() {
-                    given = json!(matches!(text.to_lowercase().as_str(), "on" | "true" | "yes" | "1"));
-                }
+            if setting.kind == "toggle"
+                && let Some(text) = value.as_str()
+            {
+                given = json!(matches!(text.to_lowercase().as_str(), "on" | "true" | "yes" | "1"));
             }
-            if setting.kind == "number" {
-                if let Some(n) = number(&value) {
-                    given = json!(n);
-                }
+            if setting.kind == "number"
+                && let Some(n) = number(&value)
+            {
+                given = json!(n);
             }
             if !(setting.write)(app, &given) {
                 return Some(failed(&format!(
@@ -1135,7 +1139,7 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             done(&app.playlist_sync.last_summary().unwrap_or_else(|| "Synced".into()))
         }
         "rescanLibrary" => {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             match client.start_scan().await {
                 Ok(scan) => done(&format!("Scanning: {} tracks", scan.count.unwrap_or(0))),
                 Err(_) => done("Asked the server to scan"),
@@ -1149,7 +1153,7 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             })
         }
         "testConnection" => {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             match client.ping().await {
                 Ok(()) => done("Connected"),
                 Err(_) => failed("Can't reach the server"),

@@ -189,15 +189,13 @@ mod tests {
             let lane = lane.clone();
             let gauge = gauge.clone();
             set.spawn(async move {
-                let result = lane
-                    .run(async {
-                        gauge.enter();
-                        tokio::time::sleep(Duration::from_millis(2)).await;
-                        gauge.leave();
-                        index
-                    })
-                    .await;
-                result
+                lane.run(async {
+                    gauge.enter();
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                    gauge.leave();
+                    index
+                })
+                .await
             });
         }
         let mut answers = Vec::new();

@@ -40,9 +40,6 @@ pub enum Destination {
     Genre(String),
     /// Every album in one order: `AlbumSort`'s raw value ("newest", "recent", ...).
     Albums(String),
-    Artists,
-    Playlists,
-    Genres,
     Favorites,
     Downloads,
     DownloadFolder(String),
@@ -76,8 +73,6 @@ pub enum Destination {
         title: String,
         albums: Vec<music_core::models::Album>,
     },
-    Charts,
-    Tracks,
     /// A folder of the server's file tree; `None` for its top.
     Folder(Option<(String, String)>),
 }
@@ -515,7 +510,7 @@ impl Env {
         // The terminal's playlist-cover ask: the engine reads and checks the file, and
         // hands the bytes here; the store and the hub's bump stay on the main thread.
         {
-            let (cover_tx, mut cover_rx) = async_channel::unbounded::<(String, Option<Vec<u8>>)>();
+            let (cover_tx, cover_rx) = async_channel::unbounded::<(String, Option<Vec<u8>>)>();
             music_engine::local_play::set_playlist_cover(move |id, data| {
                 let _ = cover_tx.try_send((id.to_string(), data));
             });
@@ -532,7 +527,9 @@ impl Env {
         env.refresh_playlists();
         let weak = env.weak();
         env.playback.observe(move |s| {
-            let Some(env) = weak.upgrade() else { return false };
+            let Some(env) = weak.upgrade() else {
+                return false;
+            };
             env.clock.set((
                 s.elapsed,
                 std::time::Instant::now(),
@@ -663,7 +660,7 @@ impl Env {
 
     /// A copy of the Subsonic client for a background task.
     pub fn client(&self) -> music_core::subsonic::SubsonicClient {
-        self.app.client.read().unwrap().clone_for_tasks()
+        self.app.tasks_client()
     }
 
     pub fn refresh_playlists(&self) {
@@ -755,10 +752,13 @@ impl Env {
             // runtime it spawns on is not borrowed and moved at once.
             let inside = app.clone();
             app.runtime.spawn(async move {
-                crate::handoff::press(
-                    &inside, engine, volume, set_volume, state, songs, index, source, shuffled,
-                )
-                .await;
+                let pressed = crate::handoff::Pressed {
+                    songs,
+                    index,
+                    source,
+                    shuffled,
+                };
+                crate::handoff::press(&inside, engine, volume, set_volume, state, pressed).await;
             });
         } else {
             let source = source.to_string();
@@ -804,10 +804,13 @@ impl Env {
         );
         let inside = self.app.clone();
         self.app.runtime.spawn(async move {
-            crate::handoff::answer(
-                &inside, engine, volume, set_volume, state, move_here, songs, index, source, shuffled,
-            )
-            .await;
+            let pressed = crate::handoff::Pressed {
+                songs,
+                index,
+                source,
+                shuffled,
+            };
+            crate::handoff::answer(&inside, engine, volume, set_volume, state, move_here, pressed).await;
         });
     }
 

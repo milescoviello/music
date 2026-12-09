@@ -23,7 +23,9 @@ fn application() -> Option<gio::Application> {
 
 /// Listens for the server's pairing news for as long as the engine runs.
 pub fn install(env: &Env) {
-    let Some(remote) = env.remote.as_ref() else { return };
+    let Some(remote) = env.remote.as_ref() else {
+        return;
+    };
     let news = remote.news.clone();
     let weak = env.weak();
     let shown: Rc<RefCell<Option<adw::AlertDialog>>> = Rc::new(RefCell::new(None));
@@ -41,7 +43,9 @@ pub fn install(env: &Env) {
 
 /// Someone scanned the QR code: said, since there was nothing to type here.
 fn paired(device: &str) {
-    let Some(application) = application() else { return };
+    let Some(application) = application() else {
+        return;
+    };
     let notification = gio::Notification::new(&format!("Paired with {device}"));
     notification.set_body(Some("Press play on either one to carry on from the other."));
     application.send_notification(Some("remote-paired"), &notification);

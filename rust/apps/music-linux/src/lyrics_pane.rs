@@ -184,7 +184,9 @@ impl LyricsPane {
                 &["circular", "osd"],
                 "Lyrics Options",
                 move || {
-                    let Some(pane) = w.upgrade() else { return Vec::new() };
+                    let Some(pane) = w.upgrade() else {
+                        return Vec::new();
+                    };
                     let settings = e.app.player_settings();
                     let p = w.clone();
                     let fix = if pane.loaded_id.borrow().is_some() {
@@ -212,7 +214,8 @@ impl LyricsPane {
             );
             menu.set_halign(gtk::Align::End);
             menu.set_valign(gtk::Align::Start);
-            for m in [&menu] {
+            {
+                let m = &menu;
                 m.set_margin_top(12);
                 m.set_margin_bottom(12);
                 m.set_margin_start(12);
@@ -745,30 +748,30 @@ impl LyricsPane {
                     return;
                 }
                 // One quiet ask for the server's whole-song translation, even over a kept one.
-                if let Ok(Ok(Translation::Done(answer))) = ask(false).await {
-                    if answer.is_whole_song() {
-                        let (lines, notes) = lyrics::placed(&answer.lines, &answer.notes, &wanted, &text);
-                        if kept.is_final() && lines == kept.translations && notes == kept.notes {
-                            return;
-                        }
-                        show(&lines, &notes);
-                        app.lyrics.save_translation(
-                            &app,
-                            &lines,
-                            Some(&notes),
-                            answer.engine.as_deref(),
-                            &text,
-                            &kept_id,
-                            keep,
-                        );
-                        app.log(
-                            "lyrics",
-                            &format!(
-                                "{id}: whole-song translation by {} in place of the kept one",
-                                answer.engine.as_deref().unwrap_or("?")
-                            ),
-                        );
+                if let Ok(Ok(Translation::Done(answer))) = ask(false).await
+                    && answer.is_whole_song()
+                {
+                    let (lines, notes) = lyrics::placed(&answer.lines, &answer.notes, &wanted, &text);
+                    if kept.is_final() && lines == kept.translations && notes == kept.notes {
+                        return;
                     }
+                    show(&lines, &notes);
+                    app.lyrics.save_translation(
+                        &app,
+                        &lines,
+                        Some(&notes),
+                        answer.engine.as_deref(),
+                        &text,
+                        &kept_id,
+                        keep,
+                    );
+                    app.log(
+                        "lyrics",
+                        &format!(
+                            "{id}: whole-song translation by {} in place of the kept one",
+                            answer.engine.as_deref().unwrap_or("?")
+                        ),
+                    );
                 }
                 return;
             }
@@ -978,10 +981,10 @@ impl LyricsPane {
         self.active.set(found);
         self.light(found);
         self.start_words(found);
-        if let Some(found) = found {
-            if !self.held() {
-                self.scroll(found);
-            }
+        if let Some(found) = found
+            && !self.held()
+        {
+            self.scroll(found);
         }
     }
 
@@ -1134,7 +1137,9 @@ impl LyricsPane {
     fn change(self: &Rc<Self>, edit: impl FnOnce(&mut LyricsTiming)) {
         let (marked, next, lines) = {
             let mut timing = self.timing.borrow_mut();
-            let Some(current) = timing.as_mut() else { return };
+            let Some(current) = timing.as_mut() else {
+                return;
+            };
             let marked = current.next();
             edit(current);
             (marked, current.next(), current.lines().to_vec())
@@ -1152,10 +1157,11 @@ impl LyricsPane {
         self.refresh_timing();
         self.active.set(None);
         self.follow_timing();
-        if let Some(next) = next {
-            if Some(next) != marked && !self.held() {
-                self.scroll(next);
-            }
+        if let Some(next) = next
+            && Some(next) != marked
+            && !self.held()
+        {
+            self.scroll(next);
         }
     }
 
@@ -1212,7 +1218,9 @@ impl LyricsPane {
 
     fn refresh_timing(&self) {
         let timing = self.timing.borrow();
-        let Some(timing) = timing.as_ref() else { return };
+        let Some(timing) = timing.as_ref() else {
+            return;
+        };
         for (index, row) in self.rows.borrow().iter().enumerate() {
             let Some(line) = timing.lines().get(index) else {
                 continue;
@@ -1263,7 +1271,9 @@ impl LyricsPane {
         }
         let (found, next) = {
             let timing = self.timing.borrow();
-            let Some(timing) = timing.as_ref() else { return };
+            let Some(timing) = timing.as_ref() else {
+                return;
+            };
             let now = (self.env.playback.with(|s| s.elapsed) * 1000.0) as i64;
             (
                 if playing {
@@ -1280,10 +1290,11 @@ impl LyricsPane {
         self.active.set(found);
         self.light(found);
         // With a line marked, the view stays on it; with none, it follows the music.
-        if let Some(found) = found {
-            if next.is_none() && !self.held() {
-                self.scroll(found);
-            }
+        if let Some(found) = found
+            && next.is_none()
+            && !self.held()
+        {
+            self.scroll(found);
         }
     }
 

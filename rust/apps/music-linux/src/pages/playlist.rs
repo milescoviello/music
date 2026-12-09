@@ -348,7 +348,8 @@ fn content(
         list.connect_row_activated(|_, row| row.emit_activate());
         if songs.is_empty() {
             let empty = label("This playlist is empty.", &["dim"]);
-            for m in [&empty] {
+            {
+                let m = &empty;
                 m.set_margin_start(24);
                 m.set_margin_end(24);
                 m.set_margin_top(24);
@@ -376,7 +377,7 @@ fn draggable(row: &gtk::ListBoxRow, index: usize, on_drop: impl Fn(usize) -> boo
             .get::<String>()
             .ok()
             .and_then(|t| t.parse::<usize>().ok())
-            .map(|from| on_drop(from))
+            .map(&on_drop)
             .unwrap_or(false)
     });
     row.add_controller(target);
@@ -423,7 +424,9 @@ fn own_items(
 }
 
 fn move_song(app: &Arc<App>, playlist_id: &str, songs: &Rc<Vec<Song>>, from: usize, to: usize, reload: Rc<dyn Fn()>) {
-    let Some(song) = songs.get(from).cloned() else { return };
+    let Some(song) = songs.get(from).cloned() else {
+        return;
+    };
     let anchor = songs.get(to).cloned();
     let (a, id) = (app.clone(), playlist_id.to_string());
     let (tx, rx) = async_channel::bounded::<()>(1);

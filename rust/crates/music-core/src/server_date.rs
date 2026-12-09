@@ -74,8 +74,7 @@ impl ServerDate {
         }
         let number = |start: usize, length: usize| -> Option<i64> {
             let mut result: i64 = 0;
-            for index in start..start + length {
-                let byte = text[index];
+            for &byte in &text[start..start + length] {
                 if !byte.is_ascii_digit() {
                     return None;
                 }
@@ -158,7 +157,7 @@ impl ServerDate {
         let y = if month <= 2 { year - 1 } else { year };
         let era = if y >= 0 { y } else { y - 399 } / 400;
         let year_of_era = y - era * 400;
-        let day_of_year = (153 * (((month + 9) % 12) as i64) + 2) / 5 + day - 1;
+        let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
         let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
         let days = era * 146_097 + day_of_era - 719_468;
         let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second - offset;

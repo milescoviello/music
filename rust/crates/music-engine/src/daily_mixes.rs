@@ -244,10 +244,10 @@ impl DailyMixes {
         let day = today();
         let generation = {
             let mut inner = app.mixes.inner.lock().unwrap();
-            if let Some(previous) = &inner.requested_scope {
-                if previous.cache_key() != scope.cache_key() {
-                    music_core::settings_log::changed("Made for You", &previous.log_name(), &scope.log_name());
-                }
+            if let Some(previous) = &inner.requested_scope
+                && previous.cache_key() != scope.cache_key()
+            {
+                music_core::settings_log::changed("Made for You", &previous.log_name(), &scope.log_name());
             }
             inner.requested_scope = Some(scope.clone());
             let stale = inner.built_day.is_some()
@@ -290,28 +290,29 @@ impl DailyMixes {
             let inner = self.inner.lock().unwrap();
             inner.mixes.is_empty() && inner.built_day.is_none()
         };
-        if fresh_start {
-            if let Some(stored) = app.cache.load::<Stored>(&key) {
-                if self.is_current(generation) && (stored.day.0 - day).abs() < 1.0 && stored.scope == scope_key {
-                    let enough = {
-                        let mut inner = self.inner.lock().unwrap();
-                        inner.next_recipe = stored.next_recipe.unwrap_or(stored.mixes.len() as i64);
-                        inner.built_day = Some(day);
-                        inner.built_scope = Some(scope_key.clone());
-                        for m in &stored.mixes {
-                            for s in &m.songs {
-                                inner.used.insert(s.id.clone());
-                                inner.identities.insert(mix::song_identity(s));
-                            }
-                        }
-                        inner.mixes = stored.mixes;
-                        inner.mixes.len() >= wanted
-                    };
-                    app.emit(Event::Mixes);
-                    if enough {
-                        return;
+        if fresh_start
+            && let Some(stored) = app.cache.load::<Stored>(&key)
+            && self.is_current(generation)
+            && (stored.day.0 - day).abs() < 1.0
+            && stored.scope == scope_key
+        {
+            let enough = {
+                let mut inner = self.inner.lock().unwrap();
+                inner.next_recipe = stored.next_recipe.unwrap_or(stored.mixes.len() as i64);
+                inner.built_day = Some(day);
+                inner.built_scope = Some(scope_key.clone());
+                for m in &stored.mixes {
+                    for s in &m.songs {
+                        inner.used.insert(s.id.clone());
+                        inner.identities.insert(mix::song_identity(s));
                     }
                 }
+                inner.mixes = stored.mixes;
+                inner.mixes.len() >= wanted
+            };
+            app.emit(Event::Mixes);
+            if enough {
+                return;
             }
         }
         if self.is_building() {
@@ -461,7 +462,9 @@ impl DailyMixes {
             }
         };
         let from_radio = async {
-            let Some(first) = seeds.first() else { return Vec::new() };
+            let Some(first) = seeds.first() else {
+                return Vec::new();
+            };
             let ids: Vec<String> = seeds.iter().map(|s| s.id.clone()).collect();
             if let Some(sonic) = app.sonic.radio(app, &ids, &[], 150, false).await {
                 return keeping(app, sonic, scope).await;
@@ -783,7 +786,7 @@ async fn top_genres(
         return from_candidates.into_iter().take(limit).map(|(g, _)| g).collect();
     }
     let mut genres = api(app).genres(scope).await.unwrap_or_default();
-    genres.sort_by(|a, b| b.song_count.unwrap_or(0).cmp(&a.song_count.unwrap_or(0)));
+    genres.sort_by_key(|item| std::cmp::Reverse(item.song_count.unwrap_or(0)));
     genres.into_iter().take(limit).map(|g| g.value).collect()
 }
 
@@ -962,36 +965,36 @@ async fn artist_radio(
         .take(3)
         .filter_map(|p| p.ids.first().cloned())
         .collect();
-    if !seeds.is_empty() {
-        if let Some(sonic) = app.sonic.radio(app, &seeds, &[], 150, false).await {
-            let pool = keeping(app, sonic, scope).await;
-            let mut generator = DayRandom::new(day, 400 + index as u64);
-            let chosen = mix::pick_radio(
-                &pool,
-                &context.affinity,
-                25,
-                3,
-                1.0 / 3.0,
-                used,
-                identities,
-                &mut generator,
-            );
-            app.log(
-                "mixes",
-                &format!(
-                    "radio “{artist}”: sonic, {} candidates, {} chosen",
-                    pool.len(),
-                    chosen.len()
-                ),
-            );
-            if chosen.len() >= MINIMUM_TRACKS {
-                return Some(Mix::new(
-                    &format!("radio-{index}"),
-                    &format!("{artist} Radio"),
-                    "Sounds like them, from what you play",
-                    chosen,
-                ));
-            }
+    if !seeds.is_empty()
+        && let Some(sonic) = app.sonic.radio(app, &seeds, &[], 150, false).await
+    {
+        let pool = keeping(app, sonic, scope).await;
+        let mut generator = DayRandom::new(day, 400 + index as u64);
+        let chosen = mix::pick_radio(
+            &pool,
+            &context.affinity,
+            25,
+            3,
+            1.0 / 3.0,
+            used,
+            identities,
+            &mut generator,
+        );
+        app.log(
+            "mixes",
+            &format!(
+                "radio “{artist}”: sonic, {} candidates, {} chosen",
+                pool.len(),
+                chosen.len()
+            ),
+        );
+        if chosen.len() >= MINIMUM_TRACKS {
+            return Some(Mix::new(
+                &format!("radio-{index}"),
+                &format!("{artist} Radio"),
+                "Sounds like them, from what you play",
+                chosen,
+            ));
         }
     }
     let client = api(app);

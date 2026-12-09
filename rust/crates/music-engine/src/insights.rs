@@ -772,7 +772,7 @@ impl Numbers {
             *per_day.entry(local.date_naive()).or_insert(0) += seconds;
             weekdays[local.weekday().num_days_from_sunday() as usize + 1] += 1;
             let hour = local.hour();
-            if hour >= 22 || hour < 5 {
+            if !(5..22).contains(&hour) {
                 night += 1;
             }
             let artist = p.artist.to_lowercase();
@@ -812,11 +812,11 @@ impl Numbers {
         let total = log.len() as f64;
         // The most played weekday; a tie takes the first, as Swift's max does.
         let most = (1..8).map(|i| weekdays[i]).max().unwrap_or(0);
-        if most > 0 {
-            if let Some(top) = (1..8).find(|i| weekdays[*i] == most) {
-                out.favourite_weekday = Some(top as u32);
-                out.weekday_share = weekdays[top] as f64 / total;
-            }
+        if most > 0
+            && let Some(top) = (1..8).find(|i| weekdays[*i] == most)
+        {
+            out.favourite_weekday = Some(top as u32);
+            out.weekday_share = weekdays[top] as f64 / total;
         }
         out.night_share = night as f64 / total;
         out.songs = per_song.len();

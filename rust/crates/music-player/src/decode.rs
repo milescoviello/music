@@ -346,7 +346,7 @@ impl Decoder {
     }
 
     /// The next decoded frames, or `None` at the end of the track.
-    pub fn next(&mut self) -> Result<Option<Chunk<'_>>, DecodeFailure> {
+    pub fn next_chunk(&mut self) -> Result<Option<Chunk<'_>>, DecodeFailure> {
         loop {
             if self.at_end {
                 return Ok(None);
@@ -383,7 +383,9 @@ impl Decoder {
                 Ok(d) => d,
                 // A damaged packet is skipped rather than ending the track.
                 Err(SymphoniaError::DecodeError(_)) => continue,
-                Err(SymphoniaError::IoError(e)) => return Err(failure_from(SymphoniaError::IoError(e))),
+                Err(SymphoniaError::IoError(e)) => {
+                    return Err(failure_from(SymphoniaError::IoError(e)));
+                }
                 Err(e) => return Err(failure_from(e)),
             };
             let frames = decoded.frames();
@@ -440,7 +442,7 @@ impl Decoder {
             self.left.extend_from_slice(&self.resampled);
             self.right.extend_from_slice(&self.resampled);
         } else {
-            for pair in self.resampled.chunks_exact(2) {
+            for pair in self.resampled.as_chunks::<2>().0 {
                 self.left.push(pair[0]);
                 self.right.push(pair[1]);
             }
@@ -579,12 +581,12 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if let (Some(h), Some(l)) = (hex(bytes.get(i + 1)), hex(bytes.get(i + 2))) {
-                out.push(h * 16 + l);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && let (Some(h), Some(l)) = (hex(bytes.get(i + 1)), hex(bytes.get(i + 2)))
+        {
+            out.push(h * 16 + l);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;

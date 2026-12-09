@@ -219,8 +219,10 @@ pub async fn page_for(app: &Arc<App>, route_text: &str) -> Option<Value> {
         // page answers, Swift's own "Not Found" page.
         _ => Some(match crate::local_pages::page_for(app, route_text).await {
             Some(page) => page,
-            None => json!({ "route": route.text(), "title": "Not Found", "actions": [], "sections": [],
-                            "empty": format!("There is no page called {}.", route.text()) }),
+            None => {
+                json!({ "route": route.text(), "title": "Not Found", "actions": [], "sections": [],
+                            "empty": format!("There is no page called {}.", route.text()) })
+            }
         }),
     }
 }
@@ -266,31 +268,31 @@ async fn get(app: &Arc<App>, route: &Route) -> Value {
     }
     let by_album = route.query("album");
     let by_lossless = route.query("lossless");
-    if let Some(id) = by_album.or(by_lossless) {
-        if let Some(song) = song(app, id).await {
-            let item = if by_album.is_some() {
-                AddMusicItem::FullAlbum(song.clone())
+    if let Some(id) = by_album.or(by_lossless)
+        && let Some(song) = song(app, id).await
+    {
+        let item = if by_album.is_some() {
+            AddMusicItem::FullAlbum(song.clone())
+        } else {
+            AddMusicItem::Lossless(song.clone())
+        };
+        page["title"] = json!(if by_album.is_some() {
+            "Get the Full Album"
+        } else {
+            "Get It Lossless"
+        });
+        page["subtitle"] = json!(format!("{} · {}", item.title(), item.artist()));
+        page["art"] = json!(song.cover_art);
+        page["actions"] = json!(ask_actions(item));
+        page["sections"] = json!([{
+            "style": "text",
+            "text": if by_album.is_some() {
+                "The album this song is on, lossless, from Soulseek through your server."
             } else {
-                AddMusicItem::Lossless(song.clone())
-            };
-            page["title"] = json!(if by_album.is_some() {
-                "Get the Full Album"
-            } else {
-                "Get It Lossless"
-            });
-            page["subtitle"] = json!(format!("{} · {}", item.title(), item.artist()));
-            page["art"] = json!(song.cover_art);
-            page["actions"] = json!(ask_actions(item));
-            page["sections"] = json!([{
-                "style": "text",
-                "text": if by_album.is_some() {
-                    "The album this song is on, lossless, from Soulseek through your server."
-                } else {
-                    "Lossless only, best first: whole, free to send now, and quick."
-                },
-            }]);
-            return page;
-        }
+                "Lossless only, best first: whole, free to send now, and quick."
+            },
+        }]);
+        return page;
     }
     let query = route.query("q").unwrap_or("");
     page["actions"] = json!([action_asked(
@@ -371,16 +373,16 @@ async fn get(app: &Arc<App>, route: &Route) -> Value {
 /// A song by id, as the pages showed it: the server's answer, cached by the caller's own
 /// registry in Swift; here just the server's.
 async fn song(app: &Arc<App>, id: &str) -> Option<music_core::models::Song> {
-    app.client.read().unwrap().clone_for_tasks().song(id).await.ok()
+    app.tasks_client().song(id).await.ok()
 }
 
 /// A request in a list: what, where it stands, and the route to its page.
 fn request_row(request: &GrabRequest) -> Value {
     let mut detail = request.detail().to_string();
-    if let Some(progress) = &request.progress {
-        if progress.total > 0 {
-            detail.push_str(&format!(" · {}%", (progress.fraction() * 100.0) as i64));
-        }
+    if let Some(progress) = &request.progress
+        && progress.total > 0
+    {
+        detail.push_str(&format!(" · {}%", (progress.fraction() * 100.0) as i64));
     }
     let kind = request.kind.as_deref().map(capitalized);
     json!({
@@ -627,13 +629,8 @@ pub fn watch(app: &Arc<App>, registry: Arc<crate::remote::http::Registry>) {
                 // The window: whatever arrives in the next fifth of a second joins this
                 // batch, so a burst goes out as one.
                 let deadline = std::time::Instant::now() + std::time::Duration::from_millis(200);
-                loop {
-                    match rx.recv_deadline(deadline) {
-                        Ok(more) => {
-                            pending.insert(more);
-                        }
-                        Err(_) => break,
-                    }
+                while let Ok(more) = rx.recv_deadline(deadline) {
+                    pending.insert(more);
                 }
                 if pending.is_empty() {
                     continue;

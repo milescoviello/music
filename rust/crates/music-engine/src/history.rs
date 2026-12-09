@@ -378,7 +378,9 @@ impl ListeningHistory {
         {
             let mut plays = self.plays.write().unwrap();
             for p in plays.iter_mut() {
-                let Some(link) = links.get(&p.song_id) else { continue };
+                let Some(link) = links.get(&p.song_id) else {
+                    continue;
+                };
                 let before = p.clone();
                 p.song_id = link.song_id.clone();
                 p.title = link.title.clone();
@@ -408,11 +410,11 @@ impl ListeningHistory {
         {
             let mut plays = self.plays.write().unwrap();
             for p in plays.iter_mut() {
-                if let Some(g) = genres.get(&p.song_id) {
-                    if p.genre.as_deref() != Some(g.as_str()) {
-                        p.genre = Some(g.clone());
-                        changed += 1;
-                    }
+                if let Some(g) = genres.get(&p.song_id)
+                    && p.genre.as_deref() != Some(g.as_str())
+                {
+                    p.genre = Some(g.clone());
+                    changed += 1;
                 }
             }
         }
@@ -548,7 +550,9 @@ impl ListeningHistory {
     /// Plays per month from the first to now (empty months included).
     pub fn plays_by_month(&self) -> Vec<((i32, u32), usize)> {
         let plays = self.plays.read().unwrap();
-        let Some(first) = plays.first() else { return Vec::new() };
+        let Some(first) = plays.first() else {
+            return Vec::new();
+        };
         let mut buckets: HashMap<(i32, u32), usize> = HashMap::new();
         for p in plays.iter() {
             let d = p.local();

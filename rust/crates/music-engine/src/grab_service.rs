@@ -301,11 +301,11 @@ impl GrabService {
             }
             // Only a change redraws: the same answer every four seconds would redraw the
             // whole list each time.
-            if let Some(fresh) = &fresh {
-                if inner.monitor.as_ref() != Some(fresh) {
-                    inner.monitor = Some(fresh.clone());
-                    changed = true;
-                }
+            if let Some(fresh) = &fresh
+                && inner.monitor.as_ref() != Some(fresh)
+            {
+                inner.monitor = Some(fresh.clone());
+                changed = true;
             }
             changed
         };

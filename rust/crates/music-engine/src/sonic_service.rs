@@ -125,10 +125,11 @@ impl SonicService {
             Ok(status) => {
                 let host = self.configuration().base_url.host_str().map(String::from);
                 let server_host = app.server_host();
-                if let (Some(host), Some(others)) = (host, status.also_at.clone()) {
-                    if !others.is_empty() && server_host.as_deref() == Some(host.as_str()) {
-                        app.route.learn(&host, &others);
-                    }
+                if let (Some(host), Some(others)) = (host, status.also_at.clone())
+                    && !others.is_empty()
+                    && server_host.as_deref() == Some(host.as_str())
+                {
+                    app.route.learn(&host, &others);
                 }
                 *self.status.write().unwrap() = Some(status);
                 *self.last_error.write().unwrap() = None;

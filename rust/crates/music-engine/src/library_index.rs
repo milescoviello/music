@@ -101,19 +101,17 @@ impl LibraryIndex {
     async fn load(&self, app: &Arc<App>, scope: &LibraryScope, key: &str) {
         let fetched_key = format!("libraryIndex.fetchedAt.{key}");
         let loaded_other = self.state.lock().unwrap().loaded_scope.as_deref() != Some(key);
-        if loaded_other {
-            if let Some(stored) = app.cache.load::<Vec<Album>>(key) {
-                let fetched_at = app.settings.double(&fetched_key).unwrap_or(0.0);
-                let mut state = self.state.lock().unwrap();
-                state.albums = Arc::new(SearchRanking::one_of_each_albums(&stored));
-                state.loaded_scope = Some(key.to_string());
-                if now() - fetched_at < FRESH_FOR {
-                    state.loaded_at = Some(fetched_at);
-                    return;
-                }
+        if loaded_other && let Some(stored) = app.cache.load::<Vec<Album>>(key) {
+            let fetched_at = app.settings.double(&fetched_key).unwrap_or(0.0);
+            let mut state = self.state.lock().unwrap();
+            state.albums = Arc::new(SearchRanking::one_of_each_albums(&stored));
+            state.loaded_scope = Some(key.to_string());
+            if now() - fetched_at < FRESH_FOR {
+                state.loaded_at = Some(fetched_at);
+                return;
             }
         }
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let mut fetched: Vec<Album> = Vec::new();
         let mut offset = 0;
         loop {

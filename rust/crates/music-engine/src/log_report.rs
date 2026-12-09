@@ -123,7 +123,9 @@ impl App {
             Row::new(
                 "Sonic",
                 &match (&sonic_status, &sonic_last) {
-                    (Some(status), _) => format!("{} of {} analysed", status.analysed, status.tracks),
+                    (Some(status), _) => {
+                        format!("{} of {} analysed", status.analysed, status.tracks)
+                    }
                     (None, Some(error)) => format!("Not connected: {error}"),
                     (None, None) => "Not connected".to_string(),
                 },
@@ -141,7 +143,7 @@ impl App {
         let pushed = self
             .queue_sync
             .last_pushed_at()
-            .and_then(|at| chrono::DateTime::<chrono::Utc>::try_from(at).ok())
+            .map(chrono::DateTime::<chrono::Utc>::from)
             .map(log_time);
         sync.push(Row::new(
             "Queue uploaded",

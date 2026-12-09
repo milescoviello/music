@@ -225,7 +225,7 @@ impl PlaylistSync {
         }
         app.emit(Event::PlaylistSync);
         let may_fetch = !(me.is_wifi_only() && app.network() == crate::context::Network::Cellular);
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let (enabled, included) = (me.is_enabled(), me.included_ids());
         let mut queued = 0;
         let mut dropped = 0;
@@ -246,20 +246,21 @@ impl PlaylistSync {
                 app.download_folders
                     .update_order(&playlist.id, detail.songs().iter().map(|s| s.id.clone()).collect());
             }
-            if enabled && me.includes_favourites() {
-                if let Ok(starred) = client.starred(&music_core::cache::LibraryScope::All).await {
-                    let songs = starred.songs().to_vec();
-                    let favourites = PlaylistDetail {
-                        id: "favourites".into(),
-                        name: "Favourites".into(),
-                        song_count: Some(songs.len() as i64),
-                        entry: Some(songs),
-                        ..Default::default()
-                    };
-                    let (q, d) = Self::follow(app, &favourites, "Favourites", "favourites", may_fetch);
-                    queued += q;
-                    dropped += d;
-                }
+            if enabled
+                && me.includes_favourites()
+                && let Ok(starred) = client.starred(&music_core::cache::LibraryScope::All).await
+            {
+                let songs = starred.songs().to_vec();
+                let favourites = PlaylistDetail {
+                    id: "favourites".into(),
+                    name: "Favourites".into(),
+                    song_count: Some(songs.len() as i64),
+                    entry: Some(songs),
+                    ..Default::default()
+                };
+                let (q, d) = Self::follow(app, &favourites, "Favourites", "favourites", may_fetch);
+                queued += q;
+                dropped += d;
             }
             let summary = if queued == 0 && dropped == 0 {
                 if may_fetch {

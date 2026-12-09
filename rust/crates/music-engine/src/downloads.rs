@@ -280,7 +280,9 @@ impl DownloadCenter {
         let slots = app.downloads_center.slots.clone();
         let runtime = app.runtime.handle().clone();
         runtime.spawn(async move {
-            let Ok(_slot) = slots.acquire().await else { return };
+            let Ok(_slot) = slots.acquire().await else {
+                return;
+            };
             let id = entry.song.id.clone();
             // Withdrawn while it waited for a slot.
             if !app.downloads_center.state.lock().unwrap().progress.contains_key(&id) {
@@ -336,7 +338,7 @@ impl DownloadCenter {
         app.emit(Event::Downloads);
     }
 
-    fn interrupted(self: &Self, app: &Arc<App>, song_id: &str, reason: &str) {
+    fn interrupted(&self, app: &Arc<App>, song_id: &str, reason: &str) {
         let title = app
             .downloads
             .lock()
@@ -453,7 +455,7 @@ impl DownloadCenter {
         if untracked.is_empty() {
             return;
         }
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let (mut adopted, mut removed) = (0usize, 0usize);
         for (song_id, file) in &untracked {
             match client.song(song_id).await {

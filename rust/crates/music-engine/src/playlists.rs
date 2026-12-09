@@ -303,14 +303,14 @@ impl App {
                 async move { client.playlist_detail(&id).await.map_err(|e| e.message()) }
             }
         };
-        if self.is_server_silent() {
-            if let Some(saved) = self.cache.load::<PlaylistDetail>(&key) {
-                let app = self.clone();
-                self.runtime.spawn(async move {
-                    let _ = app.cache.value(&key, fetch).await;
-                });
-                return (Some(saved), true);
-            }
+        if self.is_server_silent()
+            && let Some(saved) = self.cache.load::<PlaylistDetail>(&key)
+        {
+            let app = self.clone();
+            self.runtime.spawn(async move {
+                let _ = app.cache.value(&key, fetch).await;
+            });
+            return (Some(saved), true);
         }
         let (value, stale) = self.cache.value(&key, fetch).await;
         (value, stale)
@@ -398,7 +398,7 @@ impl PlaylistStore {
     }
 
     fn adopt(&self, app: &App, mut playlists: Vec<Playlist>) {
-        playlists.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        playlists.sort_by_key(|a| a.name.to_lowercase());
         *self.playlists.lock().unwrap() = playlists.clone();
         app.set_playlists(playlists);
     }
@@ -408,10 +408,10 @@ impl PlaylistStore {
         self.loading.store(true, std::sync::atomic::Ordering::SeqCst);
         *self.loaded_at.lock().unwrap() = Some(std::time::Instant::now());
         app.emit(Event::Playlists);
-        if self.playlists.lock().unwrap().is_empty() {
-            if let Some(saved) = app.cache.load::<Vec<Playlist>>(CacheKey::PLAYLISTS) {
-                self.adopt(app, saved);
-            }
+        if self.playlists.lock().unwrap().is_empty()
+            && let Some(saved) = app.cache.load::<Vec<Playlist>>(CacheKey::PLAYLISTS)
+        {
+            self.adopt(app, saved);
         }
         let client = api(app);
         let fetched = app
@@ -520,7 +520,9 @@ impl PlaylistStore {
             let outcome = self.insert(app, songs, playlist).await;
             let added = matches!(outcome, Outcome::Added(..));
             let message = match outcome {
-                Outcome::AlreadyThere if songs.len() == 1 => format!("Already in “{}”", playlist.name),
+                Outcome::AlreadyThere if songs.len() == 1 => {
+                    format!("Already in “{}”", playlist.name)
+                }
                 Outcome::AlreadyThere => format!("All {} songs are already in “{}”", songs.len(), playlist.name),
                 Outcome::Added(count, skipped) => {
                     let text = if count == 1 {
@@ -593,7 +595,9 @@ impl PlaylistStore {
         let client = api(app);
         let ids: Vec<String> = match client.playlist_detail(playlist_id).await {
             Ok(d) => d.entry.unwrap_or_default().into_iter().map(|s| s.id).collect(),
-            Err(e) if e.is_transport() => return self.queue_removing(app, song, index, playlist_id),
+            Err(e) if e.is_transport() => {
+                return self.queue_removing(app, song, index, playlist_id);
+            }
             Err(_) => {
                 self.say(app, "Could not remove that track".into());
                 return false;

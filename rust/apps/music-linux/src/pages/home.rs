@@ -677,7 +677,7 @@ fn stations(env: &Env) -> gtk::Widget {
 }
 
 fn station_tile(env: &Env, station: Station) -> gtk::Widget {
-    let symbol = gtk::Image::from_icon_name(&crate::icons::named(station.symbol()));
+    let symbol = gtk::Image::from_icon_name(crate::icons::named(station.symbol()));
     symbol.set_pixel_size(20);
     symbol.add_css_class("station-icon");
     symbol.set_valign(gtk::Align::Center);
@@ -770,7 +770,8 @@ fn edit_layout(state: &Rc<State>) {
     });
     reset.set_halign(gtk::Align::Start);
     body.append(&reset);
-    for m in [&body as &gtk::Box] {
+    {
+        let m = &body as &gtk::Box;
         m.set_margin_start(12);
         m.set_margin_end(12);
         m.set_margin_top(12);

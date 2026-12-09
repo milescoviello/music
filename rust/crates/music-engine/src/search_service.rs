@@ -170,17 +170,17 @@ impl SearchService {
             }
         };
         let typed = typed.await.ok();
-        if let Some(first) = typed.as_ref().filter(|r| !is_empty(r)) {
-            if correction.is_some() || is_phrase {
-                early(Outcome {
-                    query: query.clone(),
-                    results: SearchRanking::arranged(first, &query),
-                    correction: None,
-                    is_correction_only: false,
-                    lyrics: Vec::new(),
-                    is_offline: false,
-                });
-            }
+        if let Some(first) = typed.as_ref().filter(|r| !is_empty(r))
+            && (correction.is_some() || is_phrase)
+        {
+            early(Outcome {
+                query: query.clone(),
+                results: SearchRanking::arranged(first, &query),
+                correction: None,
+                is_correction_only: false,
+                lyrics: Vec::new(),
+                is_offline: false,
+            });
         }
         let (corrected, phrase_lyrics) = tokio::join!(corrected, phrase);
         if typed.is_none() && corrected.is_none() {

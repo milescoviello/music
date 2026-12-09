@@ -80,7 +80,7 @@ impl StationService {
         let path = match app.sonic.path(app, &start, &end, 12).await {
             Some(path) => path,
             None => {
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 let (outgoing, incoming) =
                     tokio::join!(client.similar_songs(&start.id, 30), client.similar_songs(&end.id, 30));
                 let queue = vec![start.clone(), end.clone()];
@@ -104,7 +104,9 @@ impl StationService {
         if !rules::needs_refill(queue) {
             return;
         }
-        let Some(station) = queue.station.clone() else { return };
+        let Some(station) = queue.station.clone() else {
+            return;
+        };
         if app.stations.refilling.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -126,7 +128,7 @@ impl StationService {
     }
 
     async fn batch(&self, app: &Arc<App>, station: &Station, queue: &[Song]) -> Vec<Song> {
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let scope = app.library_scope();
         let size = rules::BATCH_SIZE;
         let candidates: Vec<Song> = match station {
@@ -171,7 +173,9 @@ impl StationService {
                 .unwrap_or_default(),
             Station::Genre { value0: name } => genre_mix(&client, name, &scope, size).await,
             Station::ArtistMix { value0: ids, .. } => self.artist_mix(&client, ids, size, queue.is_empty()).await,
-            Station::AlbumMix { value0: ids, .. } => return album_mix(&client, ids, size, queue).await,
+            Station::AlbumMix { value0: ids, .. } => {
+                return album_mix(&client, ids, size, queue).await;
+            }
             Station::Radio { value0: seeds, .. } => radio(app, &client, &scope, seeds, queue, size).await,
             Station::Mood { value0: tag } => {
                 let ranked = app.sonic.tagged(app, tag, 400).await.unwrap_or_default();
@@ -205,10 +209,10 @@ impl StationService {
             .unwrap_or_default();
         let mut artists: Vec<String> = Vec::new();
         for album in &frequent {
-            if let Some(id) = &album.artist_id {
-                if !artists.contains(id) {
-                    artists.push(id.clone());
-                }
+            if let Some(id) = &album.artist_id
+                && !artists.contains(id)
+            {
+                artists.push(id.clone());
             }
         }
         if artists.is_empty() {
@@ -389,7 +393,7 @@ pub async fn keeping(app: &App, songs: Vec<Song>, scope: &LibraryScope) -> Vec<S
 
 /// A song and the songs like it; topped up with random ones when there are few.
 pub async fn mix(app: &App, seed: &Song, scope: &LibraryScope, size: usize) -> Vec<Song> {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let mut songs = vec![seed.clone()];
     let mut seen: HashSet<String> = HashSet::from([seed.id.clone()]);
     let similar = keeping(
@@ -438,7 +442,7 @@ pub async fn genre_mix(client: &SubsonicClient, genre: &str, scope: &LibraryScop
 
 /// All of an artist's songs, shuffled, topped up with songs like one of them.
 pub async fn artist_radio(app: &App, artist_id: &str, scope: &LibraryScope, size: usize) -> Vec<Song> {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let Ok(detail) = client.artist_detail(artist_id).await else {
         return Vec::new();
     };
@@ -463,21 +467,21 @@ pub async fn artist_radio(app: &App, artist_id: &str, scope: &LibraryScope, size
         .filter(|s| seen.insert(s.id.clone()))
         .collect();
     songs.shuffle(&mut rand::rng());
-    if let Some(seed) = songs.first().cloned() {
-        if songs.len() < size {
-            let similar = keeping(
-                app,
-                client.similar_songs(&seed.id, size as i64).await.unwrap_or_default(),
-                scope,
-            )
-            .await;
-            for song in similar {
-                if songs.len() >= size {
-                    break;
-                }
-                if seen.insert(song.id.clone()) {
-                    songs.push(song);
-                }
+    if let Some(seed) = songs.first().cloned()
+        && songs.len() < size
+    {
+        let similar = keeping(
+            app,
+            client.similar_songs(&seed.id, size as i64).await.unwrap_or_default(),
+            scope,
+        )
+        .await;
+        for song in similar {
+            if songs.len() >= size {
+                break;
+            }
+            if seen.insert(song.id.clone()) {
+                songs.push(song);
             }
         }
     }

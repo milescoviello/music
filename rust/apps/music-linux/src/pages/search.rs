@@ -87,17 +87,15 @@ pub fn make(env: &Env) -> Page {
                 let (env, stack, results, generation) =
                     (env.clone(), stack.clone(), results.clone(), generation.clone());
                 glib::spawn_future_local(async move {
-                    while let Ok(found) = rx.recv().await {
-                        if generation.get() != current {
-                            return;
-                        }
+                    if let Ok(found) = rx.recv().await
+                        && generation.get() == current
+                    {
                         results.set_child(Some(&crate::pages::requests::catalog_view(
                             &env,
                             &trimmed,
                             found.as_ref(),
                         )));
                         stack.set_visible_child_name("results");
-                        return;
                     }
                 });
                 return;
@@ -116,13 +114,11 @@ pub fn make(env: &Env) -> Page {
                 let (env, stack, results, generation) =
                     (env.clone(), stack.clone(), results.clone(), generation.clone());
                 glib::spawn_future_local(async move {
-                    while let Ok(found) = rx.recv().await {
-                        if generation.get() != current {
-                            return;
-                        }
+                    if let Ok(found) = rx.recv().await
+                        && generation.get() == current
+                    {
                         results.set_child(Some(&crate::pages::video::youtube_results(&env, &trimmed, found)));
                         stack.set_visible_child_name("results");
-                        return;
                     }
                 });
                 return;
@@ -349,7 +345,7 @@ fn idle_view(env: &Env, pick: impl Fn(String) + 'static) -> gtk::Widget {
     env.load(
         async move { client.genres(&scope).await.unwrap_or_default() },
         move |mut list| {
-            list.sort_by(|a, b| b.album_count.unwrap_or(0).cmp(&a.album_count.unwrap_or(0)));
+            list.sort_by_key(|item| std::cmp::Reverse(item.album_count.unwrap_or(0)));
             for genre in list.into_iter().take(30) {
                 let (e2, name) = (e.clone(), genre.value.clone());
                 let b = components::button(&genre.value, &["card-button"], move || {
@@ -592,8 +588,8 @@ fn results_view(env: &Env, query: &str, outcome: Option<&Outcome>) -> gtk::Widge
 fn top_card(env: &Env, top: &TopResult, record: Rc<dyn Fn()>) -> gtk::Widget {
     let (artwork, name, kind): (ArtworkView, String, String);
     let open: Rc<dyn Fn()>;
-    let play: Rc<dyn Fn()>;
-    match top {
+
+    let play: Rc<dyn Fn()> = match top {
         TopResult::Artist(artist) => {
             artwork = ArtworkView::new(Some(112), Shape::Round);
             artwork.show(env, artist.cover_art.as_deref(), Size::Card, &artist.name);
@@ -608,9 +604,7 @@ fn top_card(env: &Env, top: &TopResult, record: Rc<dyn Fn()>) -> gtk::Widget {
                 })
             });
             let (app, a) = (env.app.clone(), artist.clone());
-            play = Rc::new(move || {
-                StationService::play(&app, Station::artist_mix(vec![a.id.clone()], vec![a.name.clone()]))
-            });
+            Rc::new(move || StationService::play(&app, Station::artist_mix(vec![a.id.clone()], vec![a.name.clone()])))
         }
         TopResult::Album(album) => {
             artwork = ArtworkView::new(Some(112), Shape::Card);
@@ -624,7 +618,7 @@ fn top_card(env: &Env, top: &TopResult, record: Rc<dyn Fn()>) -> gtk::Widget {
             let (e, a) = (env.clone(), album.clone());
             open = Rc::new(move || e.open(Destination::album(&a)));
             let (e, a) = (env.clone(), album.clone());
-            play = Rc::new(move || {
+            Rc::new(move || {
                 let (client, id, n, e2) = (e.client(), a.id.clone(), a.name.clone(), e.clone());
                 e.load(
                     async move { client.album_detail(&id).await.ok().and_then(|d| d.song) },
@@ -634,7 +628,7 @@ fn top_card(env: &Env, top: &TopResult, record: Rc<dyn Fn()>) -> gtk::Widget {
                         }
                     },
                 );
-            });
+            })
         }
         TopResult::Song(song) => {
             artwork = ArtworkView::new(Some(112), Shape::Card);
@@ -652,9 +646,9 @@ fn top_card(env: &Env, top: &TopResult, record: Rc<dyn Fn()>) -> gtk::Widget {
                 .join(" · ");
             let (e, s) = (env.clone(), song.clone());
             open = Rc::new(move || e.play(vec![s.clone()], 0, "Search", false));
-            play = open.clone();
+            open.clone()
         }
-    }
+    };
     artwork.root.set_halign(gtk::Align::Start);
     artwork.root.set_margin_bottom(10);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -682,7 +676,8 @@ fn top_card(env: &Env, top: &TopResult, record: Rc<dyn Fn()>) -> gtk::Widget {
     );
     play_button.set_halign(gtk::Align::End);
     play_button.set_valign(gtk::Align::End);
-    for m in [&play_button] {
+    {
+        let m = &play_button;
         m.set_margin_start(16);
         m.set_margin_end(16);
         m.set_margin_top(16);

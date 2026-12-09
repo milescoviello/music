@@ -126,10 +126,10 @@ impl Inner {
                 .context()
                 .introspect()
                 .get_sink_info_by_index(previous, move |result| {
-                    if let ListResult::Error = result {
-                        if let Some(hook) = self.on_lost.lock().unwrap().clone() {
-                            hook(());
-                        }
+                    if let ListResult::Error = result
+                        && let Some(hook) = self.on_lost.lock().unwrap().clone()
+                    {
+                        hook(());
                     }
                 });
         }
@@ -347,10 +347,8 @@ impl Backend for PulseBackend {
         let inner = self.inner;
         inner.lock();
         body();
-        if flush {
-            if let Some(stream) = inner.stream() {
-                let _ = stream.flush(None);
-            }
+        if flush && let Some(stream) = inner.stream() {
+            let _ = stream.flush(None);
         }
         inner.unlock();
     }
@@ -358,14 +356,14 @@ impl Backend for PulseBackend {
     fn latency(&self) -> f64 {
         let inner = self.inner;
         inner.lock();
-        if let Some(stream) = inner.stream() {
-            if let Ok(latency) = stream.get_latency() {
-                let seconds = match latency {
-                    pa::stream::Latency::Positive(us) => us.0 as f64 / 1e6,
-                    _ => 0.0,
-                };
-                inner.last_latency.set(seconds);
-            }
+        if let Some(stream) = inner.stream()
+            && let Ok(latency) = stream.get_latency()
+        {
+            let seconds = match latency {
+                pa::stream::Latency::Positive(us) => us.0 as f64 / 1e6,
+                _ => 0.0,
+            };
+            inner.last_latency.set(seconds);
         }
         let latency = inner.last_latency.get();
         inner.unlock();

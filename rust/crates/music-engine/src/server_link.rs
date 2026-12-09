@@ -314,7 +314,7 @@ impl ServerLink {
                     let wait = (failures as f64 * 3.0).min(60.0);
                     // The first failure, and then one in ten: a server down for hours says
                     // so once an hour or so.
-                    if failures == 1 || failures % 10 == 0 {
+                    if failures == 1 || failures.is_multiple_of(10) {
                         self.app.log(
                             "link",
                             &format!("couldn't link ({why}), {failures} in a row: again in {} s", wait as i64),
@@ -458,12 +458,14 @@ impl ServerLink {
                 let Ok(object) = serde_json::from_str::<serde_json::Value>(&event.data) else {
                     return;
                 };
-                if let Some(raw) = object.get("session").filter(|v| !v.is_null()) {
-                    if let Ok(session) = serde_json::from_value::<SharedSession>(raw.clone()) {
-                        self.take(session);
-                    }
+                if let Some(raw) = object.get("session").filter(|v| !v.is_null())
+                    && let Ok(session) = serde_json::from_value::<SharedSession>(raw.clone())
+                {
+                    self.take(session);
                 }
-                let Some(list) = object.get("devices") else { return };
+                let Some(list) = object.get("devices") else {
+                    return;
+                };
                 let Ok(decoded) = serde_json::from_value::<Vec<LinkDevice>>(list.clone()) else {
                     return;
                 };
@@ -521,11 +523,10 @@ impl ServerLink {
             return;
         }
         let mut inner = self.inner.lock().unwrap();
-        if let Some(current) = &inner.session {
-            if (current.version.counter, &current.version.device) >= (session.version.counter, &session.version.device)
-            {
-                return;
-            }
+        if let Some(current) = &inner.session
+            && (current.version.counter, &current.version.device) >= (session.version.counter, &session.version.device)
+        {
+            return;
         }
         inner.session = Some(session);
     }
@@ -541,7 +542,9 @@ impl ServerLink {
             text.push_str(&String::from_utf8_lossy(&body));
         }
         text.push('}');
-        let Some(url) = join(base, "v2/link/reply") else { return };
+        let Some(url) = join(base, "v2/link/reply") else {
+            return;
+        };
         let request = self
             .requests
             .post(url)

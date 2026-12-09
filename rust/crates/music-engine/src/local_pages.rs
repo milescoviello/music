@@ -230,7 +230,7 @@ pub async fn page_for(app: &Arc<App>, route_text: &str) -> Option<Value> {
 // MARK: - An album, an artist, a playlist
 
 async fn album(app: &Arc<App>, id: &str) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let route = Route::of(&["album", id], &[]).text();
     let key = format!("album/{id}");
     let fetch_id = id.to_string();
@@ -335,28 +335,28 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
 
     // The side panels: details, the score, sonically similar, about.
     let mut facts = Vec::new();
-    if let Some(first) = songs.first() {
-        if let Some(suffix) = first.suffix.as_ref().map(|suffix| suffix.to_uppercase()) {
-            let mut format = suffix;
-            if let (Some(depth), Some(rate)) = (first.bit_depth, first.sampling_rate) {
-                if depth > 0 && rate > 0 {
-                    let thousandths = rate % 1000;
-                    format += &format!(
-                        " · {}{}/{}",
-                        rate / 1000,
-                        if thousandths == 0 {
-                            String::new()
-                        } else {
-                            format!(".{}", thousandths / 100)
-                        },
-                        depth
-                    );
-                }
-            } else if let Some(bit_rate) = first.bit_rate {
-                format += &format!(" · {bit_rate} kbps");
+    if let Some(first) = songs.first()
+        && let Some(suffix) = first.suffix.as_ref().map(|suffix| suffix.to_uppercase())
+    {
+        let mut format = suffix;
+        if let (Some(depth), Some(rate)) = (first.bit_depth, first.sampling_rate) {
+            if depth > 0 && rate > 0 {
+                let thousandths = rate % 1000;
+                format += &format!(
+                    " · {}{}/{}",
+                    rate / 1000,
+                    if thousandths == 0 {
+                        String::new()
+                    } else {
+                        format!(".{}", thousandths / 100)
+                    },
+                    depth
+                );
             }
-            facts.push(json!({ "title": "Format", "detail": format }));
+        } else if let Some(bit_rate) = first.bit_rate {
+            format += &format!(" · {bit_rate} kbps");
         }
+        facts.push(json!({ "title": "Format", "detail": format }));
     }
     if let Some(genre) = &detail.genre {
         facts.push(json!({ "title": "Genre", "detail": genre, "open": Route::of(&["genre", genre], &[]).text() }));
@@ -402,84 +402,82 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
     }
     sections.push(json!({ "title": "Details", "style": "facts", "rows": facts }));
 
-    if let Some(artist_id) = &detail.artist_id {
-        if let Ok(artist) = client.artist_detail(artist_id).await {
-            let here = Album {
-                id: id.to_string(),
-                name: detail.name.clone(),
-                ..Default::default()
-            };
-            let more = music_core::search::SearchRanking::more_by(&artist.album.unwrap_or_default(), &here);
-            if !more.is_empty() {
-                sections.push(json!({
-                    "title": format!("More by {}", detail.artist.as_deref().unwrap_or("")),
-                    "style": "shelf",
-                    "rows": more.iter().map(|album| album_row(app, album)).collect::<Vec<_>>(),
-                }));
-            }
+    if let Some(artist_id) = &detail.artist_id
+        && let Ok(artist) = client.artist_detail(artist_id).await
+    {
+        let here = Album {
+            id: id.to_string(),
+            name: detail.name.clone(),
+            ..Default::default()
+        };
+        let more = music_core::search::SearchRanking::more_by(&artist.album.unwrap_or_default(), &here);
+        if !more.is_empty() {
+            sections.push(json!({
+                "title": format!("More by {}", detail.artist.as_deref().unwrap_or("")),
+                "style": "shelf",
+                "rows": more.iter().map(|album| album_row(app, album)).collect::<Vec<_>>(),
+            }));
         }
     }
     // The album's other copies in the other library, as the service's one answer says.
-    if let Some(list) = duplicates(app).await {
-        if let Some(pair) = list
+    if let Some(list) = duplicates(app).await
+        && let Some(pair) = list
             .iter()
             .find(|pair| pair.copies.iter().any(|copy| copy.album_id == id))
-        {
-            let others: Vec<Album> = pair
-                .copies
-                .iter()
-                .filter(|copy| copy.album_id != id)
-                .map(|copy| Album {
-                    id: copy.album_id.clone(),
-                    name: copy.name.clone(),
-                    artist: Some(copy.artist.clone()),
-                    ..Default::default()
-                })
-                .collect();
-            if !others.is_empty() {
-                sections.push(json!({ "title": "Other Copies", "rows": others.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }));
-            }
+    {
+        let others: Vec<Album> = pair
+            .copies
+            .iter()
+            .filter(|copy| copy.album_id != id)
+            .map(|copy| Album {
+                id: copy.album_id.clone(),
+                name: copy.name.clone(),
+                artist: Some(copy.artist.clone()),
+                ..Default::default()
+            })
+            .collect();
+        if !others.is_empty() {
+            sections.push(json!({ "title": "Other Copies", "rows": others.iter().map(|album| album_row(app, album)).collect::<Vec<_>>() }));
         }
     }
-    if let Some(similar) = app.sonic.similar_albums_with_singles(app, id, 6).await {
-        if !similar.is_empty() {
-            let singles: Vec<Song> = similar.iter().filter_map(|(_, single)| single.clone()).collect();
-            let similar_key = format!("{key}/similar");
-            local_play::remember(singles.clone(), &similar_key);
-            let rows: Vec<Value> = similar
-                .iter()
-                .take(5)
-                .map(|(album, single)| {
-                    let mut row = album_row(app, album);
-                    if let Some(single) = single {
-                        if let Some(index) = singles.iter().position(|song| song.id == single.id) {
-                            row.as_object_mut().unwrap().remove("open");
-                            row["do"] = action(
-                                "Play",
-                                "playList",
-                                json!({ "list": similar_key, "index": index, "only": true }),
-                            );
-                        }
-                    }
-                    row
-                })
-                .collect();
-            sections.push(json!({ "title": "Sonically Similar", "rows": rows }));
-        }
+    if let Some(similar) = app.sonic.similar_albums_with_singles(app, id, 6).await
+        && !similar.is_empty()
+    {
+        let singles: Vec<Song> = similar.iter().filter_map(|(_, single)| single.clone()).collect();
+        let similar_key = format!("{key}/similar");
+        local_play::remember(singles.clone(), &similar_key);
+        let rows: Vec<Value> = similar
+            .iter()
+            .take(5)
+            .map(|(album, single)| {
+                let mut row = album_row(app, album);
+                if let Some(single) = single
+                    && let Some(index) = singles.iter().position(|song| song.id == single.id)
+                {
+                    row.as_object_mut().unwrap().remove("open");
+                    row["do"] = action(
+                        "Play",
+                        "playList",
+                        json!({ "list": similar_key, "index": index, "only": true }),
+                    );
+                }
+                row
+            })
+            .collect();
+        sections.push(json!({ "title": "Sonically Similar", "rows": rows }));
     }
-    if let Ok(info) = client.album_info(id).await {
-        if let Some(notes) = info.plain_notes() {
-            if !notes.is_empty() {
-                sections.push(json!({ "title": "About This Album", "style": "text", "text": notes }));
-            }
-        }
+    if let Ok(info) = client.album_info(id).await
+        && let Some(notes) = info.plain_notes()
+        && !notes.is_empty()
+    {
+        sections.push(json!({ "title": "About This Album", "style": "text", "text": notes }));
     }
     page["sections"] = json!(sections);
     page
 }
 
 async fn artist(app: &Arc<App>, id: &str, all: bool) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let route = Route::of(&["artist", id], &[]).text();
     let key = format!("artist/{id}");
     let fetch_id = id.to_string();
@@ -611,10 +609,10 @@ async fn artist(app: &Arc<App>, id: &str, all: bool) -> Value {
         if !similar.is_empty() {
             sections.push(json!({ "title": "Similar Artists", "rows": similar.iter().map(|artist| artist_row(app, artist)).collect::<Vec<_>>() }));
         }
-        if let Some(biography) = info.plain_biography() {
-            if !biography.is_empty() {
-                sections.push(json!({ "title": "About", "style": "text", "text": biography }));
-            }
+        if let Some(biography) = info.plain_biography()
+            && !biography.is_empty()
+        {
+            sections.push(json!({ "title": "About", "style": "text", "text": biography }));
         }
     }
     if !sonically.is_empty() {
@@ -625,7 +623,7 @@ async fn artist(app: &Arc<App>, id: &str, all: bool) -> Value {
 }
 
 async fn playlist(app: &Arc<App>, id: &str) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let route = Route::of(&["playlist", id], &[]).text();
     let Ok(detail) = client.playlist_detail(id).await else {
         return empty(
@@ -707,10 +705,10 @@ async fn playlist(app: &Arc<App>, id: &str) -> Value {
     page["actions"] = json!(actions);
     let mut rows = song_rows(app, &songs, &key, false, true, true);
     for (index, song) in songs.iter().enumerate() {
-        if let Some(row) = rows.get_mut(index) {
-            if let Some(item) = row.get_mut("item").and_then(|item| item.as_object_mut()) {
-                item.insert("albumID".into(), json!(song.album_id));
-            }
+        if let Some(row) = rows.get_mut(index)
+            && let Some(item) = row.get_mut("item").and_then(|item| item.as_object_mut())
+        {
+            item.insert("albumID".into(), json!(song.album_id));
         }
     }
     page["sections"] = json!([{ "rows": rows }]);
@@ -744,19 +742,20 @@ fn unix_now() -> f64 {
 /// The albums in both libraries, for "Other Copies": the whole list is the service's one
 /// answer, so it is asked for once in ten minutes, not once per album opened; a failed
 /// ask falls back to the last list. (Swift: `AlbumPage.DuplicatesCache`.)
-fn duplicates_cache() -> &'static std::sync::Mutex<Option<(Vec<music_core::sonic::DuplicateAlbum>, f64)>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(Vec<music_core::sonic::DuplicateAlbum>, f64)>>> =
-        std::sync::OnceLock::new();
+type DuplicatesCache = std::sync::Mutex<Option<(Vec<music_core::sonic::DuplicateAlbum>, f64)>>;
+
+fn duplicates_cache() -> &'static DuplicatesCache {
+    static CACHE: std::sync::OnceLock<DuplicatesCache> = std::sync::OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
 
 /// The albums in both libraries (cached ten minutes), for an album page's other copies.
 pub async fn duplicates(app: &Arc<App>) -> Option<Vec<music_core::sonic::DuplicateAlbum>> {
     let stale = duplicates_cache().lock().unwrap().clone();
-    if let Some((list, at)) = &stale {
-        if unix_now() - *at < 600.0 {
-            return Some(list.clone());
-        }
+    if let Some((list, at)) = &stale
+        && unix_now() - *at < 600.0
+    {
+        return Some(list.clone());
     }
     match app.sonic.duplicate_albums(app).await {
         Ok(list) => {
@@ -1112,7 +1111,7 @@ fn core_stations() -> Vec<Value> {
 /// The stations page: the core, the moods when sonic answers, the decades the library
 /// has, and the genres. (Swift: `LocalPages.stations`.)
 async fn stations(app: &Arc<App>) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.scope.scope();
     let mut page = page("stations", "Stations");
     let mut sections = vec![json!({ "title": "Stations", "rows": core_stations() })];
@@ -1145,7 +1144,7 @@ async fn stations(app: &Arc<App>) -> Value {
     }
     let genres = client.genres(&scope).await.unwrap_or_default();
     let mut genres = genres;
-    genres.sort_by(|a, b| b.song_count.unwrap_or(0).cmp(&a.song_count.unwrap_or(0)));
+    genres.sort_by_key(|item| std::cmp::Reverse(item.song_count.unwrap_or(0)));
     if !genres.is_empty() {
         sections.push(json!({
             "title": "Genres",
@@ -1159,7 +1158,7 @@ async fn stations(app: &Arc<App>) -> Value {
 // MARK: - The library
 
 async fn library(app: &Arc<App>) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.scope.scope();
     let rows = vec![
         json!({ "title": "Playlists", "open": "playlists" }),
@@ -1211,7 +1210,7 @@ async fn library(app: &Arc<App>) -> Value {
 }
 
 async fn albums(app: &Arc<App>, route: &Route) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.scope.scope();
     let offset: i64 = route.query("offset").and_then(|v| v.parse().ok()).unwrap_or(0);
     let sort = route.query("sort").unwrap_or("alphabeticalByName");
@@ -1240,10 +1239,10 @@ async fn albums(app: &Arc<App>, route: &Route) -> Value {
             .await
             .unwrap_or_default()
     } else {
-        if route.query("sort").is_some() {
-            if let Some(found) = AlbumSort::ALL.iter().find(|found| found.as_str() == sort) {
-                set(&mut page, "title", json!(found.title()));
-            }
+        if route.query("sort").is_some()
+            && let Some(found) = AlbumSort::ALL.iter().find(|found| found.as_str() == sort)
+        {
+            set(&mut page, "title", json!(found.title()));
         }
         client
             .albums_in(sort, PAGE_SIZE, offset, &scope, None)
@@ -1281,7 +1280,7 @@ async fn albums(app: &Arc<App>, route: &Route) -> Value {
 }
 
 async fn artists(app: &Arc<App>, filter: Option<&str>) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.scope.scope();
     let fetch_scope = scope.clone();
     let indexes = app
@@ -1370,7 +1369,7 @@ async fn playlists(app: &Arc<App>) -> Value {
 }
 
 async fn genres(app: &Arc<App>) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.scope.scope();
     let fetch_scope = scope.clone();
     let mut found = app
@@ -1381,7 +1380,7 @@ async fn genres(app: &Arc<App>) -> Value {
         })
         .await
         .unwrap_or_default();
-    found.sort_by(|a, b| a.value.to_lowercase().cmp(&b.value.to_lowercase()));
+    found.sort_by_key(|a| a.value.to_lowercase());
     let mut page = page("genres", "Genres");
     page["sections"] = json!([{
         "rows": found.iter().map(|genre| {
@@ -1405,7 +1404,7 @@ async fn genres(app: &Arc<App>) -> Value {
 }
 
 async fn genre(app: &Arc<App>, name: &str) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.scope.scope();
     let route = Route::of(&["genre", name], &[]).text();
     let key = format!("genre/{name}");
@@ -1443,7 +1442,7 @@ async fn genre(app: &Arc<App>, name: &str) -> Value {
 }
 
 async fn favourites(app: &Arc<App>) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.scope.scope();
     let fetch_scope = scope.clone();
     let starred = app
@@ -1502,7 +1501,7 @@ async fn favourites(app: &Arc<App>) -> Value {
 }
 
 async fn tracks(app: &Arc<App>, offset: usize) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.scope.scope();
     let found = client
         .search_in("", 0, 0, PAGE_SIZE, &scope)
@@ -1535,7 +1534,7 @@ async fn tracks(app: &Arc<App>, offset: usize) -> Value {
 }
 
 async fn folders(app: &Arc<App>) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let scope = app.scope.scope();
     let indexes = client.folder_indexes(&scope).await.unwrap_or_default();
     let mut page = page("folders", "Folders");
@@ -1560,7 +1559,7 @@ async fn folders(app: &Arc<App>) -> Value {
 }
 
 async fn folder(app: &Arc<App>, id: &str) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let route = Route::of(&["folder", id], &[]).text();
     let Ok(directory) = client.music_directory(id).await else {
         return empty(
@@ -1739,10 +1738,10 @@ async fn search(app: &Arc<App>, query: &str) -> Value {
         if artist.name.to_lowercase() == ranked {
             sections.push(json!({ "title": "Top Result", "rows": [artist_row(app, artist)] }));
         }
-    } else if let Some(album) = albums.first() {
-        if album.name.to_lowercase() == ranked {
-            sections.push(json!({ "title": "Top Result", "rows": [album_row(app, album)] }));
-        }
+    } else if let Some(album) = albums.first()
+        && album.name.to_lowercase() == ranked
+    {
+        sections.push(json!({ "title": "Top Result", "rows": [album_row(app, album)] }));
     }
     if !songs.is_empty() {
         sections.push(json!({ "title": "Songs", "rows": song_rows(app, &songs, &key, false, true, true) }));
@@ -1951,7 +1950,7 @@ fn download(app: &Arc<App>, id: &str) -> Value {
 // MARK: - Similar
 
 async fn similar(app: &Arc<App>, song_id: &str) -> Value {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let mut page = page(&Route::of(&["similar", song_id], &[]).text(), "Similar Tracks");
     let Ok(song) = client.song(song_id).await else {
         return empty(page, "Couldn't find that song.");

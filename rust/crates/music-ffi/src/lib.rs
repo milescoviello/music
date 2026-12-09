@@ -126,10 +126,10 @@ fn spectrum_slot() -> &'static Mutex<Option<Arc<Mutex<music_player::sample_buffe
 #[uniffi::export]
 pub fn spectrum_snapshot() -> Vec<f32> {
     let mut out = vec![0.0f32; music_player::sample_buffer::CAPACITY];
-    if let Some(buffer) = spectrum_slot().lock().unwrap().as_ref() {
-        if let Ok(buffer) = buffer.lock() {
-            buffer.snapshot(&mut out);
-        }
+    if let Some(buffer) = spectrum_slot().lock().unwrap().as_ref()
+        && let Ok(buffer) = buffer.lock()
+    {
+        buffer.snapshot(&mut out);
     }
     out
 }

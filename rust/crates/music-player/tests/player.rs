@@ -116,7 +116,7 @@ fn pull(rig: &Rig, n: usize, skip_leading_silence: bool) -> Vec<f32> {
     let deadline = Instant::now() + Duration::from_secs(5);
     while out.len() < n {
         let buffer = rig.backend.pull(1024);
-        let left: Vec<f32> = buffer.chunks_exact(2).map(|p| p[0]).collect();
+        let left: Vec<f32> = buffer.as_chunks::<2>().0.iter().map(|p| p[0]).collect();
         if skip_leading_silence && out.is_empty() && left.iter().all(|v| *v == 0.0) {
             assert!(Instant::now() < deadline, "no sound within 5 s");
             std::thread::sleep(Duration::from_millis(5));

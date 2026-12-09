@@ -169,10 +169,10 @@ impl Navigation {
 
     fn go_back(self: &Rc<Self>) {
         if !self.can_go_back() {
-            if self.collapsed.get() {
-                if let Some(f) = self.show_content.borrow().as_ref() {
-                    f(false);
-                }
+            if self.collapsed.get()
+                && let Some(f) = self.show_content.borrow().as_ref()
+            {
+                f(false);
             }
             return;
         }
@@ -304,7 +304,7 @@ impl Shell {
                 s.show(*phase);
             }
         });
-        let weak = Rc::downgrade(&shell);
+        let _weak = Rc::downgrade(&shell);
         let weak = Rc::downgrade(&shell);
         env.playback.watch(&shell.window, move |_, _| {
             if let Some(s) = weak.upgrade() {
@@ -333,11 +333,11 @@ impl Shell {
         let shown = Rc::new(std::cell::Cell::new(None::<u64>));
         let e = env.clone();
         env.hub.watch(&shell.window, move |_, hub| {
-            if let Some((n, text)) = &hub.message {
-                if shown.get() != Some(*n) {
-                    shown.set(Some(*n));
-                    e.toast(text);
-                }
+            if let Some((n, text)) = &hub.message
+                && shown.get() != Some(*n)
+            {
+                shown.set(Some(*n));
+                e.toast(text);
             }
             // Music asked for from Soulseek is in the library: said once, wherever he is.
             if let Some(landed) = e.app.grab.landed() {
@@ -577,10 +577,10 @@ impl Shell {
                 if let Some(row) = l.row_at_index(i as i32) {
                     l.select_row(Some(&row));
                 }
-            } else if section == Section::Settings {
-                if let Some(row) = s.row_at_index(0) {
-                    s.select_row(Some(&row));
-                }
+            } else if section == Section::Settings
+                && let Some(row) = s.row_at_index(0)
+            {
+                s.select_row(Some(&row));
             }
         }));
         let sidebar = adw::NavigationPage::new(&page, "Music");

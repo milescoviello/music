@@ -6,9 +6,8 @@
 //! and Tailscale (100.64.0.0/10) addresses only -- anything else is closed unanswered,
 //! as the Swift server closes it at accept.
 
-use std::collections::HashMap;
 use std::convert::Infallible;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -16,14 +15,12 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
 use super::server::{Device, Player, ServerState, perform};
-use super::{
-    Action, RemoteCommand, RemoteHandoffQueue, RemoteInfo, RemoteNow, RemotePeer, RemoteRelease, RemoteState, pairing,
-};
+use super::{Action, RemoteCommand, RemoteHandoffQueue, RemoteInfo, RemoteNow, RemotePeer, RemoteRelease, pairing};
 use crate::dates::Date;
 
 /// Loopback, RFC 1918, link-local, and 100.64.0.0/10, which is Tailscale's: on a network
@@ -303,7 +300,6 @@ impl futures_core::Stream for TrackedStream {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Self::Item>> {
-        use std::task::Poll;
         self.rx
             .poll_recv(cx)
             .map(|frame| frame.map(|frame| Ok(Bytes::from(frame))))
@@ -329,7 +325,6 @@ impl futures_core::Stream for LevelStream {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Self::Item>> {
-        use std::task::Poll;
         self.rx
             .poll_recv(cx)
             .map(|frame| frame.map(|frame| Ok(Bytes::from(frame))))
@@ -374,10 +369,10 @@ impl ControlServer {
     /// (Swift: `cancelPairing`.)
     pub fn cancel_pairing(&self) {
         let cancelled = self.state.lock().unwrap().cancel_pairing();
-        if cancelled.is_some() {
-            if let Some(callback) = &self.on_pairing {
-                callback(None);
-            }
+        if cancelled.is_some()
+            && let Some(callback) = &self.on_pairing
+        {
+            callback(None);
         }
     }
 
@@ -527,10 +522,8 @@ impl ControlServer {
                             false
                         }
                     };
-                    if expired {
-                        if let Some(callback) = callback {
-                            callback(None);
-                        }
+                    if expired && let Some(callback) = callback {
+                        callback(None);
                     }
                 });
                 status(StatusCode::ACCEPTED)
@@ -596,12 +589,11 @@ impl ControlServer {
             }
             _ => {
                 // The car's routes and the local pages come here; neither is wired yet.
-                if let Some(local) = &self.local_route {
-                    if self.is_local_token(headers, peer) {
-                        if let Some(response) = local(method, path, Some(body)) {
-                            return response;
-                        }
-                    }
+                if let Some(local) = &self.local_route
+                    && self.is_local_token(headers, peer)
+                    && let Some(response) = local(method, path, Some(body))
+                {
+                    return response;
                 }
                 status(StatusCode::NOT_FOUND)
             }
@@ -615,25 +607,26 @@ impl ControlServer {
         // The QR code's key: scanned, so nothing was asked for first and nothing to type.
         {
             let mut state = self.state.lock().unwrap();
-            if let Some((key, expires)) = &state.link_key {
-                if *expires > Date::now() && key == &confirm.code {
-                    state.link_key = None;
-                    let name: String = confirm.device.chars().take(60).collect();
-                    let name = if name.is_empty() { "A phone".to_string() } else { name };
-                    let device = state.grant(&name, confirm.peer.as_ref(), Some(peer), &self.devices_path());
-                    if let Some(callback) = &self.on_paired {
-                        callback(device.name.clone());
-                    }
-                    return json(
-                        StatusCode::OK,
-                        &serde_json::to_value(pairing::Grant {
-                            token: device.token,
-                            id: self.id.clone(),
-                            name: self.name(),
-                        })
-                        .unwrap(),
-                    );
+            if let Some((key, expires)) = &state.link_key
+                && *expires > Date::now()
+                && key == &confirm.code
+            {
+                state.link_key = None;
+                let name: String = confirm.device.chars().take(60).collect();
+                let name = if name.is_empty() { "A phone".to_string() } else { name };
+                let device = state.grant(&name, confirm.peer.as_ref(), Some(peer), &self.devices_path());
+                if let Some(callback) = &self.on_paired {
+                    callback(device.name.clone());
                 }
+                return json(
+                    StatusCode::OK,
+                    &serde_json::to_value(pairing::Grant {
+                        token: device.token,
+                        id: self.id.clone(),
+                        name: self.name(),
+                    })
+                    .unwrap(),
+                );
             }
         }
         let confirmed = {
@@ -643,10 +636,10 @@ impl ControlServer {
                 super::server::CodeResult::Wrong(left) => {
                     drop(state);
                     // Out of tries: the code goes from the screen too.
-                    if left == 0 {
-                        if let Some(callback) = &self.on_pairing {
-                            callback(None);
-                        }
+                    if left == 0
+                        && let Some(callback) = &self.on_pairing
+                    {
+                        callback(None);
                     }
                     return status(StatusCode::FORBIDDEN);
                 }
@@ -799,7 +792,7 @@ pub fn router(server: Arc<ControlServer>) -> Router {
                     .unwrap_or_default();
                 let body = axum::body::to_bytes(body, 64 << 20).await.unwrap_or_default();
                 server
-                    .handle(&parts.method.as_str(), &parts.uri.path(), &parts.headers, &body, &peer)
+                    .handle(parts.method.as_str(), parts.uri.path(), &parts.headers, &body, &peer)
                     .await
             }
         })
@@ -988,7 +981,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let app = router(server).into_make_service_with_connect_info::<std::net::SocketAddr>();
-        let handle = tokio::spawn(async move {
+        let _handle = tokio::spawn(async move {
             if let Err(error) = axum::serve(listener, app).await {
                 eprintln!("serve error: {:?}", error);
             }

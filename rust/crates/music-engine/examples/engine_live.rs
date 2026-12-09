@@ -18,7 +18,7 @@ fn main() {
     let songs: Vec<_> = ids
         .iter()
         .filter_map(|id| {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             let id = id.clone();
             app.runtime.block_on(async move { client.song(&id).await.ok() })
         })

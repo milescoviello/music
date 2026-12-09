@@ -23,11 +23,10 @@ use music_engine::runtime::EngineHandle;
 
 use crate::handoff::State;
 
-/// The device being followed: its id, the address that answered, its last word and when
-/// it was read (the place is extrapolated from there).
+/// The device being followed: its id, its last word and when it was read (the place is
+/// extrapolated from there).
 struct Followed {
     peer_id: String,
-    base: String,
     now: RemoteNow,
     read_at: Date,
 }
@@ -142,9 +141,10 @@ impl Hub {
             let inner = self.inner.lock().unwrap();
             inner.followed.as_ref().map(|f| f.now.state.is_playing).unwrap_or(false)
         };
-        if following.as_deref() == Some(answer.peer.id.as_str()) {
-            self.keep_up(answer).await;
-        } else if answer.now.state.is_playing && answer.now.count > 0 && (following.is_none() || !followed_playing) {
+        let followed = following.as_deref() == Some(answer.peer.id.as_str());
+        let newly_playing =
+            answer.now.state.is_playing && answer.now.count > 0 && (following.is_none() || !followed_playing);
+        if followed || newly_playing {
             self.keep_up(answer).await;
         }
     }
@@ -183,7 +183,6 @@ impl Hub {
         if holds_theirs && track_id.as_deref() == now.state.song.as_ref().map(|s| s.id.as_str()) {
             // The place it moved to: shown there, paused.
             let index = now.state.position;
-            let place = place;
             self.app.engine_send(move |e| e.playback.follow(index, place));
         } else {
             // The whole of it, once: fetched and adopted, paused.
@@ -210,12 +209,7 @@ impl Hub {
             }
         }
         let mut inner = self.inner.lock().unwrap();
-        inner.followed = Some(Followed {
-            peer_id,
-            base: answer.base,
-            now,
-            read_at,
-        });
+        inner.followed = Some(Followed { peer_id, now, read_at });
         drop(inner);
         self.tick();
     }
@@ -223,11 +217,11 @@ impl Hub {
     /// The followed device went quiet: its last word stays on screen, standing still.
     fn stand_still(&self, peer_id: &str) {
         let mut inner = self.inner.lock().unwrap();
-        if let Some(followed) = inner.followed.as_mut() {
-            if followed.peer_id == peer_id {
-                followed.now.state.is_playing = false;
-                followed.now.state.is_buffering = false;
-            }
+        if let Some(followed) = inner.followed.as_mut()
+            && followed.peer_id == peer_id
+        {
+            followed.now.state.is_playing = false;
+            followed.now.state.is_buffering = false;
         }
         drop(inner);
         self.tick();
@@ -291,7 +285,6 @@ async fn watch(hub: Arc<Hub>, peer_id: String) {
                 let mut state = hub.state.lock().unwrap();
                 state.noted_answer(&peer_id);
             }
-            wait = 3.0;
             let base = answer.base.clone();
             hub.heard(answer);
             if streams {
@@ -365,15 +358,15 @@ async fn listen(peer: &RemotePeer, base: &str, hub: &Arc<Hub>) -> bool {
                 }
                 data.push_str(rest.trim_start());
             } else if line.is_empty() {
-                if event == "now" {
-                    if let Ok(now) = serde_json::from_str::<RemoteNow>(&data) {
-                        hub.heard(Answer {
-                            peer: peer.clone(),
-                            now,
-                            base: base.to_string(),
-                            at: Date::now(),
-                        });
-                    }
+                if event == "now"
+                    && let Ok(now) = serde_json::from_str::<RemoteNow>(&data)
+                {
+                    hub.heard(Answer {
+                        peer: peer.clone(),
+                        now,
+                        base: base.to_string(),
+                        at: Date::now(),
+                    });
                 }
                 event.clear();
                 data.clear();

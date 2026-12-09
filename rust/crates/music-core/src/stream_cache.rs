@@ -172,10 +172,10 @@ impl StreamCache {
                     && !state.retries.is_waiting(&r.song.id, now)
             })
             .collect();
-        if let Some((id, _, cancel)) = &state.fetching {
-            if !wanted.iter().any(|r| &r.song.id == id) {
-                cancel.store(true, Ordering::Relaxed);
-            }
+        if let Some((id, _, cancel)) = &state.fetching
+            && !wanted.iter().any(|r| &r.song.id == id)
+        {
+            cancel.store(true, Ordering::Relaxed);
         }
         let fetching = state.fetching.as_ref().map(|(id, v, _)| (id.clone(), v.clone()));
         state.plan = wanted
@@ -343,10 +343,10 @@ impl StreamCache {
                     bytes: size as i64,
                     last_used: SwiftDate::now().0,
                 });
-                if let Some(previous) = previous {
-                    if previous.file_name != name {
-                        let _ = std::fs::remove_file(self.directory.join(previous.file_name));
-                    }
+                if let Some(previous) = previous
+                    && previous.file_name != name
+                {
+                    let _ = std::fs::remove_file(self.directory.join(previous.file_name));
                 }
                 state.dirty = true;
                 self.evict(&mut state);

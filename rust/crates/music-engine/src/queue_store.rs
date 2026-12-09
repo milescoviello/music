@@ -107,15 +107,14 @@ impl PlaybackQueueStore {
             if saved.list_id == list.id {
                 queue.position = saved.position;
                 is_same_track = true;
-            } else if let Some(current_id) = &saved.current_id {
-                if let Some(index) = queue
+            } else if let Some(current_id) = &saved.current_id
+                && let Some(index) = queue
                     .order
                     .iter()
-                    .position(|&t| queue.tracks.get(t).map_or(false, |s| s.id == *current_id))
-                {
-                    queue.position = index;
-                    is_same_track = true;
-                }
+                    .position(|&t| queue.tracks.get(t).is_some_and(|s| s.id == *current_id))
+            {
+                queue.position = index;
+                is_same_track = true;
             }
         }
         queue.position = queue.position.min(queue.order.len().saturating_sub(1));

@@ -129,15 +129,15 @@ impl SeekbarLevelsStore {
         if self.in_flight.lock().contains(song_id) {
             return;
         }
-        if let Some(until) = *self.unreachable_until.lock() {
-            if time < until {
-                return;
-            }
+        if let Some(until) = *self.unreachable_until.lock()
+            && time < until
+        {
+            return;
         }
-        if let Some(at) = self.not_analysed.lock().get(song_id) {
-            if time - at < NOT_ANALYSED_RETRY {
-                return;
-            }
+        if let Some(at) = self.not_analysed.lock().get(song_id)
+            && time - at < NOT_ANALYSED_RETRY
+        {
+            return;
         }
 
         self.in_flight.lock().insert(song_id.to_string());
@@ -243,15 +243,15 @@ impl RhythmStore {
         if self.known.lock().contains_key(song_id) || self.in_flight.lock().contains(song_id) {
             return false;
         }
-        if let Some(until) = *self.unreachable_until.lock() {
-            if time < until {
-                return false;
-            }
+        if let Some(until) = *self.unreachable_until.lock()
+            && time < until
+        {
+            return false;
         }
-        if let Some(at) = self.not_analysed.lock().get(song_id) {
-            if time - at < NOT_ANALYSED_RETRY {
-                return false;
-            }
+        if let Some(at) = self.not_analysed.lock().get(song_id)
+            && time - at < NOT_ANALYSED_RETRY
+        {
+            return false;
         }
 
         self.in_flight.lock().insert(song_id.to_string());

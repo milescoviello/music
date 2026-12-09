@@ -218,7 +218,7 @@ impl PairingLink {
         }
         Some(Self {
             id: id.clone(),
-            name: value("n").map(|v| v.clone()).unwrap_or_else(|| "Computer".to_string()),
+            name: value("n").cloned().unwrap_or_else(|| "Computer".to_string()),
             port: value("p").and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT),
             addresses,
             key: key.clone(),
@@ -263,12 +263,13 @@ fn decode(text: &str) -> String {
     let mut out: Vec<u8> = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&text[i + 1..i + 3], 16) {
-                out.push(byte);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(byte) = u8::from_str_radix(&text[i + 1..i + 3], 16)
+        {
+            out.push(byte);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -316,13 +317,13 @@ pub fn choose(peers: &[RemoteNow], server_saved_at: Option<Date>, local_saved_at
         .iter()
         .filter_map(|peer| peer.saved_at.map(|at| (peer.id.clone(), at)))
     {
-        let better = newest_peer.as_ref().map_or(true, |(_, kept)| peer.1 > *kept);
+        let better = newest_peer.as_ref().is_none_or(|(_, kept)| peer.1 > *kept);
         if better {
             newest_peer = Some(peer);
         }
     }
-    let peer_is_newer = newest_peer.as_ref().map_or(false, |(_, at)| *at > local.adding(1.0));
-    let server_is_newer = server_saved_at.map_or(false, |at| at > local.adding(1.0));
+    let peer_is_newer = newest_peer.as_ref().is_some_and(|(_, at)| *at > local.adding(1.0));
+    let server_is_newer = server_saved_at.is_some_and(|at| at > local.adding(1.0));
     match (peer_is_newer, server_is_newer) {
         (true, true) => {
             // The same pause usually lands in both; the device itself has the exact one.
@@ -812,14 +813,9 @@ pub mod events {
     pub const PING: &str = ": ping\n\n";
 
     /// Reads a stream a line at a time.
+    #[derive(Default)]
     pub struct Parser {
         name: Option<String>,
-    }
-
-    impl Default for Parser {
-        fn default() -> Self {
-            Self { name: None }
-        }
     }
 
     impl Parser {
@@ -1046,9 +1042,11 @@ mod tests {
         let queue = PlaybackQueue::make(songs(count), position, false, "Library", RepeatMode::Off, None, None);
         let mut mirror = RemoteMirror::default();
         mirror.apply_window(RemoteQueue::from_queue(&queue));
-        let mut state = RemoteState::default();
-        state.song = queue.current().cloned();
-        state.position = position;
+        let state = RemoteState {
+            song: queue.current().cloned(),
+            position,
+            ..Default::default()
+        };
         mirror.apply_state(state, Date::now());
         mirror
     }
@@ -1102,9 +1100,11 @@ mod tests {
 
     #[test]
     fn time_moves_only_while_playing() {
-        let mut state = RemoteState::default();
-        state.elapsed = 10.0;
-        state.duration = 100.0;
+        let mut state = RemoteState {
+            elapsed: 10.0,
+            duration: 100.0,
+            ..Default::default()
+        };
         assert_eq!(state.elapsed_after(5.0), 10.0);
         state.is_playing = true;
         assert_eq!(state.elapsed_after(5.0), 15.0);
@@ -1117,10 +1117,12 @@ mod tests {
 
     #[test]
     fn only_what_extrapolation_misses_is_news() {
-        let mut previous = RemoteState::default();
-        previous.is_playing = true;
-        previous.elapsed = 10.0;
-        previous.duration = 200.0;
+        let previous = RemoteState {
+            is_playing: true,
+            elapsed: 10.0,
+            duration: 200.0,
+            ..Default::default()
+        };
 
         let mut later = previous.clone();
         later.elapsed = 13.2;
@@ -1142,10 +1144,12 @@ mod tests {
     /// A device following another for its lyrics is told of a smaller slip than a remote.
     #[test]
     fn a_tighter_tolerance_hears_a_smaller_slip() {
-        let mut previous = RemoteState::default();
-        previous.is_playing = true;
-        previous.elapsed = 10.0;
-        previous.duration = 200.0;
+        let previous = RemoteState {
+            is_playing: true,
+            elapsed: 10.0,
+            duration: 200.0,
+            ..Default::default()
+        };
 
         let mut slipped = previous.clone();
         slipped.elapsed = 13.5;
@@ -1221,8 +1225,10 @@ mod tests {
     // MARK: - Handoff choice
 
     fn peer(id: &str, playing: bool, saved_at: Option<Date>, count: usize) -> RemoteNow {
-        let mut state = RemoteState::default();
-        state.is_playing = playing;
+        let state = RemoteState {
+            is_playing: playing,
+            ..Default::default()
+        };
         RemoteNow {
             id: id.into(),
             name: id.into(),

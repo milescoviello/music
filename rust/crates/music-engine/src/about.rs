@@ -195,6 +195,8 @@ impl AboutKind {
     }
 }
 
+// One answer per song asked about: boxing the large variant buys nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum AboutAnswer {
     About(SongAbout),

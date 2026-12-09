@@ -308,7 +308,9 @@ pub mod playlist_radio {
             if index >= base {
                 continue;
             }
-            let Some(song) = queue.tracks.get(index) else { continue };
+            let Some(song) = queue.tracks.get(index) else {
+                continue;
+            };
             if seen.insert(song_identity(song)) {
                 songs.push(song.clone());
             }
@@ -388,10 +390,10 @@ pub fn offline_picks(
         if song.artist.is_some() && song.artist == last.artist {
             return late;
         }
-        if let Some(genre) = music_core::genre::song_main_genre(song) {
-            if Some(&genre) == last_genre.as_ref() {
-                return late + 1;
-            }
+        if let Some(genre) = music_core::genre::song_main_genre(song)
+            && Some(&genre) == last_genre.as_ref()
+        {
+            return late + 1;
         }
         late + 2
     };
@@ -792,7 +794,7 @@ impl AutoplayService {
         let Some(last) = queue.order.last().and_then(|i| queue.tracks.get(*i)).cloned() else {
             return;
         };
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let album_ending = rules::ends_with_album(&queue);
 
         // The two lookups most options need, made once.
@@ -871,24 +873,23 @@ impl AutoplayService {
             }
             SimilarAlbum => {
                 // The sonically nearest album by someone else, when the analysis has it.
-                if let Some(album_id) = &last.album_id {
-                    if let Some((album, _)) = app
+                if let Some(album_id) = &last.album_id
+                    && let Some((album, _)) = app
                         .sonic
                         .similar_albums_with_singles(app, album_id, 1)
                         .await
                         .and_then(|a| a.into_iter().next())
-                    {
-                        let subtitle = format!("Similar Album · {}", album.artist.clone().unwrap_or_default());
-                        return Some(AutoplayOption::new(
-                            choice,
-                            album.name.clone(),
-                            subtitle,
-                            album.cover_art.clone(),
-                            Plan::Album { id: album.id },
-                        ));
-                    }
+                {
+                    let subtitle = format!("Similar Album · {}", album.artist.clone().unwrap_or_default());
+                    return Some(AutoplayOption::new(
+                        choice,
+                        album.name.clone(),
+                        subtitle,
+                        album.cover_art.clone(),
+                        Plan::Album { id: album.id },
+                    ));
                 }
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 for candidate in similar.iter().take(3) {
                     let Ok(detail) = client.artist_detail(&candidate.id).await else {
                         continue;
@@ -1286,7 +1287,7 @@ impl AutoplayService {
     }
 
     async fn songs_for(app: &Arc<App>, option: &AutoplayOption) -> Vec<Song> {
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let scope = app.library_scope();
         let count = option.choice.track_count();
         let queued = || -> Vec<String> {

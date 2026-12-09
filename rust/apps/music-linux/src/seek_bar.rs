@@ -88,10 +88,10 @@ pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
             s.scrub.set(None);
             *last_song.borrow_mut() = id.clone();
             sh(id.as_deref());
-            if let Some(id) = &id {
-                if e.app.player_settings().seekbar != music_engine::player_settings::SeekbarStyle::Line {
-                    music_engine::seekbar_levels::SeekbarLevels::request(&e.app, id);
-                }
+            if let Some(id) = &id
+                && e.app.player_settings().seekbar != music_engine::player_settings::SeekbarStyle::Line
+            {
+                music_engine::seekbar_levels::SeekbarLevels::request(&e.app, id);
             }
         }
         s.elapsed.set(snap.elapsed);
@@ -123,10 +123,11 @@ pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
                 glib::ControlFlow::Continue
             });
             *t.borrow_mut() = Some(id);
-        } else if !moving && running {
-            if let Some(id) = t.borrow_mut().take() {
-                id.remove();
-            }
+        } else if !moving
+            && running
+            && let Some(id) = t.borrow_mut().take()
+        {
+            id.remove();
         }
     });
     let t = timer.clone();

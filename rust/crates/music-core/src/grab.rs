@@ -850,10 +850,10 @@ impl SlskdImport {
 
     pub fn detail_line(&self, now: f64) -> String {
         let mut parts = vec![self.detail.clone()];
-        if self.state == ImportState::Done {
-            if let Some(files) = self.files {
-                parts.push(count(files, "file"));
-            }
+        if self.state == ImportState::Done
+            && let Some(files) = self.files
+        {
+            parts.push(count(files, "file"));
         }
         if self.flagged > 0 {
             parts.push(format!("{} flagged by the fake-FLAC check", self.flagged));
@@ -1082,7 +1082,7 @@ impl AddMusicItem {
                 album_too,
                 year: None,
                 tracks: None,
-                length: seconds.clone(),
+                length: *seconds,
                 replace: None,
                 video_id: video_id.clone(),
             },

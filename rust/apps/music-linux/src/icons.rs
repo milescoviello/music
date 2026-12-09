@@ -8,7 +8,6 @@ use std::path::PathBuf;
 
 use gtk4 as gtk;
 use gtk4::gdk;
-use gtk4::prelude::*;
 
 const ICONS: &[(&str, &str)] = &[
     (
@@ -101,8 +100,4 @@ pub fn named(symbol: &str) -> &'static str {
         s if s.contains("person") => "avatar-default-symbolic",
         _ => "audio-x-generic-symbolic",
     }
-}
-
-pub fn image(name: &str) -> gtk::Image {
-    gtk::Image::from_icon_name(name)
 }

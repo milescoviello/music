@@ -30,8 +30,6 @@ pub struct Question {
     pub device_name: String,
     pub song: Option<String>,
     pub artist: Option<String>,
-    /// Something already started here (the press went ahead before the other answered).
-    pub started_here: bool,
 }
 
 /// The state a press keeps: who went quiet, when the last answer came, the question up.
@@ -171,6 +169,15 @@ fn quiet_ids(state: &State) -> Vec<String> {
         .collect()
 }
 
+/// What a press of play put on: the songs, where in them, from what, and shuffled or not.
+#[derive(Clone, Debug, Default)]
+pub struct Pressed {
+    pub songs: Vec<Song>,
+    pub index: usize,
+    pub source: String,
+    pub shuffled: bool,
+}
+
 /// The press path: the devices asked, the server only when none of them is playing and
 /// it has not been asked lately; the decision made. (Swift: `move(play: true)`.)
 pub async fn press(
@@ -179,10 +186,7 @@ pub async fn press(
     volume: Arc<Mutex<f64>>,
     set_volume: Arc<dyn Fn(f64) + Send + Sync>,
     state: Arc<Mutex<State>>,
-    played: Vec<Song>,
-    index: usize,
-    source: String,
-    shuffled: bool,
+    pressed: Pressed,
 ) {
     let player = EnginePlayer::new(engine, volume, set_volume);
     let peers = paired_peers(app);
@@ -202,7 +206,7 @@ pub async fn press(
     if none_playing {
         let stale = state.lock().unwrap().server_stale();
         if stale {
-            let client = app.client.read().unwrap().clone_for_tasks();
+            let client = app.tasks_client();
             server = handoff::server_queue(&client, &app.remote_id(), Duration::from_millis(1500)).await;
             state.lock().unwrap().mark_server_looked();
         }
@@ -213,10 +217,7 @@ pub async fn press(
         server.as_ref().and_then(|queue| queue.changed_at),
         player.last_saved_at(),
     );
-    carry(
-        app, &player, answers, server, choice, played, index, source, shuffled, state,
-    )
-    .await;
+    carry(app, &player, answers, server, choice, pressed, state).await;
 }
 
 /// The look: the app came to the front, or the window was focused -- or a press went
@@ -247,7 +248,7 @@ pub async fn look(
     }
     let peers = paired_peers(app);
     let quiet = quiet_ids(&state.lock().unwrap());
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let (answers, server, choice) = handoff::decide(
         &peers,
         &player,
@@ -259,19 +260,7 @@ pub async fn look(
         let mut state = state.lock().unwrap();
         state.note(&answers, &peers);
     }
-    carry(
-        app,
-        &player,
-        answers,
-        server,
-        choice,
-        Vec::new(),
-        0,
-        String::new(),
-        false,
-        state,
-    )
-    .await;
+    carry(app, &player, answers, server, choice, Pressed::default(), state).await;
 }
 
 /// The decision carried out: the question when another device is playing, the carry
@@ -283,12 +272,15 @@ async fn carry(
     answers: Vec<Answer>,
     server: Option<handoff::ServerQueue>,
     choice: HandoffChoice,
-    played: Vec<Song>,
-    index: usize,
-    source: String,
-    shuffled: bool,
+    pressed: Pressed,
     state: Arc<Mutex<State>>,
 ) {
+    let Pressed {
+        songs: played,
+        index,
+        source,
+        shuffled,
+    } = pressed;
     match choice {
         HandoffChoice::TakeOver { peer } | HandoffChoice::ContinueFrom { peer } => {
             let answer = match answers.into_iter().find(|a| a.peer.id == peer) {
@@ -302,7 +294,6 @@ async fn carry(
                     device_name: answer.peer.name.clone(),
                     song: song.map(|s| s.title.clone()),
                     artist: song.and_then(|s| s.artist.clone()),
-                    started_here: false,
                 };
                 let mut state = state.lock().unwrap();
                 state.question = Some(question);
@@ -357,11 +348,14 @@ pub async fn answer(
     set_volume: Arc<dyn Fn(f64) + Send + Sync>,
     state: Arc<Mutex<State>>,
     move_here: bool,
-    played: Vec<Song>,
-    index: usize,
-    source: String,
-    shuffled: bool,
+    pressed: Pressed,
 ) {
+    let Pressed {
+        songs: played,
+        index,
+        source,
+        shuffled,
+    } = pressed;
     let answer = {
         let mut state = state.lock().unwrap();
         state.question = None;

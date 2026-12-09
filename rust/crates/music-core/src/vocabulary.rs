@@ -108,18 +108,18 @@ impl SearchVocabulary {
         }
         let typed: Vec<char> = key.chars().collect();
         let allowed = allowed_edits(typed.len());
-        if allowed > 0 {
-            if let Some(i) = self.closest(&typed, 1) {
-                return Some(self.spellings[i].clone());
-            }
+        if allowed > 0
+            && let Some(i) = self.closest(&typed, 1)
+        {
+            return Some(self.spellings[i].clone());
         }
         if let Some(split) = self.split(&key) {
             return Some(split);
         }
-        if allowed > 1 {
-            if let Some(i) = self.closest(&typed, allowed) {
-                return Some(self.spellings[i].clone());
-            }
+        if allowed > 1
+            && let Some(i) = self.closest(&typed, allowed)
+        {
+            return Some(self.spellings[i].clone());
         }
         None
     }

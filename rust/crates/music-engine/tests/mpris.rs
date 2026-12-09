@@ -105,7 +105,7 @@ impl PrivateBus {
             "echo $DBUS_SESSION_BUS_ADDRESS > {} && exec sleep 300",
             address_file.display()
         );
-        let child = Command::new("dbus-run-session")
+        let mut child = Command::new("dbus-run-session")
             .arg("--")
             .arg("sh")
             .arg("-c")
@@ -121,6 +121,8 @@ impl PrivateBus {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
+        let _ = child.kill();
+        let _ = child.wait();
         panic!("the private bus never wrote its address");
     }
 }
@@ -229,10 +231,10 @@ async fn await_property<T: TryFrom<zbus::OwnedVariant> + PartialEq + std::fmt::D
     want: T,
 ) {
     for _ in 0..200 {
-        if let Some(value) = get::<T>(client, name).await {
-            if value == want {
-                return;
-            }
+        if let Some(value) = get::<T>(client, name).await
+            && value == want
+        {
+            return;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -251,10 +253,10 @@ async fn metadata_titles(client: &zbus::Connection) -> Vec<String> {
         return Vec::new();
     };
     let mut titles = Vec::new();
-    if let Some(title) = entries.get("xesam:title") {
-        if let Ok(title) = String::try_from(title.clone()) {
-            titles.push(title);
-        }
+    if let Some(title) = entries.get("xesam:title")
+        && let Ok(title) = String::try_from(title.clone())
+    {
+        titles.push(title);
     }
     titles
 }
@@ -410,7 +412,9 @@ async fn a_seek_is_announced() {
                 announced = true;
                 break;
             }
-            Ok(Ok(None)) | Ok(Err(_)) | Err(_) => break,
+            // Not yet: wait the next tenth of a second.
+            Err(_) => continue,
+            Ok(Ok(None)) | Ok(Err(_)) => break,
         }
     }
     assert!(announced, "no Seeked for a half-minute jump");

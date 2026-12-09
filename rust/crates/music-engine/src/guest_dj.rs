@@ -92,10 +92,10 @@ pub fn clean_title(title: &str) -> String {
     let trailing = TRAILING.get_or_init(|| regex::Regex::new(r"^(.*[a-zA-Z ]+)[(\[].+[)\]]$").unwrap());
     let spaces = SPACES.get_or_init(|| regex::Regex::new(r" +").unwrap());
     let mut text = title;
-    if trailing.is_match(title) {
-        if let Some(open) = title.rfind(['(', '[']) {
-            text = &title[..open];
-        }
+    if trailing.is_match(title)
+        && let Some(open) = title.rfind(['(', '['])
+    {
+        text = &title[..open];
     }
     spaces.replace_all(text, " ").trim().to_lowercase()
 }

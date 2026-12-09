@@ -259,11 +259,11 @@ impl HttpSource {
         while !state.answered {
             state = shared.changed.wait(state).unwrap();
         }
-        if let Some(failure) = state.failure.clone() {
-            if state.have.0.is_empty() {
-                drop(state);
-                return Err(failure);
-            }
+        if let Some(failure) = state.failure.clone()
+            && state.have.0.is_empty()
+        {
+            drop(state);
+            return Err(failure);
         }
         let content_type = state.content_type.clone();
         drop(state);
@@ -401,11 +401,13 @@ fn download(shared: Arc<Shared>, mut writer: File) {
             // A read waiting where this request is not heading: start again from there.
             {
                 let mut state = shared.state.lock().unwrap();
-                if let Some(target) = state.jump_to.take() {
-                    if state.seekable && state.have.run_from(target) == 0 && state.quicker_to_jump(target) {
-                        from = target;
-                        continue 'requests;
-                    }
+                if let Some(target) = state.jump_to.take()
+                    && state.seekable
+                    && state.have.run_from(target) == 0
+                    && state.quicker_to_jump(target)
+                {
+                    from = target;
+                    continue 'requests;
                 }
             }
             let n = match reader.read(&mut buffer) {
@@ -444,22 +446,23 @@ fn download(shared: Arc<Shared>, mut writer: File) {
             state.cursor = at;
             shared.changed.notify_all();
             // Reached bytes already on disk (filling a gap): on to the next gap, if any.
-            if let Some(length) = state.length {
-                if at < length && state.have.run_from(at) > 0 {
-                    match state
-                        .have
-                        .first_gap(at, length)
-                        .or_else(|| state.have.first_gap(0, length))
-                    {
-                        Some(gap) => {
-                            from = gap;
-                            continue 'requests;
-                        }
-                        None => {
-                            state.done = true;
-                            shared.changed.notify_all();
-                            break 'requests;
-                        }
+            if let Some(length) = state.length
+                && at < length
+                && state.have.run_from(at) > 0
+            {
+                match state
+                    .have
+                    .first_gap(at, length)
+                    .or_else(|| state.have.first_gap(0, length))
+                {
+                    Some(gap) => {
+                        from = gap;
+                        continue 'requests;
+                    }
+                    None => {
+                        state.done = true;
+                        shared.changed.notify_all();
+                        break 'requests;
                     }
                 }
             }
@@ -538,10 +541,10 @@ impl Read for HttpSource {
                 if self.shared.stopped() {
                     return Err(io_error(HttpFailure::Cancelled));
                 }
-                if let Some(length) = state.length {
-                    if self.position >= length {
-                        return Ok(0);
-                    }
+                if let Some(length) = state.length
+                    && self.position >= length
+                {
+                    return Ok(0);
                 }
                 let run = state.have.run_from(self.position);
                 if run > 0 {
@@ -590,7 +593,9 @@ impl Seek for HttpSource {
             SeekFrom::Current(d) => self.position as i128 + d as i128,
             SeekFrom::End(d) => match length {
                 Some(length) => length as i128 + d as i128,
-                None => return Err(io::Error::new(io::ErrorKind::Unsupported, "no length to seek from")),
+                None => {
+                    return Err(io::Error::new(io::ErrorKind::Unsupported, "no length to seek from"));
+                }
             },
         };
         if target < 0 {

@@ -71,15 +71,13 @@ impl ControlServer {
             *kept = uplink.clone();
             fresh
         };
-        if fresh {
-            if let Some(send) = uplink {
-                let hello = super::RemoteHello {
-                    id: self.id.clone(),
-                    name: self.name(),
-                    server: self.uplink.server(),
-                };
-                send("hello", &serde_json::to_string(&hello).unwrap_or_default());
-            }
+        if fresh && let Some(send) = uplink {
+            let hello = super::RemoteHello {
+                id: self.id.clone(),
+                name: self.name(),
+                server: self.uplink.server(),
+            };
+            send("hello", &serde_json::to_string(&hello).unwrap_or_default());
         }
         self.uplink.poke();
     }
@@ -252,10 +250,10 @@ fn publish(server: &ControlServer, sent: &mut Sent, uplink: Option<&UplinkFn>, f
     // Paused, the time stands still, so any move is news: the frame sent at the pause can
     // carry the time from just before the player settled, and nothing would correct it.
     let tolerance = if state.is_playing { 1.0 } else { 0.05 };
-    if let Some((previous, when)) = &sent.state {
-        if !state.differs_from(previous, at.duration_since(*when).as_secs_f64(), tolerance) {
-            return;
-        }
+    if let Some((previous, when)) = &sent.state
+        && !state.differs_from(previous, at.duration_since(*when).as_secs_f64(), tolerance)
+    {
+        return;
     }
     sent.state = Some((state.clone(), at));
     let text = json(&timed(state, &live));
@@ -305,16 +303,15 @@ fn publish_now(
     } else {
         0.3
     };
-    if let Some((previous, when)) = &sent.now {
-        if previous.list_id == now.list_id
-            && previous.count == now.count
-            && previous.name == now.name
-            && !now
-                .state
-                .differs_from(&previous.state, at.duration_since(*when).as_secs_f64(), tolerance)
-        {
-            return;
-        }
+    if let Some((previous, when)) = &sent.now
+        && previous.list_id == now.list_id
+        && previous.count == now.count
+        && previous.name == now.name
+        && !now
+            .state
+            .differs_from(&previous.state, at.duration_since(*when).as_secs_f64(), tolerance)
+    {
+        return;
     }
     let text = json(&now);
     sent.now = Some((now, at));
@@ -347,7 +344,9 @@ fn publish_session(
     if sent.session.as_ref() == Some(&mark) && !jumped {
         return;
     }
-    let Some(queue) = server.handoff_queue() else { return };
+    let Some(queue) = server.handoff_queue() else {
+        return;
+    };
     sent.session = Some(mark);
     sent.place = Some(Place {
         elapsed: live.elapsed_now,

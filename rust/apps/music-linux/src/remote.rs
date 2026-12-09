@@ -68,11 +68,6 @@ pub fn account_token(app: &App) -> Option<String> {
 }
 
 impl Remote {
-    /// Signed in, out, or as someone else: the account's token goes with the sign-in.
-    pub fn refresh_account(&self) {
-        self.server.state.lock().unwrap().account_token = account_token(&self.app);
-    }
-
     /// The port being listened on, while listening.
     pub fn port(&self) -> Option<u16> {
         self.listening.lock().unwrap().port

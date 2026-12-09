@@ -33,12 +33,15 @@ const SHORT_MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+/// A song's release year, where the caller knows it.
+type ReleaseYear<'a> = dyn Fn(&Play) -> Option<i32> + 'a;
+
 /// Counts with thousands separators, as Foundation's `.formatted()` writes them.
 pub fn grouped(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -62,7 +65,7 @@ pub fn short_month_name(month: u32) -> &'static str {
 /// "9 PM", for the favourite hour.
 pub fn hour_name(hour: u32) -> String {
     let suffix = if hour < 12 { "AM" } else { "PM" };
-    let twelve = if hour % 12 == 0 { 12 } else { hour % 12 };
+    let twelve = if hour.is_multiple_of(12) { 12 } else { hour % 12 };
     format!("{twelve} {suffix}")
 }
 
@@ -210,13 +213,7 @@ pub fn make_quick(all: &[Play], year: i32) -> Recap {
 
 /// `skips`: when each early skip was, every year. `release_year`: a play's album's year,
 /// from the library's album list, for the Listening Age; without it there is none.
-pub fn make(
-    all: &[Play],
-    year: i32,
-    limit: usize,
-    skips: &[Date],
-    release_year: Option<&dyn Fn(&Play) -> Option<i32>>,
-) -> Recap {
+pub fn make(all: &[Play], year: i32, limit: usize, skips: &[Date], release_year: Option<&ReleaseYear>) -> Recap {
     let mut plays: Vec<&Play> = all.iter().filter(|p| p.local().year() == year).collect();
     plays.sort_by(|a, b| a.unix().partial_cmp(&b.unix()).unwrap_or(std::cmp::Ordering::Equal));
     let minutes = |group: &[&Play]| group.iter().map(|p| p.duration).sum::<i64>() as usize / 60;
@@ -238,7 +235,7 @@ pub fn make(
     }
     let monthly = |group: &[&Play]| -> (Vec<usize>, Vec<usize>) {
         let mut counts = vec![0usize; 12];
-        let mut seconds = vec![0i64; 12];
+        let mut seconds = [0i64; 12];
         for play in group {
             let month = (play.local().month() - 1) as usize;
             counts[month] += 1;
@@ -340,7 +337,7 @@ pub fn make(
     }
     let hour = by_hour
         .iter()
-        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+        .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
         .map(|(h, _)| *h);
 
     let mut by_month: HashMap<u32, Vec<&Play>> = HashMap::new();
@@ -356,7 +353,7 @@ pub fn make(
         }
         let top = by_artist
             .iter()
-            .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
             .map(|(name, seconds)| Month {
                 month,
                 artist: name.clone(),
@@ -414,12 +411,12 @@ pub fn make(
         // The most played, ties to the alphabetically first key.
         let best = top
             .iter()
-            .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
             .map(|(k, _)| k.clone());
-        if let Some(key) = best {
-            if let Some(entry) = entries.get(&key) {
-                recap.genre_songs.insert(genre.id.clone(), entry.clone());
-            }
+        if let Some(key) = best
+            && let Some(entry) = entries.get(&key)
+        {
+            recap.genre_songs.insert(genre.id.clone(), entry.clone());
         }
     }
     recap.skips = skips.iter().filter(|d| local(d.unix()).year() == year).count();
@@ -437,7 +434,7 @@ pub fn make(
         recap.listening_age = listening_age(year, &plays, &last_year, release_year);
     }
     let mut by_plays = artists.clone();
-    by_plays.sort_by(|a, b| b.plays.cmp(&a.plays));
+    by_plays.sort_by_key(|item| std::cmp::Reverse(item.plays));
     recap.artist_plays = by_plays.iter().take(100).map(|e| (e.name.clone(), e.plays)).collect();
     recap.place = listening_place(&recap);
     recap.book = year_book(&recap);
@@ -506,7 +503,7 @@ pub fn years(list: &[crate::insights::Year], this_year: i32) -> Vec<crate::insig
         .filter(|y| y.plays > 0 || y.year == this_year)
         .cloned()
         .collect();
-    out.sort_by(|a, b| b.year.cmp(&a.year));
+    out.sort_by_key(|item| std::cmp::Reverse(item.year));
     out
 }
 
@@ -559,7 +556,7 @@ pub fn artist_cards(top: &[Entry], plays: &[&Play], recap: &Recap, has_earlier_y
             }
             let best = by_song
                 .iter()
-                .max_by(|a, b| a.1.len().cmp(&b.1.len()).then(b.0.cmp(&a.0)))
+                .max_by(|a, b| a.1.len().cmp(&b.1.len()).then(b.0.cmp(a.0)))
                 .map(|(k, g)| (k.clone(), g.clone()));
             let share = entry.minutes as f64 / recap.minutes.max(1) as f64;
             let is_new = has_earlier_years && entry.first_played.is_some_and(|at| local(at).year() == recap.year);
@@ -604,10 +601,10 @@ fn standout(card: &ArtistCard, topped: &[u32]) -> String {
     if card.rank == 1 && percent >= 15 {
         return format!("{percent}% of everything you played");
     }
-    if card.is_new {
-        if let Some(first) = card.first_played {
-            return format!("New to you this year, since {}", local(first).format("%B %-e"));
-        }
+    if card.is_new
+        && let Some(first) = card.first_played
+    {
+        return format!("New to you this year, since {}", local(first).format("%B %-e"));
     }
     if topped.len() >= 2 {
         let names: Vec<String> = topped.iter().map(|m| month_name(*m).to_string()).collect();
@@ -688,7 +685,7 @@ pub fn sound_status(recap: &Recap, plays: &[&Play], artists: &[Entry], has_earli
             // The day's most played artist, by minutes; a tie takes the alphabetically first.
             let best = by_artist
                 .iter()
-                .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+                .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
                 .map(|(k, _)| k.clone());
             best.as_deref() == Some(top.id.as_str())
         })
@@ -751,7 +748,7 @@ pub fn sound_status(recap: &Recap, plays: &[&Play], artists: &[Entry], has_earli
     }
     // The top artist's time packed into two months of a year that ran longer.
     let mut by_month: Vec<(usize, usize)> = top.monthly_minutes.iter().copied().enumerate().collect();
-    by_month.sort_by(|a, b| b.1.cmp(&a.1));
+    by_month.sort_by_key(|item| std::cmp::Reverse(item.1));
     let active_months = recap.months.len();
     if active_months >= 4 && by_month.len() >= 2 && (by_month[0].1 + by_month[1].1) as f64 >= top.minutes as f64 * 0.6 {
         let mut names = [by_month[0].0, by_month[1].0];
@@ -1004,7 +1001,7 @@ const FAMILIES: &[Family] = &[
 ];
 
 pub fn is_night(hour: u32) -> bool {
-    hour >= 20 || hour < 5
+    !(5..20).contains(&hour)
 }
 
 pub fn listening_place(recap: &Recap) -> Option<ListeningPlace> {
@@ -1181,7 +1178,7 @@ pub fn time_machine(earlier: &[&Play]) -> Option<TimeMachine> {
         }
         let best = by_song
             .iter()
-            .max_by(|a, b| a.1.len().cmp(&b.1.len()).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.len().cmp(&b.1.len()).then(b.0.cmp(a.0)))
             .map(|(_, group)| group.clone());
         let top_artist = ranked.first().map(|(_, group, _)| group[0].artist.clone());
         let top_artist_cover = ranked
@@ -1197,7 +1194,7 @@ pub fn time_machine(earlier: &[&Play]) -> Option<TimeMachine> {
             top_song_artist: best.as_ref().and_then(|group| group.first()).map(|p| p.artist.clone()),
         });
     }
-    looks.sort_by(|a, b| b.year.cmp(&a.year));
+    looks.sort_by_key(|item| std::cmp::Reverse(item.year));
     let constant = fives
         .values()
         .filter(|(_, years)| *years >= 2)
@@ -1370,7 +1367,7 @@ impl Party {
                 ),
             },
         ];
-        if let Some(twin) = company.twin.as_ref().and_then(|t| t.shared.first()) {
+        if let Some(_twin) = company.twin.as_ref().and_then(|t| t.shared.first()) {
             let twin = company.twin.as_ref().unwrap();
             awards.push(Award {
                 title: "Closest to You".into(),
@@ -1406,7 +1403,9 @@ fn best_of(guests: &[Guest], value: impl Fn(&Guest) -> f64) -> Option<Guest> {
 /// party played too.
 fn quiz(recap: &Recap, company: &Company) -> Option<Quiz> {
     // The top artists the party played, two or more of them each.
-    let mut candidates: Vec<(usize, String, usize, Vec<(String, usize)>)> = Vec::new();
+    // Place, artist, plays, and the fans with theirs.
+    type Candidate = (usize, String, usize, Vec<(String, usize)>);
+    let mut candidates: Vec<Candidate> = Vec::new();
     for (place, artist) in recap.top_artists.iter().enumerate() {
         let fans: Vec<(String, usize)> = company
             .party
@@ -1488,19 +1487,19 @@ impl FanStanding {
         } else {
             format!("{}", top_percent.round() as i64)
         };
-        if exact == Some(true) {
-            if let Some(rank) = rank {
-                let headline = if rank == 1 {
-                    "Their number one listener".to_string()
-                } else {
-                    format!("Top {share}% of listeners")
-                };
-                let detail = match listeners {
-                    Some(listeners) => format!("Global fan #{rank} of {} on ListenBrainz", grouped(listeners)),
-                    None => format!("Global fan #{rank} on ListenBrainz"),
-                };
-                return Some(FanStanding { headline, detail });
-            }
+        if exact == Some(true)
+            && let Some(rank) = rank
+        {
+            let headline = if rank == 1 {
+                "Their number one listener".to_string()
+            } else {
+                format!("Top {share}% of listeners")
+            };
+            let detail = match listeners {
+                Some(listeners) => format!("Global fan #{rank} of {} on ListenBrainz", grouped(listeners)),
+                None => format!("Global fan #{rank} on ListenBrainz"),
+            };
+            return Some(FanStanding { headline, detail });
         }
         let detail = match listeners {
             Some(listeners) => format!("Estimated, among {} listeners on ListenBrainz", grouped(listeners)),
@@ -1518,6 +1517,8 @@ mod tests {
     use super::*;
     use music_core::download_catalog::SwiftDate;
 
+    // One play with every field spelled out, as each test reads best.
+    #[allow(clippy::too_many_arguments)]
     fn play(
         title: &str,
         artist: &str,

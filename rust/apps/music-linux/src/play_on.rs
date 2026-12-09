@@ -9,7 +9,6 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
-use libadwaita::prelude::*;
 
 use music_engine::remote::players::Computer;
 
@@ -23,7 +22,9 @@ thread_local! {
 
 /// Starts telling the listeners: once, for the window's life.
 pub fn install(env: &Env) {
-    let Some(remote) = env.remote.as_ref() else { return };
+    let Some(remote) = env.remote.as_ref() else {
+        return;
+    };
     let rung = remote.play_on_changed.1.clone();
     glib::spawn_future_local(async move {
         while rung.recv().await.is_ok() {
@@ -157,18 +158,16 @@ fn row(icon: &str, title: &str, detail: Option<&str>, is_current: bool) -> gtk::
 
 fn detail(env: &Env, computer: &Computer, nearby: bool, linked: bool, is_current: bool) -> Option<String> {
     let remote = env.remote.as_ref()?;
-    if is_current {
-        if let Some(session) = remote.session() {
-            return Some(
-                match session.status() {
-                    Status::Connecting => "Connecting…",
-                    Status::Connected => "Playing here now",
-                    Status::Reconnecting => "Reconnecting…",
-                    Status::Unreachable => "Can't be reached",
-                }
-                .into(),
-            );
-        }
+    if is_current && let Some(session) = remote.session() {
+        return Some(
+            match session.status() {
+                Status::Connecting => "Connecting…",
+                Status::Connected => "Playing here now",
+                Status::Reconnecting => "Reconnecting…",
+                Status::Unreachable => "Can't be reached",
+            }
+            .into(),
+        );
     }
     if computer.via_account == Some(true) || linked {
         if nearby {
@@ -200,7 +199,9 @@ fn detail(env: &Env, computer: &Computer, nearby: bool, linked: bool, is_current
 }
 
 pub fn present(env: &Env) {
-    let Some(remote) = env.remote.clone() else { return };
+    let Some(remote) = env.remote.clone() else {
+        return;
+    };
     let rows = gtk::ListBox::new();
     rows.add_css_class("boxed-list");
     rows.set_selection_mode(gtk::SelectionMode::None);
@@ -362,24 +363,24 @@ pub fn present(env: &Env) {
             problem.set_text(said.as_deref().unwrap_or(""));
             problem.set_visible(said.is_some());
             // The computer is showing a code: ask for it.
-            if let Some(pairing) = remote.pairing_with() {
-                if !*asking.borrow() {
-                    *asking.borrow_mut() = true;
-                    let (remote, asking) = (remote.clone(), asking.clone());
-                    crate::dialogs::prompt(
-                        "Enter the Code",
-                        Some(&format!("Type the code {} is showing.", pairing.name)),
-                        "123 456",
-                        "",
-                        "Pair",
-                        move |code| {
-                            *asking.borrow_mut() = false;
-                            let digits: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
-                            let (remote, runtime) = (remote.clone(), remote.app.runtime.handle().clone());
-                            runtime.spawn(async move { remote.finish_pairing(&digits).await });
-                        },
-                    );
-                }
+            if let Some(pairing) = remote.pairing_with()
+                && !*asking.borrow()
+            {
+                *asking.borrow_mut() = true;
+                let (remote, asking) = (remote.clone(), asking.clone());
+                crate::dialogs::prompt(
+                    "Enter the Code",
+                    Some(&format!("Type the code {} is showing.", pairing.name)),
+                    "123 456",
+                    "",
+                    "Pair",
+                    move |code| {
+                        *asking.borrow_mut() = false;
+                        let digits: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+                        let (remote, runtime) = (remote.clone(), remote.app.runtime.handle().clone());
+                        runtime.spawn(async move { remote.finish_pairing(&digits).await });
+                    },
+                );
             }
         }
     };
@@ -398,7 +399,9 @@ pub fn present(env: &Env) {
 
 /// With music playing here, the question: move it there, or just control it.
 fn choose(env: &Env, computer: &Computer) {
-    let Some(remote) = env.remote.clone() else { return };
+    let Some(remote) = env.remote.clone() else {
+        return;
+    };
     let reachable = computer.is_paired() || remote.paired_computers().iter().any(|c| c.id == computer.id);
     let has_queue = env.playback.with(|s| s.count > 0);
     if !reachable || remote.session().is_some() || !has_queue {
@@ -436,8 +439,12 @@ fn choose(env: &Env, computer: &Computer) {
 
 /// Back to this computer: bring what plays there, or leave it playing.
 pub fn choose_here(env: &Env) {
-    let Some(remote) = env.remote.clone() else { return };
-    let Some(session) = remote.session() else { return };
+    let Some(remote) = env.remote.clone() else {
+        return;
+    };
+    let Some(session) = remote.session() else {
+        return;
+    };
     if session.mirror.lock().unwrap().queue().order.is_empty() {
         remote.app.runtime.spawn({
             let remote = remote.clone();

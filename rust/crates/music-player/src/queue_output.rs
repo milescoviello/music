@@ -267,7 +267,9 @@ impl Core {
     fn rebuild_tail(self: &Arc<Self>) {
         self.align_window();
         let window = self.state.lock().unwrap().window.clone();
-        let Some(current) = window.first().cloned() else { return };
+        let Some(current) = window.first().cloned() else {
+            return;
+        };
         let fade: Option<(Song, Fade)> = window
             .get(1)
             .and_then(|next| self.policy.transition(&current, next).map(|f| (next.clone(), f)));
@@ -388,7 +390,9 @@ impl Core {
 
     /// The first song plus every following song reached without a fade.
     fn gapless_run(&self, songs: &[Song]) -> Vec<Song> {
-        let Some(first) = songs.first() else { return Vec::new() };
+        let Some(first) = songs.first() else {
+            return Vec::new();
+        };
         let mut run = vec![first.clone()];
         let mut previous = first;
         for song in &songs[1..] {
@@ -427,10 +431,10 @@ impl Core {
             0.0
         };
         let settled = current.is_ready() || position > START_AFTER;
-        if let Some(follower) = follower {
-            if follower.location.is_local || remaining < START_LEAD || settled {
-                follower.start();
-            }
+        if let Some(follower) = follower
+            && (follower.location.is_local || remaining < START_LEAD || settled)
+        {
+            follower.start();
         }
         if let Some(incoming) = incoming {
             let due = trigger
@@ -552,19 +556,17 @@ impl Core {
             if heard.serial != state.heard_serial {
                 state.heard_serial = heard.serial;
                 // A source other than the window's first is a later song.
-                if heard.serial != state.window_serial {
-                    if let Some(song_id) = &heard.song_id {
-                        if let Some(index) = state
-                            .window
-                            .iter()
-                            .skip(1)
-                            .position(|s| &s.id == song_id)
-                            .map(|i| i + 1)
-                        {
-                            state.window.drain(..index);
-                            state.window_serial = heard.serial;
-                        }
-                    }
+                if heard.serial != state.window_serial
+                    && let Some(song_id) = &heard.song_id
+                    && let Some(index) = state
+                        .window
+                        .iter()
+                        .skip(1)
+                        .position(|s| &s.id == song_id)
+                        .map(|i| i + 1)
+                {
+                    state.window.drain(..index);
+                    state.window_serial = heard.serial;
                 }
                 state.duration = match &current {
                     Some(c) if c.serial == heard.serial => c.duration(),
@@ -589,12 +591,12 @@ impl Core {
             let mut state = self.state.lock().unwrap();
             let moved = (heard.position - state.elapsed).abs() > 0.0001;
             state.elapsed = heard.position;
-            if let Some(c) = &current {
-                if c.serial == heard.serial {
-                    let known = c.duration();
-                    if known > 0.0 {
-                        state.duration = known;
-                    }
+            if let Some(c) = &current
+                && c.serial == heard.serial
+            {
+                let known = c.duration();
+                if known > 0.0 {
+                    state.duration = known;
                 }
             }
             state.is_buffering = state.wants_to_play && !heard.is_moving;
@@ -695,7 +697,9 @@ impl AudioOutput for QueueOutput {
         }
         let mut released = Vec::new();
         self.core.with_mixer(|mixer| {
-            let Some(active) = mixer.active.as_mut() else { return };
+            let Some(active) = mixer.active.as_mut() else {
+                return;
+            };
             let waiting = active
                 .sources
                 .iter()

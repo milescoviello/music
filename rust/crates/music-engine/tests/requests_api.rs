@@ -199,14 +199,14 @@ async fn the_catalog_says_what_it_found() {
 
 /// The writes go one at a time: the test-copy gate turns on and off around one test's
 /// ask, and the others must not be mid-ask while it does.
-fn performing() -> std::sync::MutexGuard<'static, ()> {
-    static PERFORM: Mutex<()> = Mutex::new(());
-    PERFORM.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+async fn performing() -> tokio::sync::MutexGuard<'static, ()> {
+    static PERFORM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    PERFORM.lock().await
 }
 
 #[tokio::test]
 async fn the_actions_ask_retry_and_cancel() {
-    let _guard = performing();
+    let _guard = performing().await;
     let record: Arc<Mutex<Vec<String>>> = Default::default();
     let base = fake_server(record.clone(), mode(0)).await;
     let app = app(base);
@@ -260,7 +260,7 @@ async fn the_actions_ask_retry_and_cancel() {
 
 #[tokio::test]
 async fn a_test_copy_does_not_write() {
-    let _guard = performing();
+    let _guard = performing().await;
     let record: Arc<Mutex<Vec<String>>> = Default::default();
     let base = fake_server(record.clone(), mode(0)).await;
     let app = app(base);

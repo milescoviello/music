@@ -186,10 +186,10 @@ impl QueuePane {
             let weak = Rc::downgrade(&pane);
             let candidate = *candidate;
             button.connect_toggled(move |b| {
-                if b.is_active() {
-                    if let Some(p) = weak.upgrade() {
-                        p.show(candidate);
-                    }
+                if b.is_active()
+                    && let Some(p) = weak.upgrade()
+                {
+                    p.show(candidate);
                 }
             });
         }
@@ -324,10 +324,10 @@ impl QueuePane {
                 let mut sections = crate::actions::song(&env, &song, false, false, false);
                 // The row's own actions are made once; the menu can open many times.
                 let own = actions.borrow_mut().take();
-                if let Some(own) = own {
-                    if !own.is_empty() {
-                        sections.insert(0, own);
-                    }
+                if let Some(own) = own
+                    && !own.is_empty()
+                {
+                    sections.insert(0, own);
                 }
                 sections
             })

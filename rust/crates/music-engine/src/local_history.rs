@@ -493,14 +493,14 @@ async fn listening(app: &Arc<App>, route: &Route) -> Value {
     p["subtitle"] = json!(subtitle);
     p["art"] = json!(subject.cover_art);
     let mut actions = Vec::new();
-    if kind == SubjectKind::Song {
-        if let Some(id) = &subject.song_id {
-            actions.push(action(
-                "Play",
-                "playSongIDs",
-                json!({ "songs": [id], "source": subject.title }),
-            ));
-        }
+    if kind == SubjectKind::Song
+        && let Some(id) = &subject.song_id
+    {
+        actions.push(action(
+            "Play",
+            "playSongIDs",
+            json!({ "songs": [id], "source": subject.title }),
+        ));
     }
     if let Some(album_id) = subject.album_id.clone().or(focus.album_id.clone()) {
         actions.push(action(

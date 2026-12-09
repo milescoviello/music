@@ -26,11 +26,11 @@ pub fn resources_dir() -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("HOME") {
         candidates.push(PathBuf::from(home).join(".local/share/com.milescoviello.Music/resources"));
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("resources"));
-            candidates.push(dir.join("../share/com.milescoviello.Music/resources"));
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join("resources"));
+        candidates.push(dir.join("../share/com.milescoviello.Music/resources"));
     }
     candidates.push(PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -123,7 +123,9 @@ pub fn set_accent(colour: Option<(f64, f64, f64)>) {
     ACCENT.with(|cell| {
         let mut cell = cell.borrow_mut();
         if cell.is_none() {
-            let Some(display) = gdk::Display::default() else { return };
+            let Some(display) = gdk::Display::default() else {
+                return;
+            };
             let provider = gtk::CssProvider::new();
             gtk::style_context_add_provider_for_display(
                 &display,

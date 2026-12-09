@@ -31,6 +31,9 @@ use crate::resume::ResumeStore;
 use crate::skip;
 use crate::stations::Station;
 
+/// A shuffle's order for the tracks to come: positions in, positions out.
+type Ordering = dyn Fn(&[usize], &[Song]) -> Vec<usize>;
+
 /// Something to run on the engine thread with the controller in hand.
 pub type Job = Box<dyn FnOnce(&mut PlaybackController) + Send>;
 
@@ -161,18 +164,18 @@ impl Policy for PlaybackPolicy {
         let app = &self.app;
         let network = app.network();
         let download = app.download_path(song);
-        if let Some(path) = &download {
-            if app.uses_download(network) {
-                return Some(self.located(
-                    song,
-                    "the download".into(),
-                    MediaLocation {
-                        url: path.clone(),
-                        mime_type: None,
-                        is_local: true,
-                    },
-                ));
-            }
+        if let Some(path) = &download
+            && app.uses_download(network)
+        {
+            return Some(self.located(
+                song,
+                "the download".into(),
+                MediaLocation {
+                    url: path.clone(),
+                    mime_type: None,
+                    is_local: true,
+                },
+            ));
         }
         let variant = app.variant(song, network);
         if let Some(cached) = app.cached_file(&song.id, variant) {
@@ -186,32 +189,34 @@ impl Policy for PlaybackPolicy {
                 },
             ));
         }
-        if network != Network::Offline && app.is_server_silent() && download.is_none() {
-            if let Some(peer) = app.peer_url(song) {
-                let mime = song.content_type.clone().or_else(|| mime_type(song.suffix.as_deref()));
-                return Some(self.located(
-                    song,
-                    "a download on another device".into(),
-                    MediaLocation {
-                        url: peer,
-                        mime_type: mime,
-                        is_local: false,
-                    },
-                ));
-            }
+        if network != Network::Offline
+            && app.is_server_silent()
+            && download.is_none()
+            && let Some(peer) = app.peer_url(song)
+        {
+            let mime = song.content_type.clone().or_else(|| mime_type(song.suffix.as_deref()));
+            return Some(self.located(
+                song,
+                "a download on another device".into(),
+                MediaLocation {
+                    url: peer,
+                    mime_type: mime,
+                    is_local: false,
+                },
+            ));
         }
-        if network == Network::Offline {
-            if let Some(local) = download.or_else(|| app.any_cached_file(&song.id)) {
-                return Some(self.located(
-                    song,
-                    "a copy kept for offline".into(),
-                    MediaLocation {
-                        url: local,
-                        mime_type: None,
-                        is_local: true,
-                    },
-                ));
-            }
+        if network == Network::Offline
+            && let Some(local) = download.or_else(|| app.any_cached_file(&song.id))
+        {
+            return Some(self.located(
+                song,
+                "a copy kept for offline".into(),
+                MediaLocation {
+                    url: local,
+                    mime_type: None,
+                    is_local: true,
+                },
+            ));
         }
         let url = app.stream_url(song, variant)?;
         let mime = if variant == Variant::Original {
@@ -645,7 +650,9 @@ impl PlaybackController {
     }
 
     fn press_heard(&mut self) {
-        let Some(press) = self.press.take() else { return };
+        let Some(press) = self.press.take() else {
+            return;
+        };
         let took = press.at.elapsed().as_secs_f64();
         let mut parts = Vec::new();
         if let Some(song) = &self.current_song {
@@ -663,10 +670,10 @@ impl PlaybackController {
             parts.push(format!("told to play at {told:.2}s"));
         }
         parts.extend(press.steps);
-        if took >= 1.0 {
-            if let Some(report) = self.output.start_report() {
-                parts.push(report);
-            }
+        if took >= 1.0
+            && let Some(report) = self.output.start_report()
+        {
+            parts.push(report);
         }
         self.log(
             "latency",
@@ -732,10 +739,11 @@ impl PlaybackController {
         self.queue_version += 1;
         let current = self.queue.current().cloned();
         let song_changed = current.as_ref().map(|s| &s.id) != self.current_song.as_ref().map(|s| &s.id);
-        if let Some(c) = &current {
-            if song_changed && !self.is_following_move {
-                self.announce(c);
-            }
+        if let Some(c) = &current
+            && song_changed
+            && !self.is_following_move
+        {
+            self.announce(c);
         }
         if current != self.current_song {
             self.current_song = current;
@@ -961,9 +969,7 @@ impl PlaybackController {
         self.pressed("tap");
         let repeat = self.queue.repeat_mode;
         let ordering = self.app.shuffle_ordering();
-        let ordering_ref: Option<&dyn Fn(&[usize], &[Song]) -> Vec<usize>> = ordering
-            .as_ref()
-            .map(|f| f.as_ref() as &dyn Fn(&[usize], &[Song]) -> Vec<usize>);
+        let ordering_ref: Option<&Ordering> = ordering.as_ref().map(|f| f.as_ref() as &Ordering);
         let queue = PlaybackQueue::make(
             songs.clone(),
             index,
@@ -1015,10 +1021,10 @@ impl PlaybackController {
             remote.send(RemoteCommand::new(Action::StartOver));
             return;
         }
-        if let Some(song) = self.queue.current().cloned() {
-            if let Some(write) = self.resume.clear(&song.id) {
-                self.app.bookmark(write);
-            }
+        if let Some(song) = self.queue.current().cloned()
+            && let Some(write) = self.resume.clear(&song.id)
+        {
+            self.app.bookmark(write);
         }
         self.resume_notice = None;
         self.seek(0.0);
@@ -1137,16 +1143,15 @@ impl PlaybackController {
         }
         // Video left on from last time, or from a song before this one that had none:
         // pressing play plays this song's video.
-        if self.video_may_take_over {
-            if let Some(song) = self.queue.current().cloned() {
-                if self.app.video_takes_over(&song) {
-                    self.hold_for_video();
-                    self.is_playing = true;
-                    self.publish_now_playing();
-                    self.app.video_follow(Some(song), self.elapsed, true, false);
-                    return;
-                }
-            }
+        if self.video_may_take_over
+            && let Some(song) = self.queue.current().cloned()
+            && self.app.video_takes_over(&song)
+        {
+            self.hold_for_video();
+            self.is_playing = true;
+            self.publish_now_playing();
+            self.app.video_follow(Some(song), self.elapsed, true, false);
+            return;
         }
         self.cancel_timer("retry");
         self.retrying = false;
@@ -1178,10 +1183,10 @@ impl PlaybackController {
             return;
         }
         self.output.play();
-        if let Some(press) = self.press.as_mut() {
-            if press.told_to_play.is_none() {
-                press.told_to_play = Some(press.at.elapsed().as_secs_f64());
-            }
+        if let Some(press) = self.press.as_mut()
+            && press.told_to_play.is_none()
+        {
+            press.told_to_play = Some(press.at.elapsed().as_secs_f64());
         }
         self.is_playing = true;
         self.publish_now_playing();
@@ -1464,7 +1469,9 @@ impl PlaybackController {
 
     /// A skip the mixes learn from: by hand, early, and of a track that was playing.
     fn note_skip(&mut self) {
-        let Some(song) = self.current_song.clone() else { return };
+        let Some(song) = self.current_song.clone() else {
+            return;
+        };
         if self.is_comparing || !self.is_playing || self.is_buffering || !self.output.holds_current() {
             return;
         }
@@ -1488,16 +1495,18 @@ impl PlaybackController {
     }
 
     fn current_length(&self) -> f64 {
-        if self.elapsed < 3.0 {
-            if let Some(known) = self.current_song.as_ref().and_then(|s| s.duration).filter(|d| *d > 0) {
-                return known as f64;
-            }
+        if self.elapsed < 3.0
+            && let Some(known) = self.current_song.as_ref().and_then(|s| s.duration).filter(|d| *d > 0)
+        {
+            return known as f64;
         }
         self.duration
     }
 
     fn log_skip(&self, what: &str, target: Option<&str>) {
-        let Some(song) = &self.current_song else { return };
+        let Some(song) = &self.current_song else {
+            return;
+        };
         let mut line = format!(
             "{what} \u{201c}{}\u{201d} ({}) at {} of {}",
             song.title,
@@ -1658,9 +1667,7 @@ impl PlaybackController {
             self.queue.unshuffle();
         } else {
             let ordering = self.app.shuffle_ordering();
-            let ordering_ref: Option<&dyn Fn(&[usize], &[Song]) -> Vec<usize>> = ordering
-                .as_ref()
-                .map(|f| f.as_ref() as &dyn Fn(&[usize], &[Song]) -> Vec<usize>);
+            let ordering_ref: Option<&Ordering> = ordering.as_ref().map(|f| f.as_ref() as &Ordering);
             self.queue.shuffle(true, ordering_ref);
             self.smoothen();
         }
@@ -1946,10 +1953,10 @@ impl PlaybackController {
         if self.video.is_none() || self.video_song.is_some() {
             return;
         }
-        if let Some(finished) = self.queue.current().cloned() {
-            if let Some(write) = self.resume.clear(&finished.id) {
-                self.app.bookmark(write);
-            }
+        if let Some(finished) = self.queue.current().cloned()
+            && let Some(write) = self.resume.clear(&finished.id)
+        {
+            self.app.bookmark(write);
         }
         self.resume_notice = None;
         self.top_up_mix_queue();
@@ -2127,12 +2134,12 @@ impl PlaybackController {
             self.duration = self.elapsed;
             let current = self.queue.current().cloned();
             self.tracker.track_changed(current.as_ref(), self.duration, false);
-        } else if self.duration <= 0.0 {
-            if let Some(known) = self.queue.current().and_then(|s| s.duration).filter(|d| *d > 0) {
-                self.duration = known as f64;
-                let current = self.queue.current().cloned();
-                self.tracker.track_changed(current.as_ref(), self.duration, false);
-            }
+        } else if self.duration <= 0.0
+            && let Some(known) = self.queue.current().and_then(|s| s.duration).filter(|d| *d > 0)
+        {
+            self.duration = known as f64;
+            let current = self.queue.current().cloned();
+            self.tracker.track_changed(current.as_ref(), self.duration, false);
         }
         // Autoplay goes on half a minute before the end, so its first track is there in time.
         if !self.autoplay_requested
@@ -2239,10 +2246,10 @@ impl PlaybackController {
         let stops = self.app.track_did_finish(Some(&next));
         self.top_up_mix_queue();
         // Played to the end: nothing to come back to.
-        if let Some(finished) = self.queue.current().cloned() {
-            if let Some(write) = self.resume.clear(&finished.id) {
-                self.app.bookmark(write);
-            }
+        if let Some(finished) = self.queue.current().cloned()
+            && let Some(write) = self.resume.clear(&finished.id)
+        {
+            self.app.bookmark(write);
         }
         self.resume_notice = None;
         self.queue.position = order_index;

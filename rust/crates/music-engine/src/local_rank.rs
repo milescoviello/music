@@ -70,7 +70,7 @@ async fn ensure(app: &Arc<App>, route: &Route) -> (String, Vec<Source>) {
     if states().lock().unwrap().contains_key(&key) {
         return (key, sources);
     }
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let songs = if let Some(album) = route.query("album") {
         client
             .album_detail(album)
@@ -94,7 +94,9 @@ async fn ensure(app: &Arc<App>, route: &Route) -> (String, Vec<Source>) {
 async fn next(app: &Arc<App>, key: &str) {
     let queue = app.engine_ask(|e| e.playback.queue().clone()).await.unwrap_or_default();
     let mut states = states().lock().unwrap();
-    let Some(state) = states.get_mut(key) else { return };
+    let Some(state) = states.get_mut(key) else {
+        return;
+    };
     let store = &app.opinions;
     let first = if state.source == Source::Queue {
         queue.current().map(Item::song)
@@ -131,11 +133,11 @@ pub async fn page(app: &Arc<App>, route: &Route) -> Value {
     let (key, sources) = ensure(app, route).await;
     if let Some(source) = route.query("source").and_then(Source::from_raw) {
         let mut states = states().lock().unwrap();
-        if let Some(state) = states.get_mut(&key) {
-            if state.source != source {
-                state.source = source;
-                state.pair = None;
-            }
+        if let Some(state) = states.get_mut(&key)
+            && state.source != source
+        {
+            state.source = source;
+            state.pair = None;
         }
     }
     app.engine_send(|e| e.playback.is_comparing = true);
@@ -145,15 +147,15 @@ pub async fn page(app: &Arc<App>, route: &Route) -> Value {
         (state.source, state.songs.clone())
     };
     let mut title = "Rank Songs".to_string();
-    if route.query("album").is_some() {
-        if let Some(name) = songs.first().and_then(|s| s.album.clone()) {
-            title = name;
-        }
+    if route.query("album").is_some()
+        && let Some(name) = songs.first().and_then(|s| s.album.clone())
+    {
+        title = name;
     }
-    if route.query("artist").is_some() {
-        if let Some(artist) = songs.first().and_then(|s| s.artist.clone()) {
-            title = artist;
-        }
+    if route.query("artist").is_some()
+        && let Some(artist) = songs.first().and_then(|s| s.artist.clone())
+    {
+        title = artist;
     }
     if route.query("queue").is_some() {
         title = "Rank Against the Queue".into();

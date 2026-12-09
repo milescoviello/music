@@ -58,8 +58,10 @@ pub trait Devices: Send + Sync {
 
 static DEVICES: OnceLock<Mutex<Option<Arc<dyn Devices>>>> = OnceLock::new();
 /// The stream's volume, set as the desktop's slider sets it.
-static VOLUME: OnceLock<Mutex<Option<(Arc<dyn Fn() -> f64 + Send + Sync>, Arc<dyn Fn(f64) + Send + Sync>)>>> =
-    OnceLock::new();
+static VOLUME: OnceLock<Mutex<Option<VolumeHooks>>> = OnceLock::new();
+
+/// How the stream's volume is read and set.
+type VolumeHooks = (Arc<dyn Fn() -> f64 + Send + Sync>, Arc<dyn Fn(f64) + Send + Sync>);
 
 pub fn set_devices(devices: Arc<dyn Devices>) {
     *DEVICES.get_or_init(Default::default).lock().unwrap() = Some(devices);
@@ -372,10 +374,10 @@ pub async fn queue(app: &Arc<App>) -> Value {
         let rows: Vec<Value> = (start_back..end).rev().filter_map(|i| row(i, &[])).collect();
         sections.push(json!({ "title": "Back To", "rows": rows }));
     }
-    if queue.position < queue.order.len() {
-        if let Some(r) = row(queue.position, &["playing"]) {
-            sections.push(json!({ "title": "Now Playing", "rows": [r] }));
-        }
+    if queue.position < queue.order.len()
+        && let Some(r) = row(queue.position, &["playing"])
+    {
+        sections.push(json!({ "title": "Now Playing", "rows": [r] }));
     }
     let start = queue.position + 1;
     let upcoming: Vec<Value> = if start < queue.order.len() {
@@ -465,14 +467,7 @@ async fn device_page(app: &Arc<App>) -> Value {
 pub async fn opinion_item(app: &Arc<App>, kind: &str, id: &str) -> Option<Item> {
     match kind {
         "album" => {
-            let detail = app
-                .client
-                .read()
-                .unwrap()
-                .clone_for_tasks()
-                .album_detail(id)
-                .await
-                .ok()?;
+            let detail = app.tasks_client().album_detail(id).await.ok()?;
             Some(Item::album_ref(
                 id,
                 &detail.name,
@@ -481,14 +476,7 @@ pub async fn opinion_item(app: &Arc<App>, kind: &str, id: &str) -> Option<Item> 
             ))
         }
         "artist" => {
-            let detail = app
-                .client
-                .read()
-                .unwrap()
-                .clone_for_tasks()
-                .artist_detail(id)
-                .await
-                .ok()?;
+            let detail = app.tasks_client().artist_detail(id).await.ok()?;
             Some(Item::artist(id, &detail.name, detail.cover_art.as_deref()))
         }
         _ => {
@@ -560,14 +548,14 @@ async fn rate(app: &Arc<App>, kind: &str, id: &str) -> Value {
             "Your Note",
         ),
     ];
-    if let (Some(given), Some(picks)) = (given, entry.as_ref().and_then(|e| e.score)) {
-        if (given - picks).abs() >= 1.0 {
-            actions.push(action(
-                &format!("Your picks put it at {}: use that", opinions::text(picks)),
-                "setScore",
-                json!({ "kind": kind, "id": id, "value": picks }),
-            ));
-        }
+    if let (Some(given), Some(picks)) = (given, entry.as_ref().and_then(|e| e.score))
+        && (given - picks).abs() >= 1.0
+    {
+        actions.push(action(
+            &format!("Your picks put it at {}: use that", opinions::text(picks)),
+            "setScore",
+            json!({ "kind": kind, "id": id, "value": picks }),
+        ));
     }
     if given.is_some() {
         let mut back = action(
@@ -736,7 +724,7 @@ async fn adventure(app: &Arc<App>, from: &str, query: Option<&str>) -> Value {
         p["empty"] = json!("Where to? Search for the song to end at.");
         return p;
     };
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let found = client.search(query).await.ok().and_then(|r| r.song).unwrap_or_default();
     let rows: Vec<Value> = found
         .iter()

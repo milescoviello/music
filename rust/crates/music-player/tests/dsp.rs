@@ -312,13 +312,13 @@ fn nothing_to_measure_measures_nothing() {
     assert!(dsp::momentary(&[], 48_000.0).is_empty());
     let empty: Vec<f32> = Vec::new();
     assert!(dsp::momentary(&[&empty], 48_000.0).is_empty());
-    assert!(dsp::momentary(&[&vec![0.5f32]], 0.0).is_empty());
+    assert!(dsp::momentary(&[&[0.5f32]], 0.0).is_empty());
 }
 
 #[test]
 fn integrated_loudness_ignores_silence() {
     let mut samples = sine_at(997.0, 0.1, 3.0);
-    samples.extend(std::iter::repeat(0.0).take(48_000 * 3));
+    samples.extend(std::iter::repeat_n(0.0, 48_000 * 3));
     let levels = dsp::momentary(&[&samples], 48_000.0);
     let integrated = dsp::integrated_loudness(&levels).unwrap_or(0.0);
     // -20 dBFS sine, -3 dB for being one channel's worth: about -23, silence or not.

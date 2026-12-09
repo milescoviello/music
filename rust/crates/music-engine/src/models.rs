@@ -32,10 +32,10 @@ pub fn is_same_recording(a: &Song, b: &Song) -> bool {
     if a.id == b.id {
         return true;
     }
-    if let (Some(x), Some(y)) = (&a.album_id, &b.album_id) {
-        if x == y {
-            return false;
-        }
+    if let (Some(x), Some(y)) = (&a.album_id, &b.album_id)
+        && x == y
+    {
+        return false;
     }
     recording_key(a) == recording_key(b)
 }

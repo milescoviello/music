@@ -11,7 +11,7 @@ fn main() {
             t.elapsed().as_secs_f64(),
             a.sonic.last_error()
         );
-        let client = a.client.read().unwrap().clone_for_tasks();
+        let client = a.tasks_client();
         let t = std::time::Instant::now();
         let r = client
             .search_in("tame impla", 8, 12, 30, &music_core::cache::LibraryScope::All)

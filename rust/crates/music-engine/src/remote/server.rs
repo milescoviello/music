@@ -5,14 +5,12 @@
 //! phone playing an album does exactly what a click on it would -- Sweet Fades,
 //! Autoplay, the recently played shelf and all.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 
-use super::{Action, RemoteCommand, RemoteHandoffQueue, RemoteNow, RemoteState};
+use super::{Action, RemoteCommand, RemoteState};
 use crate::dates::{Date, SwiftUuid};
 use crate::models::{RepeatMode, Song};
 use crate::queue::PlaybackQueue;
@@ -204,24 +202,34 @@ pub fn perform(player: &dyn Player, command: &RemoteCommand) -> bool {
         Action::Next => player.next(),
         Action::Previous => player.previous(),
         Action::Seek => {
-            let Some(seconds) = command.seconds else { return false };
+            let Some(seconds) = command.seconds else {
+                return false;
+            };
             player.seek(seconds.max(0.0));
         }
         Action::Skip => {
-            let Some(seconds) = command.seconds else { return false };
+            let Some(seconds) = command.seconds else {
+                return false;
+            };
             player.skip(seconds);
         }
         Action::Speed => {
-            let Some(value) = command.value else { return false };
+            let Some(value) = command.value else {
+                return false;
+            };
             player.set_speed(value as f32);
         }
         Action::Volume => {
-            let Some(value) = command.value else { return false };
+            let Some(value) = command.value else {
+                return false;
+            };
             player.set_volume(value.clamp(0.0, 1.0));
         }
         Action::StartOver => player.start_over(),
         Action::PlaySongs => {
-            let Some(songs) = &command.songs else { return false };
+            let Some(songs) = &command.songs else {
+                return false;
+            };
             if songs.is_empty() {
                 return false;
             }
@@ -247,15 +255,21 @@ pub fn perform(player: &dyn Player, command: &RemoteCommand) -> bool {
             }
         }
         Action::PlayNext => {
-            let Some(songs) = &command.songs else { return false };
+            let Some(songs) = &command.songs else {
+                return false;
+            };
             player.play_next(songs.clone());
         }
         Action::AddToUpNext => {
-            let Some(songs) = &command.songs else { return false };
+            let Some(songs) = &command.songs else {
+                return false;
+            };
             player.add_to_up_next(songs.clone());
         }
         Action::Append => {
-            let Some(songs) = &command.songs else { return false };
+            let Some(songs) = &command.songs else {
+                return false;
+            };
             player.append(songs.clone());
         }
         Action::Jump => {
@@ -274,19 +288,25 @@ pub fn perform(player: &dyn Player, command: &RemoteCommand) -> bool {
             let Some(index) = valid(command.index) else {
                 return false;
             };
-            let Some(destination) = command.to else { return false };
+            let Some(destination) = command.to else {
+                return false;
+            };
             // `count` is the end: the destination is counted before the row is lifted out.
             player.move_in_queue(index, destination.min(count));
         }
         Action::ClearQueue => player.clear_queue(),
         Action::Shuffle => {
-            let Some(on) = command.shuffled else { return false };
+            let Some(on) = command.shuffled else {
+                return false;
+            };
             if player.queue().is_shuffled != on {
                 player.toggle_shuffle();
             }
         }
         Action::Repeat => {
-            let Some(mode) = command.repeat_mode else { return false };
+            let Some(mode) = command.repeat_mode else {
+                return false;
+            };
             for _ in RepeatMode::ALL {
                 if player.queue().repeat_mode == mode {
                     break;
@@ -392,17 +412,17 @@ impl ServerState {
             self.devices[index].last_seen_at = Some(Date::now());
             return Some(self.devices[index].clone());
         }
-        if let Some(account) = &self.account_token {
-            if tokens_equal(account, given) {
-                return Some(Device {
-                    id: SwiftUuid::parse_str(ACCOUNT_DEVICE_ID).ok()?,
-                    name: "One of your devices".into(),
-                    token: given.into(),
-                    paired_at: Date::distant_past(),
-                    last_seen_at: None,
-                    peer_id: None,
-                });
-            }
+        if let Some(account) = &self.account_token
+            && tokens_equal(account, given)
+        {
+            return Some(Device {
+                id: SwiftUuid::parse_str(ACCOUNT_DEVICE_ID).ok()?,
+                name: "One of your devices".into(),
+                token: given.into(),
+                paired_at: Date::distant_past(),
+                last_seen_at: None,
+                peer_id: None,
+            });
         }
         None
     }
@@ -442,11 +462,11 @@ impl ServerState {
 
     /// A paired device saying who it is as a player, where, and with what token.
     pub fn meet(&mut self, peer: &super::RemotePeer, device_id: SwiftUuid, address: Option<&str>, path: &Path) {
-        if let Some(index) = self.devices.iter().position(|device| device.id == device_id) {
-            if self.devices[index].peer_id != Some(peer.id.clone()) {
-                self.devices[index].peer_id = Some(peer.id.clone());
-                self.save(path);
-            }
+        if let Some(index) = self.devices.iter().position(|device| device.id == device_id)
+            && self.devices[index].peer_id != Some(peer.id.clone())
+        {
+            self.devices[index].peer_id = Some(peer.id.clone());
+            self.save(path);
         }
         // The introduction is kept whatever the devices say: the addresses move.
         self.players.met(peer, address);
@@ -510,6 +530,7 @@ pub enum CodeResult {
 pub(crate) mod tests {
     use super::*;
     use crate::models::song;
+    use std::sync::Mutex;
 
     fn state() -> (ServerState, PathBuf) {
         let dir = std::env::temp_dir().join(format!("remote-state-{}", uuid::Uuid::new_v4()));

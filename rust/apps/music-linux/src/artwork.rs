@@ -76,7 +76,7 @@ pub fn cached(id: &str, size: Size) -> Option<gdk::Texture> {
 /// The cover's bytes, from the same three places `load` reads them: the copy kept with the
 /// download, the cache of seen covers, then the server. (MPRIS's `mpris:artUrl` hands a
 /// client a file, not pixels, so the bytes go to the engine's publisher.)
-pub async fn fetch(id: &str, kept: PathBuf, cache: PathBuf, remote: Option<String>) -> Option<Vec<u8>> {
+pub async fn fetch(_id: &str, kept: PathBuf, cache: PathBuf, remote: Option<String>) -> Option<Vec<u8>> {
     if let Ok(bytes) = std::fs::read(&kept) {
         return Some(bytes);
     }
@@ -92,14 +92,15 @@ pub async fn fetch(id: &str, kept: PathBuf, cache: PathBuf, remote: Option<Strin
                     .get("content-type")
                     .and_then(|v| v.to_str().ok())
                     .is_some_and(|t| t.starts_with("image/"));
-                if response.status().is_success() && is_image {
-                    if let Ok(bytes) = response.bytes().await {
-                        if let Some(dir) = cache.parent() {
-                            let _ = std::fs::create_dir_all(dir);
-                        }
-                        let _ = std::fs::write(&cache, &bytes);
-                        return Some(bytes.to_vec());
+                if response.status().is_success()
+                    && is_image
+                    && let Ok(bytes) = response.bytes().await
+                {
+                    if let Some(dir) = cache.parent() {
+                        let _ = std::fs::create_dir_all(dir);
                     }
+                    let _ = std::fs::write(&cache, &bytes);
+                    return Some(bytes.to_vec());
                 }
                 return None;
             }
@@ -174,14 +175,6 @@ pub fn monogram(text: &str) -> String {
         .filter_map(|w| w.chars().next())
         .collect::<String>()
         .to_uppercase()
-}
-
-/// A cover of `side` pixels, its placeholder (the monogram of `fallback`, or a note) under it
-/// until it loads.
-pub fn view(env: &Env, cover_art: Option<&str>, side: i32, shape: Shape, fallback: &str) -> gtk::Widget {
-    let view = ArtworkView::new(Some(side), shape);
-    view.show(env, cover_art, Size::for_side(side), fallback);
-    view.root.clone().upcast()
 }
 
 /// A cover that can be pointed at another later (the player's, a row reused).

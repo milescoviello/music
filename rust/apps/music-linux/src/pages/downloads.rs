@@ -37,18 +37,16 @@ fn track_count_text(f: &Folder) -> String {
 }
 
 fn cover_of(env: &Env, folder: &Folder) -> Option<String> {
-    if folder.kind == Kind::Playlist {
-        if let Some(p) = env
+    if folder.kind == Kind::Playlist
+        && let Some(p) = env
             .app
             .playlist_store
             .playlists()
             .into_iter()
             .find(|p| p.id == folder.key)
-        {
-            if p.cover_art.is_some() {
-                return p.cover_art;
-            }
-        }
+        && p.cover_art.is_some()
+    {
+        return p.cover_art;
     }
     folder.cover_art.clone()
 }
@@ -69,7 +67,8 @@ pub fn make(env: &Env) -> Page {
     let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
     body.append(&entry);
     body.append(&content);
-    for m in [&body] {
+    {
+        let m = &body;
         m.set_margin_start(12);
         m.set_margin_end(12);
         m.set_margin_top(18);
@@ -487,27 +486,26 @@ pub fn folder_page(env: &Env, id: &str) -> Page {
         }
     });
     // A playlist's order from the server, kept for when there is none.
-    if let Some(folder) = env.app.folders().folder(id).cloned() {
-        if folder.kind == Kind::Playlist
-            && folder.key != "favourites"
-            && !folder.key.starts_with("mix-")
-            && !env.app.is_server_unreachable()
-        {
-            let (client, key, app) = (env.client(), folder.key.clone(), env.app.clone());
-            env.load(
-                async move { client.playlist_detail(&key).await.ok().map(|d| (key, d)) },
-                move |found| {
-                    if let Some((key, detail)) = found {
-                        app.cache.store(&detail, &CacheKey::playlist(&key));
-                        app.download_folders.update_order(
-                            &key,
-                            detail.entry.unwrap_or_default().into_iter().map(|s| s.id).collect(),
-                        );
-                        app.emit(music_engine::app::Event::Downloads);
-                    }
-                },
-            );
-        }
+    if let Some(folder) = env.app.folders().folder(id).cloned()
+        && folder.kind == Kind::Playlist
+        && folder.key != "favourites"
+        && !folder.key.starts_with("mix-")
+        && !env.app.is_server_unreachable()
+    {
+        let (client, key, app) = (env.client(), folder.key.clone(), env.app.clone());
+        env.load(
+            async move { client.playlist_detail(&key).await.ok().map(|d| (key, d)) },
+            move |found| {
+                if let Some((key, detail)) = found {
+                    app.cache.store(&detail, &CacheKey::playlist(&key));
+                    app.download_folders.update_order(
+                        &key,
+                        detail.entry.unwrap_or_default().into_iter().map(|s| s.id).collect(),
+                    );
+                    app.emit(music_engine::app::Event::Downloads);
+                }
+            },
+        );
     }
     let (e, i) = (env.clone(), id.to_string());
     let menu = menus::menu_button("view-more-symbolic", &["flat"], "", move || {
@@ -516,22 +514,22 @@ pub fn folder_page(env: &Env, id: &str) -> Page {
         };
         let e2 = e.clone();
         let mut sections = folder_menu(&e, &folder, Rc::new(move || e2.go_back()));
-        if !e.app.is_server_unreachable() {
-            if let Some(destination) = library_destination(&folder) {
-                let e3 = e.clone();
-                let at = sections.len() - 1;
-                sections.insert(
-                    at,
-                    vec![action(
-                        if folder.kind == Kind::Album {
-                            "Go to Album"
-                        } else {
-                            "Go to Playlist"
-                        },
-                        move || e3.open(destination.clone()),
-                    )],
-                );
-            }
+        if !e.app.is_server_unreachable()
+            && let Some(destination) = library_destination(&folder)
+        {
+            let e3 = e.clone();
+            let at = sections.len() - 1;
+            sections.insert(
+                at,
+                vec![action(
+                    if folder.kind == Kind::Album {
+                        "Go to Album"
+                    } else {
+                        "Go to Playlist"
+                    },
+                    move || e3.open(destination.clone()),
+                )],
+            );
         }
         sections
     });

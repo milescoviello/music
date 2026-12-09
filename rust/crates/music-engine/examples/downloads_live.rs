@@ -4,7 +4,7 @@ use music_engine::downloads::{DownloadCenter, Status};
 
 fn main() {
     let app = music_engine::app::App::new();
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     let album = app.runtime.block_on(async {
         for _ in 0..10 {
             let pick = client

@@ -254,10 +254,10 @@ impl Center {
     pub fn metadata(&self) -> Metadata {
         let mut entries: HashMap<String, OwnedVariant> = HashMap::new();
         let path = Center::track_path(self.song.as_ref().map(|s| s.id.as_str()));
-        if let Ok(path) = zbus::OwnedObjectPath::try_from(path.as_str()) {
-            if let Ok(value) = zbus::as_variant::to_owned_variant(&path) {
-                entries.insert("mpris:trackid".into(), value);
-            }
+        if let Ok(path) = zbus::OwnedObjectPath::try_from(path.as_str())
+            && let Ok(value) = zbus::as_variant::to_owned_variant(&path)
+        {
+            entries.insert("mpris:trackid".into(), value);
         }
         if let Some(song) = &self.song {
             entries.insert(
@@ -396,7 +396,8 @@ impl Prev {
     }
 }
 
-/// What the app and the engine tell the publisher.
+/// What the app and the engine tell the publisher. A few a second: boxing the snapshot buys nothing.
+#[allow(clippy::large_enum_variant)]
 enum Update {
     /// A playback snapshot changed (the runtime dedups unchanged ones).
     Snapshot(PlaybackSnapshot),

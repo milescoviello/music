@@ -213,7 +213,7 @@ pub struct App {
     silence_check: AtomicBool,
     probing: AtomicBool,
     rerouting: tokio::sync::Mutex<()>,
-    subscribers: Mutex<Vec<Box<dyn Fn(Event) + Send + Sync>>>,
+    subscribers: Mutex<Vec<Subscriber>>,
     pub sonic: crate::sonic_service::SonicService,
     /// Home's New Releases shelf. (Swift: `AppState.radar`.)
     pub radar: Arc<crate::discovery::ReleaseRadar>,
@@ -403,21 +403,21 @@ impl App {
             // this device or from the server. Spawned: subscribers run inside `emit`.
             let weak = Arc::downgrade(&app);
             app.subscribe(move |event| {
-                if matches!(event, Event::ServerReturned | Event::ServerSilent) {
-                    if let Some(app) = weak.upgrade() {
-                        let a = app.clone();
-                        app.runtime
-                            .spawn(async move { crate::autoplay::AutoplayService::server_changed(&a) });
-                        // Back: what moved on meanwhile (Swift's `catchUp`), and what the
-                        // downloads' sweep held up while the server said nothing.
-                        if event == Event::ServerReturned {
-                            if RUNS_BACKGROUND_SYNC {
-                                crate::playlist_sync::PlaylistSync::sync_soon(&app, 0);
-                                crate::download_extras::DownloadExtras::server_answered(&app);
-                            }
-                            // The queue as it is now, which waited (`QueueSync.isHeld`).
-                            app.engine_send(|e| e.playback.catch_up());
+                if matches!(event, Event::ServerReturned | Event::ServerSilent)
+                    && let Some(app) = weak.upgrade()
+                {
+                    let a = app.clone();
+                    app.runtime
+                        .spawn(async move { crate::autoplay::AutoplayService::server_changed(&a) });
+                    // Back: what moved on meanwhile (Swift's `catchUp`), and what the
+                    // downloads' sweep held up while the server said nothing.
+                    if event == Event::ServerReturned {
+                        if RUNS_BACKGROUND_SYNC {
+                            crate::playlist_sync::PlaylistSync::sync_soon(&app, 0);
+                            crate::download_extras::DownloadExtras::server_answered(&app);
                         }
+                        // The queue as it is now, which waited (`QueueSync.isHeld`).
+                        app.engine_send(|e| e.playback.catch_up());
                     }
                 }
             });
@@ -468,15 +468,13 @@ impl App {
     /// order; for a converted stream, that it was converted. (Swift: `NowPlaying.quality`.)
     pub fn quality(&self, song: &Song) -> String {
         use music_core::streaming::StreamVariant;
-        if !self.downloads_center.is_downloaded_id(self, &song.id) {
-            if let StreamVariant::Mp3(kbps) = self
+        if !self.downloads_center.is_downloaded_id(self, &song.id)
+            && let StreamVariant::Mp3(kbps) = self
                 .streaming_policy()
                 .variant(song, Self::network_kind(self.network()))
-            {
-                if self.stream_cache.file(&song.id, &StreamVariant::Original).is_none() {
-                    return format!("MP3 · {kbps} kbps · converted");
-                }
-            }
+            && self.stream_cache.file(&song.id, &StreamVariant::Original).is_none()
+        {
+            return format!("MP3 · {kbps} kbps · converted");
         }
         let mut parts: Vec<String> = Vec::new();
         if let Some(suffix) = &song.suffix {
@@ -509,6 +507,13 @@ impl App {
         } else {
             parts.join(" · ")
         }
+    }
+
+    /// A copy of the music server's client for one task. The lock is let go before the copy
+    /// is used: read in the same statement as an `.await`, its guard was held for the whole
+    /// request, and a sign-in waiting to swap the client waited on the network.
+    pub fn tasks_client(&self) -> SubsonicClient {
+        self.client.read().unwrap().clone_for_tasks()
     }
 
     /// What other devices see this one called: `remote.name`, else the host's name.
@@ -913,7 +918,7 @@ impl App {
         let app = self.clone();
         self.runtime.spawn(async move {
             if app.try_other_addresses().await {
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 let _ = client.ping_with_timeout(std::time::Duration::from_secs(3)).await;
             }
         });
@@ -934,7 +939,7 @@ impl App {
                 if !app.is_server_silent() {
                     break;
                 }
-                let client = app.client.read().unwrap().clone_for_tasks();
+                let client = app.tasks_client();
                 let _ = client.ping().await;
                 wait = (wait * 2.0).min(60.0);
             }
@@ -945,7 +950,7 @@ impl App {
     /// Whether the server answers, asked with a short wait; at another of its machine's
     /// addresses when not at this one.
     pub async fn server_answers_quickly(self: &Arc<Self>) -> bool {
-        let client = self.client.read().unwrap().clone_for_tasks();
+        let client = self.tasks_client();
         if client
             .ping_with_timeout(std::time::Duration::from_secs(3))
             .await
@@ -966,7 +971,7 @@ impl App {
     /// first of them to answer is used from now on. True when one answered.
     async fn try_other_addresses(&self) -> bool {
         let _one_at_a_time = self.rerouting.lock().await;
-        let client = self.client.read().unwrap().clone_for_tasks();
+        let client = self.tasks_client();
         let in_use = self.route.away().or_else(|| self.route.set_up());
         for host in self.route.hosts() {
             if Some(&host) == in_use.as_ref() {
@@ -996,16 +1001,16 @@ impl App {
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<T, String>> + Send + 'static,
     {
-        if self.is_server_silent() {
-            if let Some(saved) = self.cache.load::<T>(key) {
-                let app = self.clone();
-                let key = key.to_string();
-                self.runtime.spawn(async move {
-                    let _ = app.cache.value(&key, fetch).await;
-                });
-                self.showing_cached();
-                return Some(saved);
-            }
+        if self.is_server_silent()
+            && let Some(saved) = self.cache.load::<T>(key)
+        {
+            let app = self.clone();
+            let key = key.to_string();
+            self.runtime.spawn(async move {
+                let _ = app.cache.value(&key, fetch).await;
+            });
+            self.showing_cached();
+            return Some(saved);
         }
         let (value, is_stale) = self.cache.value(key, fetch).await;
         if is_stale && value.is_some() {
@@ -1128,7 +1133,7 @@ impl App {
         if self.test_copy || self.flushing.swap(true, Ordering::SeqCst) {
             return;
         }
-        let client = self.client.read().unwrap().clone_for_tasks();
+        let client = self.tasks_client();
         let outbox = self.outbox.clone();
         let settings = self.settings.clone();
         let paths = self.paths.clone();
@@ -1508,7 +1513,7 @@ impl AppContext for EngineContext {
             app.outbox.enqueue_play(song_id, listened, false);
             return;
         }
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let outbox = app.outbox.clone();
         let id = song_id.to_string();
         let ms = (listened.unix() * 1000.0) as i64;
@@ -1516,10 +1521,10 @@ impl AppContext for EngineContext {
             let result = client
                 .scrobble(&id, submission, if submission { Some(ms) } else { None })
                 .await;
-            if let Err(error) = result {
-                if submission {
-                    outbox.enqueue_play(&id, listened, error.is_unanswered());
-                }
+            if let Err(error) = result
+                && submission
+            {
+                outbox.enqueue_play(&id, listened, error.is_unanswered());
             }
         });
     }
@@ -1529,7 +1534,7 @@ impl AppContext for EngineContext {
         if app.test_copy {
             return;
         }
-        let client = app.client.read().unwrap().clone_for_tasks();
+        let client = app.tasks_client();
         let outbox = app.outbox.clone();
         app.runtime.spawn(async move {
             let (id, position) = match &write {
@@ -1573,6 +1578,9 @@ impl AppContext for EngineContext {
         self.0.log(area, line);
     }
 }
+
+/// Told of every engine event (`App::subscribe`).
+type Subscriber = Box<dyn Fn(Event) + Send + Sync>;
 
 /// This computer's name, as the phone shows it: the host name before its first dot.
 fn host_name() -> String {

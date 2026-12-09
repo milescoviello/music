@@ -110,9 +110,15 @@ impl QuickCommand {
         let s = SEPARATOR;
         match self {
             QuickCommand::Play(what, mix) => format!("play{s}{}{s}{mix}", what.raw()),
-            QuickCommand::Playlist { name, shuffled } => format!("playlist{s}{}{s}{name}", *shuffled as u8),
-            QuickCommand::Artist { name, shuffled } => format!("artist{s}{}{s}{name}", *shuffled as u8),
-            QuickCommand::Album { name, shuffled } => format!("album{s}{}{s}{name}", *shuffled as u8),
+            QuickCommand::Playlist { name, shuffled } => {
+                format!("playlist{s}{}{s}{name}", *shuffled as u8)
+            }
+            QuickCommand::Artist { name, shuffled } => {
+                format!("artist{s}{}{s}{name}", *shuffled as u8)
+            }
+            QuickCommand::Album { name, shuffled } => {
+                format!("album{s}{}{s}{name}", *shuffled as u8)
+            }
             QuickCommand::Song(action, playlist) => {
                 format!("song{s}{}{s}{}", action.raw(), playlist.clone().unwrap_or_default())
             }
@@ -182,7 +188,7 @@ async fn mixes_ready(app: &Arc<App>) -> Vec<crate::daily_mixes::Mix> {
 
 /// Starts it, and returns what to say. `mix` counts from 1, for Made for You.
 pub async fn quick_play(app: &Arc<App>, what: QuickPlay, mix: i64) -> String {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     match what {
         QuickPlay::HeavyRotation => {
             let all = mixes_ready(app).await;
@@ -269,7 +275,7 @@ pub async fn quick_play(app: &Arc<App>, what: QuickPlay, mix: i64) -> String {
 }
 
 pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
-    let client = app.client.read().unwrap().clone_for_tasks();
+    let client = app.tasks_client();
     match command {
         QuickCommand::Play(what, mix) => quick_play(app, *what, *mix).await,
         QuickCommand::Playlist { name, shuffled } => {
@@ -318,7 +324,7 @@ pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
         QuickCommand::Album { name, shuffled } => {
             let mut found = client.search(name).await.ok().and_then(|r| r.album).unwrap_or_default();
             // Of an album held in both folders, the copy played more.
-            found.sort_by(|a, b| b.play_count.unwrap_or(0).cmp(&a.play_count.unwrap_or(0)));
+            found.sort_by_key(|item| std::cmp::Reverse(item.play_count.unwrap_or(0)));
             let Some(album) = LibraryFacets::named(name, &found, |a| a.name.clone()) else {
                 return format!("I couldn't find an album called {name}.");
             };

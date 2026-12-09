@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
-use music_core::models::{Album, Artist, Playlist, Song};
+use music_core::models::{Album, Artist, Song};
 
 use crate::artwork::{ArtworkView, Shape, Size};
 use crate::env::{Destination, Env};
@@ -85,6 +85,9 @@ pub enum RowStyle {
     Artwork,
 }
 
+/// A list's own menu items for one of its songs.
+type OwnItems = Box<dyn Fn(&Song) -> Vec<crate::menus::Item>>;
+
 /// A song in a list: its cover or number, title, artist (and album), the downloaded and
 /// loved marks, and its length. The song playing shows in red wherever it is listed.
 #[derive(Clone)]
@@ -102,7 +105,7 @@ pub struct SongRowView {
     song: Rc<RefCell<Option<Song>>>,
     env: Env,
     /// The list's own items, before the song's (a playlist's Move and Remove).
-    pub own_items: Rc<RefCell<Option<Box<dyn Fn(&Song) -> Vec<crate::menus::Item>>>>>,
+    pub own_items: Rc<RefCell<Option<OwnItems>>>,
 }
 
 impl SongRowView {
@@ -235,12 +238,10 @@ impl SongRowView {
         self.refresh_marks();
     }
 
-    pub fn song(&self) -> Option<Song> {
-        self.song.borrow().clone()
-    }
-
     fn refresh_marks(&self) {
-        let Some(song) = self.song.borrow().clone() else { return };
+        let Some(song) = self.song.borrow().clone() else {
+            return;
+        };
         let app = &self.env.app;
         self.downloaded
             .set_visible(app.downloads_center.is_downloaded(app, &song));
@@ -419,14 +420,6 @@ pub fn spinner(side: i32) -> gtk::Widget {
     s.set_halign(gtk::Align::Center);
     s.set_valign(gtk::Align::Center);
     s.upcast()
-}
-
-pub fn playlist_card(env: &Env, playlist: &Playlist, side: i32) -> gtk::Widget {
-    let card = AlbumCardView::new(env, side);
-    let songs = playlist.song_count.map(|n| format!("{n} songs"));
-    card.bind_text(&playlist.name, songs.as_deref(), playlist.cover_art.as_deref());
-    let (e, p) = (env.clone(), playlist.clone());
-    card_button(&card.root, move || e.open(Destination::playlist(&p))).upcast()
 }
 
 pub fn artist_card(env: &Env, artist: &Artist, side: i32) -> gtk::Widget {

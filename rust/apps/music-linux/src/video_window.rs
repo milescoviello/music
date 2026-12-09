@@ -332,7 +332,8 @@ fn open(env: &Env, video: &Video, song_video: bool) {
     transport.append(&title_row);
     transport.append(&time_row);
     transport.append(&controls_row);
-    for m in [&transport] {
+    {
+        let m = &transport;
         m.set_margin_start(24);
         m.set_margin_end(24);
         m.set_margin_top(16);

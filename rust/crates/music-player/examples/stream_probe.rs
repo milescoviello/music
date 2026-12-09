@@ -24,11 +24,11 @@ fn main() {
             }
         };
         let opened = t.elapsed();
-        let first = d.next().ok().flatten().map(|c| c.len()).unwrap_or(0);
+        let first = d.next_chunk().ok().flatten().map(|c| c.len()).unwrap_or(0);
         let sound = t.elapsed();
         let t2 = Instant::now();
         let ok = d.seek(d.duration().unwrap_or(10.0) * 0.6);
-        let after = d.next().ok().flatten().map(|c| c.len()).unwrap_or(0);
+        let after = d.next_chunk().ok().flatten().map(|c| c.len()).unwrap_or(0);
         println!(
             "open {:>6.1} ms, first {first} frames at {:>6.1} ms, duration {:?}, seek {ok} -> {after} frames in {:>6.1} ms",
             opened.as_secs_f64() * 1e3,

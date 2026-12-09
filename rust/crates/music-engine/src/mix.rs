@@ -131,7 +131,7 @@ pub fn genre_scores(samples: &[Sample], now: Date) -> HashMap<String, f64> {
 pub fn ranked(scores: &HashMap<String, f64>, limit: usize) -> Vec<String> {
     let mut entries: Vec<(&String, &f64)> = scores.iter().collect();
     entries.sort_by(|a, b| {
-        b.1.partial_cmp(&a.1)
+        b.1.partial_cmp(a.1)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| b.0.cmp(a.0))
     });
@@ -224,10 +224,14 @@ pub fn heavy_rotation(
 
     let mut played: Vec<(usize, Played)> = Vec::new();
     for (offset, key) in order.iter().enumerate() {
-        let Some(copies) = groups.get(key) else { continue };
+        let Some(copies) = groups.get(key) else {
+            continue;
+        };
         let mut copies: Vec<Counted> = copies.clone();
-        copies.sort_by(|a, b| b.plays.cmp(&a.plays));
-        let Some(first) = copies.first() else { continue };
+        copies.sort_by_key(|item| std::cmp::Reverse(item.plays));
+        let Some(first) = copies.first() else {
+            continue;
+        };
         let plays: i64 = copies.iter().map(|copy| copy.plays).sum();
         let last = copies
             .iter()
@@ -455,7 +459,6 @@ pub fn pick_radio(
         *count += 1;
         chosen.push(song);
     }
-    let mut chosen = chosen;
     generator.shuffle(&mut chosen);
     chosen
 }
@@ -493,7 +496,9 @@ pub fn covers(of: &[Song], limit: usize) -> Vec<String> {
     let mut albums: HashSet<String> = HashSet::new();
     let mut covers: Vec<String> = Vec::new();
     for song in of {
-        let Some(art) = song.cover_art.as_ref() else { continue };
+        let Some(art) = song.cover_art.as_ref() else {
+            continue;
+        };
         if covers.contains(art) {
             continue;
         }
