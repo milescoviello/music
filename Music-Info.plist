@@ -81,6 +81,13 @@
 	<array>
 		<string>INPlayMediaIntent</string>
 	</array>
+	<!-- The plays donated to Siri as they start (INPlayMediaIntent), which teach it that
+	     "play <something>" is this app's. Without the type declared here every donation
+	     failed ("not supported by this app"), and Siri sent such requests elsewhere. -->
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INPlayMediaIntent</string>
+	</array>
 	<key>INSupportedMediaCategories</key>
 	<array>
 		<string>INMediaCategoryMusic</string>
