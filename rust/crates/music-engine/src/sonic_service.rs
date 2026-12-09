@@ -16,10 +16,27 @@ use music_core::subsonic::SubsonicClient;
 use crate::app::App;
 
 pub const CONFIGURATION_KEY: &str = "sonic.configuration";
+
+/// The address Settings names, else the service beside the server signed in to.
+pub fn configured(settings: &music_core::settings::Settings) -> Configuration {
+    settings
+        .json::<Configuration>(CONFIGURATION_KEY)
+        .or_else(|| beside_sign_in(settings))
+        .unwrap_or_else(Configuration::unconfigured)
+}
+
+fn beside_sign_in(settings: &music_core::settings::Settings) -> Option<Configuration> {
+    settings
+        .string(music_core::keychain::LAST_SERVER_KEY)
+        .and_then(|server| Configuration::beside(&server))
+}
 pub const MAXIMUM_EXCLUDED: usize = 1500;
 
 pub struct SonicService {
-    configuration: RwLock<Configuration>,
+    /// The address Settings names, if any; without one, the service beside the server signed
+    /// in to (`Configuration::beside`).
+    chosen: RwLock<Option<Configuration>>,
+    settings: music_core::settings::Settings,
     status: RwLock<Option<Status>>,
     last_error: RwLock<Option<String>>,
     last_check: Mutex<Option<Instant>>,
@@ -75,9 +92,9 @@ fn random_unit() -> f64 {
 
 impl SonicService {
     pub fn new(settings: &music_core::settings::Settings) -> SonicService {
-        let configuration = settings.json::<Configuration>(CONFIGURATION_KEY).unwrap_or_default();
         SonicService {
-            configuration: RwLock::new(configuration),
+            chosen: RwLock::new(settings.json::<Configuration>(CONFIGURATION_KEY)),
+            settings: settings.clone(),
             status: RwLock::new(None),
             last_error: RwLock::new(None),
             last_check: Mutex::new(None),
@@ -86,12 +103,17 @@ impl SonicService {
     }
 
     pub fn configuration(&self) -> Configuration {
-        self.configuration.read().unwrap().clone()
+        self.chosen
+            .read()
+            .unwrap()
+            .clone()
+            .or_else(|| beside_sign_in(&self.settings))
+            .unwrap_or_else(Configuration::unconfigured)
     }
 
     pub fn set_configuration(&self, app: &App, configuration: Configuration) {
         app.settings.set_json(CONFIGURATION_KEY, &configuration);
-        *self.configuration.write().unwrap() = configuration;
+        *self.chosen.write().unwrap() = Some(configuration);
         *self.last_check.lock().unwrap() = None;
     }
 

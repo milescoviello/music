@@ -15,7 +15,7 @@ enum HomeHub: String, Codable, CaseIterable, Identifiable, Sendable {
     case moreInGenre
     case bestOfLastYear
     case forgottenFavourites
-    // Gone 11-29, his calls: Most Played This Month (Stats' charts have any month) and
+    // Gone 11-29: Most Played This Month (Stats' charts have any month) and
     // Haven't Played Lately (Forgotten Favourites does it). A stored layout naming one reads
     // without it (`ItemLayout.restored`).
 

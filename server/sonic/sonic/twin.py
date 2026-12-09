@@ -1,5 +1,5 @@
 """Your Audio Twin and your Wrapped Party, from ListenBrainz: the listeners whose year sounds most
-like yours (his ask, 12-02: as much of Spotify's 2026 Wrapped as can be had).
+like yours (asked for 12-02: as much of Spotify's 2026 Wrapped as can be had).
 
 Spotify matches everyone against everyone; ListenBrainz publishes less, so the pool is the top
 listeners of your top artists for the year (`/1/stats/artist/<mbid>/listeners`, nine an artist,

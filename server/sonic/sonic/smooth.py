@@ -1,4 +1,4 @@
-"""Smooth Shuffle: a shuffle ordered for its transitions (his ask, 12-01).
+"""Smooth Shuffle: a shuffle ordered for its transitions (asked for 12-01).
 
 Still random in what comes when, but each next song is the best fit, out of the next
 few dozen of a plain shuffle, for the one before it:

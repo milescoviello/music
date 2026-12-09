@@ -17,9 +17,18 @@ final class SonicService {
     /// Set when the last status check failed, for the settings screen.
     private(set) var lastError: String?
 
+    /// The address Settings names, if any; without one, the service beside the server signed in
+    /// to (`Configuration.beside`).
+    private var chosen: SonicClient.Configuration?
+
     var configuration: SonicClient.Configuration {
-        didSet {
-            if let data = try? JSONEncoder().encode(configuration) {
+        get {
+            if let chosen { return chosen }
+            return appState?.credentials.flatMap { .beside($0.baseURL) } ?? .unconfigured
+        }
+        set {
+            chosen = newValue
+            if let data = try? JSONEncoder().encode(newValue) {
                 UserDefaults.standard.set(data, forKey: Self.configurationKey)
             }
             Task { await refreshStatus() }
@@ -39,14 +48,12 @@ final class SonicService {
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.configurationKey),
            let stored = try? JSONDecoder().decode(SonicClient.Configuration.self, from: data) {
-            configuration = stored
-        } else {
-            configuration = .default
+            chosen = stored
         }
         #if targetEnvironment(simulator)
         // The Duo look check on GitHub: SIMCTL_CHILD_MUSIC_SONIC names its stand-in for the service.
         if let address = ProcessInfo.processInfo.environment["MUSIC_SONIC"], let url = URL(string: address) {
-            configuration = SonicClient.Configuration(baseURL: url)
+            chosen = SonicClient.Configuration(baseURL: url)
         }
         #endif
     }

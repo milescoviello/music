@@ -130,7 +130,7 @@ class Hub:
         return matches[0] if matches else None
 
     def active(self) -> Device | None:
-        """Where music is playing now; else the device that played last (his choice, 12-03)."""
+        """Where music is playing now; else the device that played last (decided 12-03)."""
         online = [d for d in self.devices.values() if d.linked]
         playing = [d for d in online if d.state and d.state.get("isPlaying")]
         if playing:

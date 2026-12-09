@@ -6,7 +6,7 @@ import Testing
 @testable import MusicLogic
 
 struct SonicClientTests {
-    private let client = SonicClient(configuration: .default)
+    private let client = SonicClient(configuration: SonicClient.Configuration(baseURL: URL(string: "http://192.0.2.10:8650")!))
 
     @Test func pathsAndQueriesAreTheServicesContract() {
         #expect(client.url("v1/tracks/abc/levels", ["points": "128"])?.absoluteString
@@ -14,6 +14,13 @@ struct SonicClientTests {
         // Sorted, so the same request is always the same URL.
         #expect(client.url("v1/path", ["to": "b", "from": "a", "steps": "10"])?.absoluteString
             == "http://192.0.2.10:8650/v1/path?from=a&steps=10&to=b")
+    }
+
+    /// Without an address in Settings, the service is the one on the music server's machine.
+    @Test func theServiceIsFoundBesideTheMusicServer() throws {
+        let server = try #require(URL(string: "https://192.0.2.10:4533/navidrome/?x=1"))
+        #expect(SonicClient.Configuration.beside(server)?.baseURL.absoluteString == "https://192.0.2.10:8650")
+        #expect(SonicClient.Configuration.beside(try #require(URL(string: "file.txt"))) == nil)
     }
 
     @Test func responsesDecode() throws {

@@ -1,7 +1,7 @@
 import Foundation
 
 // The stories the 2026 Wrapped added, worked out from the play log the same way on both
-// clients (his ask, 12-02: "make sure we have all the things it covers"). What needs other
+// clients (asked for 12-02: "make sure we have all the things it covers"). What needs other
 // people's listening -- Audio Twin, the party, top-fan percentages -- has nothing here to
 // work from and is left out.
 

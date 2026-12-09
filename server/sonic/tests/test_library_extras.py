@@ -64,7 +64,7 @@ class ShowsNearby(unittest.TestCase):
         return {"id": event_id, "name": "An Evening", "url": "https://example.com/e",
                 "dates": {"start": {"localDate": date, "localTime": "20:00:00"}},
                 "_embedded": {"attractions": [{"name": act} for act in acts],
-                              "venues": [{"name": "The Fox", "city": {"name": "Springfield"}}]}}
+                              "venues": [{"name": "The Lantern Hall", "city": {"name": "Springfield"}}]}}
 
     def test_only_the_artists_own_shows(self):
         events = {"The Lanterns": [self.event("1", ["The Lanterns"]), self.event("2", ["Lanterns Tribute Night"])]}
@@ -72,7 +72,7 @@ class ShowsNearby(unittest.TestCase):
         shows = Shows("key", "0,0", 60, lambda: [{"name": "The Lanterns"}], path,
                       fetch=lambda name: events.get(name, []), pause=0)
         items = shows.build()
-        self.assertEqual([(item["id"], item["venue"], item["city"]) for item in items], [("1", "The Fox", "Springfield")])
+        self.assertEqual([(item["id"], item["venue"], item["city"]) for item in items], [("1", "The Lantern Hall", "Springfield")])
 
     def test_no_key_no_shelf(self):
         shows = Shows("", "0,0", 60, lambda: [], Path(tempfile.mkdtemp()) / "shows.json")

@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// included), which `TasteSync` brings in through sonic, with what this app and the other
 /// devices recorded.
 ///
-/// One list of each thing (his ask, 11-28: some of it read like duplicates). The ranked songs,
+/// One list of each thing (asked for 11-28: some of it read like duplicates). The ranked songs,
 /// albums and artists are Charts' alone; Home has the recently played. No way to clear the
 /// history from here.
 struct StatsView: View {

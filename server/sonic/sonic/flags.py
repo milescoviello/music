@@ -1,5 +1,5 @@
 """About summaries flagged in the apps as needing a fix: "Flag for a fix" on About This Song, Album or Artist, with
-what is wrong when he says.
+what is wrong when they say.
 
 Kept in `data/about-flags.json` = {"song/<id>": {"kind", "id", "title", "artist", "note", "at"}}. A flag is open
 until the summary is written again after it (its file in `data/<kind>-about-summaries/` is newer than the flag) or

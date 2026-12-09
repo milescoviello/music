@@ -20,7 +20,7 @@ struct EqualizerCurve: Codable, Equatable, Sendable {
     )
 }
 
-/// Each output's own equaliser, switched to as the sound moves (his ask, 12-01): a curve
+/// Each output's own equaliser, switched to as the sound moves (asked for 12-01): a curve
 /// made for one pair of headphones stacked on another's own bass made them boom.
 ///
 /// The first output met keeps what was set before there were profiles, so a curve made for

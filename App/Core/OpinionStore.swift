@@ -87,7 +87,7 @@ final class OpinionStore {
 
     // MARK: - Reading
 
-    /// A song's score: his, else picks', else a guess.
+    /// A song's score: the listener's, else picks', else a guess.
     func score(of song: Song) -> Opinions.Score? {
         let item = Opinions.Item(song: song)
         return score(of: item, serverStars: song.userRating ?? 0)
@@ -180,17 +180,17 @@ final class OpinionStore {
 
     // MARK: - His own word, kept
 
-    /// Every score he has given, the latest of each song, album and artist, newest first.
+    /// Every score they have given, the latest of each song, album and artist, newest first.
     func givenScores() -> [Opinions.Given] {
         ledger.scores.values.sorted { $0.at > $1.at }
     }
 
-    /// Every note he has left, newest first.
+    /// Every note they have left, newest first.
     func givenNotes() -> [Opinions.Note] {
         ledger.notes.values.sorted { $0.at > $1.at }
     }
 
-    /// Everything he has said of this, oldest first: every score or note, those changed and
+    /// Everything they have said of this, oldest first: every score or note, those changed and
     /// taken back too. The log keeps them all, so a change never loses what it replaced.
     func said(_ kind: Opinions.Event.Kind, about subject: Opinions.Subject) -> [Opinions.Event] {
         events.filter { $0.kind == kind && $0.item?.subject == subject }.sorted { $0.at < $1.at }
@@ -357,7 +357,7 @@ final class OpinionStore {
             if entry.stars > (listed[item.subject]?.stars ?? 0) { listed[item.subject] = (entry.stars, item) }
         }
         stars = listed
-        // His scores count for more than old stars in putting picks on his scale.
+        // The listener's scores count for more than old stars in putting picks on the listener's scale.
         var anchors: [Opinions.Subject: (score: Double, weight: Double)] = [:]
         for (subject, entry) in listed where subject.about == .song {
             if let guess = Opinions.guess(stars: entry.stars) { anchors[subject] = (guess, 1) }

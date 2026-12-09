@@ -211,9 +211,9 @@ struct SearchView: View {
         // The sections below without it, so it is not listed twice.
         let rest = results.map { SearchRanking.rest($0, after: top) }
 
-        // The Linux search's order (his, 11-12; the phone matches since 11-29): the top
+        // The Linux search's order (chosen 11-12; the phone matches since 11-29): the top
         // result and the songs, then artists, albums, playlists and lyrics. Unfolded and
-        // wide, the first two are one column and the rest the other (his call, 11-30).
+        // wide, the first two are one column and the rest the other (decided 11-30).
         return Group {
             if isWide {
                 HStack(spacing: 0) {

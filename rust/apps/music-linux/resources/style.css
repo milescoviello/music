@@ -55,7 +55,7 @@ gridview > child:hover { background-color: alpha(currentColor, 0.06); }
 .shelf-title { font-size: 1.4em; font-weight: 800; letter-spacing: -0.2px; }
 .see-all { color: var(--accent-color); font-weight: 600; }
 
-/* A light refresh (his "make the app look a bit better on Linux"): the phone's tinted
+/* A light refresh (asked for: "make the app look a bit better on Linux"): the phone's tinted
    symbols in rows and the sidebar, a little depth under artwork, and cards that answer
    the pointer. */
 .row-icon { color: var(--accent-color); }

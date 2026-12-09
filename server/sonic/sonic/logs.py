@@ -24,7 +24,7 @@ AUTO_BYTES = 1_000_000_000
 
 
 def source_name(raw: str | None) -> str:
-    """What the app says it is ("ios", "linux-gentoo"), reduced to something that is safe
+    """What the app says it is ("ios", "linux-desktop"), reduced to something that is safe
     in a file name."""
     cleaned = re.sub(r"[^a-z0-9-]+", "-", (raw or "").lower()).strip("-")
     return cleaned[:32] or "app"

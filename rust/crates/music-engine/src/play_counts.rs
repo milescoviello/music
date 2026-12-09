@@ -145,17 +145,17 @@ mod tests {
     #[test]
     fn both_copies_of_a_recording_count_as_one_and_case_and_accents_do_not_matter() {
         let counts = PlayCounts::of_plays(&[
-            play("Low Tide", "Test Band Seven", "Tidewater"),
-            play("numb", "test band seven", "Tidewater"),
+            play("Low Tide", "Glass Harbor", "Tidewater"),
+            play("low tide", "glass harbor", "Tidewater"),
             play("Café", "A", "B"),
         ]);
-        let numb = Song {
+        let low_tide = Song {
             id: "other-copy".into(),
-            title: "NUMB".into(),
-            artist: Some("Test Band Seven".into()),
+            title: "LOW TIDE".into(),
+            artist: Some("Glass Harbor".into()),
             ..Default::default()
         };
-        assert_eq!(counts.song(&numb), 2);
+        assert_eq!(counts.song(&low_tide), 2);
         let cafe = Song {
             id: "c".into(),
             title: "Cafe".into(),
@@ -163,7 +163,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(counts.song(&cafe), 1);
-        assert_eq!(counts.artist("TEST BAND SEVEN"), 2);
+        assert_eq!(counts.artist("GLASS HARBOR"), 2);
     }
 
     #[test]
@@ -191,15 +191,15 @@ mod tests {
 
     #[test]
     fn the_server_count_wins_only_where_it_says_more() {
-        set_shared(PlayCounts::of_plays(&[play("Low Tide", "Test Band Seven", "Tidewater")]));
-        let mut numb = Song {
+        set_shared(PlayCounts::of_plays(&[play("Low Tide", "Glass Harbor", "Tidewater")]));
+        let mut low_tide = Song {
             id: "n".into(),
             title: "Low Tide".into(),
-            artist: Some("Test Band Seven".into()),
+            artist: Some("Glass Harbor".into()),
             ..Default::default()
         };
-        assert_eq!(song(&numb), 1);
-        numb.play_count = Some(40);
-        assert_eq!(song(&numb), 40);
+        assert_eq!(song(&low_tide), 1);
+        low_tide.play_count = Some(40);
+        assert_eq!(song(&low_tide), 40);
     }
 }

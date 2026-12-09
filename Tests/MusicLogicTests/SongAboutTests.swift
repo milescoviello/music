@@ -70,7 +70,7 @@ struct SongAboutTests {
     }
 
     @Test func albumAndArtistAddresses() {
-        let client = SonicClient(configuration: .default)
+        let client = SonicClient(configuration: SonicClient.Configuration(baseURL: URL(string: "http://192.0.2.10:8650")!))
         #expect(client.url("v1/albums/al/about", ["name": "Harbour Nights"])?.absoluteString
             == "http://192.0.2.10:8650/v1/albums/al/about?name=Harbour%20Nights")
         #expect(client.url("v1/artists/ar/about", ["name": "Звёздный сад"])?.absoluteString
@@ -78,7 +78,7 @@ struct SongAboutTests {
     }
 
     @Test func theAddressIsTheServices() {
-        #expect(SonicClient(configuration: .default).url("v1/tracks/abc/about", ["refresh": "1"])?.absoluteString
+        #expect(SonicClient(configuration: SonicClient.Configuration(baseURL: URL(string: "http://192.0.2.10:8650")!)).url("v1/tracks/abc/about", ["refresh": "1"])?.absoluteString
             == "http://192.0.2.10:8650/v1/tracks/abc/about?refresh=1")
     }
 

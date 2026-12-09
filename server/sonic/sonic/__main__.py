@@ -21,7 +21,7 @@ def main() -> None:
     compare.add_argument("--plex-db", required=True, help="com.plexapp.plugins.library.db")
     compare.add_argument("--analysis", required=True, nargs="+", help="'Music Analysis <n>' directories")
     compare.add_argument("--plex-root", default="/media", help="Plex's path for the media root")
-    compare.add_argument("--local-root", default="/mnt/media", help="the same root here")
+    compare.add_argument("--local-root", required=True, help="the same root here")
     commands.add_parser(
         "requeue-unreadable-levels",
         help="analyse again every track whose stored loudness is not all numbers; "

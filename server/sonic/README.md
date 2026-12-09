@@ -152,7 +152,7 @@ and padded out looks like, which no decoder reports. Run at night at the lowest 
 | Endpoint | Answers |
 |---|---|
 | `GET /v1/library/duplicates` | albums in both libraries, copies weakest first: `{items: [{name, artist, alike, copies: [{albumId, library, format, tracks, plays, size, folder, …}]}]}` (`duplicates.py`). Read-only. |
-| `GET /v1/shows` | concerts coming up near `SONIC_SHOWS_PLACE` (default Springfield) within `SONIC_SHOWS_RADIUS` miles by the radar's artists, from Ticketmaster's Discovery API, kept a day (`shows.py`). 404 without `SONIC_TICKETMASTER_KEY`, which goes in `.env` beside `compose.yaml`, never in git. |
+| `GET /v1/shows` | concerts coming up near `SONIC_SHOWS_PLACE` (latitude,longitude; none by default) within `SONIC_SHOWS_RADIUS` miles by the radar's artists, from Ticketmaster's Discovery API, kept a day (`shows.py`). 404 without `SONIC_TICKETMASTER_KEY` and a place, which goes in `.env` beside `compose.yaml`, never in git. |
 
 ### Scores, picks and notes
 
@@ -219,7 +219,10 @@ It listens on the home network and Tailscale only: no tunnel points here.
 
 ## Running it
 
-On the server host, from a copy of this directory at `~/sonic`:
+On the host that runs Navidrome, from a copy of this directory at `~/sonic`, with the host's own
+folders in `compose.override.yaml` and `SONIC_PATH_MAP` in `.env` beside it (see the top of
+`compose.yaml`; neither file is in git). `artist-aliases.json` in `./data`, if there is one,
+files an artist the library knows by two names under one (`{"Other Name": "Test Artist"}`).
 
 ```sh
 docker compose up -d --build     # the model downloads into ./data on first start
@@ -235,7 +238,8 @@ Checking it against Plex, once it has analysed some of the library:
 
 ```sh
 docker compose exec sonic python -m sonic compare-plex \
-  --plex-db /plex/com.plexapp.plugins.library.db --analysis "/plex/Music Analysis 5" "/plex/Music Analysis 7"
+  --plex-db /plex/com.plexapp.plugins.library.db --analysis "/plex/Music Analysis 5" "/plex/Music Analysis 7" \
+  --local-root /srv/media
 ```
 
 (with Plex's `Databases` directory mounted read-only at `/plex`).

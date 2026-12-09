@@ -85,12 +85,12 @@ configuration again. `usbmuxd`'s log is
 
 ```sh
 install -m755 tools/phone-refresh/music-phone-refresh ~/.local/bin/
-cat > ~/.config/autostart/music-phone-refresh.desktop <<'DESKTOP'
+cat > ~/.config/autostart/music-phone-refresh.desktop <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Music phone refresh
 Comment=Installs and re-signs the Music app on the iPhone whenever it is plugged in
-Exec=/home/user/.local/bin/music-phone-refresh
+Exec=$HOME/.local/bin/music-phone-refresh
 Terminal=false
 X-KDE-autostart-phase=2
 NoDisplay=true

@@ -1,4 +1,4 @@
-//! Our own sonic analysis service (`server/sonic`, running on the server host): Plex's
+//! Our own sonic analysis service (`server/sonic`, running beside Navidrome): Plex's
 //! sonic analysis, rebuilt. Port of the client half of `SonicClient.swift`.
 //!
 //! Every call is optional by design: a track not analysed yet answers 404, which is
@@ -169,10 +169,26 @@ pub struct Configuration {
     pub token: Option<String>,
 }
 
-impl Default for Configuration {
-    fn default() -> Self {
-        Self {
-            base_url: Url::parse("http://192.0.2.10:8650").unwrap(),
+/// The service's port where it runs, beside the music server.
+pub const PORT: u16 = 8650;
+
+impl Configuration {
+    /// The service on the music server's own machine, at its port: where it runs, beside
+    /// Navidrome, unless Settings names another address. None for an address with no host.
+    pub fn beside(server: &str) -> Option<Configuration> {
+        let mut base_url = Url::parse(server).ok()?;
+        base_url.host_str()?;
+        base_url.set_port(Some(PORT)).ok()?;
+        base_url.set_path("");
+        base_url.set_query(None);
+        base_url.set_fragment(None);
+        Some(Configuration { base_url, token: None })
+    }
+
+    /// Before any server is signed in to: this machine, where nothing may answer.
+    pub fn unconfigured() -> Configuration {
+        Configuration {
+            base_url: Url::parse("http://localhost:8650").unwrap(),
             token: None,
         }
     }
@@ -723,7 +739,15 @@ mod tests {
     use super::*;
 
     fn client() -> SonicClient {
-        SonicClient::new(Configuration::default())
+        SonicClient::new(Configuration::beside("http://192.0.2.10:4533").unwrap())
+    }
+
+    #[test]
+    fn the_service_is_found_beside_the_music_server() {
+        let found = Configuration::beside("https://192.0.2.10:4533/navidrome/?x=1").unwrap();
+        assert_eq!(found.base_url.as_str(), "https://192.0.2.10:8650/");
+        assert_eq!(found.token, None);
+        assert!(Configuration::beside("not an address").is_none());
     }
 
     #[test]

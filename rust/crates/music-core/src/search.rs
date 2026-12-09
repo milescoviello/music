@@ -523,7 +523,7 @@ mod tests {
 
     #[test]
     fn comparable_folds_case_accents_and_the() {
-        assert_eq!(SearchRanking::comparable("The Paper Song"), "lazy song");
+        assert_eq!(SearchRanking::comparable("The Paper Song"), "paper song");
         assert_eq!(SearchRanking::comparable("Élan Vitale"), "elan vitale");
         assert_eq!(SearchRanking::comparable("Don't Stop"), "dont stop");
         assert_eq!(SearchRanking::comparable("k."), "k");

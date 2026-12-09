@@ -1,4 +1,4 @@
-"""Music Server: The owner's music system in Home Assistant. Each device that plays (the iPhone,
+"""Music Server: the music system in Home Assistant. Each device that plays (the iPhone,
 the computers) is a media player; what plays, likes, new albums, Soulseek requests, recaps and
 milestones are `music_server_event` events for automations; and listening time is a sensor.
 

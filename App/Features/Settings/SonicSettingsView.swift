@@ -51,7 +51,7 @@ struct SonicSettingsView: View {
                 }
 
                 Section {
-                    TextField("http://192.0.2.10:8650", text: $address)
+                    TextField("http://192.168.0.10:8650", text: $address)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()

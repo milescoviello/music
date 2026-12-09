@@ -32,6 +32,6 @@ The music system in Home Assistant, through the music API (sonic's `/v2`, see `s
 2. Make a key for it: in the Music app, Settings, then Server API (or the server's `/admin`
    page), with **Read** and **Play** (and **Library** to like songs from automations).
 3. Settings, Devices & Services, Add Integration, Music Server: the address
-   (`http://192.0.2.10:8650`) and the key.
+   (`http://<server>:8650`) and the key.
 
 The server answers on the home network and Tailscale only.

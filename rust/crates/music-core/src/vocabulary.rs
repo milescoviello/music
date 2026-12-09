@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn puts_right_a_typo_and_splits_a_run_on() {
         let v = SearchVocabulary::build(
-            ["Cloud Nine", "Night Owl", "Owl Hollow", "Moonlight Drive"],
+            ["Cloud Harbour", "Night Owl", "Owl Hollow", "Moonlight Road"],
             SwiftDate(0.0),
         );
         assert_eq!(v.correction("clod").as_deref(), Some("Cloud"));

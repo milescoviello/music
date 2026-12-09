@@ -110,7 +110,7 @@ pub struct SkipLog {
     /// all time beside the plays.
     limit: usize,
     /// Whether skips change what plays. Off by default: a skip is a mood more often than
-    /// a verdict, and he would rather the mixes did not hold one against a song.
+    /// a verdict, and they would rather the mixes did not hold one against a song.
     shapes_what_plays: bool,
 }
 

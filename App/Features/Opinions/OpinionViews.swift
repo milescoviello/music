@@ -8,7 +8,7 @@ extension OpinionStore {
     }
 }
 
-/// A score as it is shown in a line of text: his in the tint, a placed or guessed one dimmer.
+/// A score as it is shown in a line of text: the listener's in the tint, a placed or guessed one dimmer.
 struct ScoreText: View {
     let score: Opinions.Score
 

@@ -4,7 +4,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Our own sonic analysis service (`server/sonic`, running on the server host): Plex's sonic
+/// Our own sonic analysis service (`server/sonic`, running beside Navidrome): Plex's sonic
 /// analysis, rebuilt.
 ///
 /// Plex computes, per track, the mean of an open MusiCNN tagger's 50 outputs over the
@@ -23,7 +23,22 @@ struct SonicClient: Sendable {
         /// that wants one anyway.
         var token: String?
 
-        static let `default` = Configuration(baseURL: URL(string: "http://192.0.2.10:8650")!)
+        /// Its port where it runs, beside the music server.
+        static let port = 8650
+
+        /// The service on the music server's own machine, at its port: where it runs, beside
+        /// Navidrome, unless Settings names another address. Nil for an address with no host.
+        static func beside(_ server: URL) -> Configuration? {
+            guard var parts = URLComponents(url: server, resolvingAgainstBaseURL: false), parts.host != nil else { return nil }
+            parts.port = port
+            parts.path = ""
+            parts.query = nil
+            parts.fragment = nil
+            return parts.url.map { Configuration(baseURL: $0) }
+        }
+
+        /// Before any server is signed in to: this machine, where nothing may answer.
+        static let unconfigured = Configuration(baseURL: URL(string: "http://localhost:8650")!)
     }
 
     struct Status: Decodable, Equatable, Sendable {

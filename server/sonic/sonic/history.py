@@ -50,7 +50,7 @@ def _plain(text: str) -> str:
 
 
 def _who(artist: str) -> str:
-    """One key for every name the library files an artist under ("Other Name" is Test Artist)."""
+    """One key for every name the library files an artist under (`imports.ALIASES`)."""
     from .imports import ALIASES
     found = _plain(artist)
     return ALIASES.get(found, found)

@@ -4,7 +4,7 @@ scopes hold here exactly as they do over HTTP.
 
 Anything that loses something (deleting a playlist, taking songs off one, clearing the
 queue, revoking a key, removing a webhook, a deleting Subsonic call, any DELETE) refuses
-until it is called again with `confirm=true`, and says to ask the user first: his rule,
+until it is called again with `confirm=true`, and says to ask the user first: the owner's rule,
 12-03, "admin but ask on deleting"."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from mcp.types import ToolAnnotations
 
 from .navidrome import deletes
 
-INSTRUCTIONS = """The owner's own music: his Navidrome library, every device that plays it (iPhone, laptops), his
+INSTRUCTIONS = """The owner's own music: their Navidrome library, every device that plays it (iPhone, laptops), the
 whole listening history since 2019, lyrics, and getting new music from Soulseek.
 
 - "Play X" with no device named plays where music is playing now, else on the device used last.
@@ -57,7 +57,7 @@ def make_mcp(app_ref) -> MCPServer:
         return answer
 
     def refuse(what: str) -> str:
-        return (f"Not done: this would {what}. Ask the user whether to go ahead, and only if he says yes "
+        return (f"Not done: this would {what}. Ask the user whether to go ahead, and only if they say yes "
                 f"call this again with confirm=true.")
 
     # MARK: - Playback

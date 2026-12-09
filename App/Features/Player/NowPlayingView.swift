@@ -144,7 +144,7 @@ struct NowPlayingView: View {
         }
     }
 
-    /// The artwork turned over to the visualiser or back, by him: remembered.
+    /// The artwork turned over to the visualiser or back, by them: remembered.
     private func show(visualizer: Bool) {
         visualizerShown = visualizer
         mode = visualizer ? .visualizer : .artwork
@@ -166,7 +166,7 @@ struct NowPlayingView: View {
             }
         }
         // Folding or unfolding: the art glides to its new place (`matchedGeometryEffect`)
-        // and the rest fades across, quickly (his call, 11-30).
+        // and the rest fades across, quickly (decided 11-30).
         .animation(.smooth(duration: 0.3), value: shape)
         // What the player is offered, whatever is inside it: `shape` and the art's size are
         // worked out from this, so measured from the content -- the art included -- a few
@@ -181,7 +181,7 @@ struct NowPlayingView: View {
         //
         // Up through the status bar too: the shape decides what in the player can be
         // touched at all, and the Duo's top row is drawn up there, beside the clock, where
-        // a plain rectangle left its buttons dead (his report, 12-01).
+        // a plain rectangle left its buttons dead (reported 12-01).
         .contentShape(ReachingUp(by: layoutInsets.top))
         // Masked off in the scrolling modes, where the queue and lyrics own the vertical
         // pan; the top bar and the title block carry the gesture there instead.
@@ -201,7 +201,7 @@ struct NowPlayingView: View {
     /// grows to the width.
     @ViewBuilder
     private var onePlayerColumn: some View {
-        // Folded and upright unfolded, the top bar up beside the clock (his calls, 11-30).
+        // Folded and upright unfolded, the top bar up beside the clock (decided 11-30).
         if shape == .shortPhone || shape == .upright {
             statusBarRow
             if let note = videoNote {
@@ -240,7 +240,7 @@ struct NowPlayingView: View {
     /// Unfolded and wide, or half folded into a book: two columns, nothing across the top.
     /// What to look at is on the left -- the art, the lyrics, Up Next, the visualiser or the
     /// video, as the mode buttons choose -- and the rest of the player stays on the right
-    /// whichever it is: the controls moving across for the lyrics was a jolt (his call,
+    /// whichever it is: the controls moving across for the lyrics was a jolt (decided,
     /// 11-30). Wide, the left runs from the very top, the clock and the rest of the status
     /// bar being over on the right, and is as wide as the controls leave; as a book, the
     /// columns are the two pages and the fold runs between them.
@@ -248,7 +248,7 @@ struct NowPlayingView: View {
         let isBook = shape == .book
         // As wide as the art at its largest (`largestArt`), and never so wide the controls
         // lose what the transport and the mode buttons need in a row: the controls have the
-        // rest, as room rather than as bigger controls (his call, 11-30).
+        // rest, as room rather than as bigger controls (decided 11-30).
         let paneWidth = max(0, min(largestArt ?? .infinity, layoutSize.width - 24 - 16 - 310))
 
         return HStack(alignment: .top, spacing: 0) {
@@ -265,7 +265,7 @@ struct NowPlayingView: View {
                         .frame(width: paneWidth)
                         .frame(maxHeight: .infinity)
                         // The same margin as the controls keep from the right edge: at 12
-                        // the art sat lopsided against the left (his call, 11-30).
+                        // the art sat lopsided against the left (decided 11-30).
                         .padding(.leading, 24)
                         .padding(.trailing, 16)
                         .ignoresSafeArea(edges: .top)
@@ -291,7 +291,7 @@ struct NowPlayingView: View {
 
     /// Half folded upright, standing like a little laptop: what to look at on the standing
     /// half -- the art, the lyrics, the visualiser, Up Next or the video, as the mode buttons
-    /// choose -- and everything to touch on the flat half (his call, 11-30).
+    /// choose -- and everything to touch on the flat half (decided 11-30).
     private func tabletop(_ song: Song) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -440,7 +440,7 @@ struct NowPlayingView: View {
     /// The top bar up in the status bar, left of the clock, which is the only thing in it on
     /// the Duo: the close button, Song | Video and the menu, and the art has the rows they
     /// were in. Folded, upright unfolded, and on the standing half of a tabletop. "Playing
-    /// From" has no room, and the queue says it (his calls, 11-30).
+    /// From" has no room, and the queue says it (decided 11-30).
     private var statusBarRow: some View {
         HStack(spacing: 4) {
             closeButton
@@ -596,13 +596,13 @@ struct NowPlayingView: View {
                 )
                 .aspectRatio(1, contentMode: .fit)
                 // Unfolded, no bigger than 500 upright and a little smaller wide: as large as it
-                // would go was too big, either way up (his calls, 11-30).
+                // would go was too big, either way up (decided 11-30).
                 .frame(maxWidth: largestArt, maxHeight: largestArt)
                 // Wide, the column it is in has the margin.
                 .padding(.horizontal, shape == .wide ? 0 : 24)
                 .shadow(radius: 24, y: 12)
                 // One small motion cue that makes the screen feel alive. On the phone only:
-                // unfolded, the art stays its size paused, as he wants it (11-29).
+                // unfolded, the art stays its size paused, as they want it (11-29).
                 .scaleEffect(player.isPlaying || !isPhone ? 1 : 0.86)
                 .animation(.spring(duration: 0.35), value: player.isPlaying)
                 .matchedGeometryEffect(id: "artwork", in: modeNamespace)

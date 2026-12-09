@@ -51,7 +51,7 @@ impl PlaylistSync {
             needs_stop = true;
         }
         // Once: Wi-Fi only is off by default now -- downloaded playlists follow the server
-        // on cellular as on Wi-Fi (his call, 11-22: never less on cellular).
+        // on cellular as on Wi-Fi (decided 11-22: never less on cellular).
         if !settings.bool_or(keys::WIFI_CLEARED, false) {
             settings.set(keys::WIFI_CLEARED, true);
             settings.set(keys::WIFI_ONLY, false);

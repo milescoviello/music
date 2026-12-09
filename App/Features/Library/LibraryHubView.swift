@@ -177,7 +177,7 @@ struct LibraryRow: LayoutItem {
         rawValue.hasPrefix("facet.") ? LibraryFacet(rawValue: String(rawValue.dropFirst(6))) : nil
     }
 
-    /// The page's old order, which is the default one. Gone 11-29, his calls, as doing what
+    /// The page's old order, which is the default one. Gone 11-29, decided, as doing what
     /// something else does: Recently Played and Most Played (Home and Stats' charts have them),
     /// Rediscover (Home's shelves and Stats), Make a Playlist, Lyric Search (Search finds lyrics),
     /// Trip Mode, Library Health, Duplicate Albums and Request Music (Search's Soulseek side).

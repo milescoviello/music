@@ -22,7 +22,7 @@ final class PlayerSettings {
     }
 
     /// Shuffle as random as ever, weighted by `SmartShuffle`, or ordered for its transitions
-    /// by the sonic service (Smooth, his ask 12-01).
+    /// by the sonic service (Smooth, asked for 12-01).
     enum ShuffleStyle: String, CaseIterable, Identifiable, Sendable {
         case random, smart, smooth
         var id: String { rawValue }

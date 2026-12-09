@@ -23,7 +23,7 @@ struct PlaylistListView: View {
         let split = arrangement.arranged(playlists)
         List {
             Group {
-                // His main ones, first and in his own order. Swipe right or long-press to pin.
+                // The listener's main ones, first and in their own order. Swipe right or long-press to pin.
                 if !split.pinned.isEmpty {
                     Section("Pinned") {
                         ForEach(split.pinned) { playlist in
@@ -37,7 +37,7 @@ struct PlaylistListView: View {
                     ForEach(split.rest) { playlist in
                         row(playlist)
                     }
-                    // Moving one by hand makes the order his own: My Order in the sort menu.
+                    // Moving one by hand makes the order their own: My Order in the sort menu.
                     .onMove { arrangement.moveRest(from: $0, to: $1, shown: split.rest) }
                 } header: {
                     if !split.pinned.isEmpty { Text("Playlists") }
@@ -298,7 +298,7 @@ struct PlaylistDetailView: View {
 
     var body: some View {
         // Unfolded and wide, the cover, what the playlist is and the buttons stay put on the
-        // left and the songs run down the right (his call, 11-30).
+        // left and the songs run down the right (decided 11-30).
         HStack(spacing: 0) {
             if isWide {
                 // Not a scroll view: the cover gives way to what is under it, so the buttons

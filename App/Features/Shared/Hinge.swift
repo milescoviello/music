@@ -32,7 +32,7 @@ enum FoldShape {
 
 extension View {
     /// Keeps `isWide` to whether this view is unfolded and wide, gliding from one layout to
-    /// the other as the phone is unfolded or folded -- quickly (his call, 11-30) -- but not
+    /// the other as the phone is unfolded or folded -- quickly (decided 11-30) -- but not
     /// as the page first appears, which would slide it in from the phone's layout.
     func tracksFoldWidth(_ isWide: Binding<Bool>) -> some View {
         modifier(FoldWidthTracker(isWide: isWide))

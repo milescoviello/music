@@ -33,7 +33,7 @@ final class SkipLog {
     private static let shapesKey = "skips.shapeWhatPlays"
 
     /// Whether skips change what plays. Off by default: a skip is a mood more often than
-    /// a verdict, and he would rather the mixes did not hold one against a song.
+    /// a verdict, and they would rather the mixes did not hold one against a song.
     var shapesWhatPlays: Bool {
         didSet {
             UserDefaults.standard.set(shapesWhatPlays, forKey: Self.shapesKey)

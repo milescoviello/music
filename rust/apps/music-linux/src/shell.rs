@@ -339,7 +339,7 @@ impl Shell {
                 shown.set(Some(*n));
                 e.toast(text);
             }
-            // Music asked for from Soulseek is in the library: said once, wherever he is.
+            // Music asked for from Soulseek is in the library: said once, wherever they are.
             if let Some(landed) = e.app.grab.landed() {
                 e.app.grab.dismiss_landed();
                 e.toast(&format!(

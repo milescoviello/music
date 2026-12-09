@@ -3,7 +3,7 @@
 Plexamp's "sonic" features — Sonically Similar tracks, albums and artists, Sonic
 Adventure, the sonic Guest DJs, track radio — all stand on one thing the Plex server
 computes per track. This is what it is, found by taking Plex Media Server 1.4x apart on
-the server host (working files in `server:~/plexamp-decomp/plex-sonic`, not in this repo), and
+the music server's host (working files kept outside this repo), and
 how `server/sonic` rebuilds it.
 
 ## The sonic vector
@@ -73,7 +73,7 @@ pairs, which is what Sweet Fades sizes its overlaps from.
 
 ## Ours: `server/sonic`
 
-A service on 148 that does the above for every track Navidrome has, keyed by Navidrome's
+A service on the music server's host that does the above for every track Navidrome has, keyed by Navidrome's
 song, album and artist ids, and serves it to the app on port 8650:
 
 | Endpoint | Plexamp feature |

@@ -20,8 +20,8 @@ enum PlayMerge {
 
     /// The plays `incoming` carries again under an id `existing` holds, with something changed:
     /// the index of the copy here and the server's. The server corrects a play by sending it
-    /// again (12-02: imports matched once more, as plays of First Album's "Paper Moons" had been
-    /// filed under a remix tape's), and `unseen` alone passes over a known id.
+    /// again (12-02: imports matched once more, as plays of an album's song had been filed
+    /// under a remix of it), and `unseen` alone passes over a known id.
     static func revisions<P: TimedPlay>(
         _ incoming: [P], among existing: [P], differ: (P, P) -> Bool
     ) -> [(index: Int, play: P)] {
