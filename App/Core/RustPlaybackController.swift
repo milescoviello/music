@@ -213,6 +213,9 @@ final class RustPlaybackController {
         // the queue file live, the caches root where the stream cache and covers live. The
         // engine creates what is missing; Swift's bootstrap has already made and marked them.
         // The settings ride along: the engine's reads and writes are the phone's defaults.
+        // Before the engine starts: its log lines go to this app's log (which it shows and
+        // sends), and the plays and skips it counts to this app's history and skip log.
+        registerPhoneHooksEngine(PhoneHooksBridge(appState))
         // The saved sign-in first: the queue the engine restores as it starts needs it
         // for its stream address.
         useCredentials(appState.credentials ?? Keychain.loadCredentials())
@@ -721,6 +724,7 @@ final class RustPlaybackController {
 /// otherwise an equally good match for the bare name.
 fileprivate func transportPause() { Music.pause() }
 fileprivate func setVideoModeEngine(_ on: Bool) { setVideoMode(on: on) }
+fileprivate func registerPhoneHooksEngine(_ hooks: PhoneHooksBridge) { registerPhoneHooks(hooks: hooks) }
 fileprivate func registerVideoFollowerEngine(_ follower: VideoFollowerBridge) { registerVideoFollower(follower: follower) }
 fileprivate func useEngineCredentials(baseUrl: String?, username: String, password: String) {
     Music.useCredentials(baseUrl: baseUrl, username: username, password: password)
@@ -778,6 +782,39 @@ fileprivate func removeUpcomingEngine(ids: [String]) { removeUpcoming(ids: ids) 
 /// controller's main-actor hop. `AnyObject, Sendable` is the generated protocol's shape;
 /// the handler itself is not `@Sendable` -- it captures the controller weakly, and the
 /// hop inside it is what crosses the threads.
+/// What the engine hands this app to keep: its log lines, and the plays and skips it
+/// counts. History, skips and the log stay this app's, as they were with the Swift player.
+private final class PhoneHooksBridge: PhoneHooks, @unchecked Sendable {
+    private weak var appState: AppState?
+
+    init(_ appState: AppState) {
+        self.appState = appState
+    }
+
+    func log(area: String, message: String) {
+        Task { await Diagnostics.shared.record(area, message) }
+    }
+
+    func played(songJson: String, atUnix: Double) {
+        guard let song = Self.song(songJson) else { return }
+        Task { @MainActor [weak appState] in
+            guard let appState else { return }
+            // As the Swift player did on a counted play: today's mixes grow, then the play.
+            appState.mixes.topUpWhileListening(appState: appState, scope: appState.scope.mixScope)
+            appState.history.record(song, at: Date(timeIntervalSince1970: atUnix))
+        }
+    }
+
+    func skipped(songJson: String, position: Double) {
+        guard let song = Self.song(songJson) else { return }
+        Task { @MainActor [weak appState] in appState?.skips.record(song, at: position) }
+    }
+
+    private static func song(_ json: String) -> Song? {
+        json.data(using: .utf8).flatMap { try? JSONDecoder().decode(Song.self, from: $0) }
+    }
+}
+
 /// The engine's word that the song changed, or that play was pressed with Video chosen,
 /// handed to the video service on the main actor.
 private final class VideoFollowerBridge: VideoFollower, @unchecked Sendable {

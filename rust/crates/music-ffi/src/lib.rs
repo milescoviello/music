@@ -316,6 +316,10 @@ pub fn start_engine(
     let settings = settings.map(|bridge| Settings::new(Arc::new(PhoneSettings(bridge))));
     let settings = settings.unwrap_or_else(Settings::standard);
     let app = App::with(paths, settings);
+    // The phone's own history and skip log, before anything plays.
+    if let Some(hooks) = phone_hooks_slot().lock().unwrap().clone() {
+        *app.play_hooks.write().unwrap() = Some(Box::new(PhonePlays(hooks)));
+    }
     // Before the engine restores the queue, so the track it loads has its stream address.
     if let Some(saved) = pending_credentials().lock().unwrap().take() {
         app.use_credentials(saved);
@@ -674,6 +678,49 @@ impl music_engine::controller::VideoStandIn for VideoBridge {
     fn play(&mut self) { self.0.lock().unwrap().play(); }
     fn pause(&mut self) { self.0.lock().unwrap().pause(); }
     fn seek(&mut self, seconds: f64) { self.0.lock().unwrap().seek(seconds); }
+}
+
+/// The phone's Swift side, for what it keeps itself: the log (it shows and sends it), and the
+/// plays and skips the player counts (its history and skip log, which its Stats, mixes and
+/// Taste sync read). Register before `start_engine`, so the first lines go there too.
+#[uniffi::export(with_foreign)]
+pub trait PhoneHooks: Send + Sync {
+    fn log(&self, area: String, message: String);
+    /// `song_json` played, counted at `at_unix`.
+    fn played(&self, song_json: String, at_unix: f64);
+    /// `song_json` skipped by hand, `position` seconds in.
+    fn skipped(&self, song_json: String, position: f64);
+}
+
+fn phone_hooks_slot() -> &'static Mutex<Option<std::sync::Arc<dyn PhoneHooks>>> {
+    static SLOT: OnceLock<Mutex<Option<std::sync::Arc<dyn PhoneHooks>>>> = OnceLock::new();
+    SLOT.get_or_init(Default::default)
+}
+
+struct PhonePlays(std::sync::Arc<dyn PhoneHooks>);
+
+impl music_engine::app::PlayHooks for PhonePlays {
+    fn played(&self, song: &music_core::models::Song, at_unix: f64) {
+        if let Ok(json) = serde_json::to_string(song) {
+            self.0.played(json, at_unix);
+        }
+    }
+
+    fn skipped(&self, song: &music_core::models::Song, position: f64) {
+        if let Ok(json) = serde_json::to_string(song) {
+            self.0.skipped(json, position);
+        }
+    }
+}
+
+#[uniffi::export]
+pub fn register_phone_hooks(hooks: std::sync::Arc<dyn PhoneHooks>) {
+    let for_log = hooks.clone();
+    music_core::diagnostics::forward_to(move |area, message| for_log.log(area.to_string(), message.to_string()));
+    *phone_hooks_slot().lock().unwrap() = Some(hooks.clone());
+    if let Some(app) = app_slot().lock().unwrap().clone() {
+        *app.play_hooks.write().unwrap() = Some(Box::new(PhonePlays(hooks)));
+    }
 }
 
 /// The phone's video side, told when the song changes or play is pressed with Video

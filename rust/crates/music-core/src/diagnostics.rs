@@ -75,6 +75,10 @@ impl Diagnostics {
     }
 
     pub fn record(&self, area: &str, message: &str) {
+        if let Some(forward) = FORWARD.get() {
+            forward(area, &redact(message));
+            return;
+        }
         let line = Line::new(chrono::Utc::now(), area, redact(message));
         let mut state = self.state.lock().unwrap();
         Self::load_once(&self.url, &self.legacy_url, self.limit, &mut state);
@@ -386,6 +390,15 @@ mod tests {
 }
 
 static SHARED: OnceLock<std::sync::Arc<Diagnostics>> = OnceLock::new();
+
+static FORWARD: OnceLock<Box<dyn Fn(&str, &str) + Send + Sync>> = OnceLock::new();
+
+/// Where the log's lines go instead of the file: on the phone the Swift side keeps the log,
+/// shows it and sends it, and rewrites its file from what it holds, so lines appended beside
+/// it were never seen and were wiped. Set once, before the engine starts.
+pub fn forward_to(forward: impl Fn(&str, &str) + Send + Sync + 'static) {
+    let _ = FORWARD.set(Box::new(forward));
+}
 
 /// The app's log, for code with no handle on the app (Swift: `Diagnostics.shared`). The
 /// first set wins; recording before it is set goes nowhere.
