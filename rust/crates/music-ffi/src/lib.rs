@@ -191,6 +191,29 @@ fn engine_slot() -> &'static Mutex<Option<EngineHandle>> {
     SLOT.get_or_init(Default::default)
 }
 
+/// The whole library searched on the phone (`library_search`), as JSON:
+/// `{"artist": [..], "album": [..], "song": [..], "top": {"kind": "song", "id": ".."}}`,
+/// best first. Nil until the library's listing has been fetched, which this starts when it
+/// is missing or old; the server is asked meanwhile.
+#[uniffi::export]
+pub fn search_library_json(query: String) -> Option<String> {
+    let app = app_slot().lock().unwrap().clone()?;
+    music_engine::search_service::SearchService::prepare(&app);
+    let found = app.search.search_library(&query)?;
+    let top = found.top.map(|top| match top {
+        music_core::search::TopResult::Artist(a) => serde_json::json!({"kind": "artist", "id": a.id}),
+        music_core::search::TopResult::Album(a) => serde_json::json!({"kind": "album", "id": a.id}),
+        music_core::search::TopResult::Song(s) => serde_json::json!({"kind": "song", "id": s.id}),
+    });
+    serde_json::to_string(&serde_json::json!({
+        "artist": found.results.artist.unwrap_or_default(),
+        "album": found.results.album.unwrap_or_default(),
+        "song": found.results.song.unwrap_or_default(),
+        "top": top,
+    }))
+    .ok()
+}
+
 fn app_slot() -> &'static Mutex<Option<Arc<App>>> {
     static SLOT: OnceLock<Mutex<Option<Arc<App>>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)

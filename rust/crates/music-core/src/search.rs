@@ -12,6 +12,7 @@ use crate::server_route::SettingsStore;
 /// same strength — typing the band's name means the band before the album or the track.
 // The variants differ in size, but one is made per search: boxing buys nothing.
 #[allow(clippy::large_enum_variant)]
+#[derive(Clone)]
 pub enum TopResult {
     Artist(Artist),
     Album(Album),

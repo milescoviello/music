@@ -22,6 +22,9 @@ final class SearchService {
         let lyrics: [SonicService.LyricMatch]
         /// No server answered, so these are the downloads on this device that match.
         var isOffline = false
+        /// The one thing the search most probably meant, when the library on this phone
+        /// answered; else the screen picks it from the server's results.
+        var top: SearchRanking.TopResult?
 
         var isEmpty: Bool { results.isEmpty && lyrics.isEmpty }
 
@@ -128,6 +131,16 @@ final class SearchService {
         if appState.isServerUnreachable { return await downloaded(matching: query) }
         prepare()
 
+        // The whole library, searched on this phone by the Rust core: a misspelt word, the
+        // start of one, a name in another script, ranked by plays. A folder of the library,
+        // or a song added since its listing, is the server's to find.
+        let isPhrase = query.split(whereSeparator: \.isWhitespace).count >= 2
+        if scope == .all, let found = await Self.onThisPhone(query) {
+            let lyrics = isPhrase ? await appState.sonic.lyricMatches(for: query) ?? [] : []
+            return Outcome(query: query, results: found.results, correction: nil, isCorrectionOnly: false,
+                           lyrics: lyrics, top: found.top)
+        }
+
         let client = appState.client
         let correction = vocabulary?.correction(for: query)
         // This server answers a bare single character with nothing at all -- "k", "a",
@@ -142,7 +155,6 @@ final class SearchService {
         // hundreds of songs and would bury what the search was for, and each answer costs
         // a request per song to make it playable.
         let sonic = appState.sonic
-        let isPhrase = query.split(whereSeparator: \.isWhitespace).count >= 2
         async let phraseMatches = isPhrase ? sonic.lyricMatches(for: query) : nil
         let typedResults = await typed
         if let early, let first = typedResults, !first.isEmpty, correction != nil || isPhrase {
@@ -199,6 +211,41 @@ final class SearchService {
             lyrics: lyrics,
             isOffline: true
         )
+    }
+
+    /// What the library on this phone found, or nil while its listing is still on the way or
+    /// nothing matched.
+    private nonisolated static func onThisPhone(_ query: String) async -> (results: SearchResult3, top: SearchRanking.TopResult?)? {
+        await Task.detached(priority: .userInitiated) {
+            guard let json = searchLibraryJson(query: query) else { return nil }
+            let found: OnThisPhone
+            do {
+                found = try JSONDecoder().decode(OnThisPhone.self, from: Data(json.utf8))
+            } catch {
+                await Diagnostics.shared.record("search", "the library on this phone answered unreadably: \(error)")
+                return nil
+            }
+            guard !(found.artist.isEmpty && found.album.isEmpty && found.song.isEmpty) else { return nil }
+            let top: SearchRanking.TopResult? = switch found.top?.kind {
+            case "artist": found.artist.first { $0.id == found.top?.id }.map { .artist($0) }
+            case "album": found.album.first { $0.id == found.top?.id }.map { .album($0) }
+            case "song": found.song.first { $0.id == found.top?.id }.map { .song($0) }
+            default: nil
+            }
+            return (SearchResult3(artist: found.artist, album: found.album, song: found.song), top)
+        }.value
+    }
+
+    private struct OnThisPhone: Decodable {
+        struct Top: Decodable {
+            let kind: String
+            let id: String
+        }
+
+        let artist: [Artist]
+        let album: [Album]
+        let song: [Song]
+        let top: Top?
     }
 
     private nonisolated static func fetch(_ client: SubsonicClient, _ query: String?, _ scope: LibraryScope) async -> SearchResult3? {

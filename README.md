@@ -14,8 +14,9 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
 - **Browse and play the library**: artists, albums, playlists, genres, decades,
   favourites and folders, with a Home of recently played, recently added and
   forgotten favourites.
-- **Search that copes with typos**, missing spaces and one-letter titles, plus search
-  by a line of lyrics.
+- **Search over the whole library, on the device**: a letter or two wrong, the start of a
+  word, words run together, a name in another script typed as it sounds; ranked by how
+  much each was played. Plus search by a line of lyrics.
 - **Up Next**: Play Next, Add to Up Next and Add to Queue, swipe to remove and drag to
   reorder. **Autoplay** carries on when the queue runs out, and there are stations and
   daily mixes built from what you play.
@@ -164,7 +165,7 @@ redrawn that did not change.
 
 | Crate | |
 |---|---|
-| `rust/crates/music-core` | Models, the Subsonic and Navidrome clients, the sonic service client, settings, caches, downloads catalog, search vocabulary, lyrics (cleanup, language, romanization, word timing) |
+| `rust/crates/music-core` | Models, the Subsonic and Navidrome clients, the sonic service client, settings, caches, downloads catalog, the library search and its vocabulary, lyrics (cleanup, language, romanization, word timing) |
 | `rust/crates/music-player` | The one player: decoding, resampling, the mixer with gapless, Sweet Fades and beat-matched fades, leveling, the equaliser, the visualisers' data, and the music videos' decoder on the desktop |
 | `rust/crates/music-engine` | The app's hub: the playback controller and its engine thread, the queue, history, charts, daily mixes, stations, Autoplay, Guest DJs, opinions, playlists, downloads, lyrics and translations, audio settings, queue sync, music videos, remote control, the local API `mcli` drives |
 | `rust/crates/music-ffi` | The iPhone's bridge (UniFFI): the engine and the player behind Swift functions |
