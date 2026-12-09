@@ -18,7 +18,18 @@ enum ResourceUse {
 
     /// The reading the last report was made from: the processor's share is since then.
     private static var last: Reading?
-    private static let launchedAt = Date.now
+    /// When this process started, from the kernel's record of it. A time taken on first use
+    /// was the first snapshot's, and every report said "since launch (0 s ago)". Nil when the
+    /// kernel does not say.
+    private static let launchedAt: Date? = {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, u_int(name.count), &info, &size, nil, 0) == 0 else { return nil }
+        let start = info.kp_proc.p_un.__p_starttime
+        guard start.tv_sec > 0 else { return nil }
+        return Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
+    }()
 
     static func rows() -> [LogReport.Row] {
         var rows: [LogReport.Row] = []
@@ -31,7 +42,8 @@ enum ResourceUse {
         }
         let cpu = cpuSeconds()
         let now = Date.now
-        var value = "\(format(cpu)) s of processor time since launch (\(duration(now.timeIntervalSince(launchedAt))) ago)"
+        var value = "\(format(cpu)) s of processor time since launch"
+        if let launchedAt { value += " (\(duration(now.timeIntervalSince(launchedAt))) ago)" }
         if let last, now.timeIntervalSince(last.at) > 1 {
             let share = (cpu - last.cpuSeconds) / now.timeIntervalSince(last.at) * 100
             value += "; \(format(share))% of one core over the last \(duration(now.timeIntervalSince(last.at)))"
