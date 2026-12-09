@@ -1,5 +1,5 @@
 //! The requests screens as the terminal's pages: built against a local fake sonic service,
-//! with synthetic fixtures only (PORT.md rule 7). Each test gets its own app over its own
+//! with synthetic fixtures only (AGENTS.md: the repository is public). Each test gets its own app over its own
 //! copy of the service. The fake's `mode` says how the service stands: 0 answering,
 //! 1 not (health refuses), 2 answering with an empty list.
 

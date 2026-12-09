@@ -1,4 +1,4 @@
-//! The playback brain, listening data and remote control of the Music apps (rust/PORT.md).
+//! The playback brain, listening data and remote control of the Music apps (AGENTS.md).
 
 pub mod dates;
 pub mod mix;

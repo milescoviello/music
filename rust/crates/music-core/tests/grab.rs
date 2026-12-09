@@ -1,5 +1,5 @@
 //! The requests client against a local fake sonic service: the catalog, the ask and its
-//! names, the refusals, and the watch list. Synthetic fixtures only (PORT.md rule 7).
+//! names, the refusals, and the watch list. Synthetic fixtures only (AGENTS.md: the repository is public).
 
 use music_core::grab::{GrabAsk, GrabRequest, Kind, Library};
 use music_core::sonic::{Configuration, SonicClient};

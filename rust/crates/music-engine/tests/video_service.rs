@@ -1,6 +1,6 @@
 //! The music videos' side of the engine, against a local fake sonic service: YouTube's
 //! results, the song's match, the hand pick and the automatic one -- synthetic fixtures
-//! only (PORT.md rule 7).
+//! only (AGENTS.md: the repository is public).
 
 use std::sync::{Arc, Mutex};
 

@@ -1,0 +1,55 @@
+name: Check
+
+# tools/check.sh's Rust part on GitHub's hosted runners, for every pull request and every
+# push: formatting, clippy with warnings as errors, and the tests of the workspace and
+# mcli. It needs nothing private and runs nothing on the self-hosted macOS runner, so it
+# is safe for pull requests from anyone. The iPhone app is checked by ios.yml.
+
+on:
+    pull_request:
+    push:
+        branches: [main, development]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: check-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    rust:
+        runs-on: ubuntu-latest
+        # The desktop app needs GTK 4.20+, libadwaita 1.8+ and FFmpeg 8: Ubuntu 26.04 has them.
+        container: ubuntu:26.04
+        timeout-minutes: 60
+
+        steps:
+            - name: Build tools and libraries
+              run: |
+                  apt-get update -qq
+                  apt-get install -y -qq --no-install-recommends ca-certificates curl git build-essential clang \
+                    pkg-config dbus libgtk-4-dev libadwaita-1-dev libpulse-dev libepoxy-dev librubberband-dev \
+                    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
+                    libavfilter-dev libavdevice-dev >/dev/null
+
+            - uses: actions/checkout@v5
+
+            - name: Rust
+              run: |
+                  curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --component rustfmt,clippy
+                  echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+            - uses: actions/cache@v4
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                      rust/target
+                      cli/target
+                  key: rust-${{ hashFiles('rust/Cargo.lock', 'cli/Cargo.lock') }}
+                  restore-keys: rust-
+
+            # The MPRIS tests start their own session bus.
+            - name: Check
+              run: dbus-run-session -- sh tools/check.sh
