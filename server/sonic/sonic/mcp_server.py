@@ -168,7 +168,8 @@ def make_mcp(app_ref) -> MCPServer:
 
     @server.tool()
     async def rate(ctx: Context, id: str, rating: int) -> Any:
-        """Rate a song, album or artist 1-5 (0 clears)."""
+        """Rate a song, album or artist 1-5 (0 clears). Refused for anything rated in the app:
+        its score and stars change only there."""
         return await call(ctx, "PUT", "/v2/ratings", body={"id": id, "rating": rating})
 
     @server.tool(annotations=READ)

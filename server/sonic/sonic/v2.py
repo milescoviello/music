@@ -213,7 +213,9 @@ def make_router(music) -> APIRouter:
         rating = int(body.get("rating", 0))
         if not 0 <= rating <= 5:
             raise HTTPException(400, "rating is 0 to 5")
-        await subsonic("setRating", id=str(body.get("id")), rating=rating)
+        item_id = str(body.get("id"))
+        await refuse_if_rated(item_id)
+        await subsonic("setRating", id=item_id, rating=rating)
         return {"rating": rating}
 
     @router.get("/playlists", tags=["playlists"], summary="Every playlist")
@@ -267,6 +269,9 @@ def make_router(music) -> APIRouter:
             body = await request.json()
             if isinstance(body, dict):
                 params.update(body)
+        if method == "setRating":
+            for item_id in params.get("id") or []:
+                await refuse_if_rated(str(item_id))
         if method in BINARY_METHODS:
             return await binary(method, params, request)
         try:
@@ -549,6 +554,13 @@ def make_router(music) -> APIRouter:
                                                       f"requests/{request_id}/{action}", body or {})
         return JSONResponse(answer, status_code=status_code)
 
+    async def refuse_if_rated(item_id: str) -> None:
+        """A score given in the apps is its owner's: the stars follow it, and only the apps change
+        it. 409 for a thing that has one."""
+        opinions = getattr(music.service, "opinions", None)
+        if opinions is not None and await run_in_threadpool(opinions.scored, item_id):
+            raise HTTPException(409, "rated in the app: its score and stars change only there")
+
     # MARK: - Everything sonic already did (/v1), under a key
 
     @router.api_route("/sonic/{path:path}", methods=["GET", "POST", "PUT", "DELETE"], tags=["passthrough"],
@@ -559,6 +571,10 @@ def make_router(music) -> APIRouter:
             scope = "read" if path not in ("taste", "logs") else "library"
         if not key.allows(scope):
             raise HTTPException(403, f"that needs the '{scope}' scope")
+        # Scores, picks and notes are written by the apps only, through /v1 as each device
+        # syncs: nothing reached with a key adds to them or takes from them.
+        if path.startswith("opinions") and request.method != "GET":
+            raise HTTPException(403, "ratings and notes change only in the apps")
         return await music.legacy.forward(request, f"/v1/{path}")
 
     # MARK: - Events

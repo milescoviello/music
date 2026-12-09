@@ -165,8 +165,58 @@ final class OpinionStore {
         events.append(event)
         unsent.insert(event.id)
         rebuild()
-        scheduleSave()
-        syncSoon()
+        switch event.kind {
+        case .score, .note:
+            // His own word: on disk at once and sent at once. After two seconds' wait for the
+            // save and three for the send, a score given just before the app was swiped
+            // away was gone.
+            saveNow()
+            Task { await sync() }
+        case .pick, .unpick:
+            scheduleSave()
+            syncSoon()
+        }
+    }
+
+    // MARK: - His own word, kept
+
+    /// Every score he has given, the latest of each song, album and artist, newest first.
+    func givenScores() -> [Opinions.Given] {
+        ledger.scores.values.sorted { $0.at > $1.at }
+    }
+
+    /// Every note he has left, newest first.
+    func givenNotes() -> [Opinions.Note] {
+        ledger.notes.values.sorted { $0.at > $1.at }
+    }
+
+    /// Everything he has said of this, oldest first: every score or note, those changed and
+    /// taken back too. The log keeps them all, so a change never loses what it replaced.
+    func said(_ kind: Opinions.Event.Kind, about subject: Opinions.Subject) -> [Opinions.Event] {
+        events.filter { $0.kind == kind && $0.item?.subject == subject }.sorted { $0.at < $1.at }
+    }
+
+    /// His scores and notes as a file to keep: one line each, with the date given.
+    func exportText() -> String {
+        let formatter = ISO8601DateFormatter()
+        var subjects = Set(ledger.scores.keys)
+        subjects.formUnion(ledger.notes.keys)
+        let rows = subjects.compactMap { subject -> (Date, String)? in
+            let given = ledger.scores[subject]
+            let note = ledger.notes[subject]
+            guard let item = given?.item ?? note?.item else { return nil }
+            let at = max(given?.at ?? .distantPast, note?.at ?? .distantPast)
+            func field(_ text: String?) -> String {
+                let text = text ?? ""
+                return text.contains(",") || text.contains("\"") || text.contains("\n")
+                    ? "\"\(text.replacingOccurrences(of: "\"", with: "\"\""))\"" : text
+            }
+            let line = [item.about.rawValue, field(item.title), field(item.artist), field(item.album),
+                        given.map { Opinions.text($0.value) } ?? "", field(note?.text), formatter.string(from: at)]
+                .joined(separator: ",")
+            return (at, line)
+        }
+        return (["kind,title,artist,album,score,note,date"] + rows.sorted { $0.0 > $1.0 }.map(\.1)).joined(separator: "\n") + "\n"
     }
 
     // MARK: - Pairs
@@ -357,6 +407,18 @@ final class OpinionStore {
         listening = heardLately
         heard = items
         rebuild()
+    }
+
+    /// Written now, on this thread: what was just said is on disk before anything else runs.
+    private func saveNow() {
+        saveTask?.cancel()
+        guard isLoaded else {
+            scheduleSave()
+            return
+        }
+        let snapshot = Saved(events: events, unsent: Array(unsent), seq: seq, rated: rated, ratedAt: ratedAt)
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        try? data.write(to: url, options: .atomic)
     }
 
     private func scheduleSave() {

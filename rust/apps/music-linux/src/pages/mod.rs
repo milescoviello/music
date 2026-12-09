@@ -15,6 +15,7 @@ pub mod library;
 pub mod mixes;
 pub mod opinions;
 pub mod playlist;
+pub mod rank;
 pub mod recap;
 pub mod requests;
 pub mod search;
@@ -22,6 +23,7 @@ pub mod settings;
 pub mod setup;
 pub mod stats;
 pub mod video;
+pub mod your_ratings;
 
 /// A section's first page.
 pub fn root(section: Section, env: &Env) -> Page {
@@ -73,8 +75,9 @@ pub fn make(destination: &Destination, env: &Env) -> Page {
                 },
             );
         }
+        Destination::YourRatings => return your_ratings::page(env),
         Destination::Rank(scope) => {
-            return opinions::compare_page(env, opinions::RankScope::from_raw(scope));
+            return rank::compare_page(env, opinions::RankScope::from_raw(scope));
         }
         Destination::Stats => return stats::stats_page(env),
         Destination::Listening(subject) => return stats::listening_page(env, (**subject).clone()),

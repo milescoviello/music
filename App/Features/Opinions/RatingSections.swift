@@ -27,6 +27,20 @@ struct RatingSections: View {
                         }
                     }
                 }
+                NavigationLink(value: Destination.yourRatings) {
+                    HStack(spacing: Metrics.itemSpacing) {
+                        Image(systemName: "star.bubble")
+                            .font(.title3)
+                            .foregroundStyle(Color.appTint)
+                            .frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Your Ratings & Notes").font(.headline)
+                            Text("Every score you gave and note you left")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 if let value = summary?.value {
                     numbers(value)
                     spread(value)

@@ -169,6 +169,7 @@ struct LibraryRow: LayoutItem {
     static let downloads = LibraryRow("downloads")
     static let stats = LibraryRow("stats")
     static let rank = LibraryRow("rank")
+    static let ratings = LibraryRow("ratings")
     static let settings = LibraryRow("settings")
 
     private static func facet(_ facet: LibraryFacet) -> LibraryRow { LibraryRow("facet.\(facet.rawValue)") }
@@ -184,12 +185,12 @@ struct LibraryRow: LayoutItem {
     static var allCases: [LibraryRow] {
         [.playlists, .artists, .albums, .tracks, .genres, .favourites, .downloads, .stations]
             + LibraryFacet.allCases.map(facet)
-            + [.folders, .stats, .rank, .settings]
+            + [.folders, .stats, .ratings, .rank, .settings]
     }
 
     /// Under More until pinned: all but the ways in used every day.
     static var hiddenByDefault: Set<LibraryRow> {
-        Set(allCases).subtracting([.playlists, .artists, .albums, .tracks, .genres, .favourites, .downloads])
+        Set(allCases).subtracting([.playlists, .artists, .albums, .tracks, .genres, .favourites, .downloads, .ratings])
     }
 
     var title: String {
@@ -206,6 +207,7 @@ struct LibraryRow: LayoutItem {
         case .downloads: return "Downloads"
         case .stats: return "Stats"
         case .rank: return "Rank Songs"
+        case .ratings: return "Your Ratings & Notes"
         default: return "Settings"
         }
     }
@@ -224,6 +226,7 @@ struct LibraryRow: LayoutItem {
         case .downloads: return "arrow.down.circle"
         case .stats: return "chart.bar.xaxis"
         case .rank: return "rectangle.on.rectangle"
+        case .ratings: return "star.bubble"
         default: return "gearshape"
         }
     }
@@ -242,6 +245,7 @@ struct LibraryRow: LayoutItem {
         case .downloads: return .downloads
         case .stats: return .stats
         case .rank: return .rank(.all)
+        case .ratings: return .yourRatings
         default: return .settings
         }
     }
