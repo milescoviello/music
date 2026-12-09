@@ -692,6 +692,10 @@ pub trait PhoneHooks: Send + Sync {
     fn skipped(&self, song_json: String, position: f64);
     /// The sleep timer's end of track (or album) came, and the player stopped.
     fn sleep_stopped(&self);
+    /// Autoplay's songs for the end of the queue, as a JSON array: the ones the phone shows
+    /// under the queue, for the engine to add. `[]` when Autoplay is off or found nothing.
+    /// Asked from a worker thread, never the main one, and waited for.
+    fn autoplay_songs(&self) -> String;
 }
 
 fn phone_hooks_slot() -> &'static Mutex<Option<std::sync::Arc<dyn PhoneHooks>>> {
@@ -716,6 +720,14 @@ impl music_engine::app::PlayHooks for PhonePlays {
 
     fn sleep_stopped(&self) {
         self.0.sleep_stopped();
+    }
+
+    fn has_autoplay(&self) -> bool {
+        true
+    }
+
+    fn autoplay_songs(&self) -> Vec<music_core::models::Song> {
+        songs_of(&self.0.autoplay_songs())
     }
 }
 

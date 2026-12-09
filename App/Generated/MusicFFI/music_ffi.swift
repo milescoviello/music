@@ -628,6 +628,395 @@ fileprivate struct FfiConverterString: FfiConverter {
 
 
 /**
+ * The phone's Swift side, for what it keeps itself: the log (it shows and sends it), and the
+ * plays and skips the player counts (its history and skip log, which its Stats, mixes and
+ * Taste sync read). Register before `start_engine`, so the first lines go there too.
+ */
+public protocol PhoneHooks: AnyObject, Sendable {
+    
+    func log(area: String, message: String) 
+    
+    /**
+     * `song_json` played, counted at `at_unix`.
+     */
+    func played(songJson: String, atUnix: Double) 
+    
+    /**
+     * `song_json` skipped by hand, `position` seconds in.
+     */
+    func skipped(songJson: String, position: Double) 
+    
+    /**
+     * The sleep timer's end of track (or album) came, and the player stopped.
+     */
+    func sleepStopped() 
+    
+    /**
+     * Autoplay's songs for the end of the queue, as a JSON array: the ones the phone shows
+     * under the queue, for the engine to add. `[]` when Autoplay is off or found nothing.
+     * Asked from a worker thread, never the main one, and waited for.
+     */
+    func autoplaySongs()  -> String
+    
+}
+/**
+ * The phone's Swift side, for what it keeps itself: the log (it shows and sends it), and the
+ * plays and skips the player counts (its history and skip log, which its Stats, mixes and
+ * Taste sync read). Register before `start_engine`, so the first lines go there too.
+ */
+open class PhoneHooksImpl: PhoneHooks, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_music_ffi_fn_clone_phonehooks(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_music_ffi_fn_free_phonehooks(handle, $0) }
+    }
+
+    
+
+    
+open func log(area: String, message: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_music_ffi_fn_method_phonehooks_log(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(area),
+        FfiConverterString.lower(message),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * `song_json` played, counted at `at_unix`.
+     */
+open func played(songJson: String, atUnix: Double)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_music_ffi_fn_method_phonehooks_played(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(songJson),
+        FfiConverterDouble.lower(atUnix),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * `song_json` skipped by hand, `position` seconds in.
+     */
+open func skipped(songJson: String, position: Double)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_music_ffi_fn_method_phonehooks_skipped(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(songJson),
+        FfiConverterDouble.lower(position),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The sleep timer's end of track (or album) came, and the player stopped.
+     */
+open func sleepStopped()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_music_ffi_fn_method_phonehooks_sleep_stopped(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Autoplay's songs for the end of the queue, as a JSON array: the ones the phone shows
+     * under the queue, for the engine to add. `[]` when Autoplay is off or found nothing.
+     * Asked from a worker thread, never the main one, and waited for.
+     */
+open func autoplaySongs() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_music_ffi_fn_method_phonehooks_autoplay_songs(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfacePhoneHooks {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfacePhoneHooks = UniffiVTableCallbackInterfacePhoneHooks(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypePhoneHooks.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface PhoneHooks: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypePhoneHooks.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface PhoneHooks: handle missing in uniffiClone")
+            }
+        },
+        log: { (
+            uniffiHandle: UInt64,
+            area: RustBuffer,
+            message: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let area = area
+            nonisolated(unsafe) let message = message
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypePhoneHooks.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.log(
+                     area: try FfiConverterString.lift(area),
+                     message: try FfiConverterString.lift(message)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        played: { (
+            uniffiHandle: UInt64,
+            songJson: RustBuffer,
+            atUnix: Double,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let songJson = songJson
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypePhoneHooks.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.played(
+                     songJson: try FfiConverterString.lift(songJson),
+                     atUnix: try FfiConverterDouble.lift(atUnix)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        skipped: { (
+            uniffiHandle: UInt64,
+            songJson: RustBuffer,
+            position: Double,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let songJson = songJson
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypePhoneHooks.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.skipped(
+                     songJson: try FfiConverterString.lift(songJson),
+                     position: try FfiConverterDouble.lift(position)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        sleepStopped: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypePhoneHooks.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.sleepStopped(
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        autoplaySongs: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+
+            let makeCall: @Sendable () throws -> String = {
+                () throws -> String in
+                guard let uniffiObj = try? FfiConverterTypePhoneHooks.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.autoplaySongs(
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfacePhoneHooks> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfacePhoneHooks>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitPhoneHooks() {
+    uniffi_music_ffi_fn_init_callback_vtable_phonehooks(UniffiCallbackInterfacePhoneHooks.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePhoneHooks: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<PhoneHooks>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = PhoneHooks
+
+    public static func lift(_ handle: UInt64) throws -> PhoneHooks {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return PhoneHooksImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: PhoneHooks) -> UInt64 {
+         if let rustImpl = value as? PhoneHooksImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PhoneHooks {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: PhoneHooks, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePhoneHooks_lift(_ handle: UInt64) throws -> PhoneHooks {
+    return try FfiConverterTypePhoneHooks.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePhoneHooks_lower(_ value: PhoneHooks) -> UInt64 {
+    return FfiConverterTypePhoneHooks.lower(value)
+}
+
+
+
+
+
+
+/**
  * The phone's playback listener, registered once: every changed engine snapshot arrives
  * on it as JSON. The engine's own dedup is the only dedup.
  */
@@ -2733,6 +3122,13 @@ public func recapJson(playsJson: String, albumsJson: String?, year: Int32, limit
     )
 })
 }
+public func registerPhoneHooks(hooks: PhoneHooks)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_music_ffi_fn_func_register_phone_hooks(
+        FfiConverterTypePhoneHooks_lower(hooks),uniffiCallStatus
+    )
+}
+}
 /**
  * Register the phone's playback listener, or take it back with `nil`. The snapshot's JSON
  * keeps the contract stable while it grows; Swift decodes it into its own state.
@@ -2821,6 +3217,19 @@ public func setNetwork(network: String)  {try! rustCall() {
         uniffiCallStatus in
     uniffi_music_ffi_fn_func_set_network(
         FfiConverterString.lower(network),uniffiCallStatus
+    )
+}
+}
+/**
+ * The phone's sleep timer, set to stop at a track's end: the player, which knows when a
+ * track ends, stops there. `mode` is "track", "album" (with `album_id`) or "off". A timer
+ * with a deadline stays the Swift side's, which fades the player out itself.
+ */
+public func setSleepAtTrackEnd(mode: String, albumId: String?)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_music_ffi_fn_func_set_sleep_at_track_end(
+        FfiConverterString.lower(mode),
+        FfiConverterOptionString.lower(albumId),uniffiCallStatus
     )
 }
 }
@@ -3183,6 +3592,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_music_ffi_checksum_func_recap_json() != 16982) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_music_ffi_checksum_func_register_phone_hooks() != 36821) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_music_ffi_checksum_func_register_playback_listener() != 19024) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3208,6 +3620,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_music_ffi_checksum_func_set_network() != 53520) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_music_ffi_checksum_func_set_sleep_at_track_end() != 47122) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_music_ffi_checksum_func_set_speed() != 30659) {
@@ -3276,6 +3691,21 @@ private let initializationResult: InitializationResult = {
     if (uniffi_music_ffi_checksum_func_wrapped_years_json() != 11264) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_music_ffi_checksum_method_phonehooks_log() != 6466) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_music_ffi_checksum_method_phonehooks_played() != 16134) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_music_ffi_checksum_method_phonehooks_skipped() != 12434) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_music_ffi_checksum_method_phonehooks_sleep_stopped() != 62446) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_music_ffi_checksum_method_phonehooks_autoplay_songs() != 40745) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_music_ffi_checksum_method_playbacklistener_on_playback() != 28184) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3307,6 +3737,7 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
 
+    uniffiCallbackInitPhoneHooks()
     uniffiCallbackInitPlaybackListener()
     uniffiCallbackInitRemoteLink()
     uniffiCallbackInitSettingsBridge()

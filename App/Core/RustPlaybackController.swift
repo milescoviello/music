@@ -847,9 +847,35 @@ private final class PhoneHooksBridge: PhoneHooks, @unchecked Sendable {
         Task { @MainActor [weak appState] in appState?.sleepTimer.trackModeDone() }
     }
 
+    /// The end of the queue, coming or come: Autoplay's songs, the ones Up Next shows, for
+    /// the engine to add. Asked on one of the engine's worker threads and waited for there.
+    func autoplaySongs() -> String {
+        // The songs are worked out on the main thread: waiting on it would never end.
+        guard !Thread.isMainThread else { return "[]" }
+        let answer = AutoplayAnswer()
+        let done = DispatchSemaphore(value: 0)
+        Task { @MainActor [weak appState] in
+            defer { done.signal() }
+            guard let appState else { return }
+            let songs = await appState.autoplay.songsForEnd()
+            answer.json = (try? JSONEncoder().encode(songs)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        }
+        // Its options ask the server: one that never answers does not hold the end for ever.
+        guard done.wait(timeout: .now() + 30) == .success else {
+            Task { await Diagnostics.shared.record("autoplay", "no answer from Autoplay in 30 s: nothing added") }
+            return "[]"
+        }
+        return answer.json
+    }
+
     private static func song(_ json: String) -> Song? {
         json.data(using: .utf8).flatMap { try? JSONDecoder().decode(Song.self, from: $0) }
     }
+}
+
+/// Autoplay's answer, written on the main actor and read once the wait for it is over.
+private final class AutoplayAnswer: @unchecked Sendable {
+    var json = "[]"
 }
 
 /// The engine's word that the song changed, or that play was pressed with Video chosen,

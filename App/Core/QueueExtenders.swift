@@ -87,7 +87,7 @@ final class AutoplayService {
     )
     @ObservationIgnored private var queueKey: String?
     @ObservationIgnored private var computeTask: Task<Void, Never>?
-    @ObservationIgnored private var addTask: Task<Bool, Never>?
+    @ObservationIgnored private var addTask: Task<[Song]?, Never>?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     /// The end of the queue `upcoming` was worked out for.
     @ObservationIgnored private var upcomingKey: String?
@@ -409,12 +409,26 @@ final class AutoplayService {
     /// that ended first found nothing selected, and the music stopped.
     @discardableResult
     func extend() async -> Bool {
+        await endOfQueue(adding: true) != nil
+    }
+
+    /// For the Rust engine on the iPhone, which plays the queue and asks as it ends: the
+    /// songs `extend()` would add, chosen the same way (what Up Next shows is what goes on),
+    /// handed back for the engine to add to the queue it is ending. Empty when Autoplay is
+    /// off or has nothing to add.
+    func songsForEnd() async -> [Song] {
+        await endOfQueue(adding: false) ?? []
+    }
+
+    /// The songs for the end of the queue: added here when `adding`, else only handed back.
+    /// Nil when nothing was found or the queue changed meanwhile.
+    private func endOfQueue(adding: Bool) async -> [Song]? {
         if let addTask { return await addTask.value }
-        guard isActive, appState != nil else { return false }
+        guard isActive, appState != nil else { return nil }
 
         isAdding = true
-        let task = Task { [weak self] () -> Bool in
-            guard let self, let appState = self.appState else { return false }
+        let task = Task { [weak self] () -> [Song]? in
+            guard let self, let appState = self.appState else { return nil }
             // The queue this is for. One put on while the options were worked out or the
             // songs fetched -- an album tapped meanwhile -- gets nothing added to its end.
             let generation = appState.player.playGeneration
@@ -428,13 +442,13 @@ final class AutoplayService {
                 let songs = previewed.isEmpty ? self.offlinePicks(appState) : previewed
                 guard !songs.isEmpty else {
                     await Diagnostics.shared.record("autoplay", "no server, and nothing on this device to add")
-                    return false
+                    return nil
                 }
-                appState.player.append(songs)
+                if adding { appState.player.append(songs) }
                 self.memory.note(songs)
                 UserDefaults.standard.set(self.memory.added, forKey: Key.memory)
-                await Diagnostics.shared.record("autoplay", "no server: added \(songs.count) songs on this device")
-                return true
+                await Diagnostics.shared.record("autoplay", "no server: \(adding ? "added" : "handed the player") \(songs.count) songs on this device")
+                return songs
             }
             if self.options.isEmpty {
                 self.computeTask?.cancel()
@@ -442,7 +456,7 @@ final class AutoplayService {
             }
             if AutoplayRules.attempts(selected: self.selected, available: self.options.map(\.choice)).isEmpty {
                 await Diagnostics.shared.record("autoplay", "Silence chosen: stopping")
-                return false
+                return nil
             }
             // What Up Next is showing, once it is ready, is what goes on.
             await self.previewTask?.value
@@ -455,16 +469,16 @@ final class AutoplayService {
             if picked == nil { picked = await self.pick() }
             guard appState.player.playGeneration == generation, appState.player.remote == nil else {
                 await Diagnostics.shared.record("autoplay", "another queue was started meanwhile: adding nothing")
-                return false
+                return nil
             }
             guard let picked else {
                 await Diagnostics.shared.record("autoplay", "nothing to add from any option")
-                return false
+                return nil
             }
-            appState.player.append(picked.songs)
+            if adding { appState.player.append(picked.songs) }
             self.remember(picked.songs, from: picked.option)
-            await Diagnostics.shared.record("autoplay", "added \(picked.songs.count) from \(picked.option.title)")
-            return true
+            await Diagnostics.shared.record("autoplay", "\(adding ? "added" : "handed the player") \(picked.songs.count) from \(picked.option.title)")
+            return picked.songs
         }
         addTask = task
         let added = await task.value
