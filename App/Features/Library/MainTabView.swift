@@ -209,6 +209,7 @@ struct MainTabView: View {
         }
         await open(.stats, "stats")
         await open(.rank(.all), "rank")
+        await open(.yourRatings, "ratings")
         await open(.requests, "requests")
         await open(.soulseek, "soulseek")
         await open(.settings, "settings")

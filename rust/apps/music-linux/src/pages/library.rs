@@ -224,6 +224,11 @@ fn more(env: &Env) -> Page {
     more.add(&downloads);
     more.add(&row("Stats", "x-office-spreadsheet-symbolic", Destination::Stats));
     more.add(&row(
+        "Your Ratings & Notes",
+        "starred-symbolic",
+        Destination::YourRatings,
+    ));
+    more.add(&row(
         "Rank Songs",
         "view-sort-descending-symbolic",
         Destination::Rank("all".into()),

@@ -88,6 +88,7 @@ class Api(unittest.TestCase):
             index=SimpleNamespace(radio=lambda seeds, exclude, limit: [SimpleNamespace(id="s1")]),
             grab=SimpleNamespace(forward=lambda method, rest, body=None: (200, {"items": []})),
             catalog=SimpleNamespace(search=lambda q, limit: {"songs": [], "albums": []}),
+            opinions=SimpleNamespace(scored=lambda item_id: item_id == "rated"),
         )
         cls.music = Music(service, config, legacy_port=free_port(), watch=False)
         cls.subsonic = FakeSubsonic()
@@ -160,6 +161,19 @@ class Api(unittest.TestCase):
         self.assertEqual(self.get("/v2/subsonic/getArtists", self.reader).json(), {"echo": "getArtists"})
         self.assertEqual(self.get("/v2/subsonic/deletePlaylist?id=p", self.reader).status_code, 403)
         self.assertEqual(self.get("/v2/subsonic/deletePlaylist?id=p", self.admin).status_code, 200)
+
+    def test_a_score_given_in_the_app_is_never_changed_through_the_api(self):
+        # Signed in to the music server, as an app linking does, so a call reaches it.
+        self.post("/v2/auth/app", {"device": "dev-ratings", "name": "Phone", "u": "test-user", "p": "pw"})
+        put = lambda body: httpx.put(self.base + "/v2/ratings", json=body,
+                                     headers={"Authorization": f"Bearer {self.admin}"}, timeout=10)
+        self.assertEqual(put({"id": "rated", "rating": 1}).status_code, 409)
+        self.assertEqual(self.get("/v2/subsonic/setRating?id=rated&rating=1", self.admin).status_code, 409)
+        self.assertNotIn(("setRating", {"id": ["rated"], "rating": ["1"]}), self.subsonic.calls)
+        self.assertEqual(put({"id": "s1", "rating": 4}).status_code, 200)
+        answer = self.post("/v2/sonic/opinions", {"device": "x", "events": []}, self.admin)
+        self.assertEqual(answer.status_code, 403)
+        self.assertIn("only in the apps", answer.json()["error"])
 
     # Devices
 

@@ -58,6 +58,8 @@ pub enum Destination {
     Diagnostics,
     Stats,
     Rank(String),
+    /// Every score given and note left (`pages::your_ratings`).
+    YourRatings,
     Listening(Box<music_engine::insights::ListeningSubject>),
     /// A day of listening, by its start (unix seconds).
     ListeningDay(i64),
