@@ -18,11 +18,11 @@ use music_engine::stations::Station;
 use music_engine::user_state::UserStateStore;
 
 use crate::artwork::{ArtworkView, Shape, Size};
-use crate::components::{self, album_card, ellipsized, label, shelf, RowStyle, SongRowView, CARD_SIDE};
+use crate::components::{self, CARD_SIDE, RowStyle, SongRowView, album_card, ellipsized, label, shelf};
 use crate::download_button::DownloadButton;
 use crate::env::{Destination, Env};
 use crate::menus;
-use crate::page::{self, status, Loader, Page, PageOptions};
+use crate::page::{self, Loader, Page, PageOptions, status};
 use crate::selection::TrackSelection;
 
 pub struct AlbumRef {
@@ -52,7 +52,10 @@ pub fn set_page_cover(page: &adw::NavigationPage, cover: Option<&str>) {
 }
 
 pub fn page_cover(page: &adw::NavigationPage) -> Option<String> {
-    unsafe { page.data::<Option<String>>("music-cover").and_then(|p| p.as_ref().clone()) }
+    unsafe {
+        page.data::<Option<String>>("music-cover")
+            .and_then(|p| p.as_ref().clone())
+    }
 }
 
 pub fn pill(text: &str, icon: &str, classes: &[&str], action: impl Fn() + 'static) -> gtk::Button {
@@ -81,12 +84,36 @@ pub fn make(env: &Env, album: AlbumRef) -> Page {
         let (app, a2, l2) = (e.app.clone(), a.clone(), list.clone());
         vec![
             crate::actions::queue_items(&e, &list),
-            vec![menus::action("Start Radio", move || start_radio(&app, &a2.name, &l2)), crate::actions::playlist_item(&e, &list, &a.name)],
+            vec![
+                menus::action("Start Radio", move || start_radio(&app, &a2.name, &l2)),
+                crate::actions::playlist_item(&e, &list, &a.name),
+            ],
             {
-                let (e1, e2, item, id, name) = (e.clone(), e.clone(), music_engine::opinions::Item::album_ref(&a.id, &a.name, a.artist.as_deref(), a.cover_art.as_deref()), a.id.clone(), a.name.clone());
+                let (e1, e2, item, id, name) = (
+                    e.clone(),
+                    e.clone(),
+                    music_engine::opinions::Item::album_ref(
+                        &a.id,
+                        &a.name,
+                        a.artist.as_deref(),
+                        a.cover_art.as_deref(),
+                    ),
+                    a.id.clone(),
+                    a.name.clone(),
+                );
                 vec![
-                    menus::action("Rate and Note…", move || crate::pages::opinions::present(&e1, item.clone())),
-                    menus::action("Rank Its Songs", move || e2.open(Destination::Rank(crate::pages::opinions::RankScope::Album { id: id.clone(), name: name.clone() }.raw()))),
+                    menus::action("Rate and Note…", move || {
+                        crate::pages::opinions::present(&e1, item.clone())
+                    }),
+                    menus::action("Rank Its Songs", move || {
+                        e2.open(Destination::Rank(
+                            crate::pages::opinions::RankScope::Album {
+                                id: id.clone(),
+                                name: name.clone(),
+                            }
+                            .raw(),
+                        ))
+                    }),
                 ]
             },
         ]
@@ -108,7 +135,16 @@ pub fn make(env: &Env, album: AlbumRef) -> Page {
         }
         b.set_tooltip_text(Some(if starred { "Remove Favourite" } else { "Favourite" }));
     });
-    let page = page::make(&album.name, &loader.bin, PageOptions { scrolls: true, clamp: Some(1600), heading: false, tag: None });
+    let page = page::make(
+        &album.name,
+        &loader.bin,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(1600),
+            heading: false,
+            tag: None,
+        },
+    );
     page.header.pack_end(&menu);
     page.header.pack_end(&favourite);
     page.header.pack_end(&download.root);
@@ -117,10 +153,30 @@ pub fn make(env: &Env, album: AlbumRef) -> Page {
 
     let answered = Rc::new(Cell::new(false));
     let load: Rc<dyn Fn()> = {
-        let (env, bin, songs, download, page_ref, answered, sos, selection, album) = (env.clone(), loader.bin.clone(), songs.clone(), download.clone(), page.page.clone(), answered.clone(), starred_on_server.clone(), selection.clone(), album.clone());
+        let (env, bin, songs, download, page_ref, answered, sos, selection, album) = (
+            env.clone(),
+            loader.bin.clone(),
+            songs.clone(),
+            download.clone(),
+            page.page.clone(),
+            answered.clone(),
+            starred_on_server.clone(),
+            selection.clone(),
+            album.clone(),
+        );
         Rc::new(move || {
             let (app, id) = (env.app.clone(), album.id.clone());
-            let (env, bin, songs, download, page_ref, answered, sos, selection, album) = (env.clone(), bin.clone(), songs.clone(), download.clone(), page_ref.clone(), answered.clone(), sos.clone(), selection.clone(), album.clone());
+            let (env, bin, songs, download, page_ref, answered, sos, selection, album) = (
+                env.clone(),
+                bin.clone(),
+                songs.clone(),
+                download.clone(),
+                page_ref.clone(),
+                answered.clone(),
+                sos.clone(),
+                selection.clone(),
+                album.clone(),
+            );
             env.clone().load(
                 async move {
                     let client = app.client.read().unwrap().clone_for_tasks();
@@ -134,7 +190,11 @@ pub fn make(env: &Env, album: AlbumRef) -> Page {
                 },
                 move |detail| {
                     let Some(detail) = detail else {
-                        bin.set_child(Some(&status("network-offline-symbolic", "Couldn't Load This Album", Some("It could not be loaded, and there is no saved copy."))));
+                        bin.set_child(Some(&status(
+                            "network-offline-symbolic",
+                            "Couldn't Load This Album",
+                            Some("It could not be loaded, and there is no saved copy."),
+                        )));
                         return;
                     };
                     answered.set(true);
@@ -172,18 +232,34 @@ pub fn make(env: &Env, album: AlbumRef) -> Page {
     page
 }
 
-fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackSelection, all: Rc<RefCell<Vec<Song>>>, with_extras: bool) -> gtk::Widget {
+fn content(
+    env: &Env,
+    album: &AlbumRef,
+    detail: &AlbumDetail,
+    selection: &TrackSelection,
+    all: Rc<RefCell<Vec<Song>>>,
+    with_extras: bool,
+) -> gtk::Widget {
     let app = env.app.clone();
     let songs = detail.song.clone().unwrap_or_default();
     let artist = album.artist.clone().or_else(|| detail.artist.clone());
     let artwork = ArtworkView::new(Some(232), Shape::Player);
-    artwork.show(env, album.cover_art.as_deref().or(detail.cover_art.as_deref()), Size::Full, &album.name);
+    artwork.show(
+        env,
+        album.cover_art.as_deref().or(detail.cover_art.as_deref()),
+        Size::Full,
+        &album.name,
+    );
     let mut subtitle = Vec::new();
     if let Some(year) = detail.year {
         subtitle.push(year.to_string());
     }
     if let Some(count) = detail.song_count {
-        subtitle.push(if count == 1 { "1 song".into() } else { format!("{count} songs") });
+        subtitle.push(if count == 1 {
+            "1 song".into()
+        } else {
+            format!("{count} songs")
+        });
     }
     if let Some(d) = detail.duration {
         subtitle.push(crate::pages::library::long_duration(d));
@@ -196,7 +272,13 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
     artist_button.set_visible(artist.is_some());
     if let (Some(id), Some(name)) = (detail.artist_id.clone(), artist.clone()) {
         let e = env.clone();
-        artist_button.connect_clicked(move |_| e.open(Destination::Artist { id: id.clone(), name: name.clone(), cover_art: None }));
+        artist_button.connect_clicked(move |_| {
+            e.open(Destination::Artist {
+                id: id.clone(),
+                name: name.clone(),
+                cover_art: None,
+            })
+        });
     }
     let kind = label(if songs.len() == 1 { "Single" } else { "Album" }, &["hero-kind"]);
     let title = label(&album.name, &["hero-title"]);
@@ -205,15 +287,31 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let meta = label(&subtitle.join(" · "), &["hero-meta"]);
     let (e, s, n) = (env.clone(), songs.clone(), album.name.clone());
-    let play = pill("Play", "media-playback-start-symbolic", &["suggested-action", "pill"], move || e.play(s.clone(), 0, &n, false));
+    let play = pill(
+        "Play",
+        "media-playback-start-symbolic",
+        &["suggested-action", "pill"],
+        move || e.play(s.clone(), 0, &n, false),
+    );
     let (e, s, n) = (env.clone(), songs.clone(), album.name.clone());
-    let shuffle = pill("Shuffle", "media-playlist-shuffle-symbolic", &["pill", "glass-pill"], move || e.play(s.clone(), 0, &n, true));
+    let shuffle = pill(
+        "Shuffle",
+        "media-playlist-shuffle-symbolic",
+        &["pill", "glass-pill"],
+        move || e.play(s.clone(), 0, &n, true),
+    );
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     buttons.append(&play);
     buttons.append(&shuffle);
     buttons.set_margin_top(14);
     let words = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    for w in [kind.upcast_ref::<gtk::Widget>(), title.upcast_ref(), artist_button.upcast_ref(), meta.upcast_ref(), buttons.upcast_ref()] {
+    for w in [
+        kind.upcast_ref::<gtk::Widget>(),
+        title.upcast_ref(),
+        artist_button.upcast_ref(),
+        meta.upcast_ref(),
+        buttons.upcast_ref(),
+    ] {
         words.append(w);
     }
     words.set_valign(gtk::Align::End);
@@ -226,7 +324,10 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
     tracks.append(&selection.bar(env, all, &album.name));
     let mut discs: BTreeMap<i64, Vec<Song>> = BTreeMap::new();
     for song in &songs {
-        discs.entry(song.disc_number.unwrap_or(1)).or_default().push(song.clone());
+        discs
+            .entry(song.disc_number.unwrap_or(1))
+            .or_default()
+            .push(song.clone());
     }
     if discs.len() > 1 {
         for (number, disc) in &discs {
@@ -234,10 +335,24 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
             heading.set_margin_top(6);
             heading.set_margin_start(8);
             tracks.append(&heading);
-            tracks.append(&numbered_list(env, disc, &songs, &album.name, artist.as_deref(), selection));
+            tracks.append(&numbered_list(
+                env,
+                disc,
+                &songs,
+                &album.name,
+                artist.as_deref(),
+                selection,
+            ));
         }
     } else {
-        tracks.append(&numbered_list(env, &songs, &songs, &album.name, artist.as_deref(), selection));
+        tracks.append(&numbered_list(
+            env,
+            &songs,
+            &songs,
+            &album.name,
+            artist.as_deref(),
+            selection,
+        ));
     }
     let side = gtk::Box::new(gtk::Orientation::Vertical, 14);
     side.set_hexpand(false);
@@ -256,10 +371,32 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
         }
         side.append(&panel);
     }
-    side.append(&crate::pages::stats::panel(env, music_engine::insights::ListeningSubject::album(&album.name, detail.artist.as_deref().or(album.artist.as_deref()), Some(&album.id), detail.artist_id.as_deref(), album.cover_art.as_deref())));
-    let rating = music_engine::opinions::Item::album_ref(&album.id, &album.name, album.artist.as_deref(), album.cover_art.as_deref());
+    side.append(&crate::pages::stats::panel(
+        env,
+        music_engine::insights::ListeningSubject::album(
+            &album.name,
+            detail.artist.as_deref().or(album.artist.as_deref()),
+            Some(&album.id),
+            detail.artist_id.as_deref(),
+            album.cover_art.as_deref(),
+        ),
+    ));
+    let rating = music_engine::opinions::Item::album_ref(
+        &album.id,
+        &album.name,
+        album.artist.as_deref(),
+        album.cover_art.as_deref(),
+    );
     let user_rating = detail.user_rating.unwrap_or(0);
-    side.append(&crate::pages::opinions::panel(env, rating, crate::pages::opinions::RankScope::Album { id: album.id.clone(), name: album.name.clone() }, Rc::new(move || user_rating)));
+    side.append(&crate::pages::opinions::panel(
+        env,
+        rating,
+        crate::pages::opinions::RankScope::Album {
+            id: album.id.clone(),
+            name: album.name.clone(),
+        },
+        Rc::new(move || user_rating),
+    ));
     // The album's other copy in the other library, once the service says.
     let copies = gtk::Box::new(gtk::Orientation::Vertical, 6);
     copies.add_css_class("glass");
@@ -279,14 +416,32 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
     tracks.set_hexpand(true);
     columns.append(&tracks);
     columns.append(&side_clamp);
-    let (c, sd, sc, h, art) = (columns.clone(), side.clone(), side_clamp.clone(), header.clone(), artwork.root.clone());
+    let (c, sd, sc, h, art) = (
+        columns.clone(),
+        side.clone(),
+        side_clamp.clone(),
+        header.clone(),
+        artwork.root.clone(),
+    );
     let sizer = crate::widths::sizer(move |width| {
         let narrow = width < 860;
-        c.set_orientation(if narrow { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal });
+        c.set_orientation(if narrow {
+            gtk::Orientation::Vertical
+        } else {
+            gtk::Orientation::Horizontal
+        });
         sd.set_size_request(if narrow { -1 } else { 300 }, -1);
         sc.set_maximum_size(if narrow { 4000 } else { 300 });
-        h.set_orientation(if width < 560 { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal });
-        art.set_halign(if width < 560 { gtk::Align::Center } else { gtk::Align::Fill });
+        h.set_orientation(if width < 560 {
+            gtk::Orientation::Vertical
+        } else {
+            gtk::Orientation::Horizontal
+        });
+        art.set_halign(if width < 560 {
+            gtk::Align::Center
+        } else {
+            gtk::Align::Fill
+        });
     });
     let body = gtk::Box::new(gtk::Orientation::Vertical, 22);
     body.append(&header);
@@ -301,8 +456,25 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
     if !with_extras {
         return body.upcast();
     }
-    let (id, name, artist_id, artist_name, current) = (album.id.clone(), detail.name.clone(), detail.artist_id.clone(), detail.artist.clone(), Album { id: album.id.clone(), name: detail.name.clone(), artist: detail.artist.clone(), ..Default::default() });
-    let (e, ex, sp, cp, artist2) = (env.clone(), extras.clone(), similar_panel.clone(), copies.clone(), artist.clone());
+    let (id, name, artist_id, artist_name, current) = (
+        album.id.clone(),
+        detail.name.clone(),
+        detail.artist_id.clone(),
+        detail.artist.clone(),
+        Album {
+            id: album.id.clone(),
+            name: detail.name.clone(),
+            artist: detail.artist.clone(),
+            ..Default::default()
+        },
+    );
+    let (e, ex, sp, cp, artist2) = (
+        env.clone(),
+        extras.clone(),
+        similar_panel.clone(),
+        copies.clone(),
+        artist.clone(),
+    );
     let a = app.clone();
     env.load(
         async move {
@@ -311,7 +483,12 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
             let similar = a.sonic.similar_albums_with_singles(&a, &id, 6);
             let more = async {
                 match artist_id {
-                    Some(aid) => client.artist_detail(&aid).await.ok().map(|d| SearchRanking::more_by(&d.album.unwrap_or_default(), &current)).unwrap_or_default(),
+                    Some(aid) => client
+                        .artist_detail(&aid)
+                        .await
+                        .ok()
+                        .map(|d| SearchRanking::more_by(&d.album.unwrap_or_default(), &current))
+                        .unwrap_or_default(),
                     None => Vec::new(),
                 }
             };
@@ -322,18 +499,38 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
                 music_engine::about::AboutAnswer::About(found) => Some(found),
                 _ => None,
             };
-            let pair = duplicates.and_then(|list| list.into_iter().find(|pair| pair.copies.iter().any(|copy| copy.album_id == id)));
-            let others: Vec<music_core::sonic::DuplicateCopy> = pair.map(|pair| pair.copies.into_iter().filter(|copy| copy.album_id != id).collect()).unwrap_or_default();
-            (info.ok().and_then(|i| i.plain_notes()), similar, more, about, others, name, artist_name)
+            let pair = duplicates.and_then(|list| {
+                list.into_iter()
+                    .find(|pair| pair.copies.iter().any(|copy| copy.album_id == id))
+            });
+            let others: Vec<music_core::sonic::DuplicateCopy> = pair
+                .map(|pair| pair.copies.into_iter().filter(|copy| copy.album_id != id).collect())
+                .unwrap_or_default();
+            (
+                info.ok().and_then(|i| i.plain_notes()),
+                similar,
+                more,
+                about,
+                others,
+                name,
+                artist_name,
+            )
         },
         move |(review, similar, more, about, others, name, artist_name)| {
             if !others.is_empty() {
-                let heading = if others.len() == 1 { format!("Also in {}", others[0].library) } else { "Other Copies".to_string() };
+                let heading = if others.len() == 1 {
+                    format!("Also in {}", others[0].library)
+                } else {
+                    "Other Copies".to_string()
+                };
                 cp.append(&label(&heading, &["side-heading"]));
                 for copy in &others {
                     let names = gtk::Box::new(gtk::Orientation::Vertical, 0);
                     names.append(&label(&copy.format, &["side-fact"]));
-                    names.append(&label(&format!("{} songs \u{b7} {} plays", copy.tracks, copy.plays), &["side-detail"]));
+                    names.append(&label(
+                        &format!("{} songs \u{b7} {} plays", copy.tracks, copy.plays),
+                        &["side-detail"],
+                    ));
                     names.set_hexpand(true);
                     let go = gtk::Image::from_icon_name("go-next-symbolic");
                     go.set_pixel_size(14);
@@ -345,7 +542,12 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
                     link.set_child(Some(&row));
                     link.add_css_class("flat");
                     link.add_css_class("side-link");
-                    let target = Album { id: copy.album_id.clone(), name: copy.name.clone(), artist: Some(copy.artist.clone()), ..Default::default() };
+                    let target = Album {
+                        id: copy.album_id.clone(),
+                        name: copy.name.clone(),
+                        artist: Some(copy.artist.clone()),
+                        ..Default::default()
+                    };
                     let e2 = e.clone();
                     link.connect_clicked(move |_| e2.open(Destination::album(&target)));
                     cp.append(&link);
@@ -381,7 +583,15 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
                 sp.set_visible(true);
             }
             // What the album is about; else the server agents' review, when they have one.
-            let about_group = about.as_ref().and_then(|about| crate::record_about::group(&e, about, music_engine::about::RecordKind::Album, &name, artist_name.as_deref()));
+            let about_group = about.as_ref().and_then(|about| {
+                crate::record_about::group(
+                    &e,
+                    about,
+                    music_engine::about::RecordKind::Album,
+                    &name,
+                    artist_name.as_deref(),
+                )
+            });
             if let Some(group) = about_group {
                 ex.append(&group);
             } else if let Some(review) = review {
@@ -398,14 +608,26 @@ fn content(env: &Env, album: &AlbumRef, detail: &AlbumDetail, selection: &TrackS
                 ex.append(&group);
             }
             if let (false, Some(artist)) = (more.is_empty(), artist2) {
-                ex.append(&shelf(&format!("More by {artist}"), None, None, more.iter().map(|a| album_card(&e, a, CARD_SIDE)).collect()));
+                ex.append(&shelf(
+                    &format!("More by {artist}"),
+                    None,
+                    None,
+                    more.iter().map(|a| album_card(&e, a, CARD_SIDE)).collect(),
+                ));
             }
         },
     );
     body.upcast()
 }
 
-fn numbered_list(env: &Env, songs: &[Song], all: &[Song], source: &str, artist: Option<&str>, selection: &TrackSelection) -> gtk::Widget {
+fn numbered_list(
+    env: &Env,
+    songs: &[Song],
+    all: &[Song],
+    source: &str,
+    artist: Option<&str>,
+    selection: &TrackSelection,
+) -> gtk::Widget {
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("track-list");
@@ -415,7 +637,13 @@ fn numbered_list(env: &Env, songs: &[Song], all: &[Song], source: &str, artist: 
         row.bind(song, None, None, artist);
         let item = gtk::ListBoxRow::new();
         item.set_child(Some(&selection.row(&row.root, song)));
-        let (sel, e, s, all, source) = (selection.clone(), env.clone(), song.clone(), all.clone(), source.to_string());
+        let (sel, e, s, all, source) = (
+            selection.clone(),
+            env.clone(),
+            song.clone(),
+            all.clone(),
+            source.to_string(),
+        );
         let index = all.iter().position(|x| x.id == song.id).unwrap_or(0);
         item.connect_activate(move |_| sel.activate(&s, || e.play(all.to_vec(), index, &source, false)));
         list.append(&item);
@@ -428,11 +656,24 @@ fn describe(detail: &AlbumDetail, songs: &[Song]) -> Vec<String> {
     let mut parts = Vec::new();
     if let Some(first) = songs.first() {
         if let Some(suffix) = first.suffix.as_ref().map(|s| s.to_uppercase()) {
-            if songs.iter().all(|s| s.suffix.as_ref().map(|x| x.to_uppercase()).as_deref() == Some(suffix.as_str())) {
+            if songs
+                .iter()
+                .all(|s| s.suffix.as_ref().map(|x| x.to_uppercase()).as_deref() == Some(suffix.as_str()))
+            {
                 match (first.bit_depth, first.sampling_rate) {
-                    (Some(depth), Some(rate)) if depth > 0 && rate > 0 && songs.iter().all(|s| s.bit_depth == Some(depth) && s.sampling_rate == Some(rate)) => {
+                    (Some(depth), Some(rate))
+                        if depth > 0
+                            && rate > 0
+                            && songs
+                                .iter()
+                                .all(|s| s.bit_depth == Some(depth) && s.sampling_rate == Some(rate)) =>
+                    {
                         let khz = rate as f64 / 1000.0;
-                        let k = if khz == khz.round() { format!("{}", khz as i64) } else { format!("{khz:.1}") };
+                        let k = if khz == khz.round() {
+                            format!("{}", khz as i64)
+                        } else {
+                            format!("{khz:.1}")
+                        };
                         parts.push(format!("{suffix} {depth}/{k}"));
                     }
                     _ => parts.push(suffix),
@@ -441,15 +682,27 @@ fn describe(detail: &AlbumDetail, songs: &[Song]) -> Vec<String> {
         }
     }
     if let Some(labels) = &detail.record_labels {
-        let names: Vec<&str> = labels.iter().map(|l| l.name.as_str()).filter(|n| !n.is_empty()).collect();
+        let names: Vec<&str> = labels
+            .iter()
+            .map(|l| l.name.as_str())
+            .filter(|n| !n.is_empty())
+            .collect();
         if !names.is_empty() {
             parts.push(names.join(", "));
         }
     }
-    if let Some(released) = detail.original_release_date.as_ref().or(detail.release_date.as_ref()).and_then(|d| d.spelled_out()) {
+    if let Some(released) = detail
+        .original_release_date
+        .as_ref()
+        .or(detail.release_date.as_ref())
+        .and_then(|d| d.spelled_out())
+    {
         parts.push(format!("Released {released}"));
     }
-    let genres = detail.genres.as_ref().map(|g| music_core::genre::MainGenre::usable(&g.iter().map(|n| n.name.clone()).collect::<Vec<_>>()));
+    let genres = detail
+        .genres
+        .as_ref()
+        .map(|g| music_core::genre::MainGenre::usable(&g.iter().map(|n| n.name.clone()).collect::<Vec<_>>()));
     match genres {
         Some(g) if !g.is_empty() => parts.push(g.join(", ")),
         _ => {
@@ -463,8 +716,14 @@ fn describe(detail: &AlbumDetail, songs: &[Song]) -> Vec<String> {
 
 pub fn start_radio(app: &std::sync::Arc<music_engine::app::App>, name: &str, songs: &[Song]) {
     use rand::seq::IndexedRandom;
-    let Some(seed) = songs.choose(&mut rand::rng()).cloned() else { return };
-    let (a, name, ids) = (app.clone(), name.to_string(), songs.iter().map(|s| s.id.clone()).collect::<Vec<_>>());
+    let Some(seed) = songs.choose(&mut rand::rng()).cloned() else {
+        return;
+    };
+    let (a, name, ids) = (
+        app.clone(),
+        name.to_string(),
+        songs.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
+    );
     let a2 = a.clone();
     a.runtime.spawn(async move {
         let scope = a2.library_scope();

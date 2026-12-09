@@ -31,7 +31,8 @@ pub async fn browse(
 ) -> zbus::Result<()> {
     let connection = Connection::system().await?;
     // Subscribed before the browser exists, so nothing it says first is missed.
-    let mut stream = MessageStream::for_match_rule("interface='org.freedesktop.Avahi.ServiceBrowser'", &connection, None).await?;
+    let mut stream =
+        MessageStream::for_match_rule("interface='org.freedesktop.Avahi.ServiceBrowser'", &connection, None).await?;
     let reply = connection
         .call_method(
             Some("org.freedesktop.Avahi"),
@@ -59,7 +60,11 @@ pub async fn browse(
             continue;
         }
         // `header()` hands back a temporary, so the member is copied out before it goes.
-        let member = message.header().member().map(|m| m.as_str().to_string()).unwrap_or_default();
+        let member = message
+            .header()
+            .member()
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_default();
         match member.as_str() {
             "ItemRemove" => {
                 if sightings.remove(&item.2).is_some() {
@@ -74,16 +79,34 @@ pub async fn browse(
                         "/",
                         Some("org.freedesktop.Avahi.Server"),
                         "ResolveService",
-                        &(item.0, item.1, item.2.as_str(), item.3.as_str(), item.4.as_str(), 0i32, 0u32),
+                        &(
+                            item.0,
+                            item.1,
+                            item.2.as_str(),
+                            item.3.as_str(),
+                            item.4.as_str(),
+                            0i32,
+                            0u32,
+                        ),
                     )
                     .await;
                 let Ok(reply) = resolved else { continue };
                 // interface, protocol, name, type, domain, host, address protocol, address,
                 // port, TXT, flags.
-                let Ok((_, _, _, _, _, _host, _aprotocol, address, port, txt, _flags)) = reply
-                    .body()
-                    .deserialize::<(i32, i32, String, String, String, String, i32, String, u16, Vec<Vec<u8>>, u32)>()
-                else {
+                let Ok((_, _, _, _, _, _host, _aprotocol, address, port, txt, _flags)) = reply.body().deserialize::<(
+                    i32,
+                    i32,
+                    String,
+                    String,
+                    String,
+                    String,
+                    i32,
+                    String,
+                    u16,
+                    Vec<Vec<u8>>,
+                    u32,
+                )>(
+                ) else {
                     continue;
                 };
                 let mut id = None;
@@ -98,7 +121,15 @@ pub async fn browse(
                 if id == own_id {
                     continue;
                 }
-                sightings.insert(item.2.clone(), Sighting { id, name: item.2.clone(), host: address, port });
+                sightings.insert(
+                    item.2.clone(),
+                    Sighting {
+                        id,
+                        name: item.2.clone(),
+                        host: address,
+                        port,
+                    },
+                );
                 report(sightings.values().cloned().collect());
             }
             _ => {}

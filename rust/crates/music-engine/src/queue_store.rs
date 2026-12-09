@@ -67,7 +67,11 @@ pub struct PlaybackQueueStore {
 
 impl PlaybackQueueStore {
     pub fn new(directory: impl AsRef<Path>, legacy: Option<PathBuf>) -> Self {
-        Self { directory: directory.as_ref().into(), legacy, written_list_id: None }
+        Self {
+            directory: directory.as_ref().into(),
+            legacy,
+            written_list_id: None,
+        }
     }
 
     fn list_url(&self) -> PathBuf {
@@ -180,7 +184,10 @@ impl PlaybackQueueStore {
     }
 
     pub fn clear(&mut self) {
-        for url in [self.list_url(), self.position_url()].into_iter().chain(self.legacy.iter().cloned()) {
+        for url in [self.list_url(), self.position_url()]
+            .into_iter()
+            .chain(self.legacy.iter().cloned())
+        {
             let _ = std::fs::remove_file(url);
         }
         self.written_list_id = None;
@@ -200,7 +207,9 @@ mod tests {
     use crate::models::{RepeatMode, song};
 
     fn songs(count: usize) -> Vec<Song> {
-        (1..=count).map(|index| song(&format!("s{}", index), &format!("Track {}", index))).collect()
+        (1..=count)
+            .map(|index| song(&format!("s{}", index), &format!("Track {}", index)))
+            .collect()
     }
 
     fn directory() -> PathBuf {
@@ -251,7 +260,10 @@ mod tests {
         assert_eq!(ids, want);
         assert_eq!(restored.queue.order, queue.order);
         assert_eq!(restored.queue.position, queue.position);
-        assert_eq!(restored.queue.current().map(|s| s.id.as_str()), queue.current().map(|s| s.id.as_str()));
+        assert_eq!(
+            restored.queue.current().map(|s| s.id.as_str()),
+            queue.current().map(|s| s.id.as_str())
+        );
         assert_eq!(restored.queue.repeat_mode, RepeatMode::All);
         assert!(restored.queue.is_shuffled);
         assert_eq!(restored.queue.source_description, "Glass Harbor");
@@ -267,17 +279,29 @@ mod tests {
         let folder = directory();
         let mut store = PlaybackQueueStore::new(&folder, None);
         let mut queue = PlaybackQueue::make(songs(4), 0, false, "Album", RepeatMode::Off, None, None);
-        store.save(&QueueSnapshot { queue: queue.clone(), position_seconds: 0.0, saved_at: Date::now() });
+        store.save(&QueueSnapshot {
+            queue: queue.clone(),
+            position_seconds: 0.0,
+            saved_at: Date::now(),
+        });
 
         // Gone from disk: if the next save wrote it, it would be back.
         std::fs::remove_file(store.list_url()).unwrap();
         let _ = queue.advance();
-        store.save(&QueueSnapshot { queue: queue.clone(), position_seconds: 12.0, saved_at: Date::now() });
+        store.save(&QueueSnapshot {
+            queue: queue.clone(),
+            position_seconds: 12.0,
+            saved_at: Date::now(),
+        });
         assert!(!store.list_url().exists());
         assert!(store.position_url().exists());
 
         queue.append(vec![song("x", "X")]);
-        store.save(&QueueSnapshot { queue, position_seconds: 12.0, saved_at: Date::now() });
+        store.save(&QueueSnapshot {
+            queue,
+            position_seconds: 12.0,
+            saved_at: Date::now(),
+        });
         assert!(store.list_url().exists());
     }
 
@@ -288,7 +312,11 @@ mod tests {
         let legacy = folder.join("queue.json");
         let mut queue = PlaybackQueue::make(songs(5), 2, false, "Album", RepeatMode::Off, None, None);
         queue.repeat_mode = RepeatMode::One;
-        let old = QueueSnapshot { queue: queue.clone(), position_seconds: 30.0, saved_at: Date::from_unix(5.0) };
+        let old = QueueSnapshot {
+            queue: queue.clone(),
+            position_seconds: 30.0,
+            saved_at: Date::from_unix(5.0),
+        };
         std::fs::write(&legacy, serde_json::to_string(&old).unwrap()).unwrap();
 
         let mut store = PlaybackQueueStore::new(&folder, Some(legacy.clone()));
@@ -315,14 +343,20 @@ mod tests {
     fn a_position_saved_with_an_earlier_list_finds_its_track_by_id() {
         let folder = directory();
         let mut queue = PlaybackQueue::make(songs(5), 2, false, "Album", RepeatMode::Off, None, None);
-        PlaybackQueueStore::new(&folder, None)
-            .save(&QueueSnapshot { queue: queue.clone(), position_seconds: 20.0, saved_at: Date::now() });
+        PlaybackQueueStore::new(&folder, None).save(&QueueSnapshot {
+            queue: queue.clone(),
+            position_seconds: 20.0,
+            saved_at: Date::now(),
+        });
         let earlier_position = std::fs::read(PositionFile::path(&folder)).unwrap();
 
         // Two tracks put in before the one playing, then the earlier position put back.
         insert_before(&mut queue, &[song("a", "A"), song("b", "B")], 0);
-        PlaybackQueueStore::new(&folder, None)
-            .save(&QueueSnapshot { queue: queue.clone(), position_seconds: 20.0, saved_at: Date::now() });
+        PlaybackQueueStore::new(&folder, None).save(&QueueSnapshot {
+            queue: queue.clone(),
+            position_seconds: 20.0,
+            saved_at: Date::now(),
+        });
         std::fs::write(PositionFile::path(&folder), earlier_position).unwrap();
 
         let restored = PlaybackQueueStore::new(&folder, None).load().expect("queue");

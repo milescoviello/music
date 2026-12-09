@@ -107,7 +107,9 @@ mod tests {
     fn cover(width: u32, height: u32, r: u8, g: u8, b: u8) -> Vec<u8> {
         let image = image::RgbImage::from_pixel(width, height, image::Rgb([r, g, b]));
         let mut bytes = Vec::new();
-        image::DynamicImage::ImageRgb8(image).save(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::PNG).unwrap();
+        image::DynamicImage::ImageRgb8(image)
+            .save(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::PNG)
+            .unwrap();
         bytes
     }
 
@@ -134,12 +136,17 @@ mod tests {
             }
         }
         let mut bytes = Vec::new();
-        image::DynamicImage::ImageRgb8(image).save(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::PNG).unwrap();
+        image::DynamicImage::ImageRgb8(image)
+            .save(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::PNG)
+            .unwrap();
         let out = scale(&bytes, 16).unwrap();
         // The middle sixth of the cover is white-ish only where the square was; the
         // average of a mostly-black block stays dark.
         let middle = &out[(8 * 16 + 8) * 3..(8 * 16 + 8) * 3 + 3];
-        assert!(middle[0] > 100, "the middle of the cover should read lighter: {middle:?}");
+        assert!(
+            middle[0] > 100,
+            "the middle of the cover should read lighter: {middle:?}"
+        );
         let corner = &out[0..3];
         assert!(corner[0] < 100, "the corner should stay dark: {corner:?}");
     }

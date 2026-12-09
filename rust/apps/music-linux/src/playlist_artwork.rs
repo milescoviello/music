@@ -12,7 +12,10 @@ use crate::env::Env;
 const SIDE: i32 = 1024;
 
 fn path(env: &Env, playlist_id: &str) -> std::path::PathBuf {
-    env.app.paths.artwork.join(format!("playlist-{}.jpg", playlist_id.replace('/', "_")))
+    env.app
+        .paths
+        .artwork
+        .join(format!("playlist-{}.jpg", playlist_id.replace('/', "_")))
 }
 
 pub fn image(env: &Env, playlist_id: &str) -> Option<gdk::Texture> {
@@ -67,10 +70,14 @@ pub fn pick_image(title: &str, picked: impl Fn(Vec<u8>) + 'static) {
     filter.set_name(Some("Images"));
     filter.add_mime_type("image/*");
     dialog.set_default_filter(Some(&filter));
-    dialog.open(crate::dialogs::window().as_ref(), gtk::gio::Cancellable::NONE, move |result| {
-        let Ok(file) = result else { return };
-        if let Ok((bytes, _)) = file.load_contents(gtk::gio::Cancellable::NONE) {
-            picked(bytes.to_vec());
-        }
-    });
+    dialog.open(
+        crate::dialogs::window().as_ref(),
+        gtk::gio::Cancellable::NONE,
+        move |result| {
+            let Ok(file) = result else { return };
+            if let Ok((bytes, _)) = file.load_contents(gtk::gio::Cancellable::NONE) {
+                picked(bytes.to_vec());
+            }
+        },
+    );
 }

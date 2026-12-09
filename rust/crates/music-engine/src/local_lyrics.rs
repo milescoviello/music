@@ -105,19 +105,36 @@ fn decorate(app: &Arc<App>, generation: u64, kept_id: &str, lyrics: StructuredLy
             return;
         }
         if app.is_server_silent() {
-            update(generation, |s| s.note = Some("Translations come from the music server, which isn't answering.".into()));
+            update(generation, |s| {
+                s.note = Some("Translations come from the music server, which isn't answering.".into())
+            });
             return;
         }
         update(generation, |s| s.note = Some("Translating…".into()));
         let source: Vec<String> = wanted.iter().map(|i| text[*i].clone()).collect();
         let keep = app.downloads_center.is_downloaded_id(&app, &kept_id);
         for _ in 0..75 {
-            let answer =
-                LyricsService::translate(&app, &source, language.as_deref().unwrap_or(""), Some(&kept_id), Duration::from_secs(20), false).await;
+            let answer = LyricsService::translate(
+                &app,
+                &source,
+                language.as_deref().unwrap_or(""),
+                Some(&kept_id),
+                Duration::from_secs(20),
+                false,
+            )
+            .await;
             match answer {
                 Ok(Translation::Done(answer)) => {
                     let (lines, notes) = lyrics::placed(&answer.lines, &answer.notes, &wanted, &text);
-                    app.lyrics.save_translation(&app, &lines, Some(&notes), answer.engine.as_deref(), &text, &kept_id, keep);
+                    app.lyrics.save_translation(
+                        &app,
+                        &lines,
+                        Some(&notes),
+                        answer.engine.as_deref(),
+                        &text,
+                        &kept_id,
+                        keep,
+                    );
                     update(generation, |s| {
                         s.translations = Some(lines.clone());
                         s.notes = Some(notes.clone());
@@ -136,7 +153,9 @@ fn decorate(app: &Arc<App>, generation: u64, kept_id: &str, lyrics: StructuredLy
                 }
             }
         }
-        update(generation, |s| s.note = Some("The translation is taking too long. Try again later.".into()));
+        update(generation, |s| {
+            s.note = Some("The translation is taking too long. Try again later.".into())
+        });
     });
 }
 
@@ -145,11 +164,17 @@ pub async fn page_for(app: &Arc<App>, route_text: &str) -> Option<Value> {
         return None;
     }
     let Some(song) = current_song(app) else {
-        return Some(json!({ "route": "lyrics", "title": "Lyrics", "actions": [], "sections": [], "empty": "Nothing playing." }));
+        return Some(
+            json!({ "route": "lyrics", "title": "Lyrics", "actions": [], "sections": [], "empty": "Nothing playing." }),
+        );
     };
     let state = load(app, &song).await;
     let settings = app.player_settings();
-    let subtitle = [Some(song.title.clone()), song.artist.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let subtitle = [Some(song.title.clone()), song.artist.clone()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
     let mut page = json!({
         "route": "lyrics", "title": "Lyrics",
         "subtitle": subtitle,
@@ -170,8 +195,22 @@ pub async fn page_for(app: &Arc<App>, route_text: &str) -> Option<Value> {
             "time": line.start.map(|s| s as f64 / 1000.0),
         })).collect::<Vec<_>>() }]);
         page["actions"] = json!([
-            action(if timing.next().is_none() { "Every Line Timed" } else { "Line Starts Now" }, "lyricsNow", json!({})),
-            action_asked("Edit Line", "lyricsEdit", json!({}), "text", "Line number, a space, and its words"),
+            action(
+                if timing.next().is_none() {
+                    "Every Line Timed"
+                } else {
+                    "Line Starts Now"
+                },
+                "lyricsNow",
+                json!({})
+            ),
+            action_asked(
+                "Edit Line",
+                "lyricsEdit",
+                json!({}),
+                "text",
+                "Line number, a space, and its words"
+            ),
             action_asked("Delete Line", "lyricsDelete", json!({}), "number", "Line number"),
             action("Every Line 0.1 s Sooner", "lyricsShift", json!({ "value": -100 })),
             action("Every Line 0.1 s Later", "lyricsShift", json!({ "value": 100 })),
@@ -181,16 +220,29 @@ pub async fn page_for(app: &Arc<App>, route_text: &str) -> Option<Value> {
         ]);
         return Some(page);
     }
-    let mut romanize = action("Romanize", "set", json!({ "key": "lyrics.romanize", "value": !settings.romanizes_lyrics }));
+    let mut romanize = action(
+        "Romanize",
+        "set",
+        json!({ "key": "lyrics.romanize", "value": !settings.romanizes_lyrics }),
+    );
     romanize["checked"] = json!(settings.romanizes_lyrics);
-    let mut translate = action("Translate to English", "set", json!({ "key": "lyrics.translate", "value": !settings.translates_lyrics }));
+    let mut translate = action(
+        "Translate to English",
+        "set",
+        json!({ "key": "lyrics.translate", "value": !settings.translates_lyrics }),
+    );
     translate["checked"] = json!(settings.translates_lyrics);
     let mut actions = vec![romanize, translate];
     let Some(lyrics) = state.lyrics.as_ref().filter(|l| !l.lines().is_empty()) else {
         if state.unanswered {
             page["empty"] = json!("Can't Reach the Music Server.");
         } else {
-            page["empty"] = json!(state.missing.clone().unwrap_or_else(|| "No Lyrics. There are no lyrics for this track.".into()));
+            page["empty"] = json!(
+                state
+                    .missing
+                    .clone()
+                    .unwrap_or_else(|| "No Lyrics. There are no lyrics for this track.".into())
+            );
             actions.push(action("Find Lyrics", "lyricsFind", json!({})));
         }
         page["actions"] = json!(actions);
@@ -204,7 +256,8 @@ pub async fn page_for(app: &Arc<App>, route_text: &str) -> Option<Value> {
         page["banner"] = json!(note);
     }
     let offset = lyrics.offset.unwrap_or(0);
-    let at = |list: &Option<Vec<Option<String>>>, index: usize| list.as_ref().and_then(|l| l.get(index).cloned().flatten());
+    let at =
+        |list: &Option<Vec<Option<String>>>, index: usize| list.as_ref().and_then(|l| l.get(index).cloned().flatten());
     let rows: Vec<Value> = lyrics
         .lines()
         .iter()
@@ -251,10 +304,16 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
     if !name.starts_with("lyrics") {
         return None;
     }
-    let Some(song) = current_song(app) else { return Some(failed("Nothing playing")) };
+    let Some(song) = current_song(app) else {
+        return Some(failed("Nothing playing"));
+    };
     let state = load(app, &song).await;
     let now = (app.engine_ask(|e| e.playback.elapsed_now()).await.unwrap_or(0.0) * 1000.0) as i64;
-    let int = |key: &str| ask[key].as_i64().or_else(|| ask[key].as_str().and_then(|s| s.trim().parse().ok()));
+    let int = |key: &str| {
+        ask[key]
+            .as_i64()
+            .or_else(|| ask[key].as_str().and_then(|s| s.trim().parse().ok()))
+    };
     match name {
         "lyricsFind" => {
             return Some(match app.lyrics.find(app, &song.id).await {
@@ -268,29 +327,38 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                     done("Found lyrics on LRCLIB")
                 }
                 Ok(FoundLyrics::NotFound) => {
-                    update(state.generation, |s| s.missing = Some("LRCLIB has no lyrics for this recording.".into()));
+                    update(state.generation, |s| {
+                        s.missing = Some("LRCLIB has no lyrics for this recording.".into())
+                    });
                     done("LRCLIB has no lyrics for this recording.")
                 }
                 Ok(FoundLyrics::Instrumental) => {
-                    update(state.generation, |s| s.missing = Some("LRCLIB lists this song as instrumental.".into()));
+                    update(state.generation, |s| {
+                        s.missing = Some("LRCLIB lists this song as instrumental.".into())
+                    });
                     done("LRCLIB lists this song as instrumental.")
                 }
                 Err(_) => failed("Can't reach the music server"),
             });
         }
         "lyricsFix" => {
-            let Some(lyrics) = state.lyrics.clone() else { return Some(failed("No lyrics to fix")) };
+            let Some(lyrics) = state.lyrics.clone() else {
+                return Some(failed("No lyrics to fix"));
+            };
             let mut made = LyricsTiming::new(&lyrics);
             if made.was_synced {
                 let current = LyricsTiming::current(now, made.lines());
-                let next = (0..made.lines().len()).find(|i| current.is_none_or(|c| *i > c) && !made.lines()[*i].value.is_empty());
+                let next = (0..made.lines().len())
+                    .find(|i| current.is_none_or(|c| *i > c) && !made.lines()[*i].value.is_empty());
                 made.mark(next);
             }
             update(state.generation, |s| s.timing = Some(made));
         }
         "lyricsCancel" => update(state.generation, |s| s.timing = None),
         "lyricsTime" => {
-            let Some(index) = int("index") else { return Some(failed("Which line?")) };
+            let Some(index) = int("index") else {
+                return Some(failed("Which line?"));
+            };
             with_timing(|t| t.mark(Some(index.max(0) as usize)));
         }
         "lyricsNow" => with_timing(|t| t.time_next(now)),
@@ -311,29 +379,35 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         "lyricsDelete" => {
             let count = state.timing.as_ref().map(|t| t.lines().len()).unwrap_or(0);
             let number = int("value").or_else(|| int("text"));
-            let Some(number) = number.filter(|n| *n >= 1 && (*n as usize) <= count && count > 1) else { return Some(failed("Which line?")) };
+            let Some(number) = number.filter(|n| *n >= 1 && (*n as usize) <= count && count > 1) else {
+                return Some(failed("Which line?"));
+            };
             with_timing(|t| t.delete(number as usize - 1));
         }
         "lyricsUndo" => with_timing(|t| t.undo()),
         "lyricsSave" => {
             let current = shown().lock().unwrap().clone();
-            let Some(current) = current else { return Some(failed("Time every line first")) };
+            let Some(current) = current else {
+                return Some(failed("Time every line first"));
+            };
             let (Some(timing), Some(lyrics)) = (current.timing.clone(), current.lyrics.clone()) else {
                 return Some(failed("Time every line first"));
             };
             if !timing.can_save() {
                 return Some(failed("Time every line first"));
             }
-            return Some(match app.lyrics.save_timed(app, &timing, &lyrics, &current.kept_id).await {
-                Ok(saved) => {
-                    update(current.generation, |s| {
-                        s.lyrics = Some(saved);
-                        s.timing = None;
-                    });
-                    done("Saved")
-                }
-                Err(_) => failed("Can't reach the music server"),
-            });
+            return Some(
+                match app.lyrics.save_timed(app, &timing, &lyrics, &current.kept_id).await {
+                    Ok(saved) => {
+                        update(current.generation, |s| {
+                            s.lyrics = Some(saved);
+                            s.timing = None;
+                        });
+                        done("Saved")
+                    }
+                    Err(_) => failed("Can't reach the music server"),
+                },
+            );
         }
         _ => return Some(failed(&format!("No such action: {name}"))),
     }

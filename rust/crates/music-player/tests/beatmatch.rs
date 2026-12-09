@@ -43,11 +43,7 @@ fn worst_offset(times: &[f64], beats: &[f64]) -> f64 {
         let nearest = beats.iter().map(|b| (b - t).abs()).fold(f64::INFINITY, f64::min);
         worst = worst.max(nearest);
     }
-    if times.is_empty() {
-        f64::INFINITY
-    } else {
-        worst
-    }
+    if times.is_empty() { f64::INFINITY } else { worst }
 }
 
 fn plan_of(outgoing: &Rhythm, incoming: &Rhythm, overlap: f64) -> Option<Plan> {
@@ -67,11 +63,28 @@ fn two_steady_tracks_at_one_tempo_land_beat_on_beat() {
     assert_eq!(plan.beats, 12);
     assert!((plan.overlap() - 6.0).abs() <= 0.5);
     let landed = heard(&incoming, &plan);
-    eprintln!("plan: start={} rate={} beats={} overlap={} dur={}", plan.start, plan.rate, plan.beats, plan.overlap(), plan.outgoing_duration);
+    eprintln!(
+        "plan: start={} rate={} beats={} overlap={} dur={}",
+        plan.start,
+        plan.rate,
+        plan.beats,
+        plan.overlap(),
+        plan.outgoing_duration
+    );
     eprintln!("landed: {:?}", &landed[..landed.len().min(6)]);
     assert!(landed.len() >= 11, "only {} landed", landed.len());
-    eprintln!("landed count {} first {:?} last {:?}", landed.len(), landed.first(), landed.last());
-    eprintln!("outgoing beats {} first {:?} last {:?}", outgoing.beats.len(), outgoing.beats.first(), outgoing.beats.last());
+    eprintln!(
+        "landed count {} first {:?} last {:?}",
+        landed.len(),
+        landed.first(),
+        landed.last()
+    );
+    eprintln!(
+        "outgoing beats {} first {:?} last {:?}",
+        outgoing.beats.len(),
+        outgoing.beats.first(),
+        outgoing.beats.last()
+    );
     let w = worst_offset(&landed, &outgoing.beats);
     eprintln!("worst offset: {w:e}");
     assert!(w < 1e-6);
@@ -167,18 +180,8 @@ fn the_players_duration_is_the_one_used() {
 #[test]
 fn untrusted_or_missing_beats_are_left_alone() {
     let steady = steady(120.0);
-    assert!(plan_of(
-        &rhythm(120.0, 0.4, 240.0, 1.2, None),
-        &steady,
-        6.0
-    )
-    .is_none());
-    assert!(plan_of(
-        &steady,
-        &rhythm(120.0, 0.4, 240.0, 0.4, None),
-        6.0
-    )
-    .is_none());
+    assert!(plan_of(&rhythm(120.0, 0.4, 240.0, 1.2, None), &steady, 6.0).is_none());
+    assert!(plan_of(&steady, &rhythm(120.0, 0.4, 240.0, 0.4, None), 6.0).is_none());
     assert!(plan_of(&steady, &rhythm(120.0, 0.4, 240.0, 3.0, Some(vec![])), 6.0).is_none());
     let no_tempo = Rhythm {
         id: "song".to_string(),
@@ -226,18 +229,15 @@ fn a_drifting_beat_is_left_alone() {
         .enumerate()
         .map(|(i, b)| if i % 4 == 2 { b + 0.05 } else { *b })
         .collect();
-    assert!(plan_of(
-        &rhythm(120.0, 0.4, 240.0, 3.0, Some(drifting.clone())),
-        &steady(120.0),
-        6.0
-    )
-    .is_none());
-    assert!(plan_of(
-        &steady(120.0),
-        &rhythm(120.0, 0.4, 240.0, 3.0, Some(drifting)),
-        6.0
-    )
-    .is_none());
+    assert!(
+        plan_of(
+            &rhythm(120.0, 0.4, 240.0, 3.0, Some(drifting.clone())),
+            &steady(120.0),
+            6.0
+        )
+        .is_none()
+    );
+    assert!(plan_of(&steady(120.0), &rhythm(120.0, 0.4, 240.0, 3.0, Some(drifting)), 6.0).is_none());
 }
 
 #[test]
@@ -245,8 +245,7 @@ fn a_missed_beat_costs_nothing() {
     let outgoing = steady(120.0);
     let mut beats = outgoing.beats.clone();
     beats.remove(beats.len() - 4);
-    let plan = plan_of(&rhythm(120.0, 0.4, 240.0, 3.0, Some(beats)), &steady(120.0), 6.0)
-        .expect("a plan");
+    let plan = plan_of(&rhythm(120.0, 0.4, 240.0, 3.0, Some(beats)), &steady(120.0), 6.0).expect("a plan");
     assert!(worst_offset(&heard(&steady(120.0), &plan), &outgoing.beats) < 1e-6);
 }
 
@@ -267,23 +266,13 @@ fn an_outro_that_slows_is_left_alone() {
         gap *= 1.03;
         beats.push(last + gap);
     }
-    assert!(plan_of(
-        &rhythm(120.0, 0.4, 200.0, 3.0, Some(beats)),
-        &steady(120.0),
-        6.0
-    )
-    .is_none());
+    assert!(plan_of(&rhythm(120.0, 0.4, 200.0, 3.0, Some(beats)), &steady(120.0), 6.0).is_none());
 }
 
 #[test]
 fn a_long_intro_before_the_beat_is_left_alone() {
     // Nothing to match for the first six seconds.
-    assert!(plan_of(
-        &steady(120.0),
-        &rhythm(120.0, 6.0, 240.0, 3.0, None),
-        4.0
-    )
-    .is_none());
+    assert!(plan_of(&steady(120.0), &rhythm(120.0, 6.0, 240.0, 3.0, None), 4.0).is_none());
 }
 
 // MARK: - Real tracks
@@ -298,10 +287,9 @@ fn real_beats_from_the_service() {
         bpm: Some(150.19),
         confidence: Some(2.48),
         beats: [
-            114.695, 115.101, 115.496, 115.891, 116.286, 116.68, 117.087, 117.493, 117.888,
-            118.282, 118.689, 119.095, 119.49, 119.885, 120.291, 120.686, 121.092, 121.498,
-            121.928, 122.346, 122.764, 123.182, 123.623, 124.064, 124.505, 124.877, 125.248,
-            125.62, 125.991, 126.409, 126.827, 127.245, 127.663, 128.081, 128.499, 128.917,
+            114.695, 115.101, 115.496, 115.891, 116.286, 116.68, 117.087, 117.493, 117.888, 118.282, 118.689, 119.095,
+            119.49, 119.885, 120.291, 120.686, 121.092, 121.498, 121.928, 122.346, 122.764, 123.182, 123.623, 124.064,
+            124.505, 124.877, 125.248, 125.62, 125.991, 126.409, 126.827, 127.245, 127.663, 128.081, 128.499, 128.917,
             129.347, 129.776,
         ]
         .to_vec(),
@@ -316,10 +304,9 @@ fn real_beats_from_the_service() {
         bpm: Some(147.51),
         confidence: Some(1.623),
         beats: [
-            0.395, 0.813, 1.231, 1.649, 2.067, 2.485, 2.902, 3.32, 3.738, 4.156, 4.574, 4.992,
-            5.41, 5.828, 6.246, 6.653, 7.082, 7.512, 7.93, 8.359, 8.777, 9.195, 9.613, 10.031,
-            10.449, 10.867, 11.285, 11.703, 12.132, 12.562, 13.003, 13.444, 13.886, 14.327,
-            14.791, 15.244, 15.697,
+            0.395, 0.813, 1.231, 1.649, 2.067, 2.485, 2.902, 3.32, 3.738, 4.156, 4.574, 4.992, 5.41, 5.828, 6.246,
+            6.653, 7.082, 7.512, 7.93, 8.359, 8.777, 9.195, 9.613, 10.031, 10.449, 10.867, 11.285, 11.703, 12.132,
+            12.562, 13.003, 13.444, 13.886, 14.327, 14.791, 15.244, 15.697,
         ]
         .to_vec(),
         key: None,
@@ -351,10 +338,9 @@ fn a_real_ritardando_is_left_alone() {
         bpm: Some(115.3),
         confidence: Some(3.285),
         beats: [
-            333.88, 334.402, 334.925, 335.435, 335.946, 336.469, 336.991, 337.502, 338.024,
-            338.547, 339.058, 339.58, 340.091, 340.602, 341.124, 341.635, 342.169, 342.692,
-            343.237, 343.783, 344.34, 344.909, 345.49, 346.059, 346.639, 347.231, 347.823,
-            348.415, 348.996,
+            333.88, 334.402, 334.925, 335.435, 335.946, 336.469, 336.991, 337.502, 338.024, 338.547, 339.058, 339.58,
+            340.091, 340.602, 341.124, 341.635, 342.169, 342.692, 343.237, 343.783, 344.34, 344.909, 345.49, 346.059,
+            346.639, 347.231, 347.823, 348.415, 348.996,
         ]
         .to_vec(),
         key: None,

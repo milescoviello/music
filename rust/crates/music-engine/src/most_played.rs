@@ -9,8 +9,8 @@
 //! never competes with what is playing.
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use music_core::download_catalog::DownloadQuality;
 use music_core::models::Song;
@@ -49,16 +49,23 @@ pub fn is_charging() -> bool {
     {
         // Any mains supply online. A machine with no battery at all is always on power.
         let base = std::path::Path::new("/sys/class/power_supply");
-        let Ok(entries) = std::fs::read_dir(base) else { return true };
+        let Ok(entries) = std::fs::read_dir(base) else {
+            return true;
+        };
         let mut saw_mains = false;
         for entry in entries.flatten() {
             let path = entry.path();
-            let Ok(kind) = std::fs::read_to_string(path.join("type")) else { continue };
+            let Ok(kind) = std::fs::read_to_string(path.join("type")) else {
+                continue;
+            };
             if kind.trim() != "Mains" {
                 continue;
             }
             saw_mains = true;
-            if std::fs::read_to_string(path.join("online")).map(|v| v.trim() == "1").unwrap_or(false) {
+            if std::fs::read_to_string(path.join("online"))
+                .map(|v| v.trim() == "1")
+                .unwrap_or(false)
+            {
                 return true;
             }
         }
@@ -91,7 +98,10 @@ impl MostPlayed {
             return;
         }
         app.settings.set(KEY_COUNT, count);
-        app.log("settings", &format!("Keep most played downloaded: {} -> {}", label(old), label(count)));
+        app.log(
+            "settings",
+            &format!("Keep most played downloaded: {} -> {}", label(old), label(count)),
+        );
         let a = app.clone();
         app.runtime.spawn(async move { Self::refresh(&a, true).await });
     }
@@ -112,7 +122,12 @@ impl MostPlayed {
     pub fn downloaded_bytes(app: &App) -> i64 {
         let mut store = app.downloads.lock().unwrap();
         let catalog = store.catalog();
-        catalog.entries.values().filter(|e| e.is_member_of(GROUP_ID)).map(|e| e.byte_count).sum()
+        catalog
+            .entries
+            .values()
+            .filter(|e| e.is_member_of(GROUP_ID))
+            .map(|e| e.byte_count)
+            .sum()
     }
 
     /// Once a day, at launch or on coming back, or at once when the size changes.
@@ -162,7 +177,10 @@ impl MostPlayed {
         app.settings.set_strings(KEY_WANTED, &wanted);
         app.settings.set(KEY_REFRESHED, Date::now().0);
         app.settings.set(KEY_FOR_COUNT, count);
-        app.log("most played", &format!("wants the top {} of {} played songs", wanted.len(), ranked.len()));
+        app.log(
+            "most played",
+            &format!("wants the top {} of {} played songs", wanted.len(), ranked.len()),
+        );
         Self::reconcile(app);
     }
 
@@ -184,7 +202,13 @@ impl MostPlayed {
         if !leaving.is_empty() {
             let ids: HashSet<String> = leaving.iter().cloned().collect();
             DownloadCenter::remove_group(app, GROUP_ID, Some(&ids));
-            app.log("most played", &format!("{} fell out of the top, removed unless another download has them", leaving.len()));
+            app.log(
+                "most played",
+                &format!(
+                    "{} fell out of the top, removed unless another download has them",
+                    leaving.len()
+                ),
+            );
         }
         // Songs already here or on their way for something else: this group takes them too.
         let present: Vec<Song> = {
@@ -193,13 +217,23 @@ impl MostPlayed {
             wanted
                 .iter()
                 .filter(|id| !members.contains(*id))
-                .filter_map(|id| catalog.entries.get(id).or_else(|| catalog.pending.get(id)).map(|e| e.song.clone()))
+                .filter_map(|id| {
+                    catalog
+                        .entries
+                        .get(id)
+                        .or_else(|| catalog.pending.get(id))
+                        .map(|e| e.song.clone())
+                })
                 .collect()
         };
         if !present.is_empty() {
             DownloadCenter::download(app, &present, Some((GROUP_ID, GROUP_NAME)), DownloadQuality::Original);
         }
-        let missing: Vec<String> = wanted.iter().filter(|id| !here.contains(*id) && !pending.contains(*id)).cloned().collect();
+        let missing: Vec<String> = wanted
+            .iter()
+            .filter(|id| !here.contains(*id) && !pending.contains(*id))
+            .cloned()
+            .collect();
         *app.most_played.missing.lock().unwrap() = missing;
         Self::advance(app);
     }
@@ -266,7 +300,10 @@ impl MostPlayed {
                 return;
             }
             DownloadCenter::download(&a, &songs, Some((GROUP_ID, GROUP_NAME)), DownloadQuality::Original);
-            a.log("most played", &format!("queued {}, {} more to fetch", songs.len(), left));
+            a.log(
+                "most played",
+                &format!("queued {}, {} more to fetch", songs.len(), left),
+            );
         });
     }
 
@@ -286,7 +323,9 @@ impl MostPlayed {
     fn is_today(seconds_since_2001: f64) -> bool {
         use chrono::{Local, TimeZone};
         let unix = seconds_since_2001 + REF_EPOCH;
-        let Some(at) = Local.timestamp_opt(unix as i64, 0).single() else { return false };
+        let Some(at) = Local.timestamp_opt(unix as i64, 0).single() else {
+            return false;
+        };
         at.date_naive() == Local::now().date_naive()
     }
 }
@@ -350,7 +389,8 @@ mod tests {
             }]);
             store.complete("s1", 100);
         }
-        a.settings.set_strings(KEY_WANTED, &["s1".to_string(), "s2".to_string()]);
+        a.settings
+            .set_strings(KEY_WANTED, &["s1".to_string(), "s2".to_string()]);
         MostPlayed::reconcile(&a);
         {
             let mut store = a.downloads.lock().unwrap();
@@ -358,7 +398,10 @@ mod tests {
             assert!(catalog.entries.contains_key("s1"), "still wanted, still here");
             assert!(!catalog.pending.contains_key("s2"));
         }
-        assert!(a.most_played.missing.lock().unwrap().is_empty(), "s2 was queued for fetching, not left waiting");
+        assert!(
+            a.most_played.missing.lock().unwrap().is_empty(),
+            "s2 was queued for fetching, not left waiting"
+        );
         // Now it falls out: the group takes it off, and its file goes.
         a.settings.set_strings(KEY_WANTED, &["s2".to_string()]);
         MostPlayed::reconcile(&a);

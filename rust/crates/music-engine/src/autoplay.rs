@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::future::{BoxFuture, FutureExt, Shared};
-use rand::seq::SliceRandom;
 use rand::Rng;
+use rand::seq::SliceRandom;
 
 use music_core::models::{Album, Artist, ArtistDetail, Song};
 use music_core::settings::{Settings, Value};
@@ -130,7 +130,10 @@ pub mod rules {
 
     fn tail(queue: &PlaybackQueue) -> Vec<&Song> {
         let start = queue.order.len().saturating_sub(2);
-        queue.order[start..].iter().filter_map(|i| queue.tracks.get(*i)).collect()
+        queue.order[start..]
+            .iter()
+            .filter_map(|i| queue.tracks.get(*i))
+            .collect()
     }
 
     /// Plexamp's test for "the queue ends with an album": its last two tracks share one.
@@ -149,9 +152,24 @@ pub mod rules {
     /// otherwise only the mixes.
     pub fn choices(ended_with_album: bool, direction: AutoplayChoice) -> Vec<AutoplayChoice> {
         use AutoplayChoice::*;
-        let neighbour = if direction == PreviousAlbum { PreviousAlbum } else { NextAlbum };
+        let neighbour = if direction == PreviousAlbum {
+            PreviousAlbum
+        } else {
+            NextAlbum
+        };
         if ended_with_album {
-            vec![Silence, neighbour, SimilarAlbum, ArtistMix, ArtistRadio, TrackRadio, PlaylistRadio, SimilarArtists, Decade, LibraryRadio]
+            vec![
+                Silence,
+                neighbour,
+                SimilarAlbum,
+                ArtistMix,
+                ArtistRadio,
+                TrackRadio,
+                PlaylistRadio,
+                SimilarArtists,
+                Decade,
+                LibraryRadio,
+            ]
         } else {
             vec![Silence, PlaylistRadio, SimilarArtists, TrackRadio, Decade, LibraryRadio]
         }
@@ -231,7 +249,11 @@ pub mod rules {
             return Vec::new();
         }
         let mut order = Vec::new();
-        for choice in selected.into_iter().chain(available.iter().copied()).chain([AutoplayChoice::LibraryRadio]) {
+        for choice in selected
+            .into_iter()
+            .chain(available.iter().copied())
+            .chain([AutoplayChoice::LibraryRadio])
+        {
             if choice != AutoplayChoice::Silence && !order.contains(&choice) {
                 order.push(choice);
             }
@@ -243,9 +265,15 @@ pub mod rules {
     /// year then name. None at either end.
     pub fn neighbour(album_id: &str, albums: &[Album], direction: AutoplayChoice) -> Option<Album> {
         let mut ordered: Vec<&Album> = albums.iter().collect();
-        ordered.sort_by(|a, b| (a.year.unwrap_or(0), a.name.to_lowercase()).cmp(&(b.year.unwrap_or(0), b.name.to_lowercase())));
+        ordered.sort_by(|a, b| {
+            (a.year.unwrap_or(0), a.name.to_lowercase()).cmp(&(b.year.unwrap_or(0), b.name.to_lowercase()))
+        });
         let index = ordered.iter().position(|a| a.id == album_id)?;
-        let target = if direction == AutoplayChoice::PreviousAlbum { index.checked_sub(1)? } else { index + 1 };
+        let target = if direction == AutoplayChoice::PreviousAlbum {
+            index.checked_sub(1)?
+        } else {
+            index + 1
+        };
         ordered.get(target).map(|a| (*a).clone())
     }
 
@@ -338,9 +366,19 @@ pub mod playlist_radio {
 /// What Autoplay puts on when there is no server to ask: songs on this device, nearest the
 /// last song first -- its artist, then its genre, then anything -- each group shuffled, one
 /// copy of a recording, none already queued. Songs put on lately go last rather than out.
-pub fn offline_picks(here: &[Song], last: Option<&Song>, queued: &HashSet<String>, recent: &HashSet<String>, limit: usize, rng: &mut impl Rng) -> Vec<Song> {
+pub fn offline_picks(
+    here: &[Song],
+    last: Option<&Song>,
+    queued: &HashSet<String>,
+    recent: &HashSet<String>,
+    limit: usize,
+    rng: &mut impl Rng,
+) -> Vec<Song> {
     let mut seen = HashSet::new();
-    let candidates: Vec<&Song> = here.iter().filter(|s| !queued.contains(&s.id) && seen.insert(song_identity(s))).collect();
+    let candidates: Vec<&Song> = here
+        .iter()
+        .filter(|s| !queued.contains(&s.id) && seen.insert(song_identity(s)))
+        .collect();
     let last_genre = last.and_then(music_core::genre::song_main_genre);
     let rank = |song: &Song| -> usize {
         // By recording, as the memory keeps it (Swift compared song ids with recordings
@@ -396,7 +434,11 @@ impl AutoplayMemory {
 
     pub fn recent(&self, now: f64) -> HashSet<String> {
         let since = now - Self::SPAN;
-        self.added.iter().filter(|(_, at)| **at >= since).map(|(k, _)| k.clone()).collect()
+        self.added
+            .iter()
+            .filter(|(_, at)| **at >= since)
+            .map(|(k, _)| k.clone())
+            .collect()
     }
 
     pub fn forget(&mut self, now: f64) {
@@ -418,13 +460,17 @@ impl AutoplayMemory {
     }
 
     fn save(&self, settings: &Settings) {
-        let dict: music_core::settings::Dictionary = self.added.iter().map(|(k, v)| (k.clone(), Value::Real(*v))).collect();
+        let dict: music_core::settings::Dictionary =
+            self.added.iter().map(|(k, v)| (k.clone(), Value::Real(*v))).collect();
         settings.set(keys::MEMORY, Value::Dictionary(dict));
     }
 }
 
 fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 mod keys {
@@ -439,14 +485,28 @@ mod keys {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Plan {
     Nothing,
-    Album { id: String },
-    ArtistMix { id: String, name: String },
-    ArtistRadio { artist_id: String, seed: Song },
+    Album {
+        id: String,
+    },
+    ArtistMix {
+        id: String,
+        name: String,
+    },
+    ArtistRadio {
+        artist_id: String,
+        seed: Song,
+    },
     TrackRadio(Song),
     /// The playlist, in play order: a few are drawn from it each time.
-    PlaylistRadio { pool: Vec<Song> },
-    SimilarArtists { seed: Song },
-    Decade { start: i64 },
+    PlaylistRadio {
+        pool: Vec<Song>,
+    },
+    SimilarArtists {
+        seed: Song,
+    },
+    Decade {
+        start: i64,
+    },
     Library,
 }
 
@@ -461,17 +521,41 @@ pub struct AutoplayOption {
 }
 
 impl AutoplayOption {
-    fn new(choice: AutoplayChoice, title: impl Into<String>, subtitle: impl Into<String>, cover_art: Option<String>, plan: Plan) -> Self {
-        AutoplayOption { choice, title: title.into(), subtitle: subtitle.into(), cover_art, plan }
+    fn new(
+        choice: AutoplayChoice,
+        title: impl Into<String>,
+        subtitle: impl Into<String>,
+        cover_art: Option<String>,
+        plan: Plan,
+    ) -> Self {
+        AutoplayOption {
+            choice,
+            title: title.into(),
+            subtitle: subtitle.into(),
+            cover_art,
+            plan,
+        }
     }
 
     /// The one option there is with no server: songs on this device.
     fn offline() -> Self {
-        Self::new(AutoplayChoice::LibraryRadio, "On This Device", "Songs downloaded here", None, Plan::Nothing)
+        Self::new(
+            AutoplayChoice::LibraryRadio,
+            "On This Device",
+            "Songs downloaded here",
+            None,
+            Plan::Nothing,
+        )
     }
 
     fn library() -> Self {
-        Self::new(AutoplayChoice::LibraryRadio, AutoplayChoice::LibraryRadio.title(), "Anything from your library", None, Plan::Library)
+        Self::new(
+            AutoplayChoice::LibraryRadio,
+            AutoplayChoice::LibraryRadio.title(),
+            "Anything from your library",
+            None,
+            Plan::Library,
+        )
     }
 }
 
@@ -549,7 +633,10 @@ impl AutoplayService {
 
     /// Plexamp's Album Direction: after an album, offer the next one or the previous one.
     pub fn album_direction(&self) -> AutoplayChoice {
-        self.settings.int(keys::ALBUM_DIRECTION).and_then(AutoplayChoice::from_raw).unwrap_or(AutoplayChoice::NextAlbum)
+        self.settings
+            .int(keys::ALBUM_DIRECTION)
+            .and_then(AutoplayChoice::from_raw)
+            .unwrap_or(AutoplayChoice::NextAlbum)
     }
 
     pub fn set_album_direction(app: &Arc<App>, direction: AutoplayChoice) {
@@ -559,7 +646,11 @@ impl AutoplayService {
     }
 
     fn preferred(&self, ended_with_album: bool) -> AutoplayChoice {
-        let key = if ended_with_album { keys::ALBUM_CHOICE } else { keys::OTHER_CHOICE };
+        let key = if ended_with_album {
+            keys::ALBUM_CHOICE
+        } else {
+            keys::OTHER_CHOICE
+        };
         self.settings
             .int(key)
             .and_then(AutoplayChoice::from_raw)
@@ -569,7 +660,13 @@ impl AutoplayService {
     // MARK: What the screens read
 
     fn active_for(&self, state: &State) -> bool {
-        self.is_enabled() && !state.about.remote && rules::is_active(state.queue.repeat_mode, state.queue.up_next_count(), state.about.self_extending)
+        self.is_enabled()
+            && !state.about.remote
+            && rules::is_active(
+                state.queue.repeat_mode,
+                state.queue.up_next_count(),
+                state.about.self_extending,
+            )
     }
 
     pub fn is_active(&self) -> bool {
@@ -601,7 +698,14 @@ impl AutoplayService {
         };
         // Offline there is one card, which is not a choice to remember.
         if !app.is_server_unreachable() {
-            me.settings.set(if ended_with_album { keys::ALBUM_CHOICE } else { keys::OTHER_CHOICE }, choice.raw());
+            me.settings.set(
+                if ended_with_album {
+                    keys::ALBUM_CHOICE
+                } else {
+                    keys::OTHER_CHOICE
+                },
+                choice.raw(),
+            );
         }
         app.emit(Event::Autoplay);
         if changed {
@@ -685,7 +789,9 @@ impl AutoplayService {
         }
         let me = &app.autoplay;
         let queue = me.state.lock().unwrap().queue.clone();
-        let Some(last) = queue.order.last().and_then(|i| queue.tracks.get(*i)).cloned() else { return };
+        let Some(last) = queue.order.last().and_then(|i| queue.tracks.get(*i)).cloned() else {
+            return;
+        };
         let client = app.client.read().unwrap().clone_for_tasks();
         let album_ending = rules::ends_with_album(&queue);
 
@@ -731,59 +837,153 @@ impl AutoplayService {
         Self::preview(app);
     }
 
-    async fn option(app: &Arc<App>, choice: AutoplayChoice, queue: &PlaybackQueue, last: &Song, artist: Option<&ArtistDetail>, similar: &[Artist]) -> Option<AutoplayOption> {
+    async fn option(
+        app: &Arc<App>,
+        choice: AutoplayChoice,
+        queue: &PlaybackQueue,
+        last: &Song,
+        artist: Option<&ArtistDetail>,
+        similar: &[Artist],
+    ) -> Option<AutoplayOption> {
         use AutoplayChoice::*;
-        let artist_name = artist.map(|a| a.name.clone()).or_else(|| last.artist.clone()).unwrap_or_else(|| "Artist".into());
+        let artist_name = artist
+            .map(|a| a.name.clone())
+            .or_else(|| last.artist.clone())
+            .unwrap_or_else(|| "Artist".into());
         match choice {
-            Silence => Some(AutoplayOption::new(choice, "Silence", "The party is over.", None, Plan::Nothing)),
+            Silence => Some(AutoplayOption::new(
+                choice,
+                "Silence",
+                "The party is over.",
+                None,
+                Plan::Nothing,
+            )),
             NextAlbum | PreviousAlbum => {
                 let album_id = last.album_id.as_deref()?;
                 let album = rules::neighbour(album_id, &artist?.albums(), choice)?;
-                Some(AutoplayOption::new(choice, album.name.clone(), choice.title(), album.cover_art.clone(), Plan::Album { id: album.id }))
+                Some(AutoplayOption::new(
+                    choice,
+                    album.name.clone(),
+                    choice.title(),
+                    album.cover_art.clone(),
+                    Plan::Album { id: album.id },
+                ))
             }
             SimilarAlbum => {
                 // The sonically nearest album by someone else, when the analysis has it.
                 if let Some(album_id) = &last.album_id {
-                    if let Some((album, _)) = app.sonic.similar_albums_with_singles(app, album_id, 1).await.and_then(|a| a.into_iter().next()) {
+                    if let Some((album, _)) = app
+                        .sonic
+                        .similar_albums_with_singles(app, album_id, 1)
+                        .await
+                        .and_then(|a| a.into_iter().next())
+                    {
                         let subtitle = format!("Similar Album · {}", album.artist.clone().unwrap_or_default());
-                        return Some(AutoplayOption::new(choice, album.name.clone(), subtitle, album.cover_art.clone(), Plan::Album { id: album.id }));
+                        return Some(AutoplayOption::new(
+                            choice,
+                            album.name.clone(),
+                            subtitle,
+                            album.cover_art.clone(),
+                            Plan::Album { id: album.id },
+                        ));
                     }
                 }
                 let client = app.client.read().unwrap().clone_for_tasks();
                 for candidate in similar.iter().take(3) {
-                    let Ok(detail) = client.artist_detail(&candidate.id).await else { continue };
-                    let Some(album) = detail.albums().into_iter().max_by_key(|a| a.play_count.unwrap_or(0)) else { continue };
+                    let Ok(detail) = client.artist_detail(&candidate.id).await else {
+                        continue;
+                    };
+                    let Some(album) = detail.albums().into_iter().max_by_key(|a| a.play_count.unwrap_or(0)) else {
+                        continue;
+                    };
                     let subtitle = format!("Similar Album · {}", detail.name);
-                    return Some(AutoplayOption::new(choice, album.name.clone(), subtitle, album.cover_art.clone(), Plan::Album { id: album.id }));
+                    return Some(AutoplayOption::new(
+                        choice,
+                        album.name.clone(),
+                        subtitle,
+                        album.cover_art.clone(),
+                        Plan::Album { id: album.id },
+                    ));
                 }
                 None
             }
             ArtistMix => {
                 let id = last.primary_artist_id()?.to_string();
-                Some(AutoplayOption::new(choice, format!("{artist_name} Mix"), choice.title(), last.cover_art.clone(), Plan::ArtistMix { id, name: artist_name }))
+                Some(AutoplayOption::new(
+                    choice,
+                    format!("{artist_name} Mix"),
+                    choice.title(),
+                    last.cover_art.clone(),
+                    Plan::ArtistMix { id, name: artist_name },
+                ))
             }
             ArtistRadio => {
                 let id = last.primary_artist_id()?.to_string();
-                Some(AutoplayOption::new(choice, format!("{artist_name} Radio"), choice.title(), last.cover_art.clone(), Plan::ArtistRadio { artist_id: id, seed: last.clone() }))
+                Some(AutoplayOption::new(
+                    choice,
+                    format!("{artist_name} Radio"),
+                    choice.title(),
+                    last.cover_art.clone(),
+                    Plan::ArtistRadio {
+                        artist_id: id,
+                        seed: last.clone(),
+                    },
+                ))
             }
-            TrackRadio => Some(AutoplayOption::new(choice, format!("{} Radio", last.title), choice.title(), last.cover_art.clone(), Plan::TrackRadio(last.clone()))),
+            TrackRadio => Some(AutoplayOption::new(
+                choice,
+                format!("{} Radio", last.title),
+                choice.title(),
+                last.cover_art.clone(),
+                Plan::TrackRadio(last.clone()),
+            )),
             PlaylistRadio => {
                 let pool = playlist_radio::pool(queue)?;
                 let source = &queue.source_description;
                 // Not the last song's cover, which Track Radio's card has.
-                let cover = pool.iter().find(|s| s.cover_art.is_some() && s.cover_art != last.cover_art).and_then(|s| s.cover_art.clone()).or_else(|| pool.first().and_then(|s| s.cover_art.clone()));
-                let (title, subtitle) = if source.is_empty() { (choice.title().to_string(), "From the whole queue".to_string()) } else { (format!("{source} Radio"), choice.title().to_string()) };
-                Some(AutoplayOption::new(choice, title, subtitle, cover, Plan::PlaylistRadio { pool }))
+                let cover = pool
+                    .iter()
+                    .find(|s| s.cover_art.is_some() && s.cover_art != last.cover_art)
+                    .and_then(|s| s.cover_art.clone())
+                    .or_else(|| pool.first().and_then(|s| s.cover_art.clone()));
+                let (title, subtitle) = if source.is_empty() {
+                    (choice.title().to_string(), "From the whole queue".to_string())
+                } else {
+                    (format!("{source} Radio"), choice.title().to_string())
+                };
+                Some(AutoplayOption::new(
+                    choice,
+                    title,
+                    subtitle,
+                    cover,
+                    Plan::PlaylistRadio { pool },
+                ))
             }
             SimilarArtists => {
                 let names: Vec<&str> = similar.iter().take(3).map(|a| a.name.as_str()).collect();
-                let subtitle = if names.is_empty() { format!("Like {artist_name}") } else { names.join(", ") };
-                Some(AutoplayOption::new(choice, choice.title(), subtitle, similar.first().and_then(|a| a.cover_art.clone()), Plan::SimilarArtists { seed: last.clone() }))
+                let subtitle = if names.is_empty() {
+                    format!("Like {artist_name}")
+                } else {
+                    names.join(", ")
+                };
+                Some(AutoplayOption::new(
+                    choice,
+                    choice.title(),
+                    subtitle,
+                    similar.first().and_then(|a| a.cover_art.clone()),
+                    Plan::SimilarArtists { seed: last.clone() },
+                ))
             }
             Decade => {
                 let year = last.year.filter(|y| *y > 0)?;
                 let start = rules::decade_start(year);
-                Some(AutoplayOption::new(choice, format!("The {start}s"), choice.title(), None, Plan::Decade { start }))
+                Some(AutoplayOption::new(
+                    choice,
+                    format!("The {start}s"),
+                    choice.title(),
+                    None,
+                    Plan::Decade { start },
+                ))
             }
             LibraryRadio => Some(AutoplayOption::library()),
         }
@@ -806,7 +1006,15 @@ impl AutoplayService {
     }
 
     fn offline_songs(app: &Arc<App>) -> Vec<Song> {
-        let here: Vec<Song> = app.downloads.lock().unwrap().catalog().entries.values().map(|e| e.song.clone()).collect();
+        let here: Vec<Song> = app
+            .downloads
+            .lock()
+            .unwrap()
+            .catalog()
+            .entries
+            .values()
+            .map(|e| e.song.clone())
+            .collect();
         let queue = app.autoplay.state.lock().unwrap().queue.clone();
         let queued: HashSet<String> = queue.tracks.iter().map(|s| s.id.clone()).collect();
         let recent = app.autoplay.memory.lock().unwrap().recent(now());
@@ -868,20 +1076,39 @@ impl AutoplayService {
             if app.is_server_unreachable() {
                 return None;
             }
-            let option = options.iter().find(|o| o.choice == choice).cloned().unwrap_or_else(AutoplayOption::library);
+            let option = options
+                .iter()
+                .find(|o| o.choice == choice)
+                .cloned()
+                .unwrap_or_else(AutoplayOption::library);
             let songs = Self::songs_for(app, &option).await;
             let queue = me.state.lock().unwrap().queue.clone();
             let queued: HashSet<String> = queue.tracks.iter().map(|s| s.id.clone()).collect();
             // Songs skipped early lately stay out of radio; an album is kept whole.
             let album = option.choice.is_album();
             let avoided = if album { HashSet::new() } else { app.skips_avoided() };
-            let recent = if album { HashSet::new() } else { me.memory.lock().unwrap().recent(now()) };
-            let recordings: Option<HashSet<String>> = (!album).then(|| queue.tracks.iter().map(song_identity).collect());
-            let fresh = rules::fresh(&songs, &queued, &avoided, &recent, recordings.as_ref(), option.choice.track_count());
+            let recent = if album {
+                HashSet::new()
+            } else {
+                me.memory.lock().unwrap().recent(now())
+            };
+            let recordings: Option<HashSet<String>> =
+                (!album).then(|| queue.tracks.iter().map(song_identity).collect());
+            let fresh = rules::fresh(
+                &songs,
+                &queued,
+                &avoided,
+                &recent,
+                recordings.as_ref(),
+                option.choice.track_count(),
+            );
             if !fresh.is_empty() {
                 return Some((option, fresh));
             }
-            app.log("autoplay", &format!("{} had nothing new ({} found)", option.choice.title(), songs.len()));
+            app.log(
+                "autoplay",
+                &format!("{} had nothing new ({} found)", option.choice.title(), songs.len()),
+            );
             let _ = ticket;
         }
         None
@@ -906,11 +1133,21 @@ impl AutoplayService {
             if state.about.remote || index >= state.upcoming.len() {
                 return;
             }
-            let Some(option) = state.upcoming_option.clone() else { return };
+            let Some(option) = state.upcoming_option.clone() else {
+                return;
+            };
             (state.upcoming.clone(), option)
         };
         me.remember(&songs, &option);
-        app.log("autoplay", &format!("added {} from {}, playing from #{}", songs.len(), option.title, index + 1));
+        app.log(
+            "autoplay",
+            &format!(
+                "added {} from {}, playing from #{}",
+                songs.len(),
+                option.title,
+                index + 1
+            ),
+        );
         app.engine_send(move |e| {
             let first = e.playback.queue().order.len();
             e.playback.append(songs);
@@ -955,10 +1192,27 @@ impl AutoplayService {
             let previewed = {
                 let state = me.state.lock().unwrap();
                 let queued: HashSet<&str> = state.queue.tracks.iter().map(|s| s.id.as_str()).collect();
-                let matches = state.upcoming_option.as_ref().is_some_and(|o| o.title == AutoplayOption::offline().title) && state.upcoming_key == state.queue_key;
-                if matches { state.upcoming.iter().filter(|s| !queued.contains(s.id.as_str())).cloned().collect() } else { Vec::new() }
+                let matches = state
+                    .upcoming_option
+                    .as_ref()
+                    .is_some_and(|o| o.title == AutoplayOption::offline().title)
+                    && state.upcoming_key == state.queue_key;
+                if matches {
+                    state
+                        .upcoming
+                        .iter()
+                        .filter(|s| !queued.contains(s.id.as_str()))
+                        .cloned()
+                        .collect()
+                } else {
+                    Vec::new()
+                }
             };
-            let songs = if previewed.is_empty() { Self::offline_songs(app) } else { previewed };
+            let songs = if previewed.is_empty() {
+                Self::offline_songs(app)
+            } else {
+                previewed
+            };
             if songs.is_empty() {
                 app.log("autoplay", "no server, and nothing on this device to add");
                 return Vec::new();
@@ -968,7 +1222,10 @@ impl AutoplayService {
                 memory.note(&songs, now());
                 memory.save(&me.settings);
             }
-            app.log("autoplay", &format!("no server: added {} songs on this device", songs.len()));
+            app.log(
+                "autoplay",
+                &format!("no server: added {} songs on this device", songs.len()),
+            );
             return songs;
         }
         if me.state.lock().unwrap().options.is_empty() {
@@ -977,7 +1234,10 @@ impl AutoplayService {
         }
         let (selected, available) = {
             let state = me.state.lock().unwrap();
-            (state.selected, state.options.iter().map(|o| o.choice).collect::<Vec<_>>())
+            (
+                state.selected,
+                state.options.iter().map(|o| o.choice).collect::<Vec<_>>(),
+            )
         };
         if rules::attempts(selected, &available).is_empty() {
             app.log("autoplay", "Silence chosen: stopping");
@@ -993,7 +1253,12 @@ impl AutoplayService {
             match &state.upcoming_option {
                 Some(option) if state.upcoming_key == state.queue_key => {
                     let queued: HashSet<&str> = state.queue.tracks.iter().map(|s| s.id.as_str()).collect();
-                    let songs: Vec<Song> = state.upcoming.iter().filter(|s| !queued.contains(s.id.as_str())).cloned().collect();
+                    let songs: Vec<Song> = state
+                        .upcoming
+                        .iter()
+                        .filter(|s| !queued.contains(s.id.as_str()))
+                        .cloned()
+                        .collect();
                     (!songs.is_empty()).then(|| (option.clone(), songs))
                 }
                 _ => None,
@@ -1003,7 +1268,10 @@ impl AutoplayService {
             Some(picked) => Some(picked),
             None => Self::pick(app).await,
         };
-        let (now_generation, remote) = app.engine_ask(|e| (e.playback.play_generation, e.playback.remote.is_some())).await.unwrap_or((generation, false));
+        let (now_generation, remote) = app
+            .engine_ask(|e| (e.playback.play_generation, e.playback.remote.is_some()))
+            .await
+            .unwrap_or((generation, false));
         if now_generation != generation || remote {
             app.log("autoplay", "another queue was started meanwhile: adding nothing");
             return Vec::new();
@@ -1021,15 +1289,33 @@ impl AutoplayService {
         let client = app.client.read().unwrap().clone_for_tasks();
         let scope = app.library_scope();
         let count = option.choice.track_count();
-        let queued = || -> Vec<String> { app.autoplay.state.lock().unwrap().queue.tracks.iter().map(|s| s.id.clone()).collect() };
+        let queued = || -> Vec<String> {
+            app.autoplay
+                .state
+                .lock()
+                .unwrap()
+                .queue
+                .tracks
+                .iter()
+                .map(|s| s.id.clone())
+                .collect()
+        };
         match &option.plan {
             Plan::Nothing => Vec::new(),
-            Plan::Album { id } => client.album_detail(id).await.ok().and_then(|d| d.song).unwrap_or_default(),
+            Plan::Album { id } => client
+                .album_detail(id)
+                .await
+                .ok()
+                .and_then(|d| d.song)
+                .unwrap_or_default(),
             Plan::ArtistMix { id, .. } => crate::station_service::artist_radio(app, id, &scope, count).await,
             Plan::ArtistRadio { artist_id, seed } => {
                 // The artist and those like them, mixed: Navidrome's similar songs for an
                 // artist id come back empty, so this is assembled from both halves.
-                let (own, like) = tokio::join!(client.artist_songs(artist_id), client.similar_songs(&seed.id, count as i64));
+                let (own, like) = tokio::join!(
+                    client.artist_songs(artist_id),
+                    client.similar_songs(&seed.id, count as i64)
+                );
                 let mut mine = own.unwrap_or_default();
                 mine.shuffle(&mut rand::rng());
                 mine.truncate(count / 3);
@@ -1039,10 +1325,18 @@ impl AutoplayService {
                 mine
             }
             Plan::TrackRadio(seed) => {
-                if let Some(sonic) = app.sonic.radio(app, std::slice::from_ref(&seed.id), &queued(), count, true).await {
+                if let Some(sonic) = app
+                    .sonic
+                    .radio(app, std::slice::from_ref(&seed.id), &queued(), count, true)
+                    .await
+                {
                     return sonic;
                 }
-                crate::station_service::mix(app, seed, &scope, count + 1).await.into_iter().skip(1).collect()
+                crate::station_service::mix(app, seed, &scope, count + 1)
+                    .await
+                    .into_iter()
+                    .skip(1)
+                    .collect()
             }
             Plan::PlaylistRadio { pool } => {
                 let seeds = playlist_radio::seeds(pool, playlist_radio::SEED_COUNT, &mut rand::rng());
@@ -1051,16 +1345,38 @@ impl AutoplayService {
                     let queued = &queued;
                     let scope = &scope;
                     async move {
-                        if let Some(found) = app.sonic.radio(app, std::slice::from_ref(&seed.id), queued, playlist_radio::PER_SEED, true).await {
+                        if let Some(found) = app
+                            .sonic
+                            .radio(
+                                app,
+                                std::slice::from_ref(&seed.id),
+                                queued,
+                                playlist_radio::PER_SEED,
+                                true,
+                            )
+                            .await
+                        {
                             return found;
                         }
-                        crate::station_service::mix(app, seed, scope, playlist_radio::PER_SEED + 1).await.into_iter().skip(1).collect()
+                        crate::station_service::mix(app, seed, scope, playlist_radio::PER_SEED + 1)
+                            .await
+                            .into_iter()
+                            .skip(1)
+                            .collect()
                     }
                 }))
                 .await;
                 app.log(
                     "autoplay",
-                    &format!("Playlist Radio around {} of {}", seeds.iter().map(|s| format!("“{}”", s.title)).collect::<Vec<_>>().join(", "), pool.len()),
+                    &format!(
+                        "Playlist Radio around {} of {}",
+                        seeds
+                            .iter()
+                            .map(|s| format!("“{}”", s.title))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        pool.len()
+                    ),
                 );
                 // Twice the count: the queued and the lately skipped come out after.
                 playlist_radio::interleave(&radios, count * 2)
@@ -1068,14 +1384,27 @@ impl AutoplayService {
             Plan::SimilarArtists { seed } => {
                 // `getSimilarSongs2` is exactly this: tracks by artists similar to the seed's.
                 let artist = seed.primary_artist_id();
-                let similar = client.similar_songs(&seed.id, (count * 2) as i64).await.unwrap_or_default();
-                let others: Vec<Song> = similar.iter().filter(|s| s.primary_artist_id() != artist).cloned().collect();
+                let similar = client
+                    .similar_songs(&seed.id, (count * 2) as i64)
+                    .await
+                    .unwrap_or_default();
+                let others: Vec<Song> = similar
+                    .iter()
+                    .filter(|s| s.primary_artist_id() != artist)
+                    .cloned()
+                    .collect();
                 let mut chosen = if others.is_empty() { similar } else { others };
                 chosen.truncate(count);
                 chosen
             }
-            Plan::Decade { start } => client.random_songs(count as i64, None, Some(*start), Some(start + 9), &scope).await.unwrap_or_default(),
-            Plan::Library => client.random_songs(count as i64, None, None, None, &scope).await.unwrap_or_default(),
+            Plan::Decade { start } => client
+                .random_songs(count as i64, None, Some(*start), Some(start + 9), &scope)
+                .await
+                .unwrap_or_default(),
+            Plan::Library => client
+                .random_songs(count as i64, None, None, None, &scope)
+                .await
+                .unwrap_or_default(),
         }
     }
 }
@@ -1085,12 +1414,22 @@ mod tests {
     use super::*;
 
     fn song(id: &str, album: Option<&str>, artist: &str) -> Song {
-        Song { id: id.into(), title: format!("Song {id}"), album_id: album.map(Into::into), artist: Some(artist.into()), ..Default::default() }
+        Song {
+            id: id.into(),
+            title: format!("Song {id}"),
+            album_id: album.map(Into::into),
+            artist: Some(artist.into()),
+            ..Default::default()
+        }
     }
 
     fn queue(songs: Vec<Song>) -> PlaybackQueue {
         let order = (0..songs.len()).collect();
-        PlaybackQueue { tracks: songs, order, ..Default::default() }
+        PlaybackQueue {
+            tracks: songs,
+            order,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -1099,8 +1438,14 @@ mod tests {
         assert!(rules::ends_with_album(&q));
         let choices = rules::choices(true, AutoplayChoice::NextAlbum);
         assert_eq!(choices[1], AutoplayChoice::NextAlbum);
-        assert_eq!(rules::choices(true, AutoplayChoice::PreviousAlbum)[1], AutoplayChoice::PreviousAlbum);
-        assert_eq!(rules::default_choice(false, AutoplayChoice::NextAlbum), AutoplayChoice::SimilarArtists);
+        assert_eq!(
+            rules::choices(true, AutoplayChoice::PreviousAlbum)[1],
+            AutoplayChoice::PreviousAlbum
+        );
+        assert_eq!(
+            rules::default_choice(false, AutoplayChoice::NextAlbum),
+            AutoplayChoice::SimilarArtists
+        );
         let mixed = queue(vec![song("1", Some("a"), "X"), song("2", Some("b"), "X")]);
         assert!(!rules::ends_with_album(&mixed));
         assert_eq!(rules::queue_key(&mixed), "1-2");
@@ -1109,10 +1454,19 @@ mod tests {
     #[test]
     fn selection_falls_back_without_stopping() {
         use AutoplayChoice::*;
-        assert_eq!(rules::selection(NextAlbum, &[Silence, SimilarArtists]), Some(SimilarArtists));
-        assert_eq!(rules::selection(PlaylistRadio, &[Silence, TrackRadio, Decade]), Some(TrackRadio));
+        assert_eq!(
+            rules::selection(NextAlbum, &[Silence, SimilarArtists]),
+            Some(SimilarArtists)
+        );
+        assert_eq!(
+            rules::selection(PlaylistRadio, &[Silence, TrackRadio, Decade]),
+            Some(TrackRadio)
+        );
         assert_eq!(rules::attempts(Some(Silence), &[Silence, Decade]), vec![]);
-        assert_eq!(rules::attempts(Some(Decade), &[Silence, TrackRadio, Decade]), vec![Decade, TrackRadio, LibraryRadio]);
+        assert_eq!(
+            rules::attempts(Some(Decade), &[Silence, TrackRadio, Decade]),
+            vec![Decade, TrackRadio, LibraryRadio]
+        );
         assert_eq!(AutoplayChoice::from_raw(7), Some(SimilarArtists));
         assert_eq!(AutoplayChoice::from_raw(100), Some(PlaylistRadio));
         assert_eq!(rules::decade_start(1994), 1990);
@@ -1120,11 +1474,19 @@ mod tests {
 
     #[test]
     fn fresh_holds_back_recent_and_skips_queued() {
-        let songs = vec![song("1", None, "A"), song("2", None, "B"), song("3", None, "C"), song("4", None, "D")];
+        let songs = vec![
+            song("1", None, "A"),
+            song("2", None, "B"),
+            song("3", None, "C"),
+            song("4", None, "D"),
+        ];
         let queued = HashSet::from(["1".to_string()]);
         let recent = HashSet::from([song_identity(&songs[1])]);
         let picked = rules::fresh(&songs, &queued, &HashSet::new(), &recent, Some(&HashSet::new()), 3);
-        assert_eq!(picked.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["3", "4", "2"]);
+        assert_eq!(
+            picked.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["3", "4", "2"]
+        );
         let avoided = HashSet::from([song_identity(&songs[2])]);
         let picked = rules::fresh(&songs, &queued, &avoided, &HashSet::new(), None, 10);
         assert_eq!(picked.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["2", "4"]);
@@ -1132,28 +1494,55 @@ mod tests {
 
     #[test]
     fn neighbours_go_by_year_then_name() {
-        let album = |id: &str, name: &str, year: i64| Album { id: id.into(), name: name.into(), year: Some(year), ..Default::default() };
-        let albums = vec![album("c", "Third", 2010), album("a", "First", 2001), album("b", "second", 2001)];
-        assert_eq!(rules::neighbour("a", &albums, AutoplayChoice::NextAlbum).map(|a| a.id), Some("b".into()));
+        let album = |id: &str, name: &str, year: i64| Album {
+            id: id.into(),
+            name: name.into(),
+            year: Some(year),
+            ..Default::default()
+        };
+        let albums = vec![
+            album("c", "Third", 2010),
+            album("a", "First", 2001),
+            album("b", "second", 2001),
+        ];
+        assert_eq!(
+            rules::neighbour("a", &albums, AutoplayChoice::NextAlbum).map(|a| a.id),
+            Some("b".into())
+        );
         assert_eq!(rules::neighbour("c", &albums, AutoplayChoice::NextAlbum), None);
         assert_eq!(rules::neighbour("a", &albums, AutoplayChoice::PreviousAlbum), None);
-        assert_eq!(rules::neighbour("c", &albums, AutoplayChoice::PreviousAlbum).map(|a| a.id), Some("b".into()));
+        assert_eq!(
+            rules::neighbour("c", &albums, AutoplayChoice::PreviousAlbum).map(|a| a.id),
+            Some("b".into())
+        );
     }
 
     #[test]
     fn playlist_radio_draws_from_the_queue_as_started() {
-        let mut q = queue(vec![song("1", Some("a"), "A"), song("2", Some("b"), "B"), song("3", Some("c"), "C"), song("4", Some("d"), "D"), song("5", Some("e"), "E")]);
+        let mut q = queue(vec![
+            song("1", Some("a"), "A"),
+            song("2", Some("b"), "B"),
+            song("3", Some("c"), "C"),
+            song("4", Some("d"), "D"),
+            song("5", Some("e"), "E"),
+        ]);
         q.base_count = Some(4);
         let pool = playlist_radio::pool(&q).unwrap();
         assert_eq!(pool.len(), 4);
         let seeds = playlist_radio::seeds(&pool, 5, &mut rand::rng());
-        assert_eq!(seeds.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["4", "3", "2", "1"]);
+        assert_eq!(
+            seeds.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["4", "3", "2", "1"]
+        );
         let seeds = playlist_radio::seeds(&pool, 2, &mut rand::rng());
         assert_eq!(seeds.len(), 2);
         assert!(seeds[0].id > seeds[1].id, "most recent first");
         let one_album = queue((1..=5).map(|i| song(&i.to_string(), Some("a"), "A")).collect());
         assert!(playlist_radio::pool(&one_album).is_none());
-        let radios = vec![vec![song("x", None, "X"), song("y", None, "Y")], vec![song("z", None, "Z"), song("x", None, "X")]];
+        let radios = vec![
+            vec![song("x", None, "X"), song("y", None, "Y")],
+            vec![song("z", None, "Z"), song("x", None, "X")],
+        ];
         let mixed = playlist_radio::interleave(&radios, 10);
         assert_eq!(mixed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["x", "z", "y"]);
     }
@@ -1162,7 +1551,14 @@ mod tests {
     fn offline_picks_go_nearest_first() {
         let last = song("0", None, "A");
         let here = vec![song("1", None, "B"), song("2", None, "A"), song("3", None, "C")];
-        let picked = offline_picks(&here, Some(&last), &HashSet::new(), &HashSet::new(), 10, &mut rand::rng());
+        let picked = offline_picks(
+            &here,
+            Some(&last),
+            &HashSet::new(),
+            &HashSet::new(),
+            10,
+            &mut rand::rng(),
+        );
         assert_eq!(picked[0].id, "2");
         assert_eq!(picked.len(), 3);
     }

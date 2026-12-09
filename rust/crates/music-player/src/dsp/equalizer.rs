@@ -1,7 +1,9 @@
 //! Plexamp's equaliser: ten octave bands, the classic graphic-EQ layout. (Swift: `Equalizer`.)
 
 /// Plexamp's ten bands, in Hz, low to high.
-pub const FREQUENCIES: [f64; 10] = [31.25, 62.5, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0];
+pub const FREQUENCIES: [f64; 10] = [
+    31.25, 62.5, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0,
+];
 
 pub const BAND_COUNT: usize = 10;
 

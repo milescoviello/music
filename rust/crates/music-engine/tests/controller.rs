@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use music_core::models::Song;
 use music_engine::context::no_app;
-use music_engine::controller::{Job, PlaybackController, PlaybackPolicy, PlayTrouble, TroubleStep};
+use music_engine::controller::{Job, PlayTrouble, PlaybackController, PlaybackPolicy, TroubleStep};
 use music_engine::queue_store::PlaybackQueueStore;
 use music_player::output::{AudioOutput, PlayerEvent, Unopened};
 use music_player::sample_buffer::SampleBuffer;
@@ -53,7 +53,11 @@ impl AudioOutput for FakeOutput {
         f.elapsed = start_at;
     }
     fn update_upcoming(&mut self, songs: &[Song]) {
-        self.0.lock().unwrap().upcoming.push(songs.iter().map(|s| s.id.clone()).collect());
+        self.0
+            .lock()
+            .unwrap()
+            .upcoming
+            .push(songs.iter().map(|s| s.id.clone()).collect());
     }
     fn refresh_transitions(&mut self) {}
     fn source_changed(&mut self, _song_id: &str) {}
@@ -111,7 +115,12 @@ fn make() -> Rig {
         PlaybackQueueStore::new(&dir, None),
         tx,
     );
-    Rig { player, output, jobs: rx, _dir: dir }
+    Rig {
+        player,
+        output,
+        jobs: rx,
+        _dir: dir,
+    }
 }
 
 impl Rig {
@@ -133,7 +142,8 @@ impl Rig {
 #[test]
 fn play_starts_at_the_chosen_track() {
     let mut r = make();
-    r.player.play_songs(songs(&["a", "b", "c"]), 1, "test", false, 0.0, None);
+    r.player
+        .play_songs(songs(&["a", "b", "c"]), 1, "test", false, 0.0, None);
     assert_eq!(r.current().as_deref(), Some("b"));
     assert_eq!(r.out().loads.last().unwrap().0[0], "b");
     assert!(r.player.is_playing);
@@ -143,7 +153,8 @@ fn play_starts_at_the_chosen_track() {
 #[test]
 fn next_loads_the_following_track() {
     let mut r = make();
-    r.player.play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None);
+    r.player
+        .play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None);
     r.player.next();
     assert_eq!(r.current().as_deref(), Some("b"));
     let last = r.out().loads.last().unwrap().clone();
@@ -154,10 +165,15 @@ fn next_loads_the_following_track() {
 #[test]
 fn previous_rewinds_first_then_goes_back() {
     let mut r = make();
-    r.player.play_songs(songs(&["a", "b", "c"]), 1, "test", false, 0.0, None);
+    r.player
+        .play_songs(songs(&["a", "b", "c"]), 1, "test", false, 0.0, None);
     r.event(PlayerEvent::Tick(42.0, true));
     r.player.previous();
-    assert_eq!(r.current().as_deref(), Some("b"), "past 3 s, previous restarts the track");
+    assert_eq!(
+        r.current().as_deref(),
+        Some("b"),
+        "past 3 s, previous restarts the track"
+    );
     assert_eq!(r.out().seeks.last(), Some(&0.0));
     r.event(PlayerEvent::Tick(1.0, true));
     r.player.previous();
@@ -167,7 +183,8 @@ fn previous_rewinds_first_then_goes_back() {
 #[test]
 fn the_player_moving_on_by_itself_moves_the_queue_without_reloading() {
     let mut r = make();
-    r.player.play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None);
+    r.player
+        .play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None);
     let loads = r.out().loads.len();
     r.event(PlayerEvent::Advanced(Some("b".into())));
     assert_eq!(r.current().as_deref(), Some("b"));
@@ -230,7 +247,8 @@ fn play_after_a_failed_load_loads_the_track_again() {
 #[test]
 fn a_song_that_will_not_open_is_tried_again_then_skipped() {
     let mut r = make();
-    r.player.play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None);
+    r.player
+        .play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None);
     let loads = r.out().loads.len();
     let replaced = r.out().replacements;
     r.event(PlayerEvent::CouldNotOpen("a".into(), false));
@@ -241,14 +259,22 @@ fn a_song_that_will_not_open_is_tried_again_then_skipped() {
     assert!(r.player.is_playing);
     r.event(PlayerEvent::CouldNotOpen("a".into(), false));
     assert_eq!(r.current().as_deref(), Some("b"), "then on to the next");
-    assert_eq!(r.player.play_trouble(), Some(&PlayTrouble { song_id: "a".into(), title: "Track a".into(), step: TroubleStep::Skipped }));
+    assert_eq!(
+        r.player.play_trouble(),
+        Some(&PlayTrouble {
+            song_id: "a".into(),
+            title: "Track a".into(),
+            step: TroubleStep::Skipped
+        })
+    );
     assert!(r.player.is_playing);
 }
 
 #[test]
 fn three_songs_in_a_row_that_will_not_play_stop() {
     let mut r = make();
-    r.player.play_songs(songs(&["a", "b", "c", "d", "e"]), 0, "test", false, 0.0, None);
+    r.player
+        .play_songs(songs(&["a", "b", "c", "d", "e"]), 0, "test", false, 0.0, None);
     for id in ["a", "b", "c"] {
         r.event(PlayerEvent::CouldNotOpen(id.into(), false));
         r.event(PlayerEvent::CouldNotOpen(id.into(), false));
@@ -261,7 +287,8 @@ fn three_songs_in_a_row_that_will_not_play_stop() {
 #[test]
 fn a_song_that_plays_starts_the_count_again() {
     let mut r = make();
-    r.player.play_songs(songs(&["a", "b", "c", "d", "e"]), 0, "test", false, 0.0, None);
+    r.player
+        .play_songs(songs(&["a", "b", "c", "d", "e"]), 0, "test", false, 0.0, None);
     r.event(PlayerEvent::CouldNotOpen("a".into(), false));
     r.event(PlayerEvent::CouldNotOpen("a".into(), false));
     r.event(PlayerEvent::CouldNotOpen("b".into(), false));
@@ -317,9 +344,17 @@ fn the_systems_reset_notice_is_never_taken_for_a_repeat() {
     let replaced = r.out().replacements;
     r.event(PlayerEvent::MediaServicesReset);
     r.event(PlayerEvent::MediaServicesReset);
-    assert_eq!(r.out().replacements, replaced + 1, "one restart, however many tracks say so");
+    assert_eq!(
+        r.out().replacements,
+        replaced + 1,
+        "one restart, however many tracks say so"
+    );
     r.player.system_media_reset();
-    assert_eq!(r.out().replacements, replaced + 2, "the system's notice makes them again");
+    assert_eq!(
+        r.out().replacements,
+        replaced + 2,
+        "the system's notice makes them again"
+    );
     assert_eq!(r.out().loads.last().unwrap().0[0], "a");
     assert!(r.player.is_playing);
 }
@@ -332,14 +367,26 @@ fn the_queue_survives_a_restart() {
     {
         let (tx, _rx) = channel();
         let output = Arc::new(Mutex::new(Fake::default()));
-        let mut player = PlaybackController::new(Box::new(FakeOutput(output)), app.clone(), PlaybackPolicy::new(app.clone()), PlaybackQueueStore::new(&dir, None), tx);
+        let mut player = PlaybackController::new(
+            Box::new(FakeOutput(output)),
+            app.clone(),
+            PlaybackPolicy::new(app.clone()),
+            PlaybackQueueStore::new(&dir, None),
+            tx,
+        );
         player.play_songs(songs(&["a", "b", "c"]), 1, "Album", false, 0.0, None);
         player.handle(PlayerEvent::Tick(12.5, true));
         player.persist_now(false);
     }
     let (tx, _rx) = channel();
     let output = Arc::new(Mutex::new(Fake::default()));
-    let mut player = PlaybackController::new(Box::new(FakeOutput(output.clone())), app.clone(), PlaybackPolicy::new(app), PlaybackQueueStore::new(&dir, None), tx);
+    let mut player = PlaybackController::new(
+        Box::new(FakeOutput(output.clone())),
+        app.clone(),
+        PlaybackPolicy::new(app),
+        PlaybackQueueStore::new(&dir, None),
+        tx,
+    );
     player.restore();
     assert_eq!(player.current_song.as_ref().map(|s| s.id.as_str()), Some("b"));
     assert!(!player.is_playing, "restored paused");
@@ -354,18 +401,34 @@ fn a_restored_track_with_nothing_to_play_it_from_stays_put() {
     {
         let (tx, _rx) = channel();
         let output = Arc::new(Mutex::new(Fake::default()));
-        let mut player = PlaybackController::new(Box::new(FakeOutput(output)), app.clone(), PlaybackPolicy::new(app.clone()), PlaybackQueueStore::new(&dir, None), tx);
+        let mut player = PlaybackController::new(
+            Box::new(FakeOutput(output)),
+            app.clone(),
+            PlaybackPolicy::new(app.clone()),
+            PlaybackQueueStore::new(&dir, None),
+            tx,
+        );
         player.play_songs(songs(&["a", "b", "c"]), 1, "Album", false, 0.0, None);
         player.persist_now(false);
     }
     let (tx, _rx) = channel();
     let output = Arc::new(Mutex::new(Fake::default()));
-    let mut player = PlaybackController::new(Box::new(FakeOutput(output.clone())), app.clone(), PlaybackPolicy::new(app), PlaybackQueueStore::new(&dir, None), tx);
+    let mut player = PlaybackController::new(
+        Box::new(FakeOutput(output.clone())),
+        app.clone(),
+        PlaybackPolicy::new(app),
+        PlaybackQueueStore::new(&dir, None),
+        tx,
+    );
     player.restore();
     // What the output does when it has no download, no cached copy and no stream address.
     output.lock().unwrap().holds_current = false;
     player.handle(PlayerEvent::Advanced(None));
-    assert_eq!(player.current_song.as_ref().map(|s| s.id.as_str()), Some("b"), "the restored track stays");
+    assert_eq!(
+        player.current_song.as_ref().map(|s| s.id.as_str()),
+        Some("b"),
+        "the restored track stays"
+    );
     assert!(!player.is_playing, "nothing starts on its own");
     assert_eq!(output.lock().unwrap().plays, 0);
     let loads = output.lock().unwrap().loads.len();

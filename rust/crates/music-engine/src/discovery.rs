@@ -30,7 +30,12 @@ pub struct ReleaseRadar {
 impl ReleaseRadar {
     pub fn new(settings: &music_core::settings::Settings) -> Self {
         let stored: Vec<String> = settings.json(REQUESTED_KEY).unwrap_or_default();
-        ReleaseRadar { items: Mutex::new(Vec::new()), refreshing: Mutex::new(false), requested: Mutex::new(stored.into_iter().collect()), last_load: Mutex::new(None) }
+        ReleaseRadar {
+            items: Mutex::new(Vec::new()),
+            refreshing: Mutex::new(false),
+            requested: Mutex::new(stored.into_iter().collect()),
+            last_load: Mutex::new(None),
+        }
     }
 
     pub fn items(&self) -> Vec<RadarItem> {
@@ -62,7 +67,12 @@ impl ReleaseRadar {
     /// old to know; the throttle lifts so the next visit asks again. While the service
     /// is working out a newer answer, asks again in a minute and a half.
     pub fn load(self: &Arc<Self>, app: &Arc<App>) {
-        if self.last_load.lock().unwrap().is_some_and(|at| at.elapsed().as_secs() < THROTTLE_SECS) {
+        if self
+            .last_load
+            .lock()
+            .unwrap()
+            .is_some_and(|at| at.elapsed().as_secs() < THROTTLE_SECS)
+        {
             return;
         }
         *self.last_load.lock().unwrap() = Some(Instant::now());
@@ -103,7 +113,10 @@ impl ReleaseRadar {
         if !can_request {
             return format!("{}. Getting music is not reachable right now.", Self::detail(item));
         }
-        format!("{}. A lossless copy from Soulseek, into the library music was last got for.", Self::detail(item))
+        format!(
+            "{}. A lossless copy from Soulseek, into the library music was last got for.",
+            Self::detail(item)
+        )
     }
 
     /// Asks for one, lossless, into the library music was last got for. True when the
@@ -133,15 +146,34 @@ impl ReleaseRadar {
         if sent {
             self.note_requested(app, &item.id);
         }
-        app.log("radar", &format!("{} “{}” by {}", if sent { "requested" } else { "could not request" }, item.title, item.artist));
+        app.log(
+            "radar",
+            &format!(
+                "{} “{}” by {}",
+                if sent { "requested" } else { "could not request" },
+                item.title,
+                item.artist
+            ),
+        );
         sent
     }
 
     /// "Single · Oct 10", or "EP · Coming Dec 1".
     pub fn detail(item: &RadarItem) -> String {
-        let Ok(date) = NaiveDate::parse_from_str(&item.date, "%Y-%m-%d") else { return item.kind.clone() };
-        let shown = if date.year() == chrono::Local::now().year() { date.format("%b %-d").to_string() } else { date.format("%b %-d %Y").to_string() };
-        format!("{} · {}{}", item.kind, if item.upcoming { "Coming " } else { "" }, shown)
+        let Ok(date) = NaiveDate::parse_from_str(&item.date, "%Y-%m-%d") else {
+            return item.kind.clone();
+        };
+        let shown = if date.year() == chrono::Local::now().year() {
+            date.format("%b %-d").to_string()
+        } else {
+            date.format("%b %-d %Y").to_string()
+        };
+        format!(
+            "{} · {}{}",
+            item.kind,
+            if item.upcoming { "Coming " } else { "" },
+            shown
+        )
     }
 }
 
@@ -158,7 +190,10 @@ impl Default for Shows {
 
 impl Shows {
     pub fn new() -> Self {
-        Shows { items: Mutex::new(Vec::new()), last_load: Mutex::new(None) }
+        Shows {
+            items: Mutex::new(Vec::new()),
+            last_load: Mutex::new(None),
+        }
     }
 
     pub fn items(&self) -> Vec<Show> {
@@ -169,7 +204,12 @@ impl Shows {
     /// answer) or cannot be reached; the throttle lifts on an error so the next visit
     /// asks again.
     pub fn load(self: &Arc<Self>, app: &Arc<App>) {
-        if self.last_load.lock().unwrap().is_some_and(|at| at.elapsed().as_secs() < THROTTLE_SECS) {
+        if self
+            .last_load
+            .lock()
+            .unwrap()
+            .is_some_and(|at| at.elapsed().as_secs() < THROTTLE_SECS)
+        {
             return;
         }
         *self.last_load.lock().unwrap() = Some(Instant::now());
@@ -195,10 +235,16 @@ impl Shows {
     /// (Swift: `NearbyShows.when`.)
     pub fn when(show: &Show) -> String {
         let parsed = match &show.time {
-            Some(time) => NaiveDateTime::parse_from_str(&format!("{} {time}", show.date), "%Y-%m-%d %H:%M:%S").ok().map(|at| (at, true)),
-            None => NaiveDate::parse_from_str(&show.date, "%Y-%m-%d").ok().map(|day| (day.and_hms_opt(0, 0, 0).unwrap(), false)),
+            Some(time) => NaiveDateTime::parse_from_str(&format!("{} {time}", show.date), "%Y-%m-%d %H:%M:%S")
+                .ok()
+                .map(|at| (at, true)),
+            None => NaiveDate::parse_from_str(&show.date, "%Y-%m-%d")
+                .ok()
+                .map(|day| (day.and_hms_opt(0, 0, 0).unwrap(), false)),
         };
-        let Some((at, with_time)) = parsed else { return show.date.clone() };
+        let Some((at, with_time)) = parsed else {
+            return show.date.clone();
+        };
         if with_time {
             at.format("%a, %b %-d · %-I:%M %p").to_string()
         } else {
@@ -208,7 +254,12 @@ impl Shows {
 
     /// "Venue, City", either part left out when empty. (Swift: `NearbyShows.place`.)
     pub fn place(show: &Show) -> String {
-        [show.venue.as_str(), show.city.as_str()].iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join(", ")
+        [show.venue.as_str(), show.city.as_str()]
+            .iter()
+            .filter(|part| !part.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -217,20 +268,46 @@ mod tests {
     use super::*;
 
     fn item(kind: &str, date: &str, upcoming: bool) -> RadarItem {
-        RadarItem { id: "r".into(), artist: "A".into(), title: "T".into(), kind: kind.into(), date: date.into(), upcoming, cover: None, cover_path: None }
+        RadarItem {
+            id: "r".into(),
+            artist: "A".into(),
+            title: "T".into(),
+            kind: kind.into(),
+            date: date.into(),
+            upcoming,
+            cover: None,
+            cover_path: None,
+        }
     }
 
     #[test]
     fn a_release_says_what_and_when() {
         let this_year = chrono::Local::now().year();
-        let dated = |month: u32, day: u32| NaiveDate::from_ymd_opt(this_year, month, day).unwrap().format("%Y-%m-%d").to_string();
-        assert_eq!(ReleaseRadar::detail(&item("Single", &dated(10, 10), false)), "Single · Oct 10");
-        assert_eq!(ReleaseRadar::detail(&item("EP", &dated(12, 1), true)), "EP · Coming Dec 1");
+        let dated = |month: u32, day: u32| {
+            NaiveDate::from_ymd_opt(this_year, month, day)
+                .unwrap()
+                .format("%Y-%m-%d")
+                .to_string()
+        };
+        assert_eq!(
+            ReleaseRadar::detail(&item("Single", &dated(10, 10), false)),
+            "Single · Oct 10"
+        );
+        assert_eq!(
+            ReleaseRadar::detail(&item("EP", &dated(12, 1), true)),
+            "EP · Coming Dec 1"
+        );
         // A year away keeps its year; an unreadable date falls back to the type.
         let away = format!("{}-03-05", this_year + 1);
-        assert_eq!(ReleaseRadar::detail(&item("Album", &away, false)), format!("Album · Mar 5 {}", this_year + 1));
+        assert_eq!(
+            ReleaseRadar::detail(&item("Album", &away, false)),
+            format!("Album · Mar 5 {}", this_year + 1)
+        );
         assert_eq!(ReleaseRadar::detail(&item("Single", "soon", false)), "Single");
-        assert_eq!(ReleaseRadar::offer(&item("Single", &dated(10, 10), true), true), "Single · Coming Oct 10. It can be got once it is out.");
+        assert_eq!(
+            ReleaseRadar::offer(&item("Single", &dated(10, 10), true), true),
+            "Single · Coming Oct 10. It can be got once it is out."
+        );
         assert_eq!(
             ReleaseRadar::offer(&item("Single", &dated(10, 10), false), false),
             "Single · Oct 10. Getting music is not reachable right now."
@@ -243,7 +320,17 @@ mod tests {
 
     #[test]
     fn a_show_says_when_and_where() {
-        let with_time = Show { id: "s".into(), artist: "A".into(), name: "N".into(), date: "2026-12-05".into(), time: Some("20:00:00".into()), venue: "V".into(), city: "C".into(), url: "u".into(), image: None };
+        let with_time = Show {
+            id: "s".into(),
+            artist: "A".into(),
+            name: "N".into(),
+            date: "2026-12-05".into(),
+            time: Some("20:00:00".into()),
+            venue: "V".into(),
+            city: "C".into(),
+            url: "u".into(),
+            image: None,
+        };
         assert_eq!(Shows::when(&with_time), "Sat, Dec 5 · 8:00 PM");
         let mut without = with_time.clone();
         without.time = None;

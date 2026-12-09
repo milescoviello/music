@@ -12,13 +12,16 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use music_core::grab::{self, AddMusicItem, CatalogRecord, CatalogResults, FolderState, GrabCopy, GrabRequest, GrabState, GrabTarget, ImportState, SlskdMonitor};
+use music_core::grab::{
+    self, AddMusicItem, CatalogRecord, CatalogResults, FolderState, GrabCopy, GrabRequest, GrabState, GrabTarget,
+    ImportState, SlskdMonitor,
+};
 use music_engine::grab_service::GrabView;
 
 use crate::artwork::{self, ArtworkView, Shape, Size};
 use crate::components;
 use crate::env::{Destination, Env};
-use crate::page::{self, status, Page, PageOptions};
+use crate::page::{self, Page, PageOptions, status};
 
 /// Unix seconds now, for the monitor's "two days ago" lines.
 fn now() -> f64 {
@@ -117,7 +120,11 @@ pub fn requests_page(env: &Env) -> Page {
                 } else {
                     "Getting music needs the server's request service, which isn't answering right now."
                 };
-                content.append(&status("folder-download-symbolic", "Nothing Asked For", Some(description)));
+                content.append(&status(
+                    "folder-download-symbolic",
+                    "Nothing Asked For",
+                    Some(description),
+                ));
                 return;
             }
             content.append(&components::label("Asked For", &["shelf-title"]));
@@ -157,7 +164,14 @@ pub fn requests_page(env: &Env) -> Page {
         app.grab.end_watching_closely();
         app.grab.end_monitoring();
     });
-    page::make("Requests", &content, PageOptions { tag: Some("requests".into()), ..Default::default() })
+    page::make(
+        "Requests",
+        &content,
+        PageOptions {
+            tag: Some("requests".into()),
+            ..Default::default()
+        },
+    )
 }
 
 /// slskd at a glance, always on top: whether it is signed in, what is moving. Opens the
@@ -224,7 +238,11 @@ fn request_row(env: &Env, request: &GrabRequest, actions: bool) -> gtk::Widget {
     if let Some(artist) = request.artist.as_deref().filter(|artist| !artist.is_empty()) {
         parts.push(artist);
     }
-    parts.push(if request.kind.as_deref() == Some("album") { "Album" } else { "Song" });
+    parts.push(if request.kind.as_deref() == Some("album") {
+        "Album"
+    } else {
+        "Song"
+    });
     parts.push(request.library.label());
     column.append(&line(&parts.join(" \u{00B7} "), &["caption", "dim"]));
     let detail = request.detail();
@@ -244,7 +262,10 @@ fn request_row(env: &Env, request: &GrabRequest, actions: bool) -> gtk::Widget {
             bar.set_size_request(180, 6);
             bar.set_halign(gtk::Align::Start);
             column.append(&bar);
-            column.append(&line(&format!("{} of {}", grab::bytes(progress.done), grab::bytes(progress.total)), &["caption", "numeric", "dim"]));
+            column.append(&line(
+                &format!("{} of {}", grab::bytes(progress.done), grab::bytes(progress.total)),
+                &["caption", "numeric", "dim"],
+            ));
         }
     }
     row.append(&column);
@@ -261,17 +282,27 @@ fn row_actions(env: &Env, request: &GrabRequest) -> gtk::Widget {
     actions.set_valign(gtk::Align::Center);
     if request.state.is_active() || request.state == GrabState::Choosing {
         let (e, r) = (env.clone(), request.clone());
-        actions.append(&components::icon_button("process-stop-symbolic", &["flat"], "Cancel Request", move || {
-            let (e, r) = (e.clone(), r.clone());
-            write(&e, &r, true);
-        }));
+        actions.append(&components::icon_button(
+            "process-stop-symbolic",
+            &["flat"],
+            "Cancel Request",
+            move || {
+                let (e, r) = (e.clone(), r.clone());
+                write(&e, &r, true);
+            },
+        ));
     }
     if request.state == GrabState::Failed || request.state == GrabState::Cancelled {
         let (e, r) = (env.clone(), request.clone());
-        actions.append(&components::icon_button("view-refresh-symbolic", &["flat"], "Try Again", move || {
-            let (e, r) = (e.clone(), r.clone());
-            write(&e, &r, false);
-        }));
+        actions.append(&components::icon_button(
+            "view-refresh-symbolic",
+            &["flat"],
+            "Try Again",
+            move || {
+                let (e, r) = (e.clone(), r.clone());
+                write(&e, &r, false);
+            },
+        ));
     }
     actions.upcast()
 }
@@ -291,7 +322,14 @@ fn write(env: &Env, request: &GrabRequest, cancel: bool) {
         move |result| {
             if let Err(error) = result {
                 let text = error.to_string();
-                crate::dialogs::alert("Couldn't Do That", Some(&text), &[("ok", "OK", adw::ResponseAppearance::Default)], Some("ok"), None, |_| {});
+                crate::dialogs::alert(
+                    "Couldn't Do That",
+                    Some(&text),
+                    &[("ok", "OK", adw::ResponseAppearance::Default)],
+                    Some("ok"),
+                    None,
+                    |_| {},
+                );
             }
         },
     );
@@ -313,7 +351,14 @@ pub fn request_page(env: &Env, id: &str) -> Page {
     let error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let known = Rc::new(Cell::new(false));
     let fill: Rc<dyn Fn()> = {
-        let (env, content, error, known, nav, id) = (env.clone(), content.clone(), error.clone(), known.clone(), nav.clone(), id.clone());
+        let (env, content, error, known, nav, id) = (
+            env.clone(),
+            content.clone(),
+            error.clone(),
+            known.clone(),
+            nav.clone(),
+            id.clone(),
+        );
         Rc::new(move || {
             while let Some(c) = content.first_child() {
                 content.remove(&c);
@@ -326,12 +371,19 @@ pub fn request_page(env: &Env, id: &str) -> Page {
                 content.append(&request_row(&env, request, false));
                 for target in &request.targets {
                     if target.state == GrabState::Choosing && !target.copies.is_empty() {
-                        let header = if request.targets.len() > 1 { target.title.clone() } else { "Pick a Copy".into() };
+                        let header = if request.targets.len() > 1 {
+                            target.title.clone()
+                        } else {
+                            "Pick a Copy".into()
+                        };
                         content.append(&components::label(&header, &["shelf-title"]));
                         for copy in &target.copies {
                             content.append(&copy_row(&env, request, target, copy));
                         }
-                        content.append(&line("Lossless only, best first: whole, free to send now, and quick.", &["caption", "dim"]));
+                        content.append(&line(
+                            "Lossless only, best first: whole, free to send now, and quick.",
+                            &["caption", "dim"],
+                        ));
                     } else if request.targets.len() > 1 {
                         let header = if target.kind == "album" { "Album" } else { "Song" };
                         content.append(&components::label(header, &["shelf-title"]));
@@ -345,7 +397,12 @@ pub fn request_page(env: &Env, id: &str) -> Page {
                 if request.state == GrabState::Failed || request.state == GrabState::Cancelled {
                     let (e, r) = (env.clone(), request.clone());
                     let retry = gtk::Button::new();
-                    retry.set_child(Some(&adw::ButtonContent::builder().label("Try Again").icon_name("view-refresh-symbolic").build()));
+                    retry.set_child(Some(
+                        &adw::ButtonContent::builder()
+                            .label("Try Again")
+                            .icon_name("view-refresh-symbolic")
+                            .build(),
+                    ));
                     retry.add_css_class("pill");
                     retry.connect_clicked(move |_| write(&e, &r, false));
                     actions.append(&retry);
@@ -353,7 +410,12 @@ pub fn request_page(env: &Env, id: &str) -> Page {
                 if request.state.is_active() || request.state == GrabState::Choosing {
                     let (e, r) = (env.clone(), request.clone());
                     let cancel = gtk::Button::new();
-                    cancel.set_child(Some(&adw::ButtonContent::builder().label("Cancel Request").icon_name("process-stop-symbolic").build()));
+                    cancel.set_child(Some(
+                        &adw::ButtonContent::builder()
+                            .label("Cancel Request")
+                            .icon_name("process-stop-symbolic")
+                            .build(),
+                    ));
                     cancel.add_css_class("pill");
                     cancel.add_css_class("destructive-action");
                     cancel.connect_clicked(move |_| write(&e, &r, true));
@@ -361,7 +423,11 @@ pub fn request_page(env: &Env, id: &str) -> Page {
                 }
                 content.append(&actions);
             } else if error.borrow().is_some() {
-                content.append(&status("network-offline-symbolic", "Can\u{2019}t Reach the Server", Some("The request service isn't answering.")));
+                content.append(&status(
+                    "network-offline-symbolic",
+                    "Can\u{2019}t Reach the Server",
+                    Some("The request service isn't answering."),
+                ));
             } else {
                 let spinner = components::spinner(32);
                 spinner.set_margin_top(48);
@@ -415,17 +481,38 @@ fn copy_row(env: &Env, request: &GrabRequest, target: &GrabTarget, copy: &GrabCo
     row.set_title(&glib::markup_escape_text(&title));
     let mut parts: Vec<String> = Vec::new();
     if !copy.formats.is_empty() {
-        parts.push(copy.formats.iter().map(|format| format.to_uppercase()).collect::<Vec<_>>().join(", "));
+        parts.push(
+            copy.formats
+                .iter()
+                .map(|format| format.to_uppercase())
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
     }
-    parts.push(if copy.tracks == 1 { "1 file".into() } else { format!("{} files", copy.tracks) });
+    parts.push(if copy.tracks == 1 {
+        "1 file".into()
+    } else {
+        format!("{} files", copy.tracks)
+    });
     parts.push(grab::bytes(copy.bytes));
     row.set_subtitle(&glib::markup_escape_text(&parts.join(" \u{00B7} ")));
-    let speed = copy.speed.filter(|speed| *speed > 0.0).map(|speed| format!(" \u{00B7} {}/s", grab::speed(speed))).unwrap_or_default();
+    let speed = copy
+        .speed
+        .filter(|speed| *speed > 0.0)
+        .map(|speed| format!(" \u{00B7} {}/s", grab::speed(speed)))
+        .unwrap_or_default();
     let availability = if copy.free == Some(true) {
         format!("Free to send now{speed}")
     } else {
         let queue = copy.queue.unwrap_or(0);
-        format!("{}{speed}", if queue > 0 { format!("{queue} waiting before you") } else { "Busy".to_string() })
+        format!(
+            "{}{speed}",
+            if queue > 0 {
+                format!("{queue} waiting before you")
+            } else {
+                "Busy".to_string()
+            }
+        )
     };
     let mut classes = vec!["caption"];
     if copy.free == Some(true) {
@@ -451,12 +538,22 @@ fn choose(env: &Env, request: &GrabRequest, target: &str, copy: i64) {
     let app = env.app.clone();
     let request = request.clone();
     let target = target.to_string();
-    env.load(async move { app.grab.choose(&app, &request, &target, copy).await }, move |result| {
-        if let Err(error) = result {
-            let text = error.to_string();
-            crate::dialogs::alert("Couldn't Do That", Some(&text), &[("ok", "OK", adw::ResponseAppearance::Default)], Some("ok"), None, |_| {});
-        }
-    });
+    env.load(
+        async move { app.grab.choose(&app, &request, &target, copy).await },
+        move |result| {
+            if let Err(error) = result {
+                let text = error.to_string();
+                crate::dialogs::alert(
+                    "Couldn't Do That",
+                    Some(&text),
+                    &[("ok", "OK", adw::ResponseAppearance::Default)],
+                    Some("ok"),
+                    None,
+                    |_| {},
+                );
+            }
+        },
+    );
 }
 
 /// One of a request's targets (an album and its songs, say), with its own state.
@@ -534,7 +631,14 @@ pub fn soulseek_page(env: &Env) -> Page {
         })
     };
     fill();
-    let page = page::make("Soulseek", &content, PageOptions { tag: Some("soulseek".into()), ..Default::default() });
+    let page = page::make(
+        "Soulseek",
+        &content,
+        PageOptions {
+            tag: Some("soulseek".into()),
+            ..Default::default()
+        },
+    );
     if let Some(scroller) = &page.scroller {
         let adjustment = scroller.vadjustment();
         let scroll2 = scroll.clone();
@@ -581,7 +685,10 @@ fn status_section(monitor: &SlskdMonitor, failed: bool, content: &gtk::Box) {
         column.append(&line(&text, &classes));
     }
     if failed {
-        column.append(&line("The last look didn't get an answer; this is from before.", &["caption", "warning"]));
+        column.append(&line(
+            "The last look didn't get an answer; this is from before.",
+            &["caption", "warning"],
+        ));
     }
     row.append(&column);
     group.add(&row);
@@ -600,7 +707,11 @@ fn status_section(monitor: &SlskdMonitor, failed: bool, content: &gtk::Box) {
     };
     group.add(&labeled("Getting Music", &jobs));
     if let Some(version) = &status.version {
-        let value = if status.update_available == Some(true) { format!("{version} \u{00B7} update available") } else { version.clone() };
+        let value = if status.update_available == Some(true) {
+            format!("{version} \u{00B7} update available")
+        } else {
+            version.clone()
+        };
         group.add(&labeled("slskd", &value));
     }
     content.append(&group);
@@ -615,10 +726,18 @@ fn labeled(title: &str, value: &str) -> adw::ActionRow {
 
 /// The downloads by folder -- under way first, then the last week's -- each one unfolded
 /// into its files.
-fn downloads_section(env: &Env, monitor: &SlskdMonitor, content: &gtk::Box, expanded: &Rc<RefCell<HashSet<String>>>, now: f64) {
+fn downloads_section(
+    env: &Env,
+    monitor: &SlskdMonitor,
+    content: &gtk::Box,
+    expanded: &Rc<RefCell<HashSet<String>>>,
+    now: f64,
+) {
     let group = adw::PreferencesGroup::new();
     group.set_title("Downloads");
-    group.set_description(Some("Under way first, then the last week's, newest first. Tap one for its files."));
+    group.set_description(Some(
+        "Under way first, then the last week's, newest first. Tap one for its files.",
+    ));
     if monitor.downloads.folders.is_empty() {
         let empty = line("Nothing downloaded this week.", &["caption", "dim"]);
         empty.set_margin_top(6);
@@ -718,7 +837,9 @@ fn imports_section(env: &Env, monitor: &SlskdMonitor, content: &gtk::Box, now: f
 
 /// The app's own requests are music-grab jobs named `app-<id>`.
 fn request_id(job: &str) -> Option<String> {
-    job.strip_prefix("app-").filter(|id| !id.is_empty()).map(|id| id.to_string())
+    job.strip_prefix("app-")
+        .filter(|id| !id.is_empty())
+        .map(|id| id.to_string())
 }
 
 // MARK: - The Add sheet
@@ -729,7 +850,11 @@ pub fn show_add(env: &Env, item: AddMusicItem) {
     let sending = Rc::new(Cell::new(false));
     let dialog_slot: Rc<RefCell<Option<adw::Dialog>>> = Rc::new(RefCell::new(None));
     let title = item.title();
-    let sheet_title = if item.is_album() { "Get the Album" } else { "Get the Song" };
+    let sheet_title = if item.is_album() {
+        "Get the Album"
+    } else {
+        "Get the Song"
+    };
     let primary_label = if item.is_lossless() { "Get It Lossless" } else { "Add" };
     let footer = if item.is_lossless() {
         "A lossless copy replaces the file where it is, keeping its plays, stars and tags."
@@ -798,7 +923,15 @@ pub fn show_add(env: &Env, item: AddMusicItem) {
     }
     // Send it, or wait for the search and pick.
     let send: Rc<dyn Fn(bool)> = {
-        let (env, library, album_too, sending, dialog_slot, title, item) = (env.clone(), library.clone(), album_too.clone(), sending.clone(), dialog_slot.clone(), title.clone(), item);
+        let (env, library, album_too, sending, dialog_slot, title, item) = (
+            env.clone(),
+            library.clone(),
+            album_too.clone(),
+            sending.clone(),
+            dialog_slot.clone(),
+            title.clone(),
+            item,
+        );
         Rc::new(move |choose: bool| {
             if sending.get() {
                 return;
@@ -806,7 +939,8 @@ pub fn show_add(env: &Env, item: AddMusicItem) {
             sending.set(true);
             let ask = item.ask(library.get(), choose, album_too.get());
             let then_album = album_too.get();
-            let (sending, dialog_slot, title, env_cb) = (sending.clone(), dialog_slot.clone(), title.clone(), env.clone());
+            let (sending, dialog_slot, title, env_cb) =
+                (sending.clone(), dialog_slot.clone(), title.clone(), env.clone());
             let app = env.app.clone();
             env.load(async move { app.grab.ask(&app, &ask).await }, move |result| {
                 sending.set(false);
@@ -827,7 +961,14 @@ pub fn show_add(env: &Env, item: AddMusicItem) {
                     }
                     Err(error) => {
                         let text = error.to_string();
-                        crate::dialogs::alert("Couldn't Do That", Some(&text), &[("ok", "OK", adw::ResponseAppearance::Default)], Some("ok"), None, |_| {});
+                        crate::dialogs::alert(
+                            "Couldn't Do That",
+                            Some(&text),
+                            &[("ok", "OK", adw::ResponseAppearance::Default)],
+                            Some("ok"),
+                            None,
+                            |_| {},
+                        );
                     }
                 }
             });
@@ -865,7 +1006,13 @@ fn kind_line(item: &AddMusicItem) -> String {
         }
         AddMusicItem::FullAlbum(_) => "The album this song is on".into(),
         AddMusicItem::Lossless(song) => {
-            format!("In your library as {}", song.suffix.as_deref().map(|suffix| suffix.to_uppercase()).unwrap_or_else(|| "a lossy file".into()))
+            format!(
+                "In your library as {}",
+                song.suffix
+                    .as_deref()
+                    .map(|suffix| suffix.to_uppercase())
+                    .unwrap_or_else(|| "a lossy file".into())
+            )
         }
     }
 }
@@ -904,16 +1051,32 @@ fn url_cover(env: &Env, url: Option<&str>, side: i32) -> gtk::Widget {
 
 pub fn catalog_view(env: &Env, query: &str, results: Option<&CatalogResults>) -> gtk::Widget {
     if !env.app.grab.is_available() {
-        return status("folder-download-symbolic", "Soulseek Needs the Server", Some("Getting music goes through the request service on the server. It isn't answering right now."));
+        return status(
+            "folder-download-symbolic",
+            "Soulseek Needs the Server",
+            Some("Getting music goes through the request service on the server. It isn't answering right now."),
+        );
     }
     if query.is_empty() {
-        return status("folder-download-symbolic", "Get Music", Some("Songs and albums that aren't in your library yet. Add one, and it comes in lossless from Soulseek."));
+        return status(
+            "folder-download-symbolic",
+            "Get Music",
+            Some("Songs and albums that aren't in your library yet. Add one, and it comes in lossless from Soulseek."),
+        );
     }
     let Some(results) = results else {
-        return status("network-offline-symbolic", "Can\u{2019}t Search Right Now", Some("The search didn't go through. Try again in a moment."));
+        return status(
+            "network-offline-symbolic",
+            "Can\u{2019}t Search Right Now",
+            Some("The search didn't go through. Try again in a moment."),
+        );
     };
     if results.songs.is_empty() && results.albums.is_empty() {
-        return status("system-search-symbolic", "No Results", Some(&format!("Nothing for \u{201C}{query}\u{201D}.")));
+        return status(
+            "system-search-symbolic",
+            "No Results",
+            Some(&format!("Nothing for \u{201C}{query}\u{201D}.")),
+        );
     }
     let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
     if !results.albums.is_empty() {
@@ -930,13 +1093,20 @@ pub fn catalog_view(env: &Env, query: &str, results: Option<&CatalogResults>) ->
             if let Some(year) = album.year.as_deref().filter(|year| !year.is_empty()) {
                 parts.push(year);
             }
-            group.add(&catalog_row(env, &album.title, &parts.join(" \u{00B7} "), album.cover.as_ref().map(|cover| cover.as_str()), album.have, AddMusicItem::Album {
-                artist: album.artist.clone(),
-                title: album.title.clone(),
-                year: album.year.clone(),
-                album_id: Some(album.album_id.clone()),
-                cover: album.cover.clone(),
-            }));
+            group.add(&catalog_row(
+                env,
+                &album.title,
+                &parts.join(" \u{00B7} "),
+                album.cover.as_ref().map(|cover| cover.as_str()),
+                album.have,
+                AddMusicItem::Album {
+                    artist: album.artist.clone(),
+                    title: album.title.clone(),
+                    year: album.year.clone(),
+                    album_id: Some(album.album_id.clone()),
+                    cover: album.cover.clone(),
+                },
+            ));
         }
         body.append(&group);
     }
@@ -951,15 +1121,22 @@ pub fn catalog_view(env: &Env, query: &str, results: Option<&CatalogResults>) ->
             if let Some(album) = song.album.as_deref().filter(|album| !album.is_empty()) {
                 parts.push(album);
             }
-            group.add(&catalog_row(env, &song.title, &parts.join(" \u{00B7} "), song.cover.as_ref().map(|cover| cover.as_str()), song.have, AddMusicItem::Song {
-                artist: song.artist.clone(),
-                title: song.title.clone(),
-                album: song.album.clone(),
-                album_id: song.album_id.clone(),
-                seconds: song.seconds,
-                video_id: song.video_id.clone(),
-                cover: song.cover.clone(),
-            }));
+            group.add(&catalog_row(
+                env,
+                &song.title,
+                &parts.join(" \u{00B7} "),
+                song.cover.as_ref().map(|cover| cover.as_str()),
+                song.have,
+                AddMusicItem::Song {
+                    artist: song.artist.clone(),
+                    title: song.title.clone(),
+                    album: song.album.clone(),
+                    album_id: song.album_id.clone(),
+                    seconds: song.seconds,
+                    video_id: song.video_id.clone(),
+                    cover: song.cover.clone(),
+                },
+            ));
         }
         body.append(&group);
     }
@@ -968,7 +1145,14 @@ pub fn catalog_view(env: &Env, query: &str, results: Option<&CatalogResults>) ->
 
 /// One catalog result: what it is, whether the library has it, and the one tap that gets
 /// it when it doesn't.
-fn catalog_row(env: &Env, title: &str, subtitle: &str, cover: Option<&str>, have: bool, item: AddMusicItem) -> adw::ActionRow {
+fn catalog_row(
+    env: &Env,
+    title: &str,
+    subtitle: &str,
+    cover: Option<&str>,
+    have: bool,
+    item: AddMusicItem,
+) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(&glib::markup_escape_text(title));
     if !subtitle.is_empty() {
@@ -981,7 +1165,9 @@ fn catalog_row(env: &Env, title: &str, subtitle: &str, cover: Option<&str>, have
         row.add_suffix(&mark);
     } else {
         let (e, item) = (env.clone(), item);
-        let plus = components::icon_button("list-add-symbolic", &["flat"], &format!("Get {title}"), move || show_add(&e, item.clone()));
+        let plus = components::icon_button("list-add-symbolic", &["flat"], &format!("Get {title}"), move || {
+            show_add(&e, item.clone())
+        });
         row.add_suffix(&plus);
     }
     row
@@ -1012,10 +1198,29 @@ pub fn missing_albums(env: &Env, artist: &str, records: &[CatalogRecord]) -> gtk
         if !parts.is_empty() {
             row.set_subtitle(&glib::markup_escape_text(&parts.join(" \u{00B7} ")));
         }
-        let (e, name, title, year) = (env.clone(), artist.to_string(), record.title.clone(), record.year.clone());
-        let plus = components::icon_button("list-add-symbolic", &["flat"], &format!("Get {}", record.title), move || {
-            show_add(&e, AddMusicItem::Album { artist: name.clone(), title: title.clone(), year: year.clone(), album_id: None, cover: None });
-        });
+        let (e, name, title, year) = (
+            env.clone(),
+            artist.to_string(),
+            record.title.clone(),
+            record.year.clone(),
+        );
+        let plus = components::icon_button(
+            "list-add-symbolic",
+            &["flat"],
+            &format!("Get {}", record.title),
+            move || {
+                show_add(
+                    &e,
+                    AddMusicItem::Album {
+                        artist: name.clone(),
+                        title: title.clone(),
+                        year: year.clone(),
+                        album_id: None,
+                        cover: None,
+                    },
+                );
+            },
+        );
         row.add_suffix(&plus);
         if index >= shown {
             row.set_visible(false);
@@ -1038,7 +1243,11 @@ pub fn missing_albums(env: &Env, artist: &str, records: &[CatalogRecord]) -> gtk
             for row in extra.borrow().iter() {
                 row.set_visible(show);
             }
-            let label = if show { "Show Less".to_string() } else { format!("Show All {total}") };
+            let label = if show {
+                "Show Less".to_string()
+            } else {
+                format!("Show All {total}")
+            };
             b.set_label(&label);
         });
         column.append(&button);

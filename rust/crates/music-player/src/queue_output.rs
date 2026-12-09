@@ -113,7 +113,11 @@ impl QueueOutput {
     /// The song playing now in the mixer (ahead of what is heard by the output's latency).
     pub fn mixing_song_id(&self) -> Option<String> {
         let mixer = self.core.mixer.lock().unwrap();
-        mixer.active.as_ref().and_then(|v| v.sources.first()).map(|s| s.song.id.clone())
+        mixer
+            .active
+            .as_ref()
+            .and_then(|v| v.sources.first())
+            .map(|s| s.song.id.clone())
     }
 }
 
@@ -202,7 +206,13 @@ impl Core {
                 Some(source) => source,
                 None => {
                     self.stop();
-                    log::record("playback", &format!("\u{201c}{}\u{201d} ({}): nowhere to play it from (no download, no cached copy, no stream address)", song.title, song.id));
+                    log::record(
+                        "playback",
+                        &format!(
+                            "\u{201c}{}\u{201d} ({}): nowhere to play it from (no download, no cached copy, no stream address)",
+                            song.title, song.id
+                        ),
+                    );
                     // Nothing to play it from: reported as run off the end, so the controller
                     // moves on rather than sitting on a silent track.
                     self.send(PlayerEvent::Advanced(None));
@@ -222,7 +232,11 @@ impl Core {
         let first_for_mixer = first.clone();
         self.backend.with_rendering_held(true, &mut || {
             let mut mixer = self.mixer.lock().unwrap();
-            released = mixer.all_sources().into_iter().filter(|s| !Arc::ptr_eq(s, &first_for_mixer)).collect();
+            released = mixer
+                .all_sources()
+                .into_iter()
+                .filter(|s| !Arc::ptr_eq(s, &first_for_mixer))
+                .collect();
             mixer.active = Some(Voice::new(vec![first_for_mixer.clone()]));
             mixer.incoming = None;
             mixer.fading.clear();
@@ -254,26 +268,54 @@ impl Core {
         self.align_window();
         let window = self.state.lock().unwrap().window.clone();
         let Some(current) = window.first().cloned() else { return };
-        let fade: Option<(Song, Fade)> = window.get(1).and_then(|next| self.policy.transition(&current, next).map(|f| (next.clone(), f)));
-        let desired_tail: Vec<Song> = if fade.is_none() { self.gapless_run(&window).into_iter().skip(1).collect() } else { Vec::new() };
-        let desired_incoming: Vec<Song> = if fade.is_some() { self.gapless_run(&window[1..]) } else { Vec::new() };
+        let fade: Option<(Song, Fade)> = window
+            .get(1)
+            .and_then(|next| self.policy.transition(&current, next).map(|f| (next.clone(), f)));
+        let desired_tail: Vec<Song> = if fade.is_none() {
+            self.gapless_run(&window).into_iter().skip(1).collect()
+        } else {
+            Vec::new()
+        };
+        let desired_incoming: Vec<Song> = if fade.is_some() {
+            self.gapless_run(&window[1..])
+        } else {
+            Vec::new()
+        };
 
         let (present_tail, present_incoming) = self.with_mixer(|mixer| {
             (
-                mixer.active.as_ref().map(|v| v.sources.iter().skip(1).map(|s| s.song.id.clone()).collect::<Vec<_>>()).unwrap_or_default(),
-                mixer.incoming.as_ref().map(|v| v.sources.iter().map(|s| s.song.id.clone()).collect::<Vec<_>>()).unwrap_or_default(),
+                mixer
+                    .active
+                    .as_ref()
+                    .map(|v| v.sources.iter().skip(1).map(|s| s.song.id.clone()).collect::<Vec<_>>())
+                    .unwrap_or_default(),
+                mixer
+                    .incoming
+                    .as_ref()
+                    .map(|v| v.sources.iter().map(|s| s.song.id.clone()).collect::<Vec<_>>())
+                    .unwrap_or_default(),
             )
         });
         // Sources are made outside the lock: making one asks the controller where its bytes
         // are, and allocates its ring.
         let kept_tail = common_prefix(&present_tail, &desired_tail);
-        let new_tail: Vec<Arc<TrackSource>> = desired_tail.iter().skip(kept_tail).filter_map(|s| self.make_source(s)).collect();
+        let new_tail: Vec<Arc<TrackSource>> = desired_tail
+            .iter()
+            .skip(kept_tail)
+            .filter_map(|s| self.make_source(s))
+            .collect();
         let kept_incoming = common_prefix(&present_incoming, &desired_incoming);
-        let new_incoming: Vec<Arc<TrackSource>> = desired_incoming.iter().skip(kept_incoming).filter_map(|s| self.make_source(s)).collect();
+        let new_incoming: Vec<Arc<TrackSource>> = desired_incoming
+            .iter()
+            .skip(kept_incoming)
+            .filter_map(|s| self.make_source(s))
+            .collect();
 
         let mut released: Vec<Arc<TrackSource>> = Vec::new();
         let applied = self.with_mixer(|mixer| {
-            let Some(active) = mixer.active.as_mut() else { return false };
+            let Some(active) = mixer.active.as_mut() else {
+                return false;
+            };
             if active.sources.first().map(|s| s.song.id.as_str()) != Some(current.id.as_str()) {
                 return false;
             }
@@ -287,7 +329,10 @@ impl Core {
                     released.extend(incoming.sources);
                 }
             } else if let (Some(incoming), true) = (mixer.incoming.as_mut(), kept_incoming > 0) {
-                let dropped: Vec<_> = incoming.sources.drain(kept_incoming.min(incoming.sources.len())..).collect();
+                let dropped: Vec<_> = incoming
+                    .sources
+                    .drain(kept_incoming.min(incoming.sources.len())..)
+                    .collect();
                 released.extend(dropped);
                 incoming.sources.extend(new_incoming.iter().cloned());
             } else {
@@ -297,12 +342,16 @@ impl Core {
                 mixer.incoming = (!new_incoming.is_empty()).then(|| Voice::new(new_incoming.clone()));
             }
             mixer.plan = match (&fade, mixer.incoming.as_ref()) {
-                (Some((song, f)), Some(incoming)) if incoming.sources.first().map(|s| s.song.id.as_str()) == Some(song.id.as_str()) => Some(FadePlan {
-                    outgoing_serial,
-                    incoming_id: song.id.clone(),
-                    overlap: f.overlap,
-                    beats: f.beats.clone(),
-                }),
+                (Some((song, f)), Some(incoming))
+                    if incoming.sources.first().map(|s| s.song.id.as_str()) == Some(song.id.as_str()) =>
+                {
+                    Some(FadePlan {
+                        outgoing_serial,
+                        incoming_id: song.id.clone(),
+                        overlap: f.overlap,
+                        beats: f.beats.clone(),
+                    })
+                }
                 _ => None,
             };
             true
@@ -319,7 +368,13 @@ impl Core {
     /// The mixer may have moved on -- a gapless join, a fade -- before the timeline says it
     /// has been heard. Planning starts from the track it is actually on.
     fn align_window(&self) {
-        let actual = self.with_mixer(|mixer| mixer.active.as_ref().and_then(|v| v.sources.first()).map(|s| (s.song.id.clone(), s.serial)));
+        let actual = self.with_mixer(|mixer| {
+            mixer
+                .active
+                .as_ref()
+                .and_then(|v| v.sources.first())
+                .map(|s| (s.song.id.clone(), s.serial))
+        });
         let Some((id, serial)) = actual else { return };
         let mut state = self.state.lock().unwrap();
         if serial == state.window_serial {
@@ -357,13 +412,20 @@ impl Core {
                 active.and_then(|v| v.sources.first().cloned()),
                 active.and_then(|v| v.sources.get(1).cloned()),
                 mixer.incoming.as_ref().and_then(|v| v.sources.first().cloned()),
-                mixer.plan.as_ref().map(|p| p.beats.as_ref().map(|b| b.start).unwrap_or(0.0)),
+                mixer
+                    .plan
+                    .as_ref()
+                    .map(|p| p.beats.as_ref().map(|b| b.start).unwrap_or(0.0)),
             )
         });
         let Some(current) = current else { return };
         current.start();
         let position = current.position();
-        let remaining = if current.duration() > 0.0 { current.duration() - position } else { 0.0 };
+        let remaining = if current.duration() > 0.0 {
+            current.duration() - position
+        } else {
+            0.0
+        };
         let settled = current.is_ready() || position > START_AFTER;
         if let Some(follower) = follower {
             if follower.location.is_local || remaining < START_LEAD || settled {
@@ -371,7 +433,9 @@ impl Core {
             }
         }
         if let Some(incoming) = incoming {
-            let due = trigger.map(|t| if t > 0.0 { t - position } else { remaining }).unwrap_or(remaining);
+            let due = trigger
+                .map(|t| if t > 0.0 { t - position } else { remaining })
+                .unwrap_or(remaining);
             if incoming.location.is_local || due < START_LEAD || settled {
                 incoming.start();
             }
@@ -414,7 +478,9 @@ impl Core {
                 released.extend(voice.sources);
             }
             mixer.settle_tempo();
-            let Some(source) = mixer.active.as_ref().and_then(|v| v.sources.first().cloned()) else { return };
+            let Some(source) = mixer.active.as_ref().and_then(|v| v.sources.first().cloned()) else {
+                return;
+            };
             source.seek(seconds);
             mixer.timeline.reset();
             let at = mixer.written_frames;
@@ -488,7 +554,13 @@ impl Core {
                 // A source other than the window's first is a later song.
                 if heard.serial != state.window_serial {
                     if let Some(song_id) = &heard.song_id {
-                        if let Some(index) = state.window.iter().skip(1).position(|s| &s.id == song_id).map(|i| i + 1) {
+                        if let Some(index) = state
+                            .window
+                            .iter()
+                            .skip(1)
+                            .position(|s| &s.id == song_id)
+                            .map(|i| i + 1)
+                        {
                             state.window.drain(..index);
                             state.window_serial = heard.serial;
                         }
@@ -526,7 +598,8 @@ impl Core {
                 }
             }
             state.is_buffering = state.wants_to_play && !heard.is_moving;
-            let tick = (state.wants_to_play || moved).then_some((state.elapsed, state.wants_to_play && heard.is_moving));
+            let tick =
+                (state.wants_to_play || moved).then_some((state.elapsed, state.wants_to_play && heard.is_moving));
             // Reported once what is heard has reached the held track.
             let unreachable = match &current {
                 Some(c) if c.serial == heard.serial && c.is_unreachable() && state.reported_unreachable != c.serial => {
@@ -564,7 +637,12 @@ impl AudioOutput for QueueOutput {
     }
 
     fn holds_current(&self) -> bool {
-        self.core.with_mixer(|m| m.active.as_ref().and_then(|v| v.sources.first()).is_some_and(|s| !s.did_fail()))
+        self.core.with_mixer(|m| {
+            m.active
+                .as_ref()
+                .and_then(|v| v.sources.first())
+                .is_some_and(|s| !s.did_fail())
+        })
     }
 
     fn reused_waiting(&self) -> bool {
@@ -572,7 +650,12 @@ impl AudioOutput for QueueOutput {
     }
 
     fn start_report(&self) -> Option<String> {
-        self.core.with_mixer(|m| m.active.as_ref().and_then(|v| v.sources.first()).map(|s| s.start_report()))
+        self.core.with_mixer(|m| {
+            m.active
+                .as_ref()
+                .and_then(|v| v.sources.first())
+                .map(|s| s.start_report())
+        })
     }
 
     fn set_volume(&mut self, volume: f32) {
@@ -590,7 +673,9 @@ impl AudioOutput for QueueOutput {
     fn update_upcoming(&mut self, songs: &[Song]) {
         {
             let mut state = self.core.state.lock().unwrap();
-            let Some(current) = state.window.first().cloned() else { return };
+            let Some(current) = state.window.first().cloned() else {
+                return;
+            };
             state.window = std::iter::once(current).chain(songs.iter().cloned()).collect();
         }
         self.core.rebuild_tail();
@@ -611,7 +696,11 @@ impl AudioOutput for QueueOutput {
         let mut released = Vec::new();
         self.core.with_mixer(|mixer| {
             let Some(active) = mixer.active.as_mut() else { return };
-            let waiting = active.sources.iter().skip(1).chain(mixer.incoming.iter().flat_map(|v| v.sources.iter()));
+            let waiting = active
+                .sources
+                .iter()
+                .skip(1)
+                .chain(mixer.incoming.iter().flat_map(|v| v.sources.iter()));
             if !waiting.clone().any(|s| s.song.id == song_id) {
                 return;
             }

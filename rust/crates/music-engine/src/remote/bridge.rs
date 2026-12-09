@@ -25,7 +25,11 @@ pub struct EnginePlayer {
 
 impl EnginePlayer {
     pub fn new(engine: EngineHandle, volume: Arc<Mutex<f64>>, set_volume: Arc<dyn Fn(f64) + Send + Sync>) -> Self {
-        Self { engine, volume, set_volume }
+        Self {
+            engine,
+            volume,
+            set_volume,
+        }
     }
 }
 
@@ -74,14 +78,20 @@ impl Player for EnginePlayer {
         station: Option<Station>,
     ) {
         let source = source.to_string();
-        self.engine.send(move |e| e.playback.play_songs(songs, index, &source, shuffled, start_at, station));
+        self.engine.send(move |e| {
+            e.playback
+                .play_songs(songs, index, &source, shuffled, start_at, station)
+        });
     }
     /// Loads without playing, as a queue picked up from another device is: the track the
     /// other device was on, at the place it had reached.
     fn adopt(&self, songs: Vec<Song>, current_id: &str, position_seconds: f64, source: &str, station: Option<Station>) {
         let index = songs.iter().position(|s| s.id == current_id).unwrap_or(0);
         let source = source.to_string();
-        self.engine.send(move |e| e.playback.adopt(songs, index, position_seconds, &source, station, false));
+        self.engine.send(move |e| {
+            e.playback
+                .adopt(songs, index, position_seconds, &source, station, false)
+        });
     }
     fn play_next(&self, songs: Vec<Song>) {
         self.engine.send(move |e| e.playback.play_next(songs));
@@ -152,7 +162,11 @@ impl Player for EnginePlayer {
             .ask(|e| {
                 let queue = e.playback.queue();
                 super::server::Live {
-                    list: if queue.order.is_empty() { String::new() } else { format!("v{}", e.playback.queue_version) },
+                    list: if queue.order.is_empty() {
+                        String::new()
+                    } else {
+                        format!("v{}", e.playback.queue_version)
+                    },
                     position: queue.position,
                     count: queue.order.len(),
                     elapsed_now: e.playback.elapsed_now(),
@@ -166,18 +180,24 @@ impl Player for EnginePlayer {
         self.engine
             .ask(|e| {
                 let queue = e.playback.queue();
-                if queue.order.is_empty() { String::new() } else { queue.list_id() }
+                if queue.order.is_empty() {
+                    String::new()
+                } else {
+                    queue.list_id()
+                }
             })
             .unwrap_or_default()
     }
     fn window(&self) -> super::RemoteQueue {
-        self.engine.ask(|e| super::RemoteQueue::from_queue(e.playback.queue())).unwrap_or_else(|| super::RemoteQueue {
-            offset: 0,
-            count: 0,
-            songs: Vec::new(),
-            source: String::new(),
-            is_shuffled: false,
-            station: None,
-        })
+        self.engine
+            .ask(|e| super::RemoteQueue::from_queue(e.playback.queue()))
+            .unwrap_or_else(|| super::RemoteQueue {
+                offset: 0,
+                count: 0,
+                songs: Vec::new(),
+                source: String::new(),
+                is_shuffled: false,
+                station: None,
+            })
     }
 }

@@ -22,13 +22,19 @@ pub struct Observable<T> {
 
 impl<T> Clone for Observable<T> {
     fn clone(&self) -> Self {
-        Observable { value: self.value.clone(), listeners: self.listeners.clone() }
+        Observable {
+            value: self.value.clone(),
+            listeners: self.listeners.clone(),
+        }
     }
 }
 
 impl<T: Clone + PartialEq + 'static> Observable<T> {
     pub fn new(value: T) -> Self {
-        Observable { value: Rc::new(RefCell::new(value)), listeners: Rc::new(RefCell::new(Vec::new())) }
+        Observable {
+            value: Rc::new(RefCell::new(value)),
+            listeners: Rc::new(RefCell::new(Vec::new())),
+        }
     }
 
     pub fn get(&self) -> T {

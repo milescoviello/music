@@ -98,7 +98,12 @@ fn clear_box(b: &gtk::Box) {
 
 impl QueuePane {
     pub fn new(env: &Env) -> Rc<QueuePane> {
-        let tab = env.app.settings.int(TAB_KEY).and_then(Tab::from_raw).unwrap_or(Tab::UpNext);
+        let tab = env
+            .app
+            .settings
+            .int(TAB_KEY)
+            .and_then(Tab::from_raw)
+            .unwrap_or(Tab::UpNext);
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         bar.set_homogeneous(true);
         bar.add_css_class("queue-tabs");
@@ -151,7 +156,8 @@ impl QueuePane {
         up.append(&pane.empty);
         up.append(&pane.autoplay);
         pane.pages.add_named(&scroller(&up), Some(&Tab::UpNext.name()));
-        pane.pages.add_named(&scroller(&pane.related_box), Some(&Tab::Related.name()));
+        pane.pages
+            .add_named(&scroller(&pane.related_box), Some(&Tab::Related.name()));
         // The lyrics beside the cover, rather than in its place.
         let lyrics = crate::lyrics_pane::LyricsPane::new(env);
         pane.pages.add_named(&lyrics.root, Some(&Tab::Lyrics.name()));
@@ -165,7 +171,12 @@ impl QueuePane {
             let weak = Rc::downgrade(&pane);
             list.connect_row_activated(move |list, row| {
                 let Some(pane) = weak.upgrade() else { return };
-                let action = pane.activations.borrow().iter().find(|(l, _)| l == list).and_then(|(_, a)| a.get(row.index().max(0) as usize).cloned());
+                let action = pane
+                    .activations
+                    .borrow()
+                    .iter()
+                    .find(|(l, _)| l == list)
+                    .and_then(|(_, a)| a.get(row.index().max(0) as usize).cloned());
                 if let Some(action) = action {
                     action();
                 }
@@ -220,7 +231,12 @@ impl QueuePane {
 
     /// Chooses a tab from outside: the player's Lyrics button, with the queue beside it.
     pub fn select(self: &Rc<Self>, target: Tab) {
-        let button = self.buttons.borrow().iter().find(|(t, _)| *t == target).map(|(_, b)| b.clone());
+        let button = self
+            .buttons
+            .borrow()
+            .iter()
+            .find(|(t, _)| *t == target)
+            .map(|(_, b)| b.clone());
         if let Some(b) = button {
             b.set_active(true);
         }
@@ -257,7 +273,12 @@ impl QueuePane {
     fn row(&self, song: &Song, actions: Vec<Item>, marked: bool) -> gtk::Box {
         let env = &self.env;
         let artwork = ArtworkView::new(Some(37), Shape::Thumb);
-        artwork.show(env, song.cover_art.as_deref(), Size::Thumb, song.album.as_deref().unwrap_or(&song.title));
+        artwork.show(
+            env,
+            song.cover_art.as_deref(),
+            Size::Thumb,
+            song.album.as_deref().unwrap_or(&song.title),
+        );
         let stars = gtk::Label::new(None);
         stars.add_css_class("queue-stars");
         match env.app.opinions.score_of_song(&env.app, song) {
@@ -289,7 +310,10 @@ impl QueuePane {
             let icon = gtk::Image::from_icon_name("starred-symbolic");
             icon.set_pixel_size(12);
             icon.add_css_class("accent");
-            icon.set_tooltip_text(Some(&format!("Picked by {}", env.app.guest_dj.dj().map(|d| d.name()).unwrap_or("the DJ"))));
+            icon.set_tooltip_text(Some(&format!(
+                "Picked by {}",
+                env.app.guest_dj.dj().map(|d| d.name()).unwrap_or("the DJ")
+            )));
             icon.set_valign(gtk::Align::Center);
             line.append(&icon);
         }
@@ -309,7 +333,12 @@ impl QueuePane {
             })
         };
         let s = sections.clone();
-        let menu = menus::menu_button("view-more-symbolic", &["flat", "circular", "queue-more"], "", move || s());
+        let menu = menus::menu_button(
+            "view-more-symbolic",
+            &["flat", "circular", "queue-more"],
+            "",
+            move || s(),
+        );
         menu.set_valign(gtk::Align::Center);
         line.append(&menu);
         line.add_css_class("queue-row");
@@ -338,15 +367,21 @@ impl QueuePane {
         self.queue_generation.set(generation);
         let weak = self.weak();
         let app = self.env.app.clone();
-        self.env.load(async move { app.engine_ask(|e| QueueView::of(&e.playback, LIMIT)).await }, move |view| {
-            let Some(pane) = weak.upgrade() else { return };
-            if pane.queue_generation.get() == generation {
-                pane.show_queue(view.unwrap_or_default());
-            }
-        });
+        self.env.load(
+            async move { app.engine_ask(|e| QueueView::of(&e.playback, LIMIT)).await },
+            move |view| {
+                let Some(pane) = weak.upgrade() else { return };
+                if pane.queue_generation.get() == generation {
+                    pane.show_queue(view.unwrap_or_default());
+                }
+            },
+        );
     }
 
-    fn command(&self, f: impl FnOnce(&mut music_engine::controller::PlaybackController) + Send + 'static) -> Rc<dyn Fn()> {
+    fn command(
+        &self,
+        f: impl FnOnce(&mut music_engine::controller::PlaybackController) + Send + 'static,
+    ) -> Rc<dyn Fn()> {
         let env = self.env.clone();
         let f = RefCell::new(Some(f));
         Rc::new(move || {
@@ -365,8 +400,14 @@ impl QueuePane {
             let actions = vec![
                 Item::Action("Play Now".into(), self.command(move |p| p.jump(index))),
                 // Moved, not copied: the song goes from here to straight after this one.
-                Item::Action("Play Next".into(), self.command(move |p| p.move_in_queue(index, position + 1))),
-                Item::Destructive("Remove from Queue".into(), self.command(move |p| p.remove_from_queue(index))),
+                Item::Action(
+                    "Play Next".into(),
+                    self.command(move |p| p.move_in_queue(index, position + 1)),
+                ),
+                Item::Destructive(
+                    "Remove from Queue".into(),
+                    self.command(move |p| p.remove_from_queue(index)),
+                ),
             ];
             let row = self.row(song, actions, false);
             self.append(&self.back_list, &row, self.command(move |p| p.jump(index)));
@@ -379,24 +420,43 @@ impl QueuePane {
             let index = *index;
             let mut actions = vec![Item::Action("Play Now".into(), self.command(move |p| p.jump(index)))];
             if index > position + 1 {
-                actions.push(Item::Action("Move to Next".into(), self.command(move |p| p.move_in_queue(index, position + 1))));
-                actions.push(Item::Action("Move Up".into(), self.command(move |p| p.move_in_queue(index, index - 1))));
+                actions.push(Item::Action(
+                    "Move to Next".into(),
+                    self.command(move |p| p.move_in_queue(index, position + 1)),
+                ));
+                actions.push(Item::Action(
+                    "Move Up".into(),
+                    self.command(move |p| p.move_in_queue(index, index - 1)),
+                ));
             }
             if index + 1 < view.count {
-                actions.push(Item::Action("Move Down".into(), self.command(move |p| p.move_in_queue(index, index + 2))));
-                actions.push(Item::Action("Move to End".into(), self.command(move |p| p.move_to_end(index))));
+                actions.push(Item::Action(
+                    "Move Down".into(),
+                    self.command(move |p| p.move_in_queue(index, index + 2)),
+                ));
+                actions.push(Item::Action(
+                    "Move to End".into(),
+                    self.command(move |p| p.move_to_end(index)),
+                ));
             }
-            actions.push(Item::Destructive("Remove from Queue".into(), self.command(move |p| p.remove_from_queue(index))));
+            actions.push(Item::Destructive(
+                "Remove from Queue".into(),
+                self.command(move |p| p.remove_from_queue(index)),
+            ));
             let row = self.row(song, actions, generated.contains(&song.id));
             // Dragged onto another row, a song takes that row's place, as on the phone.
             let drag = gtk::DragSource::new();
             drag.set_actions(gtk::gdk::DragAction::MOVE);
-            drag.connect_prepare(move |_, _, _| Some(gtk::gdk::ContentProvider::for_value(&index.to_string().to_value())));
+            drag.connect_prepare(move |_, _, _| {
+                Some(gtk::gdk::ContentProvider::for_value(&index.to_string().to_value()))
+            });
             row.add_controller(drag);
             let drop = gtk::DropTarget::new(glib::Type::STRING, gtk::gdk::DragAction::MOVE);
             let env = self.env.clone();
             drop.connect_drop(move |_, value, _, _| {
-                let Some(from) = value.get::<String>().ok().and_then(|t| t.parse::<usize>().ok()) else { return false };
+                let Some(from) = value.get::<String>().ok().and_then(|t| t.parse::<usize>().ok()) else {
+                    return false;
+                };
                 if from == index || from <= position {
                     return false;
                 }
@@ -417,7 +477,9 @@ impl QueuePane {
     /// Plexamp's Related tab: the track's sonically similar, related and comfort-zone lists,
     /// fetched when the tab is first looked at for each track.
     fn load_related(self: &Rc<Self>) {
-        let Some(song) = self.env.playback.with(|s| s.current.clone()) else { return };
+        let Some(song) = self.env.playback.with(|s| s.current.clone()) else {
+            return;
+        };
         if self.related_for.borrow().as_deref() == Some(song.id.as_str()) {
             return;
         }
@@ -433,57 +495,63 @@ impl QueuePane {
         let app = self.env.app.clone();
         let weak = self.weak();
         let wanted = song.clone();
-        self.env.load(async move { similar_lists::lists(&app, &wanted, 20).await }, move |lists| {
-            let Some(pane) = weak.upgrade() else { return };
-            if pane.related_generation.get() != generation {
-                return;
-            }
-            clear_box(&pane.related_box);
-            if lists.is_empty() {
-                let l = gtk::Label::new(Some("There isn't another like it."));
-                l.add_css_class("dim");
-                l.set_xalign(0.5);
-                l.set_margin_top(24);
-                l.set_margin_bottom(24);
-                pane.related_box.append(&l);
-                return;
-            }
-            for (kind, songs) in lists {
-                let source = format!("{} · {}", kind.raw(), song.title);
-                let heading = gtk::Label::new(Some(&kind.heading().to_uppercase()));
-                heading.add_css_class("queue-heading");
-                heading.set_xalign(0.0);
-                heading.set_margin_start(6);
-                heading.set_margin_end(6);
-                heading.set_margin_top(6);
-                heading.set_margin_bottom(6);
-                pane.related_box.append(&heading);
-                let list = list();
-                let mut activations: Vec<Rc<dyn Fn()>> = Vec::new();
-                for (index, related) in songs.iter().enumerate() {
-                    let play: Rc<dyn Fn()> = {
-                        let (env, songs, source) = (pane.env.clone(), songs.clone(), source.clone());
-                        Rc::new(move || env.play(songs.clone(), index, &source, false))
-                    };
-                    let next: Rc<dyn Fn()> = {
-                        let (env, s) = (pane.env.clone(), related.clone());
-                        Rc::new(move || {
-                            let s = s.clone();
-                            env.command(move |p| p.play_next(vec![s]));
-                        })
-                    };
-                    let actions = vec![Item::Action("Play Now".into(), play.clone()), Item::Action("Play Next".into(), next)];
-                    list.append(&pane.row(related, actions, false));
-                    activations.push(play);
+        self.env.load(
+            async move { similar_lists::lists(&app, &wanted, 20).await },
+            move |lists| {
+                let Some(pane) = weak.upgrade() else { return };
+                if pane.related_generation.get() != generation {
+                    return;
                 }
-                list.connect_row_activated(move |_, row| {
-                    if let Some(a) = activations.get(row.index().max(0) as usize) {
-                        a();
+                clear_box(&pane.related_box);
+                if lists.is_empty() {
+                    let l = gtk::Label::new(Some("There isn't another like it."));
+                    l.add_css_class("dim");
+                    l.set_xalign(0.5);
+                    l.set_margin_top(24);
+                    l.set_margin_bottom(24);
+                    pane.related_box.append(&l);
+                    return;
+                }
+                for (kind, songs) in lists {
+                    let source = format!("{} · {}", kind.raw(), song.title);
+                    let heading = gtk::Label::new(Some(&kind.heading().to_uppercase()));
+                    heading.add_css_class("queue-heading");
+                    heading.set_xalign(0.0);
+                    heading.set_margin_start(6);
+                    heading.set_margin_end(6);
+                    heading.set_margin_top(6);
+                    heading.set_margin_bottom(6);
+                    pane.related_box.append(&heading);
+                    let list = list();
+                    let mut activations: Vec<Rc<dyn Fn()>> = Vec::new();
+                    for (index, related) in songs.iter().enumerate() {
+                        let play: Rc<dyn Fn()> = {
+                            let (env, songs, source) = (pane.env.clone(), songs.clone(), source.clone());
+                            Rc::new(move || env.play(songs.clone(), index, &source, false))
+                        };
+                        let next: Rc<dyn Fn()> = {
+                            let (env, s) = (pane.env.clone(), related.clone());
+                            Rc::new(move || {
+                                let s = s.clone();
+                                env.command(move |p| p.play_next(vec![s]));
+                            })
+                        };
+                        let actions = vec![
+                            Item::Action("Play Now".into(), play.clone()),
+                            Item::Action("Play Next".into(), next),
+                        ];
+                        list.append(&pane.row(related, actions, false));
+                        activations.push(play);
                     }
-                });
-                pane.related_box.append(&list);
-            }
-        });
+                    list.connect_row_activated(move |_, row| {
+                        if let Some(a) = activations.get(row.index().max(0) as usize) {
+                            a();
+                        }
+                    });
+                    pane.related_box.append(&list);
+                }
+            },
+        );
     }
 
     /// Plexamp's Autoplay carousel: what plays when the queue runs out.
@@ -579,9 +647,19 @@ impl QueuePane {
 pub fn dj_choice(env: &Env) -> Item {
     let dj = env.app.guest_dj.dj();
     let mut options = vec![("off".to_string(), "Off".to_string())];
-    options.extend(music_engine::guest_dj::GuestDJ::ALL.iter().map(|d| (d.raw().to_string(), d.name().to_string())));
+    options.extend(
+        music_engine::guest_dj::GuestDJ::ALL
+            .iter()
+            .map(|d| (d.raw().to_string(), d.name().to_string())),
+    );
     let app = env.app.clone();
-    menus::choice(&dj.map(|d| format!("Guest DJ — {}", d.name())).unwrap_or_else(|| "Guest DJ".into()), options, dj.map(|d| d.raw()).unwrap_or("off"), move |id| {
-        GuestDJService::set_dj(&app, music_engine::guest_dj::GuestDJ::from_raw(&id));
-    })
+    menus::choice(
+        &dj.map(|d| format!("Guest DJ — {}", d.name()))
+            .unwrap_or_else(|| "Guest DJ".into()),
+        options,
+        dj.map(|d| d.raw()).unwrap_or("off"),
+        move |id| {
+            GuestDJService::set_dj(&app, music_engine::guest_dj::GuestDJ::from_raw(&id));
+        },
+    )
 }

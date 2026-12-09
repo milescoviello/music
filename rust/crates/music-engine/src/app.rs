@@ -13,9 +13,9 @@ use std::time::Instant;
 
 use music_core::cache::{LibraryCache, LibraryScope, LibraryScopeStore};
 use music_core::download_catalog::{DownloadCatalogStore, SwiftDate};
-use music_core::navidrome::NavidromeClient;
 use music_core::keychain::{FileSecrets, Keychain, StoredCredentials};
 use music_core::models::Song;
+use music_core::navidrome::NavidromeClient;
 use music_core::outbox::ServerOutbox;
 use music_core::paths::Paths;
 use music_core::server_route::{ServerRoute, SettingsStore};
@@ -26,13 +26,13 @@ use music_core::subsonic::{Credentials, SubsonicClient, SubsonicSigner};
 use music_player::dsp::DspChain;
 
 use crate::context::{AppContext, Network, NowPlaying, Variant};
+use crate::dates::Date;
 use crate::history::ListeningHistory;
 use crate::library_index::LibraryIndex;
-use crate::recent_plays::{PlayOrigin, RecentPlays};
-use crate::stations::Station;
-use crate::dates::Date;
 use crate::queue::PlaybackQueue;
+use crate::recent_plays::{PlayOrigin, RecentPlays};
 use crate::resume::BookmarkWrite;
+use crate::stations::Station;
 
 /// Where the app is: still loading, waiting to be signed in, or ready.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,8 +161,14 @@ fn record_panics() {
                 .map(|s| s.to_string())
                 .or_else(|| payload.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "(no message)".to_string());
-            let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
-            music_core::diagnostics::record_shared("crash", &format!("panic on the {thread} thread at {place}: {message}"));
+            let place = info
+                .location()
+                .map(|l| format!("{}:{}", l.file(), l.line()))
+                .unwrap_or_default();
+            music_core::diagnostics::record_shared(
+                "crash",
+                &format!("panic on the {thread} thread at {place}: {message}"),
+            );
             previous(info);
         }));
     });
@@ -270,11 +276,18 @@ impl App {
         let for_player = diagnostics.clone();
         music_player::log::set_sink(move |area, line| for_player.record(area, line));
         record_panics();
-        let keychain = Keychain::new(Arc::new(FileSecrets { root: paths.root.clone() }), settings.clone());
+        let keychain = Keychain::new(
+            Arc::new(FileSecrets {
+                root: paths.root.clone(),
+            }),
+            settings.clone(),
+        );
         let route = Arc::new(ServerRoute::new(Arc::new(RouteSettings(settings.clone()))));
         let client = SubsonicClient::with_route(Some(route.clone()));
         let for_outbox = diagnostics.clone();
-        let outbox = Arc::new(ServerOutbox::new(paths.outbox.clone(), move |line| for_outbox.record("outbox", line)));
+        let outbox = Arc::new(ServerOutbox::new(paths.outbox.clone(), move |line| {
+            for_outbox.record("outbox", line)
+        }));
         let stream_cache = StreamCache::new(paths.clone());
         let for_cache = diagnostics.clone();
         stream_cache.set_log(move |line| for_cache.record("cache", line));
@@ -393,7 +406,8 @@ impl App {
                 if matches!(event, Event::ServerReturned | Event::ServerSilent) {
                     if let Some(app) = weak.upgrade() {
                         let a = app.clone();
-                        app.runtime.spawn(async move { crate::autoplay::AutoplayService::server_changed(&a) });
+                        app.runtime
+                            .spawn(async move { crate::autoplay::AutoplayService::server_changed(&a) });
                         // Back: what moved on meanwhile (Swift's `catchUp`), and what the
                         // downloads' sweep held up while the server said nothing.
                         if event == Event::ServerReturned {
@@ -443,7 +457,11 @@ impl App {
     /// The account's name and password, for the sonic service to check with Navidrome
     /// before it writes into the library.
     pub fn sign_in_secret(&self) -> Option<(String, String)> {
-        self.credentials.read().unwrap().as_ref().map(|c| (c.username.clone(), c.password.clone()))
+        self.credentials
+            .read()
+            .unwrap()
+            .as_ref()
+            .map(|c| (c.username.clone(), c.password.clone()))
     }
 
     /// "FLAC · 96 / 24", "MP3 · 320 kbps": for lossless the rate and depth, in Plexamp's
@@ -451,7 +469,10 @@ impl App {
     pub fn quality(&self, song: &Song) -> String {
         use music_core::streaming::StreamVariant;
         if !self.downloads_center.is_downloaded_id(self, &song.id) {
-            if let StreamVariant::Mp3(kbps) = self.streaming_policy().variant(song, Self::network_kind(self.network())) {
+            if let StreamVariant::Mp3(kbps) = self
+                .streaming_policy()
+                .variant(song, Self::network_kind(self.network()))
+            {
                 if self.stream_cache.file(&song.id, &StreamVariant::Original).is_none() {
                     return format!("MP3 · {kbps} kbps · converted");
                 }
@@ -461,10 +482,15 @@ impl App {
         if let Some(suffix) = &song.suffix {
             parts.push(suffix.to_uppercase());
         }
-        let lossless = ["flac", "wav", "aiff", "aif", "alac", "wv", "ape"].contains(&song.suffix.as_deref().unwrap_or("").to_lowercase().as_str());
+        let lossless = ["flac", "wav", "aiff", "aif", "alac", "wv", "ape"]
+            .contains(&song.suffix.as_deref().unwrap_or("").to_lowercase().as_str());
         let kilohertz = |hertz: i64| {
             let value = hertz as f64 / 1000.0;
-            if value == value.round() { format!("{}", value as i64) } else { format!("{value:.1}") }
+            if value == value.round() {
+                format!("{}", value as i64)
+            } else {
+                format!("{value:.1}")
+            }
         };
         if lossless {
             match (song.bit_depth, song.sampling_rate.filter(|r| *r > 0)) {
@@ -478,12 +504,19 @@ impl App {
         if song.channel_count == Some(1) {
             parts.push("mono".into());
         }
-        if parts.is_empty() { "Streaming".into() } else { parts.join(" · ") }
+        if parts.is_empty() {
+            "Streaming".into()
+        } else {
+            parts.join(" · ")
+        }
     }
 
     /// What other devices see this one called: `remote.name`, else the host's name.
     pub fn device_name(&self) -> String {
-        self.settings.string("remote.name").filter(|n| !n.is_empty()).unwrap_or_else(host_name)
+        self.settings
+            .string("remote.name")
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(host_name)
     }
 
     /// The phones paired to control this computer, with their tokens. (Swift:
@@ -601,7 +634,10 @@ impl App {
     }
 
     /// A question for the engine thread, answered without blocking the caller's thread.
-    pub async fn engine_ask<R: Send + 'static>(&self, job: impl FnOnce(&mut crate::runtime::Engine) -> R + Send + 'static) -> Option<R> {
+    pub async fn engine_ask<R: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut crate::runtime::Engine) -> R + Send + 'static,
+    ) -> Option<R> {
         let engine = self.engine.get()?;
         let (tx, rx) = tokio::sync::oneshot::channel();
         engine.send(move |e| {
@@ -652,7 +688,11 @@ impl App {
             self.set_phase(Phase::NeedsSetup);
             return;
         };
-        let credentials = Credentials { base_url, username: saved.username.clone(), password: saved.password.clone() };
+        let credentials = Credentials {
+            base_url,
+            username: saved.username.clone(),
+            password: saved.password.clone(),
+        };
         self.native.configure(Some(credentials.clone()));
         let mut client = self.client.write().unwrap();
         client.configure(Some(credentials.clone()));
@@ -687,12 +727,23 @@ impl App {
 
     /// Signs in after asking the server: saved only when it answers.
     pub async fn sign_in(&self, server: &str, username: &str, password: &str) -> Result<(), String> {
-        let base_url = server.trim().parse().map_err(|_| "That is not a server address.".to_string())?;
-        let credentials = Credentials { base_url, username: username.trim().to_string(), password: password.to_string() };
+        let base_url = server
+            .trim()
+            .parse()
+            .map_err(|_| "That is not a server address.".to_string())?;
+        let credentials = Credentials {
+            base_url,
+            username: username.trim().to_string(),
+            password: password.to_string(),
+        };
         let mut probe = SubsonicClient::new();
         probe.configure(Some(credentials.clone()));
         probe.ping().await.map_err(|e| e.to_string())?;
-        let stored = StoredCredentials { base_url: server.trim().to_string(), username: username.trim().to_string(), password: password.to_string() };
+        let stored = StoredCredentials {
+            base_url: server.trim().to_string(),
+            username: username.trim().to_string(),
+            password: password.to_string(),
+        };
         self.keychain.save_credentials(&stored);
         self.adopt_credentials(stored);
         self.log("app", "signed in");
@@ -712,7 +763,8 @@ impl App {
 
     /// The downloads as albums and playlists, built again after they change.
     pub fn folders(&self) -> Arc<crate::download_folders::DownloadFolders> {
-        self.download_folders.folders(self, self.downloads_generation.load(Ordering::SeqCst))
+        self.download_folders
+            .folders(self, self.downloads_generation.load(Ordering::SeqCst))
     }
 
     pub fn username(&self) -> Option<String> {
@@ -747,11 +799,17 @@ impl App {
     pub fn signed_url(&self, endpoint: &str, query: &[(String, String)]) -> Option<String> {
         let signer = self.signer.read().unwrap();
         let query: Vec<(String, Option<String>)> = query.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect();
-        signer.as_ref()?.url(endpoint, &query).map(|u| self.route.resolve(&u).to_string())
+        signer
+            .as_ref()?
+            .url(endpoint, &query)
+            .map(|u| self.route.resolve(&u).to_string())
     }
 
     pub fn cover_url(&self, cover_art: &str, size: u32) -> Option<String> {
-        self.signed_url("getCoverArt.view", &[("id".into(), cover_art.into()), ("size".into(), size.to_string())])
+        self.signed_url(
+            "getCoverArt.view",
+            &[("id".into(), cover_art.into()), ("size".into(), size.to_string())],
+        )
     }
 
     // MARK: The server's silence
@@ -801,7 +859,13 @@ impl App {
         let was = self.server_silent_since.lock().unwrap().take();
         *self.server_silent_at.lock().unwrap() = None;
         if let Some(silent) = was {
-            self.log("network", &format!("the server answers again, after {} without", music_core::diagnostics::duration(silent.elapsed().as_secs_f64())));
+            self.log(
+                "network",
+                &format!(
+                    "the server answers again, after {} without",
+                    music_core::diagnostics::duration(silent.elapsed().as_secs_f64())
+                ),
+            );
             self.server_returns.fetch_add(1, Ordering::SeqCst);
             self.flush_outbox();
             self.emit(Event::ServerReturned);
@@ -841,7 +905,10 @@ impl App {
             *since = Some(Instant::now());
             *self.server_silent_at.lock().unwrap() = Some(chrono::Utc::now());
         }
-        self.log("network", "the server isn't answering: saved copies first until it does");
+        self.log(
+            "network",
+            "the server isn't answering: saved copies first until it does",
+        );
         self.emit(Event::ServerSilent);
         let app = self.clone();
         self.runtime.spawn(async move {
@@ -879,13 +946,20 @@ impl App {
     /// addresses when not at this one.
     pub async fn server_answers_quickly(self: &Arc<Self>) -> bool {
         let client = self.client.read().unwrap().clone_for_tasks();
-        if client.ping_with_timeout(std::time::Duration::from_secs(3)).await.is_ok() {
+        if client
+            .ping_with_timeout(std::time::Duration::from_secs(3))
+            .await
+            .is_ok()
+        {
             return true;
         }
         if !self.try_other_addresses().await {
             return false;
         }
-        client.ping_with_timeout(std::time::Duration::from_secs(3)).await.is_ok()
+        client
+            .ping_with_timeout(std::time::Duration::from_secs(3))
+            .await
+            .is_ok()
     }
 
     /// Another of the server machine's addresses, when the one in use answers nothing: the
@@ -902,7 +976,13 @@ impl App {
                 continue;
             }
             self.route.use_host(Some(&host));
-            self.log("network", &format!("{} answers nothing; the server answers at {host}, used from now on", in_use.as_deref().unwrap_or("the server's address")));
+            self.log(
+                "network",
+                &format!(
+                    "{} answers nothing; the server answers at {host}, used from now on",
+                    in_use.as_deref().unwrap_or("the server's address")
+                ),
+            );
             return true;
         }
         false
@@ -954,7 +1034,11 @@ impl App {
 
     /// The play log as the skip scores read it: each play's recording and time.
     fn play_identities(&self) -> Vec<(String, Date)> {
-        self.history.plays().iter().map(|p| (crate::mix::identity(&p.title, Some(&p.artist)), Date(p.at.0))).collect()
+        self.history
+            .plays()
+            .iter()
+            .map(|p| (crate::mix::identity(&p.title, Some(&p.artist)), Date(p.at.0)))
+            .collect()
     }
 
     /// Skips held against recordings (empty while skips do not shape what plays).
@@ -977,10 +1061,19 @@ impl App {
             log.record(song, position);
             log.shapes_what_plays()
         };
-        let mut line = format!("“{}” ({}) skipped at {}", song.title, song.id, crate::controller::clock(position));
+        let mut line = format!(
+            "“{}” ({}) skipped at {}",
+            song.title,
+            song.id,
+            crate::controller::clock(position)
+        );
         if shapes {
             let avoided = self.skips_avoided().contains(&crate::mix::song_identity(song));
-            line += if avoided { ": now left out of mixes and radio" } else { ": counts against it" };
+            line += if avoided {
+                ": now left out of mixes and radio"
+            } else {
+                ": counts against it"
+            };
         }
         self.log("skips", &line);
         // Saved three seconds after the last skip.
@@ -1053,7 +1146,9 @@ impl App {
     // MARK: Streaming
 
     pub fn streaming_policy(&self) -> StreamingPolicy {
-        self.settings.json::<StreamingPolicy>("streaming.policy").unwrap_or_default()
+        self.settings
+            .json::<StreamingPolicy>("streaming.policy")
+            .unwrap_or_default()
     }
 
     /// One change to Quality and Caching, kept as Swift keeps it; the cache is planned again.
@@ -1100,7 +1195,11 @@ impl App {
 
     /// The local file of a downloaded song.
     pub fn download_path_of(&self, song_id: &str) -> Option<PathBuf> {
-        self.downloads.lock().unwrap().local_path(song_id).filter(|p| p.exists())
+        self.downloads
+            .lock()
+            .unwrap()
+            .local_path(song_id)
+            .filter(|p| p.exists())
     }
 }
 
@@ -1110,7 +1209,12 @@ pub struct EngineContext(pub Arc<App>);
 impl EngineContext {
     /// Whether the app has its own Autoplay ([`PlayHooks::has_autoplay`]).
     fn phone_autoplay(&self) -> bool {
-        self.0.play_hooks.read().unwrap().as_ref().is_some_and(|h| h.has_autoplay())
+        self.0
+            .play_hooks
+            .read()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|h| h.has_autoplay())
     }
 }
 
@@ -1120,12 +1224,18 @@ impl AppContext for EngineContext {
     }
 
     fn download_path(&self, song: &Song) -> Option<String> {
-        self.0.download_path_of(&song.id).map(|p| p.to_string_lossy().into_owned())
+        self.0
+            .download_path_of(&song.id)
+            .map(|p| p.to_string_lossy().into_owned())
     }
 
     fn download_is_original(&self, song_id: &str) -> bool {
         let mut downloads = self.0.downloads.lock().unwrap();
-        downloads.catalog().entries.get(song_id).is_none_or(|e| e.quality() == music_core::download_catalog::DownloadQuality::Original)
+        downloads
+            .catalog()
+            .entries
+            .get(song_id)
+            .is_none_or(|e| e.quality() == music_core::download_catalog::DownloadQuality::Original)
     }
 
     fn uses_download(&self, network: Network) -> bool {
@@ -1144,17 +1254,24 @@ impl AppContext for EngineContext {
             Variant::Original => StreamVariant::Original,
             Variant::Mp3 => StreamVariant::Mp3(0),
         };
-        self.0.stream_cache.file(song_id, &wanted).map(|p| p.to_string_lossy().into_owned())
+        self.0
+            .stream_cache
+            .file(song_id, &wanted)
+            .map(|p| p.to_string_lossy().into_owned())
     }
 
     fn any_cached_file(&self, song_id: &str) -> Option<String> {
-        self.0.stream_cache.any_file(song_id).map(|p| p.to_string_lossy().into_owned())
+        self.0
+            .stream_cache
+            .any_file(song_id)
+            .map(|p| p.to_string_lossy().into_owned())
     }
 
     fn stream_url(&self, song: &Song, variant: Variant) -> Option<String> {
         let policy = self.0.streaming_policy();
         let core = App::core_variant(variant, song, &policy, self.network());
-        self.0.signed_url("stream.view", &StreamingPolicy::stream_query(song, &core))
+        self.0
+            .signed_url("stream.view", &StreamingPolicy::stream_query(song, &core))
     }
 
     fn is_server_silent(&self) -> bool {
@@ -1187,7 +1304,14 @@ impl AppContext for EngineContext {
         let skipped = self.0.skip_penalties();
         Some(Box::new(move |indices: &[usize], tracks: &[Song]| {
             let mut random = || rand::random::<f64>();
-            crate::smart_shuffle::order(indices, tracks, &last_played, &skipped, crate::dates::now_unix(), &mut random)
+            crate::smart_shuffle::order(
+                indices,
+                tracks,
+                &last_played,
+                &skipped,
+                crate::dates::now_unix(),
+                &mut random,
+            )
         }))
     }
 
@@ -1199,7 +1323,9 @@ impl AppContext for EngineContext {
         let client = self.0.sonic.client(&self.0);
         let ids = ids.to_vec();
         let start = start.to_string();
-        self.0.runtime.block_on(async move { client.smooth(&ids, Some(&start)).await.ok().flatten() })
+        self.0
+            .runtime
+            .block_on(async move { client.smooth(&ids, Some(&start)).await.ok().flatten() })
     }
 
     fn video_mode(&self) -> bool {
@@ -1234,12 +1360,15 @@ impl AppContext for EngineContext {
 
     fn server_answers_quickly(&self) -> bool {
         let app = self.0.clone();
-        self.0.runtime.block_on(async move { app.server_answers_quickly().await })
+        self.0
+            .runtime
+            .block_on(async move { app.server_answers_quickly().await })
     }
 
     fn record_start(&self, songs: &[Song], source: &str, station: Option<&Station>) {
         let playlists = self.0.playlists.read().unwrap().clone();
-        self.0.record_origin(PlayOrigin::infer(songs, source, station, &playlists));
+        self.0
+            .record_origin(PlayOrigin::infer(songs, source, station, &playlists));
     }
 
     fn mix_extends(&self, source: &str) -> bool {
@@ -1298,11 +1427,19 @@ impl AppContext for EngineContext {
     fn autoplay_extend(&self, generation: u64) -> Vec<Song> {
         if let Some(hooks) = self.0.play_hooks.read().unwrap().as_ref().filter(|h| h.has_autoplay()) {
             let songs = hooks.autoplay_songs();
-            self.0.log("autoplay", &format!("the phone's Autoplay gave {} songs for the end of the queue", songs.len()));
+            self.0.log(
+                "autoplay",
+                &format!(
+                    "the phone's Autoplay gave {} songs for the end of the queue",
+                    songs.len()
+                ),
+            );
             return songs;
         }
         let app = self.0.clone();
-        self.0.runtime.block_on(async move { crate::autoplay::AutoplayService::extend(&app, generation).await })
+        self.0
+            .runtime
+            .block_on(async move { crate::autoplay::AutoplayService::extend(&app, generation).await })
     }
 
     fn record_play(&self, song: &Song, at: Date) {
@@ -1351,7 +1488,11 @@ impl AppContext for EngineContext {
             }
             let variant = policy.variant(song, App::network_kind(network));
             if let Some(url) = app.cache_url(song, &variant) {
-                requests.push(CacheRequest { song: song.clone(), variant, url });
+                requests.push(CacheRequest {
+                    song: song.clone(),
+                    variant,
+                    url,
+                });
             }
         }
         app.stream_cache.prefetch(requests);
@@ -1372,7 +1513,9 @@ impl AppContext for EngineContext {
         let id = song_id.to_string();
         let ms = (listened.unix() * 1000.0) as i64;
         app.runtime.spawn(async move {
-            let result = client.scrobble(&id, submission, if submission { Some(ms) } else { None }).await;
+            let result = client
+                .scrobble(&id, submission, if submission { Some(ms) } else { None })
+                .await;
             if let Err(error) = result {
                 if submission {
                     outbox.enqueue_play(&id, listened, error.is_unanswered());
@@ -1433,7 +1576,14 @@ impl AppContext for EngineContext {
 
 /// This computer's name, as the phone shows it: the host name before its first dot.
 fn host_name() -> String {
-    let raw = std::fs::read_to_string("/etc/hostname").ok().or_else(|| std::env::var("HOSTNAME").ok()).unwrap_or_default();
+    let raw = std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .unwrap_or_default();
     let host = raw.trim().split('.').next().unwrap_or("").to_string();
-    if host.is_empty() || host == "localhost" { "Desktop".into() } else { host }
+    if host.is_empty() || host == "localhost" {
+        "Desktop".into()
+    } else {
+        host
+    }
 }

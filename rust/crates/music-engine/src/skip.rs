@@ -32,7 +32,14 @@ pub struct Skip {
 
 impl Skip {
     pub fn new(song_id: &str, title: &str, artist: &str, at: Date, position: f64) -> Self {
-        Self { id: SwiftUuid::new_v4(), song_id: song_id.into(), title: title.into(), artist: artist.into(), at, position }
+        Self {
+            id: SwiftUuid::new_v4(),
+            song_id: song_id.into(),
+            title: title.into(),
+            artist: artist.into(),
+            at,
+            position,
+        }
     }
 }
 
@@ -87,7 +94,11 @@ pub fn penalties(skips: &[Skip], plays: &[(String, Date)], now: Date) -> HashMap
 
 /// The recordings to leave out.
 pub fn avoided(penalties: &HashMap<String, f64>) -> HashSet<String> {
-    penalties.iter().filter(|(_, value)| **value >= AVOID_AT).map(|(key, _)| key.clone()).collect()
+    penalties
+        .iter()
+        .filter(|(_, value)| **value >= AVOID_AT)
+        .map(|(key, _)| key.clone())
+        .collect()
 }
 
 /// The skip log on this device (`SkipLog`): every skip, kept whole, a few seconds after
@@ -105,7 +116,12 @@ pub struct SkipLog {
 
 impl SkipLog {
     pub fn new(url: impl AsRef<Path>) -> Self {
-        Self { skips: Vec::new(), url: url.as_ref().into(), limit: 20_000, shapes_what_plays: false }
+        Self {
+            skips: Vec::new(),
+            url: url.as_ref().into(),
+            limit: 20_000,
+            shapes_what_plays: false,
+        }
     }
 
     pub fn shapes_what_plays(&self) -> bool {
@@ -119,12 +135,17 @@ impl SkipLog {
     /// Reads `skips.json`, repairing any date a bad write pushed into the future.
     pub fn load(&mut self) {
         let Ok(data) = std::fs::read(&self.url) else { return };
-        let Ok(stored) = serde_json::from_slice::<Vec<Skip>>(&data) else { return };
+        let Ok(stored) = serde_json::from_slice::<Vec<Skip>>(&data) else {
+            return;
+        };
         let now = Date::now();
-        self.skips = stored.into_iter().map(|mut skip| {
-            skip.at = mix::repaired_date(skip.at, now);
-            skip
-        }).collect();
+        self.skips = stored
+            .into_iter()
+            .map(|mut skip| {
+                skip.at = mix::repaired_date(skip.at, now);
+                skip
+            })
+            .collect();
     }
 
     pub fn skips(&self) -> &[Skip] {
@@ -163,7 +184,8 @@ impl SkipLog {
         }
         let fresh_count = fresh.len();
         self.skips.extend(fresh);
-        self.skips.sort_by(|a, b| a.at.0.partial_cmp(&b.at.0).unwrap_or(std::cmp::Ordering::Equal));
+        self.skips
+            .sort_by(|a, b| a.at.0.partial_cmp(&b.at.0).unwrap_or(std::cmp::Ordering::Equal));
         if self.skips.len() > self.limit {
             self.skips.drain(0..self.skips.len() - self.limit);
         }
@@ -229,10 +251,11 @@ pub mod stats {
         let mut skipped: HashMap<String, (String, String, usize)> = HashMap::new();
         for skip in skips {
             let name = key(&skip.title, &skip.artist);
-            skipped
-                .entry(name)
-                .and_modify(|entry| entry.2 += 1)
-                .or_insert((skip.title.clone(), skip.artist.clone(), 1));
+            skipped.entry(name).and_modify(|entry| entry.2 += 1).or_insert((
+                skip.title.clone(),
+                skip.artist.clone(),
+                1,
+            ));
         }
         if skipped.is_empty() {
             return Vec::new();
@@ -249,7 +272,16 @@ pub mod stats {
         let mut rows: Vec<(String, Song)> = skipped
             .into_iter()
             .map(|(name, (title, artist, skips))| {
-                (name.clone(), Song { title, artist, skips, plays: played.get(&name).copied().unwrap_or(0), key: name })
+                (
+                    name.clone(),
+                    Song {
+                        title,
+                        artist,
+                        skips,
+                        plays: played.get(&name).copied().unwrap_or(0),
+                        key: name,
+                    },
+                )
             })
             .collect();
         rows.sort_by(|a, b| {

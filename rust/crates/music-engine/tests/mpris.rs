@@ -15,7 +15,7 @@ use std::time::Duration;
 use music_core::models::Song;
 use music_engine::context::no_app;
 use music_engine::controller::{PlaybackController, PlaybackPolicy};
-use music_engine::mpris::{BUS_NAME, OBJECT_PATH, Mpris};
+use music_engine::mpris::{BUS_NAME, Mpris, OBJECT_PATH};
 use music_engine::queue_store::PlaybackQueueStore;
 use music_engine::runtime;
 use music_player::output::{AudioOutput, PlayerEvent, Unopened};
@@ -101,8 +101,17 @@ impl PrivateBus {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let address_file = dir.join("address");
-        let script = format!("echo $DBUS_SESSION_BUS_ADDRESS > {} && exec sleep 300", address_file.display());
-        let child = Command::new("dbus-run-session").arg("--").arg("sh").arg("-c").arg(script).spawn().unwrap();
+        let script = format!(
+            "echo $DBUS_SESSION_BUS_ADDRESS > {} && exec sleep 300",
+            address_file.display()
+        );
+        let child = Command::new("dbus-run-session")
+            .arg("--")
+            .arg("sh")
+            .arg("-c")
+            .arg(script)
+            .spawn()
+            .unwrap();
         for _ in 0..200 {
             if let Ok(address) = std::fs::read_to_string(&address_file) {
                 let address = address.trim().to_string();
@@ -199,7 +208,13 @@ const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 /// Reads one property, as any MPRIS client does: the reply is a variant of the value.
 async fn get<T: TryFrom<zbus::OwnedVariant>>(client: &zbus::Connection, name: &str) -> Option<T> {
     let reply = client
-        .call_method(Some(BUS_NAME), OBJECT_PATH, Some("org.freedesktop.DBus.Properties"), "Get", &(PLAYER, name))
+        .call_method(
+            Some(BUS_NAME),
+            OBJECT_PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(PLAYER, name),
+        )
         .await
         .ok()?;
     let variant: zbus::OwnedVariant = reply.body().deserialize().ok()?;
@@ -248,10 +263,16 @@ async fn metadata_titles(client: &zbus::Connection) -> Vec<String> {
 async fn the_desktop_controls_follow_playback() {
     let rig = rig("controls");
     let _mpris = mpris(&rig);
-    let client = zbus::connection::Builder::address(rig.bus.address.as_str()).build().await.unwrap();
+    let client = zbus::connection::Builder::address(rig.bus.address.as_str())
+        .build()
+        .await
+        .unwrap();
 
     // Synthetic playback: three invented songs, the first one playing.
-    rig.engine.send(|e| e.playback.play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None));
+    rig.engine.send(|e| {
+        e.playback
+            .play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None)
+    });
 
     await_property(&client, "PlaybackStatus", "Playing".to_string()).await;
     assert_eq!(metadata_titles(&client).await, vec!["Track a".to_string()]);
@@ -301,9 +322,13 @@ async fn the_desktop_controls_follow_playback() {
 async fn the_volume_and_the_track_id_answer_to_the_desktop() {
     let rig = rig("volume");
     let _mpris = mpris(&rig);
-    let client = zbus::connection::Builder::address(rig.bus.address.as_str()).build().await.unwrap();
+    let client = zbus::connection::Builder::address(rig.bus.address.as_str())
+        .build()
+        .await
+        .unwrap();
 
-    rig.engine.send(|e| e.playback.play_songs(songs(&["a"]), 0, "test", false, 0.0, None));
+    rig.engine
+        .send(|e| e.playback.play_songs(songs(&["a"]), 0, "test", false, 0.0, None));
     await_property(&client, "PlaybackStatus", "Playing".to_string()).await;
 
     // The desktop's volume slider writes the app's own volume...
@@ -341,14 +366,20 @@ async fn the_volume_and_the_track_id_answer_to_the_desktop() {
         .unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
     let after: i64 = get(&client, "Position").await.unwrap_or(i64::MIN);
-    assert!((after - before).abs() < 5_000_000, "a stale track id moved the position");
+    assert!(
+        (after - before).abs() < 5_000_000,
+        "a stale track id moved the position"
+    );
 }
 
 #[tokio::test]
 async fn a_seek_is_announced() {
     let rig = rig("seeked");
     let _mpris = mpris(&rig);
-    let client = zbus::connection::Builder::address(rig.bus.address.as_str()).build().await.unwrap();
+    let client = zbus::connection::Builder::address(rig.bus.address.as_str())
+        .build()
+        .await
+        .unwrap();
     let mut stream = zbus::MessageStream::for_match_rule(
         "interface='org.mpris.MediaPlayer2.Player',member='Seeked'",
         &client,
@@ -357,7 +388,8 @@ async fn a_seek_is_announced() {
     .await
     .unwrap();
 
-    rig.engine.send(|e| e.playback.play_songs(songs(&["a"]), 0, "test", false, 0.0, None));
+    rig.engine
+        .send(|e| e.playback.play_songs(songs(&["a"]), 0, "test", false, 0.0, None));
     await_property(&client, "PlaybackStatus", "Playing".to_string()).await;
 
     // A jump of half a minute: `Seeked` with where it landed.
@@ -371,7 +403,10 @@ async fn a_seek_is_announced() {
         match tokio::time::timeout(Duration::from_millis(100), stream.try_next()).await {
             Ok(Ok(Some(message))) => {
                 let microseconds: i64 = message.body().deserialize().unwrap();
-                assert!(microseconds > 25_000_000 && microseconds < 40_000_000, "Seeked said {microseconds}");
+                assert!(
+                    microseconds > 25_000_000 && microseconds < 40_000_000,
+                    "Seeked said {microseconds}"
+                );
                 announced = true;
                 break;
             }

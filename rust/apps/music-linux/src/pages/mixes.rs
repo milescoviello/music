@@ -7,7 +7,7 @@ use libadwaita::prelude::*;
 use music_engine::daily_mixes::{DailyMixes, Mix};
 
 use crate::artwork::{ArtworkView, Shape, Size};
-use crate::components::{self, ellipsized, shelf, CARD_SIDE};
+use crate::components::{self, CARD_SIDE, ellipsized, shelf};
 use crate::env::{Destination, Env};
 
 /// Made for You on Home: a card per mix, more built as the end scrolls into view.
@@ -52,7 +52,12 @@ pub fn shelf_widget(env: &Env) -> Option<gtk::Widget> {
         cards.push(more);
     }
     let e = env.clone();
-    Some(shelf("Made for You", None, Some(Box::new(move || e.open(Destination::DailyMixes))), cards))
+    Some(shelf(
+        "Made for You",
+        None,
+        Some(Box::new(move || e.open(Destination::DailyMixes))),
+        cards,
+    ))
 }
 
 fn card(env: &Env, mix: &Mix) -> gtk::Widget {
@@ -123,7 +128,10 @@ pub fn list_page(env: &Env) -> crate::page::Page {
             row.append(&tile(&e, &mix.covers(), 56));
             let names = gtk::Box::new(gtk::Orientation::Vertical, 2);
             names.append(&ellipsized(&mix.title, &[]));
-            names.append(&ellipsized(&format!("{} songs · {}", mix.songs.len(), mix.subtitle), &["caption", "dim"]));
+            names.append(&ellipsized(
+                &format!("{} songs · {}", mix.songs.len(), mix.subtitle),
+                &["caption", "dim"],
+            ));
             names.set_valign(gtk::Align::Center);
             names.set_hexpand(true);
             row.append(&names);
@@ -149,7 +157,11 @@ pub fn list_page(env: &Env) -> crate::page::Page {
             list.append(&more);
         }
         if mixes.is_empty() && !e.app.mixes.is_building() {
-            let status = crate::page::status("starred-symbolic", "No Mixes Yet", Some("Play a few things and these build themselves."));
+            let status = crate::page::status(
+                "starred-symbolic",
+                "No Mixes Yet",
+                Some("Play a few things and these build themselves."),
+            );
             status.add_css_class("compact");
             list.set_placeholder(Some(&status));
         }
@@ -180,17 +192,31 @@ fn mix_scope_menu(env: &Env) -> gtk::MenuButton {
     let app = env.app.clone();
     let button = crate::menus::menu_button("folder-open-symbolic", &["flat"], "Mixes From", move || {
         let mut options = vec![("-1".to_string(), "Both Libraries".to_string())];
-        options.extend(app.scope.folders().into_iter().map(|f| (f.id.to_string(), f.name.clone())));
+        options.extend(
+            app.scope
+                .folders()
+                .into_iter()
+                .map(|f| (f.id.to_string(), f.name.clone())),
+        );
         let selected = app.settings.int(music_core::cache::MIXES_KEY).unwrap_or(-1).to_string();
         let app = app.clone();
-        vec![vec![crate::menus::choice("Mixes From", options, &selected, move |chosen| {
-            let id: i64 = chosen.parse().unwrap_or(-1);
-            app.settings.set(music_core::cache::MIXES_KEY, music_core::settings::Value::Integer(id.into()));
-            DailyMixes::load(&app, app.scope.mix_scope());
-        })]]
+        vec![vec![crate::menus::choice(
+            "Mixes From",
+            options,
+            &selected,
+            move |chosen| {
+                let id: i64 = chosen.parse().unwrap_or(-1);
+                app.settings.set(
+                    music_core::cache::MIXES_KEY,
+                    music_core::settings::Value::Integer(id.into()),
+                );
+                DailyMixes::load(&app, app.scope.mix_scope());
+            },
+        )]]
     });
     let app = env.app.clone();
-    env.hub.watch(&button, move |b, _| b.set_visible(app.scope.is_switchable()));
+    env.hub
+        .watch(&button, move |b, _| b.set_visible(app.scope.is_switchable()));
     button
 }
 
@@ -202,7 +228,11 @@ pub fn mix_page(env: &Env, id: &str) -> crate::page::Page {
     let shown = std::cell::RefCell::new(None::<(usize, Option<bool>)>);
     env.hub.watch(&slot, move |slot, _| {
         let Some(mix) = e.app.mixes.mix(&id) else {
-            slot.set_child(Some(&crate::page::status("starred-symbolic", "Mix Not Available", Some("This mix has been replaced by today's."))));
+            slot.set_child(Some(&crate::page::status(
+                "starred-symbolic",
+                "Mix Not Available",
+                Some("This mix has been replaced by today's."),
+            )));
             return;
         };
         let key = (mix.songs.len(), mix.is_exhausted);
@@ -212,7 +242,14 @@ pub fn mix_page(env: &Env, id: &str) -> crate::page::Page {
         *shown.borrow_mut() = Some(key);
         slot.set_child(Some(&mix_body(&e, &mix)));
     });
-    crate::page::make(&title, &slot, crate::page::PageOptions { heading: false, ..Default::default() })
+    crate::page::make(
+        &title,
+        &slot,
+        crate::page::PageOptions {
+            heading: false,
+            ..Default::default()
+        },
+    )
 }
 
 fn mix_body(env: &Env, mix: &Mix) -> gtk::Box {
@@ -227,13 +264,38 @@ fn mix_body(env: &Env, mix: &Mix) -> gtk::Box {
     side.append(&detail);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let (e, songs, name) = (env.clone(), mix.songs.clone(), mix.title.clone());
-    buttons.append(&crate::pages::album::pill("Play", "media-playback-start-symbolic", &["suggested-action", "pill"], move || e.play(songs.clone(), 0, &name, false)));
+    buttons.append(&crate::pages::album::pill(
+        "Play",
+        "media-playback-start-symbolic",
+        &["suggested-action", "pill"],
+        move || e.play(songs.clone(), 0, &name, false),
+    ));
     let (e, songs, name) = (env.clone(), mix.songs.clone(), mix.title.clone());
-    buttons.append(&crate::pages::album::pill("Shuffle", "media-playlist-shuffle-symbolic", &["pill"], move || e.play(songs.clone(), 0, &name, true)));
-    let (e, songs, name, id) = (env.clone(), mix.songs.clone(), mix.title.clone(), format!("mix-{}", mix.id));
-    buttons.append(&crate::pages::album::pill("Download", "folder-download-symbolic", &["pill"], move || {
-        music_engine::downloads::DownloadCenter::download(&e.app, &songs, Some((&id, &name)), music_core::download_catalog::DownloadQuality::Original)
-    }));
+    buttons.append(&crate::pages::album::pill(
+        "Shuffle",
+        "media-playlist-shuffle-symbolic",
+        &["pill"],
+        move || e.play(songs.clone(), 0, &name, true),
+    ));
+    let (e, songs, name, id) = (
+        env.clone(),
+        mix.songs.clone(),
+        mix.title.clone(),
+        format!("mix-{}", mix.id),
+    );
+    buttons.append(&crate::pages::album::pill(
+        "Download",
+        "folder-download-symbolic",
+        &["pill"],
+        move || {
+            music_engine::downloads::DownloadCenter::download(
+                &e.app,
+                &songs,
+                Some((&id, &name)),
+                music_core::download_catalog::DownloadQuality::Original,
+            )
+        },
+    ));
     buttons.set_margin_top(12);
     side.append(&buttons);
     side.set_valign(gtk::Align::End);
@@ -241,7 +303,13 @@ fn mix_body(env: &Env, mix: &Mix) -> gtk::Box {
     header.append(&side);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
     body.append(&header);
-    body.append(&components::song_list(env, &mix.songs, &mix.title, components::RowStyle::Artwork, None));
+    body.append(&components::song_list(
+        env,
+        &mix.songs,
+        &mix.title,
+        components::RowStyle::Artwork,
+        None,
+    ));
     if mix.is_exhausted != Some(true) {
         let more = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         more.append(&components::spinner(16));
@@ -273,7 +341,9 @@ pub fn stations_page(env: &Env) -> crate::page::Page {
         spinner.set_visible(false);
         row.add_suffix(&spinner);
         let (app, s) = (env.app.clone(), station.clone());
-        env.hub.watch(&spinner, move |sp, _| sp.set_visible(app.stations.starting().as_ref() == Some(&s)));
+        env.hub.watch(&spinner, move |sp, _| {
+            sp.set_visible(app.stations.starting().as_ref() == Some(&s))
+        });
         let (app, s) = (env.app.clone(), station.clone());
         row.connect_activated(move |_| crate::actions::station_play(&app, s.clone()));
         row
@@ -303,7 +373,10 @@ pub fn stations_page(env: &Env) -> crate::page::Page {
     body.append(&genres);
     let app = env.app.clone();
     let this_year = chrono::Datelike::year(&chrono::Local::now()) as i64;
-    let candidates: Vec<i64> = (0..).map(|i| music_engine::autoplay::rules::decade_start(this_year) - 10 * i).take_while(|y| *y >= 1920).collect();
+    let candidates: Vec<i64> = (0..)
+        .map(|i| music_engine::autoplay::rules::decade_start(this_year) - 10 * i)
+        .take_while(|y| *y >= 1920)
+        .collect();
     let c = candidates.clone();
     let (d, g, rowf) = (decades.clone(), genres.clone(), std::rc::Rc::new(row));
     env.load(
@@ -312,7 +385,16 @@ pub fn stations_page(env: &Env) -> crate::page::Page {
             let scope = app.library_scope();
             let found = futures::future::join_all(c.iter().map(|start| {
                 let (client, scope, start) = (client.clone_for_tasks(), scope.clone(), *start);
-                async move { (start, client.albums_by_year(start, start + 9, 1, 0, &scope).await.map(|a| !a.is_empty()).unwrap_or(false)) }
+                async move {
+                    (
+                        start,
+                        client
+                            .albums_by_year(start, start + 9, 1, 0, &scope)
+                            .await
+                            .map(|a| !a.is_empty())
+                            .unwrap_or(false),
+                    )
+                }
             }))
             .await;
             let all = client.genres(&scope).await.unwrap_or_default();
@@ -365,11 +447,22 @@ pub fn adventure_page(env: &Env, start: &music_core::models::Song) -> crate::pag
             return;
         }
         let app = e.app.clone();
-        let (e, r, start_song, generation, building) = (e.clone(), r.clone(), start_song.clone(), generation.clone(), building.clone());
+        let (e, r, start_song, generation, building) = (
+            e.clone(),
+            r.clone(),
+            start_song.clone(),
+            generation.clone(),
+            building.clone(),
+        );
         e.clone().load(
             async move {
                 let client = app.client.read().unwrap().clone_for_tasks();
-                client.search_in(&text, 0, 0, 30, &app.library_scope()).await.ok().map(|f| f.song.unwrap_or_default()).unwrap_or_default()
+                client
+                    .search_in(&text, 0, 0, 30, &app.library_scope())
+                    .await
+                    .ok()
+                    .map(|f| f.song.unwrap_or_default())
+                    .unwrap_or_default()
             },
             move |songs| {
                 if generation.get() != g {
@@ -396,11 +489,16 @@ pub fn adventure_page(env: &Env, start: &music_core::models::Song) -> crate::pag
                         let app = e.app.clone();
                         let (from, to) = (start_song.clone(), song.clone());
                         let (e, building, spinner) = (e.clone(), building.clone(), spinner.clone());
-                        e.clone().load(async move { music_engine::station_service::StationService::play_adventure(&app, from, to).await }, move |_| {
-                            building.set(false);
-                            spinner.set_visible(false);
-                            e.go_back();
-                        });
+                        e.clone().load(
+                            async move {
+                                music_engine::station_service::StationService::play_adventure(&app, from, to).await
+                            },
+                            move |_| {
+                                building.set(false);
+                                spinner.set_visible(false);
+                                e.go_back();
+                            },
+                        );
                     });
                     content.add_controller(click);
                     r.append(&content);
@@ -411,7 +509,10 @@ pub fn adventure_page(env: &Env, start: &music_core::models::Song) -> crate::pag
     let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
     body.append(&components::label("From", &["heading"]));
     body.append(&from_list);
-    let note = components::label("Plexamp walks a map of how tracks sound. Navidrome has no such map, so the way is found through what your server considers related to each end: tracks near the start, then near both, then near the destination.", &["caption", "dim"]);
+    let note = components::label(
+        "Plexamp walks a map of how tracks sound. Navidrome has no such map, so the way is found through what your server considers related to each end: tracks near the start, then near both, then near the destination.",
+        &["caption", "dim"],
+    );
     note.set_wrap(true);
     body.append(&note);
     body.append(&components::label("To", &["heading"]));

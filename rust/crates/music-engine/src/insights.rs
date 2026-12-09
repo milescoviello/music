@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone, Timelike};
 
 use music_core::models::Album;
-use serde::{Deserialize, Serialize};
 use music_core::search::SearchRanking;
+use serde::{Deserialize, Serialize};
 
 use crate::charts::{self, ChartMeasure, ChartPeriod, ChartRow, ChartSpan, UNKNOWN_ALBUM};
 use crate::history::Play;
@@ -22,11 +22,19 @@ fn now_unix() -> f64 {
 }
 
 fn day_of(unix: f64) -> NaiveDate {
-    Local.timestamp_opt(unix as i64, 0).single().map(|d| d.date_naive()).unwrap_or(NaiveDate::MIN)
+    Local
+        .timestamp_opt(unix as i64, 0)
+        .single()
+        .map(|d| d.date_naive())
+        .unwrap_or(NaiveDate::MIN)
 }
 
 fn midnight(date: NaiveDate) -> f64 {
-    Local.from_local_datetime(&date.and_hms_opt(0, 0, 0).unwrap()).earliest().map(|d| d.timestamp() as f64).unwrap_or(0.0)
+    Local
+        .from_local_datetime(&date.and_hms_opt(0, 0, 0).unwrap())
+        .earliest()
+        .map(|d| d.timestamp() as f64)
+        .unwrap_or(0.0)
 }
 
 fn month_start(date: NaiveDate) -> NaiveDate {
@@ -34,7 +42,11 @@ fn month_start(date: NaiveDate) -> NaiveDate {
 }
 
 fn next_month(date: NaiveDate) -> NaiveDate {
-    let (y, m) = if date.month() == 12 { (date.year() + 1, 1) } else { (date.year(), date.month() + 1) };
+    let (y, m) = if date.month() == 12 {
+        (date.year() + 1, 1)
+    } else {
+        (date.year(), date.month() + 1)
+    };
     NaiveDate::from_ymd_opt(y, m, 1).unwrap_or(date)
 }
 
@@ -84,15 +96,52 @@ pub struct ListeningSubject {
 
 impl ListeningSubject {
     pub fn artist(name: &str, id: Option<&str>, cover: Option<&str>) -> Self {
-        ListeningSubject { kind: SubjectKind::Artist, title: name.into(), artist: None, song_id: None, album_id: None, artist_id: id.map(String::from), cover_art: cover.map(String::from) }
+        ListeningSubject {
+            kind: SubjectKind::Artist,
+            title: name.into(),
+            artist: None,
+            song_id: None,
+            album_id: None,
+            artist_id: id.map(String::from),
+            cover_art: cover.map(String::from),
+        }
     }
 
-    pub fn album(name: &str, artist: Option<&str>, id: Option<&str>, artist_id: Option<&str>, cover: Option<&str>) -> Self {
-        ListeningSubject { kind: SubjectKind::Album, title: name.into(), artist: artist.map(String::from), song_id: None, album_id: id.map(String::from), artist_id: artist_id.map(String::from), cover_art: cover.map(String::from) }
+    pub fn album(
+        name: &str,
+        artist: Option<&str>,
+        id: Option<&str>,
+        artist_id: Option<&str>,
+        cover: Option<&str>,
+    ) -> Self {
+        ListeningSubject {
+            kind: SubjectKind::Album,
+            title: name.into(),
+            artist: artist.map(String::from),
+            song_id: None,
+            album_id: id.map(String::from),
+            artist_id: artist_id.map(String::from),
+            cover_art: cover.map(String::from),
+        }
     }
 
-    pub fn song(title: &str, artist: &str, id: Option<&str>, album_id: Option<&str>, artist_id: Option<&str>, cover: Option<&str>) -> Self {
-        ListeningSubject { kind: SubjectKind::Song, title: title.into(), artist: Some(artist.into()), song_id: id.map(String::from), album_id: album_id.map(String::from), artist_id: artist_id.map(String::from), cover_art: cover.map(String::from) }
+    pub fn song(
+        title: &str,
+        artist: &str,
+        id: Option<&str>,
+        album_id: Option<&str>,
+        artist_id: Option<&str>,
+        cover: Option<&str>,
+    ) -> Self {
+        ListeningSubject {
+            kind: SubjectKind::Song,
+            title: title.into(),
+            artist: Some(artist.into()),
+            song_id: id.map(String::from),
+            album_id: album_id.map(String::from),
+            artist_id: artist_id.map(String::from),
+            cover_art: cover.map(String::from),
+        }
     }
 
     pub fn matches(&self, play: &Play) -> bool {
@@ -117,7 +166,9 @@ impl ListeningSubject {
                 }
                 SearchRanking::normalised(&play.artist) == artist
             }
-            SubjectKind::Song => SearchRanking::normalised(&play.title) == title && SearchRanking::normalised(&play.artist) == artist,
+            SubjectKind::Song => {
+                SearchRanking::normalised(&play.title) == title && SearchRanking::normalised(&play.artist) == artist
+            }
         }
     }
 }
@@ -173,7 +224,10 @@ pub fn focus(subject: &ListeningSubject, plays: &[Play]) -> Focus {
         *per_day.entry(day_of(p.unix())).or_insert(0) += 1;
     }
     out.days = per_day.len();
-    out.biggest_day = per_day.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(d, n)| (*d, *n));
+    out.biggest_day = per_day
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+        .map(|(d, n)| (*d, *n));
     let key: fn(&Play) -> String = match subject.kind {
         SubjectKind::Artist => charts::artist_key,
         SubjectKind::Album => charts::album_key,
@@ -188,9 +242,18 @@ pub fn focus(subject: &ListeningSubject, plays: &[Play]) -> Focus {
     }
     let own: HashSet<String> = mine.iter().map(key).collect();
     out.of_kind = counts.len();
-    out.rank = Some(1 + counts.iter().filter(|(k, v)| !own.contains(*k) && **v > out.plays).count());
+    out.rank = Some(
+        1 + counts
+            .iter()
+            .filter(|(k, v)| !own.contains(*k) && **v > out.plays)
+            .count(),
+    );
     out.by_month = months(&mine);
-    let all = ChartPeriod { span: ChartSpan::All, start: f64::NEG_INFINITY, end: f64::INFINITY };
+    let all = ChartPeriod {
+        span: ChartSpan::All,
+        start: f64::NEG_INFINITY,
+        end: f64::INFINITY,
+    };
     if subject.kind != SubjectKind::Song {
         out.top_songs = charts::top_tracks(&mine, &all, 10, ChartMeasure::Plays);
     }
@@ -202,7 +265,9 @@ pub fn focus(subject: &ListeningSubject, plays: &[Play]) -> Focus {
 
 /// Plays a month, from the first's month to now, empty months included.
 pub fn months(plays: &[Play]) -> Vec<MonthPlays> {
-    let Some(first) = plays.iter().map(|p| p.unix()).reduce(f64::min) else { return Vec::new() };
+    let Some(first) = plays.iter().map(|p| p.unix()).reduce(f64::min) else {
+        return Vec::new();
+    };
     let mut buckets: HashMap<NaiveDate, usize> = HashMap::new();
     for p in plays {
         *buckets.entry(month_start(day_of(p.unix()))).or_insert(0) += 1;
@@ -212,7 +277,10 @@ pub fn months(plays: &[Play]) -> Vec<MonthPlays> {
     let last = month_start(day_of(now.max(first)));
     let mut out = Vec::new();
     while cursor <= last {
-        out.push(MonthPlays { month: cursor, plays: buckets.get(&cursor).copied().unwrap_or(0) });
+        out.push(MonthPlays {
+            month: cursor,
+            plays: buckets.get(&cursor).copied().unwrap_or(0),
+        });
         cursor = next_month(cursor);
     }
     out
@@ -254,15 +322,40 @@ pub fn movers(plays: &[Play], days: i64, minimum: usize, limit: usize) -> (Vec<M
     let movers: Vec<Mover> = tally
         .into_iter()
         .map(|(name, (recent, before, latest))| Mover {
-            artist: ChartRow { id: name, title: latest.artist.clone(), subtitle: None, plays: recent, song_id: None, album_id: None, artist_id: latest.artist_id.clone(), cover_art: latest.cover_art.clone(), seconds: 0 },
+            artist: ChartRow {
+                id: name,
+                title: latest.artist.clone(),
+                subtitle: None,
+                plays: recent,
+                song_id: None,
+                album_id: None,
+                artist_id: latest.artist_id.clone(),
+                cover_art: latest.cover_art.clone(),
+                seconds: 0,
+            },
             recent,
             before,
         })
         .collect();
-    let mut rising: Vec<Mover> = movers.iter().filter(|m| m.recent > m.before && m.recent >= minimum).cloned().collect();
-    rising.sort_by(|a, b| b.change().cmp(&a.change()).then((b.recent, &b.artist.title).cmp(&(a.recent, &a.artist.title))));
-    let mut cooling: Vec<Mover> = movers.into_iter().filter(|m| m.before > m.recent && m.before >= minimum).collect();
-    cooling.sort_by(|a, b| a.change().cmp(&b.change()).then((b.before, &b.artist.title).cmp(&(a.before, &a.artist.title))));
+    let mut rising: Vec<Mover> = movers
+        .iter()
+        .filter(|m| m.recent > m.before && m.recent >= minimum)
+        .cloned()
+        .collect();
+    rising.sort_by(|a, b| {
+        b.change()
+            .cmp(&a.change())
+            .then((b.recent, &b.artist.title).cmp(&(a.recent, &a.artist.title)))
+    });
+    let mut cooling: Vec<Mover> = movers
+        .into_iter()
+        .filter(|m| m.before > m.recent && m.before >= minimum)
+        .collect();
+    cooling.sort_by(|a, b| {
+        a.change()
+            .cmp(&b.change())
+            .then((b.before, &b.artist.title).cmp(&(a.before, &a.artist.title)))
+    });
     rising.truncate(limit);
     cooling.truncate(limit);
     (rising, cooling)
@@ -270,8 +363,15 @@ pub fn movers(plays: &[Play], days: i64, minimum: usize, limit: usize) -> (Vec<M
 
 pub fn on_repeat(plays: &[Play], days: i64, minimum: usize, limit: usize) -> Vec<ChartRow> {
     let now = now_unix();
-    let period = ChartPeriod { span: ChartSpan::Week, start: now - days as f64 * 86_400.0, end: now + 1.0 };
-    charts::top_tracks(plays, &period, limit, ChartMeasure::Plays).into_iter().filter(|r| r.plays >= minimum).collect()
+    let period = ChartPeriod {
+        span: ChartSpan::Week,
+        start: now - days as f64 * 86_400.0,
+        end: now + 1.0,
+    };
+    charts::top_tracks(plays, &period, limit, ChartMeasure::Plays)
+        .into_iter()
+        .filter(|r| r.plays >= minimum)
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -311,14 +411,26 @@ pub fn new_artists(plays: &[Play], days: i64, limit: usize) -> (Vec<Discovery>, 
         .filter(|(_, p)| p.unix() >= since && p.unix() <= now)
         .map(|(name, p)| Discovery {
             artist: p.artist.clone(),
-            artist_id: latest.get(name).and_then(|l| l.artist_id.clone()).or_else(|| p.artist_id.clone()),
-            cover_art: latest.get(name).and_then(|l| l.cover_art.clone()).or_else(|| p.cover_art.clone()),
+            artist_id: latest
+                .get(name)
+                .and_then(|l| l.artist_id.clone())
+                .or_else(|| p.artist_id.clone()),
+            cover_art: latest
+                .get(name)
+                .and_then(|l| l.cover_art.clone())
+                .or_else(|| p.cover_art.clone()),
             first_heard: p.unix(),
             first_song: p.title.clone(),
             plays: counts.get(name).copied().unwrap_or(1),
         })
         .collect();
-    found.sort_by(|a, b| b.plays.cmp(&a.plays).then(b.first_heard.partial_cmp(&a.first_heard).unwrap_or(std::cmp::Ordering::Equal)));
+    found.sort_by(|a, b| {
+        b.plays.cmp(&a.plays).then(
+            b.first_heard
+                .partial_cmp(&a.first_heard)
+                .unwrap_or(std::cmp::Ordering::Equal),
+        )
+    });
     let total = found.len();
     found.truncate(limit);
     (found, total)
@@ -335,11 +447,24 @@ pub struct Day {
 
 pub fn day(date: NaiveDate, plays: &[Play]) -> Day {
     let (start, end) = (midnight(date), midnight(date + Duration::days(1)));
-    let mut these: Vec<Play> = plays.iter().filter(|p| p.unix() >= start && p.unix() < end).cloned().collect();
+    let mut these: Vec<Play> = plays
+        .iter()
+        .filter(|p| p.unix() >= start && p.unix() < end)
+        .cloned()
+        .collect();
     these.sort_by(|a, b| a.at.0.partial_cmp(&b.at.0).unwrap_or(std::cmp::Ordering::Equal));
-    let period = ChartPeriod { span: ChartSpan::Week, start, end };
+    let period = ChartPeriod {
+        span: ChartSpan::Week,
+        start,
+        end,
+    };
     let artists = charts::top_artists(&these, &period, 5, ChartMeasure::Plays);
-    Day { date, seconds: these.iter().map(|p| p.duration.max(0)).sum(), plays: these, artists }
+    Day {
+        date,
+        seconds: these.iter().map(|p| p.duration.max(0)).sum(),
+        plays: these,
+        artists,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -364,11 +489,24 @@ pub struct AlbumYears {
 
 impl AlbumYears {
     pub fn new(albums: &[Album]) -> AlbumYears {
-        let mut years = AlbumYears { by_id: HashMap::new(), by_name: HashMap::new() };
+        let mut years = AlbumYears {
+            by_id: HashMap::new(),
+            by_name: HashMap::new(),
+        };
         for album in albums {
-            let Some(year) = album.original_release_date.as_ref().and_then(|d| d.year).or(album.year).filter(|y| *y > 0) else { continue };
+            let Some(year) = album
+                .original_release_date
+                .as_ref()
+                .and_then(|d| d.year)
+                .or(album.year)
+                .filter(|y| *y > 0)
+            else {
+                continue;
+            };
             years.by_id.insert(album.id.clone(), year);
-            years.by_name.insert(Self::key(&album.name, album.artist.as_deref().unwrap_or("")), year);
+            years
+                .by_name
+                .insert(Self::key(&album.name, album.artist.as_deref().unwrap_or("")), year);
             if let Some(id) = &album.artist_id {
                 years.by_name.insert(Self::key_id(&album.name, id), year);
             }
@@ -383,14 +521,22 @@ impl AlbumYears {
         if play.album == UNKNOWN_ALBUM {
             return None;
         }
-        if let Some(y) = play.artist_id.as_ref().and_then(|id| self.by_name.get(&Self::key_id(&play.album, id))) {
+        if let Some(y) = play
+            .artist_id
+            .as_ref()
+            .and_then(|id| self.by_name.get(&Self::key_id(&play.album, id)))
+        {
             return Some(*y);
         }
         self.by_name.get(&Self::key(&play.album, &play.artist)).copied()
     }
 
     fn key(album: &str, artist: &str) -> String {
-        format!("{}\u{1F}{}", SearchRanking::normalised(album), SearchRanking::normalised(artist))
+        format!(
+            "{}\u{1F}{}",
+            SearchRanking::normalised(album),
+            SearchRanking::normalised(artist)
+        )
     }
 
     fn key_id(album: &str, artist_id: &str) -> String {
@@ -418,7 +564,16 @@ pub fn decades(plays: &[Play], albums: &[Album]) -> (Vec<Decade>, usize) {
     }
     let mut keys: Vec<i64> = tally.keys().copied().collect();
     keys.sort_unstable();
-    (keys.into_iter().map(|k| Decade { start: k, plays: tally[&k].0, seconds: tally[&k].1 }).collect(), unknown)
+    (
+        keys.into_iter()
+            .map(|k| Decade {
+                start: k,
+                plays: tally[&k].0,
+                seconds: tally[&k].1,
+            })
+            .collect(),
+        unknown,
+    )
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -435,13 +590,25 @@ pub struct Explored {
 
 impl Explored {
     pub fn song_share(&self) -> f64 {
-        if self.songs > 0 { (self.songs_heard as f64 / self.songs as f64).min(1.0) } else { 0.0 }
+        if self.songs > 0 {
+            (self.songs_heard as f64 / self.songs as f64).min(1.0)
+        } else {
+            0.0
+        }
     }
     pub fn album_share(&self) -> f64 {
-        if self.albums > 0 { (self.albums_heard as f64 / self.albums as f64).min(1.0) } else { 0.0 }
+        if self.albums > 0 {
+            (self.albums_heard as f64 / self.albums as f64).min(1.0)
+        } else {
+            0.0
+        }
     }
     pub fn artist_share(&self) -> f64 {
-        if self.artists > 0 { (self.artists_heard as f64 / self.artists as f64).min(1.0) } else { 0.0 }
+        if self.artists > 0 {
+            (self.artists_heard as f64 / self.artists as f64).min(1.0)
+        } else {
+            0.0
+        }
     }
 }
 
@@ -477,8 +644,14 @@ pub fn explored(plays: &[Play], albums: &[Album], favourites: usize, limit: usiz
         if album_ids.contains(&album.id) {
             return true;
         }
-        let Some(names) = album_artists.get(&SearchRanking::normalised(&album.name)) else { return false };
-        if album.artist_id.as_ref().is_some_and(|id| names.contains(&format!("id:{id}"))) {
+        let Some(names) = album_artists.get(&SearchRanking::normalised(&album.name)) else {
+            return false;
+        };
+        if album
+            .artist_id
+            .as_ref()
+            .is_some_and(|id| names.contains(&format!("id:{id}")))
+        {
             return true;
         }
         names.contains(&SearchRanking::normalised(album.artist.as_deref().unwrap_or("")))
@@ -494,7 +667,10 @@ pub fn explored(plays: &[Play], albums: &[Album], favourites: usize, limit: usiz
     library_artists.remove("");
     out.albums = albums.len();
     out.artists = library_artists.len();
-    out.artists_heard = library_artists.iter().filter(|a| artist_plays.get(*a).copied().unwrap_or(0) > 0).count();
+    out.artists_heard = library_artists
+        .iter()
+        .filter(|a| artist_plays.get(*a).copied().unwrap_or(0) > 0)
+        .count();
     out.songs_heard = (songs.len() as i64).min(out.songs);
     let mut ranked: Vec<(&String, &usize)> = artist_plays.iter().collect();
     ranked.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
@@ -504,9 +680,22 @@ pub fn explored(plays: &[Play], albums: &[Album], favourites: usize, limit: usiz
         let ids = artist_ids.get(artist).cloned().unwrap_or_default();
         let mut theirs: Vec<&Album> = albums
             .iter()
-            .filter(|a| a.is_compilation != Some(true) && (SearchRanking::normalised(a.artist.as_deref().unwrap_or("")) == *artist || a.artist_id.as_ref().is_some_and(|id| ids.contains(id))) && !played(a))
+            .filter(|a| {
+                a.is_compilation != Some(true)
+                    && (SearchRanking::normalised(a.artist.as_deref().unwrap_or("")) == *artist
+                        || a.artist_id.as_ref().is_some_and(|id| ids.contains(id)))
+                    && !played(a)
+            })
             .collect();
-        theirs.sort_by_key(|a| std::cmp::Reverse(a.original_release_date.as_ref().and_then(|d| d.year).or(a.year).unwrap_or(0)));
+        theirs.sort_by_key(|a| {
+            std::cmp::Reverse(
+                a.original_release_date
+                    .as_ref()
+                    .and_then(|d| d.year)
+                    .or(a.year)
+                    .unwrap_or(0),
+            )
+        });
         for album in theirs {
             if seen.insert(album.id.clone()) {
                 picked.push(album.clone());
@@ -545,11 +734,19 @@ pub struct Numbers {
 
 impl Numbers {
     pub fn minutes_per_day(&self) -> i64 {
-        if self.days > 0 { self.seconds / 60 / self.days } else { 0 }
+        if self.days > 0 {
+            self.seconds / 60 / self.days
+        } else {
+            0
+        }
     }
 
     pub fn listened_share(&self) -> f64 {
-        if self.days > 0 { self.days_listened as f64 / self.days as f64 } else { 0.0 }
+        if self.days > 0 {
+            self.days_listened as f64 / self.days as f64
+        } else {
+            0.0
+        }
     }
 
     pub fn of(log: &[Play]) -> Numbers {
@@ -579,7 +776,11 @@ impl Numbers {
                 night += 1;
             }
             let artist = p.artist.to_lowercase();
-            let song = if p.song_id.is_empty() { format!("{artist}\u{1F}{}", p.title.to_lowercase()) } else { p.song_id.clone() };
+            let song = if p.song_id.is_empty() {
+                format!("{artist}\u{1F}{}", p.title.to_lowercase())
+            } else {
+                p.song_id.clone()
+            };
             *per_song.entry(song).or_insert(0) += 1;
             *per_artist.entry(artist.clone()).or_insert(0) += 1;
             names.entry(artist.clone()).or_insert_with(|| p.artist.clone());
@@ -599,7 +800,11 @@ impl Numbers {
         let (mut longest, mut run) = (0, 0);
         let mut previous: Option<NaiveDate> = None;
         for d in days {
-            run = if previous.is_some_and(|p| p + Duration::days(1) == d) { run + 1 } else { 1 };
+            run = if previous.is_some_and(|p| p + Duration::days(1) == d) {
+                run + 1
+            } else {
+                1
+            };
             longest = longest.max(run);
             previous = Some(d);
         }
@@ -626,7 +831,15 @@ impl Numbers {
         }
         out.top_ten_share = ranked.iter().take(10).map(|(_, c)| **c).sum::<usize>() as f64 / total;
         let year = Local::now().year();
-        out.new_artists_this_year = first_heard.values().filter(|t| Local.timestamp_opt(**t as i64, 0).single().is_some_and(|d| d.year() == year)).count();
+        out.new_artists_this_year = first_heard
+            .values()
+            .filter(|t| {
+                Local
+                    .timestamp_opt(**t as i64, 0)
+                    .single()
+                    .is_some_and(|d| d.year() == year)
+            })
+            .count();
         out
     }
 }
@@ -657,8 +870,17 @@ pub fn years(plays: &[Play]) -> Vec<Year> {
     (first..=last)
         .map(|year| {
             let e = tally.get(&year);
-            let top = e.and_then(|e| e.2.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(k, _)| k.clone()));
-            Year { year, plays: e.map(|e| e.0).unwrap_or(0), seconds: e.map(|e| e.1).unwrap_or(0), top_artist: top }
+            let top = e.and_then(|e| {
+                e.2.iter()
+                    .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+                    .map(|(k, _)| k.clone())
+            });
+            Year {
+                year,
+                plays: e.map(|e| e.0).unwrap_or(0),
+                seconds: e.map(|e| e.1).unwrap_or(0),
+                top_artist: top,
+            }
         })
         .collect()
 }
@@ -723,7 +945,12 @@ pub fn calendar_year(year: i32, seconds: &HashMap<NaiveDate, i64>) -> Option<Cal
     while d <= last {
         if d.year() == year {
             let offset = (d - start).num_days() as usize;
-            cells.push(Cell { date: d, column: offset / 7, row: offset % 7, seconds: seconds.get(&d).copied().unwrap_or(0) });
+            cells.push(Cell {
+                date: d,
+                column: offset / 7,
+                row: offset % 7,
+                seconds: seconds.get(&d).copied().unwrap_or(0),
+            });
         }
         d += Duration::days(1);
     }

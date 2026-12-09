@@ -28,7 +28,11 @@ fn label(text: &str, classes: &[&str]) -> gtk::Label {
 pub fn group(env: &Env, about: &SongAbout, kind: RecordKind, title: &str, byline: Option<&str>) -> Option<gtk::Widget> {
     let preview = about.preview(kind)?;
     let group = adw::PreferencesGroup::new();
-    group.set_title(if kind == RecordKind::Album { "About This Album" } else { "About" });
+    group.set_title(if kind == RecordKind::Album {
+        "About This Album"
+    } else {
+        "About"
+    });
     let inside = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let text = label(&preview.text, &["dim"]);
     text.set_selectable(true);
@@ -43,7 +47,12 @@ pub fn group(env: &Env, about: &SongAbout, kind: RecordKind, title: &str, byline
     if about.has_sources() {
         let sources = gtk::Button::with_label("Sources");
         sources.add_css_class("flat");
-        let (env, about, title, byline) = (env.clone(), about.clone(), title.to_string(), byline.map(str::to_string));
+        let (env, about, title, byline) = (
+            env.clone(),
+            about.clone(),
+            title.to_string(),
+            byline.map(str::to_string),
+        );
         sources.connect_clicked(move |_| present(&env, &about, kind, &title, byline.as_deref()));
         group.set_header_suffix(Some(&sources));
     }
@@ -70,7 +79,11 @@ pub fn present(env: &Env, about: &SongAbout, kind: RecordKind, title: &str, byli
     }
     column.append(&head);
     if let (Some(summary), Some(preview)) = (&about.summary, about.preview(kind)) {
-        let heading = if kind == RecordKind::Album { "What it's about" } else { "Who they are" };
+        let heading = if kind == RecordKind::Album {
+            "What it's about"
+        } else {
+            "Who they are"
+        };
         column.append(&song_about::summary_card(heading, &summary.text, &preview.credit));
     }
     if let Some(background) = song_about::background(&about.sections) {
@@ -86,7 +99,16 @@ pub fn present(env: &Env, about: &SongAbout, kind: RecordKind, title: &str, byli
     let scrolled = gtk::ScrolledWindow::new();
     scrolled.set_child(Some(&clamp));
     scrolled.set_vexpand(true);
-    let dialog = crate::dialogs::sheet(if kind == RecordKind::Album { "About This Album" } else { "About This Artist" }, &scrolled, 560, 680);
+    let dialog = crate::dialogs::sheet(
+        if kind == RecordKind::Album {
+            "About This Album"
+        } else {
+            "About This Artist"
+        },
+        &scrolled,
+        560,
+        680,
+    );
     // Not the selectable title, which would open selected.
     dialog.set_focus(None::<&gtk::Widget>);
 }

@@ -44,7 +44,8 @@ pub fn engine_file() -> Option<PathBuf> {
 }
 
 fn alive(pid: i32) -> bool {
-    pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+    pid > 0
+        && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
 }
 
 impl Engine {
@@ -77,7 +78,11 @@ impl Engine {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| Failure(format!("couldn't start {binary} --headless: {e}. Open the desktop app, or install it.")))?;
+            .map_err(|e| {
+                Failure(format!(
+                    "couldn't start {binary} --headless: {e}. Open the desktop app, or install it."
+                ))
+            })?;
         let began = Instant::now();
         while began.elapsed() < Duration::from_secs(20) {
             if let Some(engine) = Engine::running() {
@@ -103,16 +108,26 @@ impl Engine {
     /// One request, its status and body.
     pub fn request(&self, method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> Result<(u16, Vec<u8>)> {
         let mut stream = self.connect(timeout)?;
-        let payload = body.map(|b| serde_json::to_vec(b).unwrap_or_default()).unwrap_or_default();
+        let payload = body
+            .map(|b| serde_json::to_vec(b).unwrap_or_default())
+            .unwrap_or_default();
         let head = format!(
             "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
             self.token,
             payload.len()
         );
-        stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&payload)).map_err(|e| Failure(format!("engine: {e}")))?;
+        stream
+            .write_all(head.as_bytes())
+            .and_then(|_| stream.write_all(&payload))
+            .map_err(|e| Failure(format!("engine: {e}")))?;
         let mut raw = Vec::new();
-        stream.read_to_end(&mut raw).map_err(|e| Failure(format!("engine didn't answer: {e}")))?;
-        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| Failure("engine: a broken answer".into()))?;
+        stream
+            .read_to_end(&mut raw)
+            .map_err(|e| Failure(format!("engine didn't answer: {e}")))?;
+        let split = raw
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or_else(|| Failure("engine: a broken answer".into()))?;
         let head = String::from_utf8_lossy(&raw[..split]).to_string();
         let status = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
         Ok((status, raw[split + 4..].to_vec()))
@@ -174,7 +189,9 @@ impl Engine {
             "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nAccept: text/event-stream\r\n\r\n",
             self.token
         );
-        stream.write_all(head.as_bytes()).map_err(|e| Failure(format!("engine: {e}")))?;
+        stream
+            .write_all(head.as_bytes())
+            .map_err(|e| Failure(format!("engine: {e}")))?;
         let mut reader = BufReader::new(stream);
         let mut line = String::new();
         let mut status_seen = false;

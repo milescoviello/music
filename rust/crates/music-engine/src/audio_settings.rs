@@ -83,8 +83,14 @@ impl TrackShape {
         }
         let span = ((sweet_fades::ANALYSED_SECONDS / hop).round() as usize).clamp(1, levels.len());
         Some(TrackShape {
-            intro: LoudnessRamp { levels: levels[..span].to_vec(), hop },
-            outro: LoudnessRamp { levels: levels[levels.len() - span..].iter().rev().copied().collect(), hop },
+            intro: LoudnessRamp {
+                levels: levels[..span].to_vec(),
+                hop,
+            },
+            outro: LoudnessRamp {
+                levels: levels[levels.len() - span..].iter().rev().copied().collect(),
+                hop,
+            },
             measured_loudness: meter::integrated(levels),
         })
     }
@@ -93,11 +99,19 @@ impl TrackShape {
 /// Sweet Fades' decision for one transition: seconds of crossfade, or `None` for gapless.
 /// Never with the setting off, never within an album played in order; only when either
 /// shape is unknown is the overlap a guess.
-pub fn overlap(from: &Song, to: &Song, sweet_fades_on: bool, outgoing: Option<&TrackShape>, incoming: Option<&TrackShape>) -> Option<f64> {
+pub fn overlap(
+    from: &Song,
+    to: &Song,
+    sweet_fades_on: bool,
+    outgoing: Option<&TrackShape>,
+    incoming: Option<&TrackShape>,
+) -> Option<f64> {
     if !sweet_fades_on || sweet_fades::is_album_continuation(from, to) {
         return None;
     }
-    let (Some(outgoing), Some(incoming)) = (outgoing, incoming) else { return Some(sweet_fades::FALLBACK_OVERLAP) };
+    let (Some(outgoing), Some(incoming)) = (outgoing, incoming) else {
+        return Some(sweet_fades::FALLBACK_OVERLAP);
+    };
     sweet_fades::overlap(
         Some(&outgoing.outro),
         leveling::loudness(from.replay_gain.as_ref()).or(outgoing.measured_loudness),
@@ -130,13 +144,25 @@ pub struct AudioSettings {
 }
 
 fn describe(bands: &[f32]) -> String {
-    format!("[{}]", bands.iter().map(|b| format!("{b}")).collect::<Vec<_>>().join(" "))
+    format!(
+        "[{}]",
+        bands.iter().map(|b| format!("{b}")).collect::<Vec<_>>().join(" ")
+    )
 }
 
 impl AudioSettings {
     pub fn new(settings: &Settings) -> AudioSettings {
         let s = settings;
-        let bands = s.value(keys::BANDS).and_then(|v| v.into_array()).map(|a| a.iter().filter_map(|x| x.as_real().or_else(|| x.as_signed_integer().map(|i| i as f64))).map(|x| x as f32).collect::<Vec<f32>>()).filter(|b| b.len() == BAND_COUNT);
+        let bands = s
+            .value(keys::BANDS)
+            .and_then(|v| v.into_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_real().or_else(|| x.as_signed_integer().map(|i| i as f64)))
+                    .map(|x| x as f32)
+                    .collect::<Vec<f32>>()
+            })
+            .filter(|b| b.len() == BAND_COUNT);
         let audio = AudioState {
             loudness_leveling: s.bool_or(keys::LEVELING, true),
             preamp: s.double(keys::PREAMP).unwrap_or(leveling::DEFAULT_PREAMP),
@@ -147,11 +173,26 @@ impl AudioSettings {
             bands: bands.unwrap_or_else(|| vec![0.0; BAND_COUNT]),
             equalizer_preamp: s.double(keys::EQ_PREAMP).unwrap_or(0.0) as f32,
             preset_name: s.string(keys::PRESET).unwrap_or_else(|| presets::flat().name),
-            custom_presets: s.data(keys::CUSTOM).and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default(),
+            custom_presets: s
+                .data(keys::CUSTOM)
+                .and_then(|d| serde_json::from_slice(&d).ok())
+                .unwrap_or_default(),
             output: None,
         };
-        let profiles = s.data(keys::PROFILES).and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
-        let me = AudioSettings { settings: settings.clone(), dsp: Arc::new(DspStore::new()), state: Mutex::new(State { audio, profiles, switching_output: false }), transitions: Mutex::new(Transitions::default()) };
+        let profiles = s
+            .data(keys::PROFILES)
+            .and_then(|d| serde_json::from_slice(&d).ok())
+            .unwrap_or_default();
+        let me = AudioSettings {
+            settings: settings.clone(),
+            dsp: Arc::new(DspStore::new()),
+            state: Mutex::new(State {
+                audio,
+                profiles,
+                switching_output: false,
+            }),
+            transitions: Mutex::new(Transitions::default()),
+        };
         me.publish();
         me
     }
@@ -178,15 +219,30 @@ impl AudioSettings {
     }
 
     fn save_bands(&self, bands: &[f32]) {
-        self.settings.set(keys::BANDS, music_core::settings::Value::Array(bands.iter().map(|b| music_core::settings::Value::Real(*b as f64)).collect()));
+        self.settings.set(
+            keys::BANDS,
+            music_core::settings::Value::Array(
+                bands
+                    .iter()
+                    .map(|b| music_core::settings::Value::Real(*b as f64))
+                    .collect(),
+            ),
+        );
     }
 
     fn remember_for_output(&self, state: &mut State) {
         if state.switching_output {
             return;
         }
-        let Some(output) = state.audio.output.clone() else { return };
-        let curve = EqualizerCurve { is_on: state.audio.equalizer, bands: state.audio.bands.clone(), preamp: state.audio.equalizer_preamp, preset_name: state.audio.preset_name.clone() };
+        let Some(output) = state.audio.output.clone() else {
+            return;
+        };
+        let curve = EqualizerCurve {
+            is_on: state.audio.equalizer,
+            bands: state.audio.bands.clone(),
+            preamp: state.audio.equalizer_preamp,
+            preset_name: state.audio.preset_name.clone(),
+        };
         state.profiles.remember(&curve, &output);
         self.settings.set_json(keys::PROFILES, &state.profiles);
     }
@@ -273,7 +329,9 @@ impl AudioSettings {
             }
             state.audio.bands[band] = value.clamp(GAIN_MIN, GAIN_MAX);
             let all = state.audio.all_presets();
-            state.audio.preset_name = presets::find(&state.audio.bands, &all).map(|p| p.name.clone()).unwrap_or_else(|| presets::CUSTOM.to_string());
+            state.audio.preset_name = presets::find(&state.audio.bands, &all)
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| presets::CUSTOM.to_string());
             me.remember_for_output(&mut state);
             (state.audio.bands.clone(), state.audio.preset_name.clone())
         };
@@ -298,7 +356,10 @@ impl AudioSettings {
         me.save_bands(&preset.gains);
         me.settings.set(keys::EQ_PREAMP, preamp as f64);
         me.settings.set(keys::PRESET, preset.name.clone());
-        app.log("eq", &format!("preset \"{}\": {}", preset.name, describe(&preset.gains)));
+        app.log(
+            "eq",
+            &format!("preset \"{}\": {}", preset.name, describe(&preset.gains)),
+        );
         me.changed(app, false);
     }
 
@@ -312,14 +373,28 @@ impl AudioSettings {
         let (custom, bands, preamp) = {
             let mut state = me.state.lock().unwrap();
             state.audio.custom_presets.retain(|p| p.name != trimmed);
-            let preset = Preset { name: trimmed.to_string(), gains: state.audio.bands.clone(), preamp: Some(state.audio.equalizer_preamp) };
+            let preset = Preset {
+                name: trimmed.to_string(),
+                gains: state.audio.bands.clone(),
+                preamp: Some(state.audio.equalizer_preamp),
+            };
             state.audio.custom_presets.push(preset);
             state.audio.preset_name = trimmed.to_string();
-            (state.audio.custom_presets.clone(), state.audio.bands.clone(), state.audio.equalizer_preamp)
+            (
+                state.audio.custom_presets.clone(),
+                state.audio.bands.clone(),
+                state.audio.equalizer_preamp,
+            )
         };
         me.settings.set_json(keys::CUSTOM, &custom);
         me.settings.set(keys::PRESET, trimmed.to_string());
-        app.log("eq", &format!("saved preset \"{trimmed}\": {}, preamp {preamp:.1} dB", describe(&bands)));
+        app.log(
+            "eq",
+            &format!(
+                "saved preset \"{trimmed}\": {}, preamp {preamp:.1} dB",
+                describe(&bands)
+            ),
+        );
         me.changed(app, false);
     }
 
@@ -344,7 +419,10 @@ impl AudioSettings {
     pub fn import_curve(app: &Arc<App>, text: &str, source: &str) -> Option<music_player::import::Curve> {
         let me = &app.audio;
         let Some(curve) = music_player::import::parse(text) else {
-            app.log("eq", &format!("import from {source}: no curve in {} characters", text.chars().count()));
+            app.log(
+                "eq",
+                &format!("import from {source}: no curve in {} characters", text.chars().count()),
+            );
             return None;
         };
         let (bands, preamp, name) = {
@@ -354,16 +432,25 @@ impl AudioSettings {
                 state.audio.equalizer_preamp = p.clamp(-12.0, 6.0);
             }
             let all = state.audio.all_presets();
-            state.audio.preset_name = presets::find(&state.audio.bands, &all).map(|p| p.name.clone()).unwrap_or_else(|| presets::CUSTOM.to_string());
+            state.audio.preset_name = presets::find(&state.audio.bands, &all)
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| presets::CUSTOM.to_string());
             state.audio.equalizer = true;
             me.remember_for_output(&mut state);
-            (state.audio.bands.clone(), state.audio.equalizer_preamp, state.audio.preset_name.clone())
+            (
+                state.audio.bands.clone(),
+                state.audio.equalizer_preamp,
+                state.audio.preset_name.clone(),
+            )
         };
         me.save_bands(&bands);
         me.settings.set(keys::EQ_PREAMP, preamp as f64);
         me.settings.set(keys::PRESET, name);
         me.settings.set(keys::EQUALIZER, true);
-        app.log("eq", &format!("imported {} from {source}: {}", curve.format, describe(&bands)));
+        app.log(
+            "eq",
+            &format!("imported {} from {source}: {}", curve.format, describe(&bands)),
+        );
         me.changed(app, false);
         Some(curve)
     }
@@ -389,7 +476,12 @@ impl AudioSettings {
                 return;
             }
             let previous = state.audio.output.clone();
-            let current = EqualizerCurve { is_on: state.audio.equalizer, bands: state.audio.bands.clone(), preamp: state.audio.equalizer_preamp, preset_name: state.audio.preset_name.clone() };
+            let current = EqualizerCurve {
+                is_on: state.audio.equalizer,
+                bands: state.audio.bands.clone(),
+                preamp: state.audio.equalizer_preamp,
+                preset_name: state.audio.preset_name.clone(),
+            };
             let (curve, is_new) = state.profiles.switching(previous.as_ref(), &current, &device);
             state.audio.output = Some(device.clone());
             state.switching_output = true;
@@ -399,9 +491,28 @@ impl AudioSettings {
             state.audio.preset_name = curve.preset_name.clone();
             state.switching_output = false;
             me.settings.set_json(keys::PROFILES, &state.profiles);
-            let what = if curve.is_on { format!("\"{}\" {}, preamp {:.1} dB", curve.preset_name, describe(&curve.bands), curve.preamp) } else { "off".into() };
-            let whose = if !is_new { "its own" } else if previous.is_none() { "the one already set" } else { "new here" };
-            format!("output now {} (was {}): {whose}, {what}", device.name, previous.map(|p| p.name).unwrap_or_else(|| "not known yet".into()))
+            let what = if curve.is_on {
+                format!(
+                    "\"{}\" {}, preamp {:.1} dB",
+                    curve.preset_name,
+                    describe(&curve.bands),
+                    curve.preamp
+                )
+            } else {
+                "off".into()
+            };
+            let whose = if !is_new {
+                "its own"
+            } else if previous.is_none() {
+                "the one already set"
+            } else {
+                "new here"
+            };
+            format!(
+                "output now {} (was {}): {whose}, {what}",
+                device.name,
+                previous.map(|p| p.name).unwrap_or_else(|| "not known yet".into())
+            )
         };
         let state = me.state();
         me.settings.set(keys::EQUALIZER, state.equalizer);
@@ -437,12 +548,21 @@ impl AudioSettings {
         let wanted: Vec<String> = window.iter().take(3).map(|s| s.id.clone()).collect();
         let (shapes, rhythms) = {
             let mut t = me.transitions.lock().unwrap();
-            let shapes: Vec<String> = wanted.iter().filter(|id| !t.shapes.contains_key(*id) && !t.fetching_shapes.contains(*id)).cloned().collect();
+            let shapes: Vec<String> = wanted
+                .iter()
+                .filter(|id| !t.shapes.contains_key(*id) && !t.fetching_shapes.contains(*id))
+                .cloned()
+                .collect();
             for id in &shapes {
                 t.fetching_shapes.insert(id.clone());
             }
-            let rhythms: Vec<String> = if state.beat_matched_fades && app.network() != crate::context::Network::Offline {
-                wanted.iter().filter(|id| !t.rhythms.contains_key(*id) && !t.fetching_rhythms.contains(*id)).cloned().collect()
+            let rhythms: Vec<String> = if state.beat_matched_fades && app.network() != crate::context::Network::Offline
+            {
+                wanted
+                    .iter()
+                    .filter(|id| !t.rhythms.contains_key(*id) && !t.fetching_rhythms.contains(*id))
+                    .cloned()
+                    .collect()
             } else {
                 Vec::new()
             };
@@ -483,7 +603,17 @@ impl AudioSettings {
                     let mut t = app.audio.transitions.lock().unwrap();
                     t.fetching_rhythms.remove(&id);
                     let Some(r) = rhythm else { return };
-                    let rhythm = Rhythm { id: r.id, bpm: r.bpm, confidence: r.confidence, beats: r.beats, key: r.key, scale: r.scale, key_strength: r.key_strength, duration: r.duration, loudness: r.loudness };
+                    let rhythm = Rhythm {
+                        id: r.id,
+                        bpm: r.bpm,
+                        confidence: r.confidence,
+                        beats: r.beats,
+                        key: r.key,
+                        scale: r.scale,
+                        key_strength: r.key_strength,
+                        duration: r.duration,
+                        loudness: r.loudness,
+                    };
                     t.rhythms.insert(id.clone(), rhythm);
                     t.rhythm_order.push(id.clone());
                     if t.rhythm_order.len() > music_player::stores::CAPACITY {
@@ -522,7 +652,13 @@ mod tests {
     use super::*;
 
     fn song(id: &str, album: &str, track: i64) -> Song {
-        Song { id: id.into(), title: id.into(), album_id: Some(album.into()), track: Some(track), ..Default::default() }
+        Song {
+            id: id.into(),
+            title: id.into(),
+            album_id: Some(album.into()),
+            track: Some(track),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -530,18 +666,34 @@ mod tests {
         let (a, b, c) = (song("a", "x", 1), song("b", "x", 2), song("c", "y", 1));
         assert_eq!(overlap(&a, &b, true, None, None), None, "an album in order is gapless");
         assert_eq!(overlap(&a, &c, false, None, None), None, "the setting off is gapless");
-        assert_eq!(overlap(&a, &c, true, None, None), Some(sweet_fades::FALLBACK_OVERLAP), "unknown shapes are a guess");
+        assert_eq!(
+            overlap(&a, &c, true, None, None),
+            Some(sweet_fades::FALLBACK_OVERLAP),
+            "unknown shapes are a guess"
+        );
         let quiet_end: Vec<f32> = (0..150).map(|i| if i < 140 { -10.0 } else { -40.0 }).collect();
         let shape = TrackShape::from_levels(&quiet_end, 0.1).unwrap();
         assert_eq!(shape.intro.levels.len(), 150);
-        let expected = sweet_fades::overlap(Some(&shape.outro), shape.measured_loudness, Some(&shape.intro), shape.measured_loudness);
-        assert_eq!(overlap(&a, &c, true, Some(&shape), Some(&shape)), expected, "the shapes decide, gapless included");
+        let expected = sweet_fades::overlap(
+            Some(&shape.outro),
+            shape.measured_loudness,
+            Some(&shape.intro),
+            shape.measured_loudness,
+        );
+        assert_eq!(
+            overlap(&a, &c, true, Some(&shape), Some(&shape)),
+            expected,
+            "the shapes decide, gapless included"
+        );
     }
 
     #[test]
     fn settings_read_swift_values() {
         let s = Settings::memory();
-        s.set("audio.eq.custom", music_core::settings::Value::Data(br#"[{"gains":[-4,0,4,1,-1,0,-1,-2,2,3],"name":"maybe"}]"#.to_vec()));
+        s.set(
+            "audio.eq.custom",
+            music_core::settings::Value::Data(br#"[{"gains":[-4,0,4,1,-1,0,-1,-2,2,3],"name":"maybe"}]"#.to_vec()),
+        );
         s.set("audio.eq.profiles", music_core::settings::Value::Data(br#"{"entries":{"x":{"name":"Phones","curve":{"isOn":false,"bands":[0,0,0,0,0,0,0,0,0,0],"preamp":0,"presetName":"Flat"}}}}"#.to_vec()));
         let audio = AudioSettings::new(&s);
         let state = audio.state();

@@ -50,7 +50,10 @@ impl Play {
     }
 
     pub fn local(&self) -> chrono::DateTime<Local> {
-        Local.timestamp_opt(self.unix() as i64, 0).single().unwrap_or_else(Local::now)
+        Local
+            .timestamp_opt(self.unix() as i64, 0)
+            .single()
+            .unwrap_or_else(Local::now)
     }
 }
 
@@ -61,7 +64,11 @@ pub fn repaired(date: SwiftDate, now_unix: f64) -> SwiftDate {
         return date;
     }
     let as1970 = date.0; // the stored number read as seconds since 1970
-    if as1970 - now_unix <= slack { SwiftDate(as1970 - REFERENCE_OFFSET) } else { date }
+    if as1970 - now_unix <= slack {
+        SwiftDate(as1970 - REFERENCE_OFFSET)
+    } else {
+        date
+    }
 }
 
 /// The same play from two devices: by id; a fresh one is not a twin of one within 90 s of
@@ -75,13 +82,22 @@ pub fn revisions(incoming: &[Play], existing: &[Play], differ: impl Fn(&Play, &P
     }
     incoming
         .iter()
-        .filter_map(|p| held.get(p.id.as_str()).filter(|&&i| differ(&existing[i], p)).map(|&i| (i, p.clone())))
+        .filter_map(|p| {
+            held.get(p.id.as_str())
+                .filter(|&&i| differ(&existing[i], p))
+                .map(|&i| (i, p.clone()))
+        })
         .collect()
 }
 
 pub fn unseen(incoming: &[Play], existing: &[Play]) -> Vec<Play> {
     let mut ids: HashSet<String> = existing.iter().map(|p| p.id.clone()).collect();
-    let keys = |p: &Play| [format!("id:{}", p.song_id), format!("name:{}\u{1F}{}", p.title.to_lowercase(), p.artist.to_lowercase())];
+    let keys = |p: &Play| {
+        [
+            format!("id:{}", p.song_id),
+            format!("name:{}\u{1F}{}", p.title.to_lowercase(), p.artist.to_lowercase()),
+        ]
+    };
     let mut starts: HashMap<String, Vec<f64>> = HashMap::new();
     for p in existing {
         for k in keys(p) {
@@ -93,7 +109,11 @@ pub fn unseen(incoming: &[Play], existing: &[Play]) -> Vec<Play> {
         if ids.contains(&p.id) {
             continue;
         }
-        let twin = keys(p).iter().any(|k| starts.get(k).is_some_and(|v| v.iter().any(|t| (t - p.unix()).abs() <= SAME_START)));
+        let twin = keys(p).iter().any(|k| {
+            starts
+                .get(k)
+                .is_some_and(|v| v.iter().any(|t| (t - p.unix()).abs() <= SAME_START))
+        });
         if twin {
             continue;
         }
@@ -177,7 +197,10 @@ pub struct ListeningHistory {
 impl ListeningHistory {
     /// Starts loading `history.json` at once, on a worker.
     pub fn new(root: &std::path::Path) -> Arc<Self> {
-        let saver = Arc::new(Saver { pending: Mutex::new(None), wake: Condvar::new() });
+        let saver = Arc::new(Saver {
+            pending: Mutex::new(None),
+            wake: Condvar::new(),
+        });
         let history = Arc::new(ListeningHistory {
             url: root.join("history.json"),
             plays: RwLock::new(Vec::new()),
@@ -210,7 +233,9 @@ impl ListeningHistory {
                             break;
                         }
                     }
-                    let Some((generation, plays)) = pending.take() else { continue };
+                    let Some((generation, plays)) = pending.take() else {
+                        continue;
+                    };
                     drop(pending);
                     if generation <= written {
                         continue;
@@ -313,7 +338,11 @@ impl ListeningHistory {
     pub fn merge(&self, incoming: &[Play]) -> usize {
         let mut plays = self.plays.write().unwrap();
         let revised = revisions(incoming, &plays, |mine, theirs| {
-            mine.song_id != theirs.song_id || mine.title != theirs.title || mine.artist != theirs.artist || mine.album != theirs.album || mine.album_id != theirs.album_id
+            mine.song_id != theirs.song_id
+                || mine.title != theirs.title
+                || mine.artist != theirs.artist
+                || mine.album != theirs.album
+                || mine.album_id != theirs.album_id
         });
         for (i, mut p) in revised.iter().cloned() {
             if p.song_id == plays[i].song_id {
@@ -406,7 +435,12 @@ impl ListeningHistory {
         }
     }
 
-    fn rank(source: &[Play], name: impl Fn(&Play) -> String, artist: Option<&dyn Fn(&Play) -> String>, limit: usize) -> Vec<Ranked> {
+    fn rank(
+        source: &[Play],
+        name: impl Fn(&Play) -> String,
+        artist: Option<&dyn Fn(&Play) -> String>,
+        limit: usize,
+    ) -> Vec<Ranked> {
         let mut counts: HashMap<String, (String, Option<String>, usize, i64)> = HashMap::new();
         for p in source {
             let title = name(p);
@@ -422,8 +456,22 @@ impl ListeningHistory {
             e.2 += 1;
             e.3 += p.duration;
         }
-        let mut ranked: Vec<Ranked> = counts.into_iter().map(|(key, (name, subtitle, count, seconds))| Ranked { name, count, seconds, subtitle, key }).collect();
-        ranked.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| (a.name.as_str(), a.subtitle.as_deref().unwrap_or("")).cmp(&(b.name.as_str(), b.subtitle.as_deref().unwrap_or("")))));
+        let mut ranked: Vec<Ranked> = counts
+            .into_iter()
+            .map(|(key, (name, subtitle, count, seconds))| Ranked {
+                name,
+                count,
+                seconds,
+                subtitle,
+                key,
+            })
+            .collect();
+        ranked.sort_by(|a, b| {
+            b.count.cmp(&a.count).then_with(|| {
+                (a.name.as_str(), a.subtitle.as_deref().unwrap_or(""))
+                    .cmp(&(b.name.as_str(), b.subtitle.as_deref().unwrap_or("")))
+            })
+        });
         ranked.truncate(limit);
         ranked
     }
@@ -433,15 +481,29 @@ impl ListeningHistory {
     }
 
     pub fn top_albums(&self, window: Window, limit: usize) -> Vec<Ranked> {
-        Self::rank(&self.plays_in(window), |p| p.album.clone(), Some(&|p: &Play| p.artist.clone()), limit)
+        Self::rank(
+            &self.plays_in(window),
+            |p| p.album.clone(),
+            Some(&|p: &Play| p.artist.clone()),
+            limit,
+        )
     }
 
     pub fn top_songs(&self, window: Window, limit: usize) -> Vec<Ranked> {
-        Self::rank(&self.plays_in(window), |p| p.title.clone(), Some(&|p: &Play| p.artist.clone()), limit)
+        Self::rank(
+            &self.plays_in(window),
+            |p| p.title.clone(),
+            Some(&|p: &Play| p.artist.clone()),
+            limit,
+        )
     }
 
     pub fn top_genres(&self, window: Window, limit: usize) -> Vec<Ranked> {
-        let scoped: Vec<Play> = self.plays_in(window).into_iter().filter(|p| p.genre.as_deref().is_some_and(|g| !g.is_empty())).collect();
+        let scoped: Vec<Play> = self
+            .plays_in(window)
+            .into_iter()
+            .filter(|p| p.genre.as_deref().is_some_and(|g| !g.is_empty()))
+            .collect();
         Self::rank(&scoped, |p| p.genre.clone().unwrap_or_default(), None, limit)
     }
 

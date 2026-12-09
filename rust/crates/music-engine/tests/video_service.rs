@@ -32,7 +32,9 @@ async fn fake_server(record: Arc<Mutex<Vec<String>>>) -> Url {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { break };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
             let record = record.clone();
             tokio::spawn(async move {
                 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -101,12 +103,23 @@ fn answer(method: &str, path: &str) -> (u16, &'static str) {
 fn app(base: Url) -> Arc<App> {
     let dir = std::env::temp_dir().join(format!("video-service-{}", uuid::Uuid::new_v4()));
     let app = App::with(Paths::new(Some(dir.clone()), Some(dir)), Settings::memory());
-    app.sonic.set_configuration(&app, Configuration { base_url: base, token: None });
+    app.sonic.set_configuration(
+        &app,
+        Configuration {
+            base_url: base,
+            token: None,
+        },
+    );
     app
 }
 
 fn song() -> Song {
-    Song { id: "s1".into(), title: "Low Tide".into(), artist: Some("Glass Harbor".into()), ..Default::default() }
+    Song {
+        id: "s1".into(),
+        title: "Low Tide".into(),
+        artist: Some("Glass Harbor".into()),
+        ..Default::default()
+    }
 }
 
 async fn available(app: &Arc<App>) {
@@ -137,7 +150,10 @@ async fn candidates_offers_a_search_or_a_pasted_link() {
     let found = app.video.candidates(&app, &song, None).await;
     assert_eq!(found.len(), 2);
     // A pasted link is that one video, from the service's own streams.
-    let one = app.video.candidates(&app, &song, Some("https://youtu.be/AbCdEfGhIj0")).await;
+    let one = app
+        .video
+        .candidates(&app, &song, Some("https://youtu.be/AbCdEfGhIj0"))
+        .await;
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].id, "AbCdEfGhIj0");
     assert_eq!(one[0].title, "Low Tide");
@@ -166,7 +182,10 @@ async fn a_hand_pick_is_remembered_and_the_automatic_one_returns() {
     // Back to the automatic: the pick is reset and found again.
     assert!(app.video.use_automatic(&app, &song).await);
     let record = record.lock().unwrap();
-    assert!(record.iter().any(|line| line.starts_with("DELETE /v1/video/match")), "{record:?}");
+    assert!(
+        record.iter().any(|line| line.starts_with("DELETE /v1/video/match")),
+        "{record:?}"
+    );
     let lookup = app.video.lookup(&song.id).unwrap();
     assert!(matches!(lookup, music_engine::video_service::Lookup::Found(ref m) if !m.manual));
 }
@@ -185,7 +204,16 @@ async fn a_test_copy_refuses_the_pick() {
     let app = app(base);
     available(&app).await;
     let song = song();
-    let video = music_core::video::Video { id: "AbCdEfGhIj0".into(), title: "t".into(), channel: "c".into(), duration: None, verified: None, views: None, artist: None, song: None };
+    let video = music_core::video::Video {
+        id: "AbCdEfGhIj0".into(),
+        title: "t".into(),
+        channel: "c".into(),
+        duration: None,
+        verified: None,
+        views: None,
+        artist: None,
+        song: None,
+    };
     let _guard = picking();
     unsafe { std::env::set_var("MUSIC_TEST_COPY", "1") };
     let chosen = app.video.choose(&app, &song, &video).await;
@@ -194,7 +222,14 @@ async fn a_test_copy_refuses_the_pick() {
     assert!(!chosen);
     assert!(!automatic);
     // Nothing reached the server.
-    assert!(!record.lock().unwrap().iter().any(|line| line.starts_with("PUT") || line.starts_with("DELETE")), "{record:?}");
+    assert!(
+        !record
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line.starts_with("PUT") || line.starts_with("DELETE")),
+        "{record:?}"
+    );
 }
 
 #[tokio::test]

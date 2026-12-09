@@ -49,11 +49,7 @@ pub fn overlap(
     let end = outgoing.time_to_reach(threshold(out_loudness)).min(MAXIMUM_OVERLAP);
     let start = incoming.time_to_reach(threshold(in_loudness)).min(MAXIMUM_OVERLAP);
     let total = (end + start).min(MAXIMUM_OVERLAP);
-    if total >= MINIMUM_OVERLAP {
-        Some(total)
-    } else {
-        None
-    }
+    if total >= MINIMUM_OVERLAP { Some(total) } else { None }
 }
 
 /// True when `next` is the track that follows `current` on its album — the case Plexamp
@@ -63,7 +59,9 @@ pub fn overlap(
 /// than to the whole queue, so a playlist that happens to contain a run of one album
 /// keeps that run gapless and still fades into whatever comes after it.
 pub fn is_album_continuation(current: &Song, next: &Song) -> bool {
-    let Some(album) = current.album_id.as_ref() else { return false };
+    let Some(album) = current.album_id.as_ref() else {
+        return false;
+    };
     if next.album_id.as_ref() != Some(album) {
         return false;
     }

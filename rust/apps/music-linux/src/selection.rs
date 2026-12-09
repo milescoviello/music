@@ -33,7 +33,10 @@ impl TrackSelection {
     }
 
     pub fn begin(&self) {
-        self.0.set(State { active: true, chosen: HashSet::new() });
+        self.0.set(State {
+            active: true,
+            chosen: HashSet::new(),
+        });
     }
 
     pub fn end(&self) {
@@ -56,7 +59,8 @@ impl TrackSelection {
     }
 
     pub fn songs(&self, all: &[Song]) -> Vec<Song> {
-        self.0.with(|s| all.iter().filter(|x| s.chosen.contains(&x.id)).cloned().collect())
+        self.0
+            .with(|s| all.iter().filter(|x| s.chosen.contains(&x.id)).cloned().collect())
     }
 
     /// A tap on a row: chooses it while selecting, else `otherwise`.
@@ -81,7 +85,9 @@ impl TrackSelection {
 
     pub fn button(&self) -> gtk::Button {
         let s = self.clone();
-        let b = crate::components::icon_button("selection-mode-symbolic", &["flat"], "Select Tracks", move || if s.is_active() { s.end() } else { s.begin() });
+        let b = crate::components::icon_button("selection-mode-symbolic", &["flat"], "Select Tracks", move || {
+            if s.is_active() { s.end() } else { s.begin() }
+        });
         self.0.watch(&b, |b, s| {
             if s.active {
                 b.add_css_class("accent");
@@ -116,41 +122,71 @@ impl TrackSelection {
         };
         {
             let (e, c, s, src) = (env.clone(), chosen.clone(), self.clone(), source.to_string());
-            actions.push(pill("Play", "media-playback-start-symbolic", &["suggested-action"], Box::new(move || {
-                e.play(c(), 0, &src, false);
-                s.end();
-            })));
+            actions.push(pill(
+                "Play",
+                "media-playback-start-symbolic",
+                &["suggested-action"],
+                Box::new(move || {
+                    e.play(c(), 0, &src, false);
+                    s.end();
+                }),
+            ));
             let (e, c, s) = (env.clone(), chosen.clone(), self.clone());
-            actions.push(pill("Play Next", "list-add-symbolic", &[], Box::new(move || {
-                let songs = c();
-                e.command(move |p| p.play_next(songs));
-                s.end();
-            })));
+            actions.push(pill(
+                "Play Next",
+                "list-add-symbolic",
+                &[],
+                Box::new(move || {
+                    let songs = c();
+                    e.command(move |p| p.play_next(songs));
+                    s.end();
+                }),
+            ));
             let (e, c, s) = (env.clone(), chosen.clone(), self.clone());
-            actions.push(pill("Queue", "view-list-symbolic", &[], Box::new(move || {
-                let songs = c();
-                e.command(move |p| p.append(songs));
-                s.end();
-            })));
+            actions.push(pill(
+                "Queue",
+                "view-list-symbolic",
+                &[],
+                Box::new(move || {
+                    let songs = c();
+                    e.command(move |p| p.append(songs));
+                    s.end();
+                }),
+            ));
             let (e, c, s) = (env.clone(), chosen.clone(), self.clone());
-            actions.push(pill("Download", "folder-download-symbolic", &[], Box::new(move || {
-                DownloadCenter::download(&e.app, &c(), None, DownloadQuality::Original);
-                s.end();
-            })));
+            actions.push(pill(
+                "Download",
+                "folder-download-symbolic",
+                &[],
+                Box::new(move || {
+                    DownloadCenter::download(&e.app, &c(), None, DownloadQuality::Original);
+                    s.end();
+                }),
+            ));
             let (e, c, s) = (env.clone(), chosen.clone(), self.clone());
-            actions.push(pill("Favourite", "music-heart-symbolic", &[], Box::new(move || {
-                for song in c() {
-                    if !e.app.user_state.song_starred(&song) {
-                        UserStateStore::toggle_song(&e.app, &song);
+            actions.push(pill(
+                "Favourite",
+                "music-heart-symbolic",
+                &[],
+                Box::new(move || {
+                    for song in c() {
+                        if !e.app.user_state.song_starred(&song) {
+                            UserStateStore::toggle_song(&e.app, &song);
+                        }
                     }
-                }
-                s.end();
-            })));
+                    s.end();
+                }),
+            ));
             let (e, c, s) = (env.clone(), chosen.clone(), self.clone());
-            actions.push(pill("Add to Playlist…", "list-add-symbolic", &[], Box::new(move || {
-                crate::playlist_picker::show(&e, &c(), "");
-                s.end();
-            })));
+            actions.push(pill(
+                "Add to Playlist…",
+                "list-add-symbolic",
+                &[],
+                Box::new(move || {
+                    crate::playlist_picker::show(&e, &c(), "");
+                    s.end();
+                }),
+            ));
         }
         let s = self.clone();
         let done = crate::components::button("Done", &["flat"], move || s.end());
@@ -171,7 +207,11 @@ impl TrackSelection {
         bar.add_css_class("selection-bar");
         self.0.watch(&bar, move |bar, s| {
             bar.set_visible(s.active);
-            count.set_text(&if s.chosen.is_empty() { "Select tracks".to_string() } else { format!("{} selected", s.chosen.len()) });
+            count.set_text(&if s.chosen.is_empty() {
+                "Select tracks".to_string()
+            } else {
+                format!("{} selected", s.chosen.len())
+            });
             for a in &actions {
                 a.set_sensitive(!s.chosen.is_empty());
             }
@@ -195,7 +235,11 @@ impl SelectionCheck {
         root.set_valign(gtk::Align::Center);
         root.set_margin_start(6);
         root.set_margin_end(6);
-        let check = SelectionCheck { root, id: Rc::new(RefCell::new(None)), selection: selection.clone() };
+        let check = SelectionCheck {
+            root,
+            id: Rc::new(RefCell::new(None)),
+            selection: selection.clone(),
+        };
         let c = check.clone();
         check.root.connect_toggled(move |b| {
             let Some(id) = c.id.borrow().clone() else { return };
@@ -215,7 +259,12 @@ impl SelectionCheck {
     }
 
     fn refresh(&self) {
-        let (active, on) = self.selection.0.with(|s| (s.active, self.id.borrow().as_ref().is_some_and(|id| s.chosen.contains(id))));
+        let (active, on) = self.selection.0.with(|s| {
+            (
+                s.active,
+                self.id.borrow().as_ref().is_some_and(|id| s.chosen.contains(id)),
+            )
+        });
         self.root.set_visible(active);
         if self.root.is_active() != on {
             self.root.set_active(on);

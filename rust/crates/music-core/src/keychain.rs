@@ -131,18 +131,33 @@ mod tests {
     #[test]
     fn credentials_are_the_swift_json_in_a_private_file() {
         let root = std::env::temp_dir().join(format!("keychain-{}", std::process::id()));
-        let k = Keychain::new(Arc::new(FileSecrets { root: root.clone() }), crate::settings::Settings::memory());
+        let k = Keychain::new(
+            Arc::new(FileSecrets { root: root.clone() }),
+            crate::settings::Settings::memory(),
+        );
         // As the Swift app wrote it.
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join(".server-credentials.json"), br#"{"baseURL":"http:\/\/example.invalid:4533","username":"someone","password":"x"}"#).unwrap();
+        std::fs::write(
+            root.join(".server-credentials.json"),
+            br#"{"baseURL":"http:\/\/example.invalid:4533","username":"someone","password":"x"}"#,
+        )
+        .unwrap();
         let c = k.credentials().unwrap();
         assert_eq!(c.base_url, "http://example.invalid:4533");
         assert_eq!(c.username, "someone");
-        k.save_credentials(&StoredCredentials { base_url: "http://other.invalid".into(), username: "u".into(), password: "p".into() });
+        k.save_credentials(&StoredCredentials {
+            base_url: "http://other.invalid".into(),
+            username: "u".into(),
+            password: "p".into(),
+        });
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(root.join(".server-credentials.json")).unwrap().permissions().mode() & 0o777;
+            let mode = std::fs::metadata(root.join(".server-credentials.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(mode, 0o600);
         }
         assert_eq!(k.credentials().unwrap().username, "u");

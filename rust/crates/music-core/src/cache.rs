@@ -13,8 +13,8 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 /// Which of the server's music folders the UI is currently browsing.
 ///
@@ -65,7 +65,9 @@ impl LibraryScope {
     /// from. Defined once here because six screens need it and a per-screen version
     /// would eventually disagree with itself.
     pub fn cache_key(&self) -> String {
-        self.folder_id().map(|id| id.to_string()).unwrap_or_else(|| "all".into())
+        self.folder_id()
+            .map(|id| id.to_string())
+            .unwrap_or_else(|| "all".into())
     }
 }
 
@@ -95,9 +97,18 @@ impl LibraryScopeStore {
     pub fn new(settings: crate::settings::Settings) -> Self {
         let folders = settings
             .json::<Vec<StoredFolder>>(FOLDERS_KEY)
-            .map(|stored| stored.into_iter().map(|f| crate::models::MusicFolder { id: f.id, name: f.name }).collect::<Vec<_>>())
+            .map(|stored| {
+                stored
+                    .into_iter()
+                    .map(|f| crate::models::MusicFolder { id: f.id, name: f.name })
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
-        Self { settings, folders: std::sync::Mutex::new(folders), generation: Default::default() }
+        Self {
+            settings,
+            folders: std::sync::Mutex::new(folders),
+            generation: Default::default(),
+        }
     }
 
     /// Adopts the server's folder list, then restores the saved selection. A saved id
@@ -105,7 +116,13 @@ impl LibraryScopeStore {
     /// filtering everything out.
     pub fn adopt(&self, folders: &[crate::models::MusicFolder]) {
         let before = self.scope();
-        let stored: Vec<StoredFolder> = folders.iter().map(|f| StoredFolder { id: f.id, name: f.name.clone() }).collect();
+        let stored: Vec<StoredFolder> = folders
+            .iter()
+            .map(|f| StoredFolder {
+                id: f.id,
+                name: f.name.clone(),
+            })
+            .collect();
         self.settings.set_json(FOLDERS_KEY, &stored);
         *self.folders.lock().unwrap() = folders.to_vec();
         if self.scope() != before {
@@ -138,7 +155,10 @@ impl LibraryScopeStore {
             return LibraryScope::All;
         }
         match folders.iter().find(|f| f.id == saved_id) {
-            Some(folder) => LibraryScope::Folder { id: folder.id, name: folder.name.clone() },
+            Some(folder) => LibraryScope::Folder {
+                id: folder.id,
+                name: folder.name.clone(),
+            },
             None => LibraryScope::All,
         }
     }
@@ -154,10 +174,16 @@ impl LibraryScopeStore {
         }
         let folders = self.folders.lock().unwrap();
         if folders.is_empty() {
-            return LibraryScope::Folder { id, name: String::new() };
+            return LibraryScope::Folder {
+                id,
+                name: String::new(),
+            };
         }
         match folders.iter().find(|f| f.id == id) {
-            Some(folder) => LibraryScope::Folder { id: folder.id, name: folder.name.clone() },
+            Some(folder) => LibraryScope::Folder {
+                id: folder.id,
+                name: folder.name.clone(),
+            },
             None => LibraryScope::All,
         }
     }
@@ -177,7 +203,10 @@ impl LibraryScopeStore {
     pub fn options(&self) -> Vec<LibraryScope> {
         let folders = self.folders.lock().unwrap();
         let mut options = vec![LibraryScope::All];
-        options.extend(folders.iter().map(|f| LibraryScope::Folder { id: f.id, name: f.name.clone() }));
+        options.extend(folders.iter().map(|f| LibraryScope::Folder {
+            id: f.id,
+            name: f.name.clone(),
+        }));
         options
     }
 }
@@ -189,7 +218,9 @@ pub struct LibraryCache {
 
 impl LibraryCache {
     pub fn new(directory: &Path) -> Self {
-        Self { directory: directory.to_path_buf() }
+        Self {
+            directory: directory.to_path_buf(),
+        }
     }
 
     pub fn store<T: Serialize>(&self, value: &T, key: &str) {
@@ -241,7 +272,13 @@ impl LibraryCache {
     fn url(&self, key: &str) -> PathBuf {
         let safe: String = key
             .chars()
-            .map(|c| if c.is_alphanumeric() || c == '-' || c == '.' { c } else { '_' })
+            .map(|c| {
+                if c.is_alphanumeric() || c == '-' || c == '.' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         self.directory.join(format!("{safe}.json"))
     }
@@ -297,13 +334,28 @@ mod tests {
         let store = crate::settings::Settings::memory();
         let scopes = LibraryScopeStore::new(store.clone());
         scopes.adopt(&[
-            crate::models::MusicFolder { id: 1, name: "Music".into() },
-            crate::models::MusicFolder { id: 2, name: "Other".into() },
+            crate::models::MusicFolder {
+                id: 1,
+                name: "Music".into(),
+            },
+            crate::models::MusicFolder {
+                id: 2,
+                name: "Other".into(),
+            },
         ]);
-        scopes.set_scope(&LibraryScope::Folder { id: 2, name: "Other".into() });
+        scopes.set_scope(&LibraryScope::Folder {
+            id: 2,
+            name: "Other".into(),
+        });
         // A new launch reads the same store back.
         let reopened = LibraryScopeStore::new(store.clone());
-        assert_eq!(reopened.scope(), LibraryScope::Folder { id: 2, name: "Other".into() });
+        assert_eq!(
+            reopened.scope(),
+            LibraryScope::Folder {
+                id: 2,
+                name: "Other".into()
+            }
+        );
         assert!(reopened.is_switchable());
 
         // An id the server no longer has means all, rather than an empty answer.
@@ -311,12 +363,27 @@ mod tests {
         // Before any folder list is known, the id is taken at its word, unnamed:
         // a store that never adopted.
         let fresh = LibraryScopeStore::new(crate::settings::Settings::memory());
-        assert_eq!(fresh.scope_for_folder_id(7), LibraryScope::Folder { id: 7, name: String::new() });
+        assert_eq!(
+            fresh.scope_for_folder_id(7),
+            LibraryScope::Folder {
+                id: 7,
+                name: String::new()
+            }
+        );
         assert_eq!(fresh.scope_for_folder_id(-1), LibraryScope::All);
         // The mixes' own library, -1 for all.
         store.set(MIXES_KEY, 1i64);
-        assert!(matches!(store.value(SCOPE_KEY), Some(crate::settings::Value::Integer(_))), "an integer, as Swift stores it");
-        assert_eq!(LibraryScopeStore::new(store.clone()).mix_scope(), LibraryScope::Folder { id: 1, name: "Music".into() });
+        assert!(
+            matches!(store.value(SCOPE_KEY), Some(crate::settings::Value::Integer(_))),
+            "an integer, as Swift stores it"
+        );
+        assert_eq!(
+            LibraryScopeStore::new(store.clone()).mix_scope(),
+            LibraryScope::Folder {
+                id: 1,
+                name: "Music".into()
+            }
+        );
     }
 
     #[test]
@@ -324,13 +391,21 @@ mod tests {
         let temp = std::env::temp_dir().join(format!("library-cache-{}", std::process::id()));
         std::fs::create_dir_all(&temp).unwrap();
         let cache = LibraryCache::new(&temp);
-        let songs = vec![crate::models::Song { id: "s1".into(), title: "T".into(), ..Default::default() }];
+        let songs = vec![crate::models::Song {
+            id: "s1".into(),
+            title: "T".into(),
+            ..Default::default()
+        }];
         cache.store(&songs, "albums/newest/all/../escape");
         assert!(temp.join("albums_newest_all_.._escape.json").exists());
         let loaded: Vec<crate::models::Song> = cache.load("albums/newest/all/../escape").unwrap();
         assert_eq!(loaded[0].id, "s1");
         cache.clear();
-        assert!(cache.load::<Vec<crate::models::Song>>("albums/newest/all/../escape").is_none());
+        assert!(
+            cache
+                .load::<Vec<crate::models::Song>>("albums/newest/all/../escape")
+                .is_none()
+        );
         std::fs::remove_dir_all(&temp).ok();
     }
 
@@ -339,20 +414,32 @@ mod tests {
         let temp = std::env::temp_dir().join(format!("library-fallback-{}", std::process::id()));
         std::fs::create_dir_all(&temp).unwrap();
         let cache = LibraryCache::new(&temp);
-        let songs = vec![crate::models::Song { id: "old".into(), title: "T".into(), ..Default::default() }];
+        let songs = vec![crate::models::Song {
+            id: "old".into(),
+            title: "T".into(),
+            ..Default::default()
+        }];
         cache.store(&songs, "k");
         let (value, stale): (Option<Vec<crate::models::Song>>, bool) =
             tokio_test_block(cache.value("k", || std::future::ready(Err("down".to_string()))));
         assert!(value.is_some());
         assert!(stale);
-        let (value, stale): (Option<Vec<crate::models::Song>>, bool) =
-            tokio_test_block(cache.value("k", || std::future::ready(Ok(vec![crate::models::Song { id: "old".into(), title: "T".into(), ..Default::default() }]))));
+        let (value, stale): (Option<Vec<crate::models::Song>>, bool) = tokio_test_block(cache.value("k", || {
+            std::future::ready(Ok(vec![crate::models::Song {
+                id: "old".into(),
+                title: "T".into(),
+                ..Default::default()
+            }]))
+        }));
         assert_eq!(value.unwrap()[0].id, "old");
         assert!(!stale);
         std::fs::remove_dir_all(&temp).ok();
     }
 
     fn tokio_test_block<F: std::future::Future>(future: F) -> F::Output {
-        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(future)
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
     }
 }

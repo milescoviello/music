@@ -6,7 +6,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-
 use crate::dates::Date;
 use crate::models::Song;
 
@@ -37,7 +36,13 @@ pub struct Sample {
 
 impl Sample {
     pub fn new(song_id: &str, artist: &str, at: Date) -> Self {
-        Self { song_id: song_id.into(), artist: artist.into(), genre: None, at, weight: 1.0 }
+        Self {
+            song_id: song_id.into(),
+            artist: artist.into(),
+            genre: None,
+            at,
+            weight: 1.0,
+        }
     }
 }
 
@@ -77,11 +82,7 @@ fn days_between(from: Date, to: Date) -> i64 {
 }
 
 /// Half-life weighted totals, capped per key per day.
-fn scores(
-    samples: &[Sample],
-    now: Date,
-    by: impl Fn(&Sample) -> Option<String>,
-) -> HashMap<String, f64> {
+fn scores(samples: &[Sample], now: Date, by: impl Fn(&Sample) -> Option<String>) -> HashMap<String, f64> {
     // Summed per day first, so the cap applies to a day's listening rather than to the
     // whole history.
     let mut daily: HashMap<String, HashMap<Date, f64>> = HashMap::new();
@@ -143,7 +144,11 @@ pub fn ranked(scores: &HashMap<String, f64>, limit: usize) -> Vec<String> {
 /// mix of the six tracks already played this morning is not.
 pub fn song_ids(samples: &[Sample], days: i64, now: Date) -> HashSet<String> {
     let cutoff = now.adding(-(days as f64) * 86_400.0);
-    samples.iter().filter(|sample| sample.at >= cutoff).map(|sample| sample.song_id.clone()).collect()
+    samples
+        .iter()
+        .filter(|sample| sample.at >= cutoff)
+        .map(|sample| sample.song_id.clone())
+        .collect()
 }
 
 /// One copy's plays, as the server counts them.
@@ -224,7 +229,10 @@ pub fn heavy_rotation(
         copies.sort_by(|a, b| b.plays.cmp(&a.plays));
         let Some(first) = copies.first() else { continue };
         let plays: i64 = copies.iter().map(|copy| copy.plays).sum();
-        let last = copies.iter().filter_map(|copy| copy.last_played).max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let last = copies
+            .iter()
+            .filter_map(|copy| copy.last_played)
+            .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         // A count with no date is an old import: weighed as half a year ago.
         let fade = match last {
             None => 0.5f64.powf(180.0 / HALF_LIFE_DAYS),
@@ -238,8 +246,7 @@ pub fn heavy_rotation(
                 artist: first.artist.clone(),
                 plays,
                 last_played: last,
-                score: (1.0 + plays as f64).log2() * fade
-                    + local.get(key).copied().unwrap_or(0.0)
+                score: (1.0 + plays as f64).log2() * fade + local.get(key).copied().unwrap_or(0.0)
                     - 2.0 * skipped.get(key).copied().unwrap_or(0.0),
             },
         ));
@@ -271,8 +278,7 @@ pub fn pick_played(
     let fresh: Vec<Played> = ranked
         .iter()
         .filter(|entry| {
-            !excluding_identities.contains(&entry.identity())
-                && !entry.ids.iter().any(|id| excluding_ids.contains(id))
+            !excluding_identities.contains(&entry.identity()) && !entry.ids.iter().any(|id| excluding_ids.contains(id))
         })
         .cloned()
         .collect();
@@ -415,7 +421,13 @@ pub fn pick_radio(
             }
         }
     }
-    let is_known = |song: &Song| affinity.get(&artist_key(song.artist.as_deref())).copied().unwrap_or(0.0) > 0.0;
+    let is_known = |song: &Song| {
+        affinity
+            .get(&artist_key(song.artist.as_deref()))
+            .copied()
+            .unwrap_or(0.0)
+            > 0.0
+    };
     let mut known: Vec<Song> = nearest.iter().filter(|song| is_known(song)).cloned().collect();
     let mut unknown: Vec<Song> = nearest.iter().filter(|song| !is_known(song)).cloned().collect();
     generator.shuffle(&mut known);
@@ -485,7 +497,10 @@ pub fn covers(of: &[Song], limit: usize) -> Vec<String> {
         if covers.contains(art) {
             continue;
         }
-        let name = song.album.as_ref().map(|album| format!("{}|{}", album.to_lowercase(), artist_key(song.artist.as_deref())));
+        let name = song
+            .album
+            .as_ref()
+            .map(|album| format!("{}|{}", album.to_lowercase(), artist_key(song.artist.as_deref())));
         let keys: Vec<String> = [song.album_id.clone(), name].into_iter().flatten().collect();
         if keys.iter().any(|key| albums.contains(key)) {
             continue;
@@ -542,8 +557,20 @@ mod tests {
     fn skips_lower_a_songs_place_in_heavy_rotation() {
         let now = Date::from_unix(1_793_700_000.0);
         let counted = vec![
-            Counted { id: "a".into(), title: "Skipped".into(), artist: Some("Band".into()), plays: 40, last_played: Some(now) },
-            Counted { id: "b".into(), title: "Kept".into(), artist: Some("Band".into()), plays: 30, last_played: Some(now) },
+            Counted {
+                id: "a".into(),
+                title: "Skipped".into(),
+                artist: Some("Band".into()),
+                plays: 40,
+                last_played: Some(now),
+            },
+            Counted {
+                id: "b".into(),
+                title: "Kept".into(),
+                artist: Some("Band".into()),
+                plays: 30,
+                last_played: Some(now),
+            },
         ];
         let plain = heavy_rotation(&counted, &[], &HashMap::new(), now);
         assert_eq!(plain.first().unwrap().title, "Skipped");
@@ -583,8 +610,20 @@ mod tests {
             &HashSet::new(),
             &mut generator,
         );
-        assert_eq!(picked.iter().filter(|song| song.artist.as_deref().is_some_and(|a| a.starts_with("Known"))).count(), 12);
-        assert_eq!(picked.iter().filter(|song| song.artist.as_deref().is_some_and(|a| a.starts_with("Stranger"))).count(), 8);
+        assert_eq!(
+            picked
+                .iter()
+                .filter(|song| song.artist.as_deref().is_some_and(|a| a.starts_with("Known")))
+                .count(),
+            12
+        );
+        assert_eq!(
+            picked
+                .iter()
+                .filter(|song| song.artist.as_deref().is_some_and(|a| a.starts_with("Stranger")))
+                .count(),
+            8
+        );
     }
 
     #[test]

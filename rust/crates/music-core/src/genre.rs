@@ -21,7 +21,10 @@ impl NameOrder {
             .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
             .flat_map(char::to_lowercase)
             .collect();
-        let mut folded: Vec<char> = folded.chars().skip_while(|c| !c.is_alphabetic() && !c.is_numeric()).collect();
+        let mut folded: Vec<char> = folded
+            .chars()
+            .skip_while(|c| !c.is_alphabetic() && !c.is_numeric())
+            .collect();
         for article in ["the ", "a ", "an "] {
             let head: String = folded.iter().take(article.chars().count()).collect();
             if head == article {
@@ -62,7 +65,11 @@ impl NameOrder {
             let a_letter = Self::letter(&a.0.name) != "#";
             let b_letter = Self::letter(&b.0.name) != "#";
             if a_letter != b_letter {
-                return if a_letter { core::cmp::Ordering::Greater } else { core::cmp::Ordering::Less };
+                return if a_letter {
+                    core::cmp::Ordering::Greater
+                } else {
+                    core::cmp::Ordering::Less
+                };
             }
             let order = standard_compare(&a.1, &b.1);
             if order != core::cmp::Ordering::Equal {
@@ -126,14 +133,21 @@ fn collation_key(c: char) -> (u8, u32) {
     if c.is_whitespace() {
         return (0, c as u32);
     }
-    if c.is_ascii_punctuation() || matches!(c, '\u{2018}'..='\u{201F}' | '\u{2010}'..='\u{2015}' | '\u{00A1}' | '\u{00BF}' | '\u{00AB}' | '\u{00BB}') {
+    if c.is_ascii_punctuation()
+        || matches!(c, '\u{2018}'..='\u{201F}' | '\u{2010}'..='\u{2015}' | '\u{00A1}' | '\u{00BF}' | '\u{00AB}' | '\u{00BB}')
+    {
         return (1, c as u32);
     }
     if c.is_numeric() {
         return (3, c.to_digit(10).unwrap_or(c as u32));
     }
     if c.is_alphabetic() {
-        let base = c.to_lowercase().collect::<String>().nfd().find(|d| !unicode_normalization::char::is_combining_mark(*d)).unwrap_or(c);
+        let base = c
+            .to_lowercase()
+            .collect::<String>()
+            .nfd()
+            .find(|d| !unicode_normalization::char::is_combining_mark(*d))
+            .unwrap_or(c);
         return (4, base as u32);
     }
     if unicode_normalization::char::is_combining_mark(c) || c == '\u{FE0F}' || c == '\u{200D}' {
@@ -207,7 +221,10 @@ impl MainGenre {
         let genres = Self::usable(names);
         let words: Vec<HashSet<String>> = genres.iter().map(|g| Self::words(g)).collect();
         for (index, own) in words.iter().enumerate() {
-            let narrowed = words.iter().enumerate().any(|(other, other_words)| other != index && is_strict_subset(own, other_words));
+            let narrowed = words
+                .iter()
+                .enumerate()
+                .any(|(other, other_words)| other != index && is_strict_subset(own, other_words));
             if !narrowed {
                 return Some(genres[index].clone());
             }
@@ -275,48 +292,108 @@ mod tests {
         assert_eq!(NameOrder::letter("1999"), "#");
         assert_eq!(NameOrder::letter("The"), "T");
         use core::cmp::Ordering::*;
-        assert_eq!(standard_compare("\u{2764}\u{FE0F} Tracks", "All Music"), Less, "symbols before letters, as ICU");
-        assert_eq!(standard_compare("Élan", "Zebra"), Less, "accents file with their letter");
+        assert_eq!(
+            standard_compare("\u{2764}\u{FE0F} Tracks", "All Music"),
+            Less,
+            "symbols before letters, as ICU"
+        );
+        assert_eq!(
+            standard_compare("Élan", "Zebra"),
+            Less,
+            "accents file with their letter"
+        );
         assert_eq!(standard_compare("Mid 2", "Mid 10"), Less);
         assert_eq!(standard_compare("abc", "ABD"), Less);
     }
 
     #[test]
     fn albums_sort_as_they_are_filed() {
-        let names = ["Zephyr", "\u{201C}The Quiet Hours\u{201D}", "10 Rooms", "A Harbor", "2 Rooms", "Paper Gulls"];
+        let names = [
+            "Zephyr",
+            "\u{201C}The Quiet Hours\u{201D}",
+            "10 Rooms",
+            "A Harbor",
+            "2 Rooms",
+            "Paper Gulls",
+        ];
         let albums: Vec<Album> = names
             .iter()
             .enumerate()
-            .map(|(index, name)| Album { id: index.to_string(), name: name.to_string(), ..Default::default() })
+            .map(|(index, name)| Album {
+                id: index.to_string(),
+                name: name.to_string(),
+                ..Default::default()
+            })
             .collect();
         let sorted = NameOrder::sorted(&albums);
         let sorted_names: Vec<&str> = sorted.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(sorted_names, ["2 Rooms", "10 Rooms", "A Harbor", "Paper Gulls", "\u{201C}The Quiet Hours\u{201D}", "Zephyr"]);
+        assert_eq!(
+            sorted_names,
+            [
+                "2 Rooms",
+                "10 Rooms",
+                "A Harbor",
+                "Paper Gulls",
+                "\u{201C}The Quiet Hours\u{201D}",
+                "Zephyr"
+            ]
+        );
     }
 
     #[test]
     fn an_umbrella_genre_gives_way_to_a_narrower_one() {
         assert_eq!(
-            MainGenre::pick(&["Pop", "Rock", "Alternative Metal", "Alternative Pop", "Indie Rock", "Grunge"].map(String::from)),
+            MainGenre::pick(
+                &[
+                    "Pop",
+                    "Rock",
+                    "Alternative Metal",
+                    "Alternative Pop",
+                    "Indie Rock",
+                    "Grunge"
+                ]
+                .map(String::from)
+            ),
             Some("Alternative Metal".into())
         );
-        assert_eq!(MainGenre::pick(&["Rock", "Hard Rock", "Grunge"].map(String::from)), Some("Hard Rock".into()));
-        assert_eq!(MainGenre::pick(&["Pop", "Synth-Pop"].map(String::from)), Some("Synth-Pop".into()));
+        assert_eq!(
+            MainGenre::pick(&["Rock", "Hard Rock", "Grunge"].map(String::from)),
+            Some("Hard Rock".into())
+        );
+        assert_eq!(
+            MainGenre::pick(&["Pop", "Synth-Pop"].map(String::from)),
+            Some("Synth-Pop".into())
+        );
     }
 
     #[test]
     fn a_first_genre_nothing_narrows_stays() {
-        assert_eq!(MainGenre::pick(&["Grunge", "Alternative Rock", "Rock"].map(String::from)), Some("Grunge".into()));
-        assert_eq!(MainGenre::pick(&["J-Pop", "Pop"].map(String::from)), Some("J-Pop".into()));
+        assert_eq!(
+            MainGenre::pick(&["Grunge", "Alternative Rock", "Rock"].map(String::from)),
+            Some("Grunge".into())
+        );
+        assert_eq!(
+            MainGenre::pick(&["J-Pop", "Pop"].map(String::from)),
+            Some("J-Pop".into())
+        );
         assert_eq!(MainGenre::pick(&["Shoegaze".to_string()]), Some("Shoegaze".into()));
     }
 
     #[test]
     fn video_categories_and_numbers_are_not_genres() {
         assert_eq!(MainGenre::pick(&["Music".to_string()]), None);
-        assert_eq!(MainGenre::pick(&["Music", "Dream Pop"].map(String::from)), Some("Dream Pop".into()));
-        assert_eq!(MainGenre::usable(&["Beat", "0", "13", "Rock"].map(String::from)), ["Beat", "Rock"]);
-        assert_eq!(MainGenre::usable(&["Hip\u{00A0}Hop", "hip hop", ""].map(String::from)), ["Hip Hop"]);
+        assert_eq!(
+            MainGenre::pick(&["Music", "Dream Pop"].map(String::from)),
+            Some("Dream Pop".into())
+        );
+        assert_eq!(
+            MainGenre::usable(&["Beat", "0", "13", "Rock"].map(String::from)),
+            ["Beat", "Rock"]
+        );
+        assert_eq!(
+            MainGenre::usable(&["Hip\u{00A0}Hop", "hip hop", ""].map(String::from)),
+            ["Hip Hop"]
+        );
     }
 
     #[test]

@@ -25,7 +25,13 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 5] = [Section::Home, Section::Library, Section::Search, Section::Downloads, Section::Settings];
+    pub const ALL: [Section; 5] = [
+        Section::Home,
+        Section::Library,
+        Section::Search,
+        Section::Downloads,
+        Section::Settings,
+    ];
     pub const LISTED: [Section; 4] = [Section::Home, Section::Search, Section::Library, Section::Downloads];
 
     pub fn title(self) -> &'static str {
@@ -104,7 +110,9 @@ impl Navigation {
 
     fn current(&self) -> Option<Entry> {
         let i = self.index.get();
-        (i >= 0).then(|| self.entries.borrow().get(i as usize).cloned()).flatten()
+        (i >= 0)
+            .then(|| self.entries.borrow().get(i as usize).cloned())
+            .flatten()
     }
 
     pub fn section(&self) -> Section {
@@ -120,7 +128,11 @@ impl Navigation {
     }
 
     fn add_root(self: &Rc<Self>, section: Section, page: Page) {
-        let entry = Entry { page: page.page.clone(), name: section.name().into(), section };
+        let entry = Entry {
+            page: page.page.clone(),
+            name: section.name().into(),
+            section,
+        };
         self.view.add_named(&page.page, Some(section.name()));
         if let Some(s) = page.scroller {
             self.scrollers.borrow_mut().insert(entry.name.clone(), s);
@@ -131,14 +143,20 @@ impl Navigation {
 
     pub fn push(self: &Rc<Self>, page: Page) {
         self.opened.set(self.opened.get() + 1);
-        let entry = Entry { page: page.page.clone(), name: format!("page-{}", self.opened.get()), section: self.section() };
+        let entry = Entry {
+            page: page.page.clone(),
+            name: format!("page-{}", self.opened.get()),
+            section: self.section(),
+        };
         self.view.add_named(&page.page, Some(&entry.name));
         self.add_buttons(&page.header);
         self.go(entry);
     }
 
     pub fn open(self: &Rc<Self>, section: Section) {
-        let Some(root) = self.roots.borrow().get(&section).cloned() else { return };
+        let Some(root) = self.roots.borrow().get(&section).cloned() else {
+            return;
+        };
         if self.current().map(|c| c.name) == Some(root.name.clone()) {
             // Again on the section already shown: back to its top.
             if let Some(s) = self.scrollers.borrow().get(&root.name) {
@@ -324,7 +342,10 @@ impl Shell {
             // Music asked for from Soulseek is in the library: said once, wherever he is.
             if let Some(landed) = e.app.grab.landed() {
                 e.app.grab.dismiss_landed();
-                e.toast(&format!("\u{201c}{}\u{201d} is in your library", landed.title.as_deref().unwrap_or("")));
+                e.toast(&format!(
+                    "\u{201c}{}\u{201d} is in your library",
+                    landed.title.as_deref().unwrap_or("")
+                ));
             }
         });
         let weak = Rc::downgrade(&shell);
@@ -397,11 +418,24 @@ impl Shell {
     /// else the playing song's; the player always the playing song's. The accent follows only
     /// the playing song.
     fn refresh_backdrop(self: &Rc<Self>) {
-        let playing = self.env.playback.with(|p| p.current.as_ref().and_then(|c| c.cover_art.clone()));
+        let playing = self
+            .env
+            .playback
+            .with(|p| p.current.as_ref().and_then(|c| c.cover_art.clone()));
         let has_queue = self.env.playback.with(|p| p.count > 0);
         let open = self.env.shows_player.get() && has_queue;
-        let page_cover = self.navigation.borrow().as_ref().and_then(|n| n.view.visible_child()).and_then(|w| w.downcast::<adw::NavigationPage>().ok()).and_then(|p| crate::pages::album::page_cover(&p));
-        let cover = if open { playing.clone() } else { page_cover.or_else(|| playing.clone()) };
+        let page_cover = self
+            .navigation
+            .borrow()
+            .as_ref()
+            .and_then(|n| n.view.visible_child())
+            .and_then(|w| w.downcast::<adw::NavigationPage>().ok())
+            .and_then(|p| crate::pages::album::page_cover(&p));
+        let cover = if open {
+            playing.clone()
+        } else {
+            page_cover.or_else(|| playing.clone())
+        };
         let wanted = (cover.clone(), cover == playing);
         if self.last_backdrop.borrow().as_ref() == Some(&wanted) {
             return;
@@ -457,7 +491,8 @@ impl Shell {
         *self.split.borrow_mut() = Some(split.clone());
         let split_for_nav = split.clone();
         *navigation.show_content.borrow_mut() = Some(Box::new(move |shows| split_for_nav.set_show_content(shows)));
-        let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 600sp").expect("a condition"));
+        let breakpoint =
+            adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 600sp").expect("a condition"));
         breakpoint.add_setter(&split, "collapsed", Some(&true.to_value()));
         self.window.add_breakpoint(breakpoint);
         let nav = Rc::downgrade(&navigation);
@@ -592,30 +627,44 @@ impl Shell {
             }
         });
         let env = self.env.clone();
-        crate::reactive::watch2(&column, &self.env.pinned, &self.env.playlists, move |column, pinned, playlists| {
-            while let Some(child) = list.first_child() {
-                list.remove(&child);
-            }
-            let found: Vec<_> = pinned.iter().filter_map(|id| playlists.iter().find(|p| &p.id == id).cloned()).collect();
-            column.set_visible(!found.is_empty());
-            for playlist in &found {
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-                let artwork = crate::artwork::ArtworkView::new(Some(32), crate::artwork::Shape::Thumb);
-                artwork.show_playlist(&env, playlist.cover_art.as_deref(), &playlist.id, crate::artwork::Size::Thumb, &playlist.name);
-                row.append(&artwork.root);
-                let name = gtk::Label::new(Some(&playlist.name));
-                name.set_hexpand(true);
-                name.set_xalign(0.0);
-                name.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                row.append(&name);
-                row.set_margin_start(6);
-                row.set_margin_end(6);
-                row.set_margin_top(2);
-                row.set_margin_bottom(2);
-                list.append(&row);
-            }
-            *shown.borrow_mut() = found;
-        });
+        crate::reactive::watch2(
+            &column,
+            &self.env.pinned,
+            &self.env.playlists,
+            move |column, pinned, playlists| {
+                while let Some(child) = list.first_child() {
+                    list.remove(&child);
+                }
+                let found: Vec<_> = pinned
+                    .iter()
+                    .filter_map(|id| playlists.iter().find(|p| &p.id == id).cloned())
+                    .collect();
+                column.set_visible(!found.is_empty());
+                for playlist in &found {
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                    let artwork = crate::artwork::ArtworkView::new(Some(32), crate::artwork::Shape::Thumb);
+                    artwork.show_playlist(
+                        &env,
+                        playlist.cover_art.as_deref(),
+                        &playlist.id,
+                        crate::artwork::Size::Thumb,
+                        &playlist.name,
+                    );
+                    row.append(&artwork.root);
+                    let name = gtk::Label::new(Some(&playlist.name));
+                    name.set_hexpand(true);
+                    name.set_xalign(0.0);
+                    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                    row.append(&name);
+                    row.set_margin_start(6);
+                    row.set_margin_end(6);
+                    row.set_margin_top(2);
+                    row.set_margin_bottom(2);
+                    list.append(&row);
+                }
+                *shown.borrow_mut() = found;
+            },
+        );
         column.upcast()
     }
 }
@@ -667,7 +716,10 @@ fn offline_banner(env: &Env, navigation: &Rc<Navigation>) -> adw::Banner {
         let state = if hub.online {
             "The server isn\u{2019}t answering \u{2014} showing saved copies".to_string()
         } else if count > 0 {
-            format!("Offline \u{2014} {count} downloaded {} available", if count == 1 { "track" } else { "tracks" })
+            format!(
+                "Offline \u{2014} {count} downloaded {} available",
+                if count == 1 { "track" } else { "tracks" }
+            )
         } else {
             "Offline \u{2014} nothing is downloaded yet".to_string()
         };
@@ -688,7 +740,9 @@ fn offline_banner(env: &Env, navigation: &Rc<Navigation>) -> adw::Banner {
     let weak = banner.downgrade();
     let hub = env.hub.clone();
     gtk::glib::timeout_add_seconds_local(5, move || {
-        let Some(banner) = weak.upgrade() else { return gtk::glib::ControlFlow::Break };
+        let Some(banner) = weak.upgrade() else {
+            return gtk::glib::ControlFlow::Break;
+        };
         if banner.is_revealed() {
             hub.with(|h| refresh(&banner, h));
         }
@@ -697,7 +751,12 @@ fn offline_banner(env: &Env, navigation: &Rc<Navigation>) -> adw::Banner {
     banner
 }
 
-fn player_layer(env: &Env, content: &impl IsA<gtk::Widget>, player: &impl IsA<gtk::Widget>, bar: &impl IsA<gtk::Widget>) -> gtk::Stack {
+fn player_layer(
+    env: &Env,
+    content: &impl IsA<gtk::Widget>,
+    player: &impl IsA<gtk::Widget>,
+    bar: &impl IsA<gtk::Widget>,
+) -> gtk::Stack {
     let revealer = gtk::Revealer::new();
     revealer.set_child(Some(bar));
     revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
@@ -723,7 +782,11 @@ fn player_layer(env: &Env, content: &impl IsA<gtk::Widget>, player: &impl IsA<gt
                 return;
             }
             open.set(wanted);
-            root.set_transition_type(if wanted { gtk::StackTransitionType::OverUp } else { gtk::StackTransitionType::UnderDown });
+            root.set_transition_type(if wanted {
+                gtk::StackTransitionType::OverUp
+            } else {
+                gtk::StackTransitionType::UnderDown
+            });
             root.set_visible_child_name(if wanted { "player" } else { "library" });
         })
     };

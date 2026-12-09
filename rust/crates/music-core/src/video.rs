@@ -46,7 +46,11 @@ impl Video {
 
     /// "Channel · 3:41"
     pub fn subtitle(&self) -> String {
-        let channel = if self.channel.is_empty() { None } else { Some(self.channel.clone()) };
+        let channel = if self.channel.is_empty() {
+            None
+        } else {
+            Some(self.channel.clone())
+        };
         let parts: Vec<Option<String>> = vec![channel, self.duration_text()];
         parts.iter().flatten().cloned().collect::<Vec<_>>().join(" · ")
     }
@@ -91,7 +95,13 @@ pub enum VideoQuality {
 }
 
 impl VideoQuality {
-    pub const ALL: [VideoQuality; 5] = [VideoQuality::Auto, VideoQuality::P1080, VideoQuality::P720, VideoQuality::P480, VideoQuality::P360];
+    pub const ALL: [VideoQuality; 5] = [
+        VideoQuality::Auto,
+        VideoQuality::P1080,
+        VideoQuality::P720,
+        VideoQuality::P480,
+        VideoQuality::P360,
+    ];
 
     pub fn label(&self) -> &'static str {
         match self {
@@ -144,11 +154,20 @@ pub struct VideoClient {
 
 impl VideoClient {
     pub fn new(configuration: Configuration) -> Self {
-        Self { sonic: SonicClient::new(configuration), http: reqwest::Client::new() }
+        Self {
+            sonic: SonicClient::new(configuration),
+            http: reqwest::Client::new(),
+        }
     }
 
-    pub fn with_route(configuration: Configuration, route: Option<std::sync::Arc<crate::server_route::ServerRoute>>) -> Self {
-        Self { sonic: SonicClient::with_route(configuration, route), http: reqwest::Client::new() }
+    pub fn with_route(
+        configuration: Configuration,
+        route: Option<std::sync::Arc<crate::server_route::ServerRoute>>,
+    ) -> Self {
+        Self {
+            sonic: SonicClient::with_route(configuration, route),
+            http: reqwest::Client::new(),
+        }
     }
 
     pub fn configuration(&self) -> Configuration {
@@ -163,7 +182,15 @@ impl VideoClient {
         if trimmed.is_empty() {
             return Ok(Vec::new());
         }
-        let answer = self.send("GET", "v1/video/search", &[("q".into(), trimmed.into()), ("limit".into(), limit.to_string())], None, 20).await?;
+        let answer = self
+            .send(
+                "GET",
+                "v1/video/search",
+                &[("q".into(), trimmed.into()), ("limit".into(), limit.to_string())],
+                None,
+                20,
+            )
+            .await?;
         #[derive(Deserialize)]
         struct Items {
             items: Vec<Video>,
@@ -173,7 +200,13 @@ impl VideoClient {
 
     /// The song's video, found the first time it is asked for. `warm` has the service open
     /// the video's streams ahead, so the switch to it is immediate.
-    pub async fn find(&self, artist: &str, title: &str, duration: Option<f64>, warm: bool) -> Result<Match, SonicError> {
+    pub async fn find(
+        &self,
+        artist: &str,
+        title: &str,
+        duration: Option<f64>,
+        warm: bool,
+    ) -> Result<Match, SonicError> {
         let mut query: Vec<(String, String)> = vec![("artist".into(), artist.into()), ("title".into(), title.into())];
         if let Some(duration) = duration.filter(|duration| *duration > 0.0) {
             query.push(("duration".into(), (duration.round() as i64).to_string()));
@@ -193,14 +226,23 @@ impl VideoClient {
             title: &'a str,
             video: &'a Video,
         }
-        let body = serde_json::to_vec(&Choice { artist, title, video }).map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let body = serde_json::to_vec(&Choice { artist, title, video }).map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(e.to_string()),
+        })?;
         let answer = self.send("PUT", "v1/video/match", &[], Some(body), 15).await?;
         serde_json::from_slice(&answer).map_err(unreadable)
     }
 
     /// Back to the automatic pick.
     pub async fn use_automatic(&self, artist: &str, title: &str) -> Result<(), SonicError> {
-        self.send("DELETE", "v1/video/match", &[("artist".into(), artist.into()), ("title".into(), title.into())], None, 15).await?;
+        self.send(
+            "DELETE",
+            "v1/video/match",
+            &[("artist".into(), artist.into()), ("title".into(), title.into())],
+            None,
+            15,
+        )
+        .await?;
         Ok(())
     }
 
@@ -209,7 +251,9 @@ impl VideoClient {
             .max_height()
             .map(|height| vec![("height".into(), height.to_string())])
             .unwrap_or_default();
-        let answer = self.send("GET", &format!("v1/video/{video_id}/streams"), &query, None, 30).await?;
+        let answer = self
+            .send("GET", &format!("v1/video/{video_id}/streams"), &query, None, 30)
+            .await?;
         serde_json::from_slice(&answer).map_err(unreadable)
     }
 
@@ -235,7 +279,13 @@ impl VideoClient {
         // The service names its paths with the token already on; it is not doubled.
         let bare = path.split('?').next().unwrap_or(path);
         let mut items: Vec<(String, String)> = extra.to_vec();
-        if let Some(token) = self.sonic.configuration.token.as_deref().filter(|token| !token.is_empty()) {
+        if let Some(token) = self
+            .sonic
+            .configuration
+            .token
+            .as_deref()
+            .filter(|token| !token.is_empty())
+        {
             items.push(("token".into(), token.into()));
         }
         self.sonic.url(bare, &items)
@@ -248,11 +298,20 @@ impl VideoClient {
         if is_video_id(trimmed) {
             return Some(trimmed.to_string());
         }
-        let with_scheme = if trimmed.contains("://") { trimmed.to_string() } else { format!("https://{trimmed}") };
+        let with_scheme = if trimmed.contains("://") {
+            trimmed.to_string()
+        } else {
+            format!("https://{trimmed}")
+        };
         let url = Url::parse(&with_scheme).ok()?;
         let host = url.host_str()?.to_ascii_lowercase();
         if host.ends_with("youtu.be") {
-            let id = url.path().split('/').filter(|part| !part.is_empty()).next().unwrap_or("");
+            let id = url
+                .path()
+                .split('/')
+                .filter(|part| !part.is_empty())
+                .next()
+                .unwrap_or("");
             return if is_video_id(id) { Some(id.to_string()) } else { None };
         }
         if !(host.ends_with("youtube.com") || host.ends_with("youtube-nocookie.com")) {
@@ -276,8 +335,17 @@ impl VideoClient {
         self.sonic.url(path, query)
     }
 
-    async fn send(&self, method: &str, path: &str, query: &[(String, String)], body: Option<Vec<u8>>, timeout: u64) -> Result<Vec<u8>, SonicError> {
-        let url = self.sonic.url(path, query).ok_or(SonicError { kind: SonicErrorKind::BadURL })?;
+    async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<Vec<u8>>,
+        timeout: u64,
+    ) -> Result<Vec<u8>, SonicError> {
+        let url = self.sonic.url(path, query).ok_or(SonicError {
+            kind: SonicErrorKind::BadURL,
+        })?;
         let mut request = match method {
             "GET" => self.http.get(url),
             "PUT" => self.http.put(url),
@@ -286,29 +354,52 @@ impl VideoClient {
         };
         request = request.timeout(std::time::Duration::from_secs(timeout));
         if let Some(body) = body {
-            request = request.header(reqwest::header::CONTENT_TYPE, "application/json").body(body);
+            request = request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body);
         }
-        if let Some(token) = self.sonic.configuration.token.as_deref().filter(|token| !token.is_empty()) {
+        if let Some(token) = self
+            .sonic
+            .configuration
+            .token
+            .as_deref()
+            .filter(|token| !token.is_empty())
+        {
             request = request.header("X-Sonic-Token", token);
         }
-        let answer = request.send().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?;
+        let answer = request.send().await.map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(e.to_string()),
+        })?;
         let status = answer.status().as_u16();
         if status == 404 {
-            return Err(SonicError { kind: SonicErrorKind::NotFound });
+            return Err(SonicError {
+                kind: SonicErrorKind::NotFound,
+            });
         }
         if !(200..300).contains(&status) {
             return Err(SonicError::status(status));
         }
-        Ok(answer.bytes().await.map_err(|e| SonicError { kind: SonicErrorKind::Transport(e.to_string()) })?.to_vec())
+        Ok(answer
+            .bytes()
+            .await
+            .map_err(|e| SonicError {
+                kind: SonicErrorKind::Transport(e.to_string()),
+            })?
+            .to_vec())
     }
 }
 
 pub fn is_video_id(text: &str) -> bool {
-    text.len() == 11 && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    text.len() == 11
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 fn unreadable(error: serde_json::Error) -> SonicError {
-    SonicError { kind: SonicErrorKind::Transport(format!("unreadable: {error}")) }
+    SonicError {
+        kind: SonicErrorKind::Transport(format!("unreadable: {error}")),
+    }
 }
 
 #[cfg(test)]
@@ -351,7 +442,10 @@ mod tests {
 
     #[test]
     fn player_addresses_are_the_services_own() {
-        let client = VideoClient::new(Configuration { base_url: Url::parse("http://sonic.local:8650").unwrap(), token: None });
+        let client = VideoClient::new(Configuration {
+            base_url: Url::parse("http://sonic.local:8650").unwrap(),
+            token: None,
+        });
         assert_eq!(
             client.master_url("AbCdEfGhIj0", VideoQuality::Auto).unwrap().as_str(),
             "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8"
@@ -364,14 +458,20 @@ mod tests {
 
     #[test]
     fn the_token_rides_on_addresses_a_player_fetches() {
-        let client = VideoClient::new(Configuration { base_url: Url::parse("http://sonic.local:8650").unwrap(), token: Some("s3cret".into()) });
+        let client = VideoClient::new(Configuration {
+            base_url: Url::parse("http://sonic.local:8650").unwrap(),
+            token: Some("s3cret".into()),
+        });
         assert_eq!(
             client.master_url("AbCdEfGhIj0", VideoQuality::Auto).unwrap().as_str(),
             "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8?token=s3cret"
         );
         // The service names its paths with the token already on; it is not doubled.
         assert_eq!(
-            client.media_url("v1/video/AbCdEfGhIj0/251.webm?token=s3cret", &[]).unwrap().as_str(),
+            client
+                .media_url("v1/video/AbCdEfGhIj0/251.webm?token=s3cret", &[])
+                .unwrap()
+                .as_str(),
             "http://sonic.local:8650/v1/video/AbCdEfGhIj0/251.webm?token=s3cret"
         );
     }
@@ -379,7 +479,10 @@ mod tests {
     /// A chosen quality asks the service for that one height; Auto asks for every height.
     #[test]
     fn a_chosen_quality_rides_on_the_address() {
-        let client = VideoClient::new(Configuration { base_url: Url::parse("http://sonic.local:8650").unwrap(), token: None });
+        let client = VideoClient::new(Configuration {
+            base_url: Url::parse("http://sonic.local:8650").unwrap(),
+            token: None,
+        });
         assert_eq!(
             client.master_url("AbCdEfGhIj0", VideoQuality::P720).unwrap().as_str(),
             "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8?height=720"
@@ -388,23 +491,41 @@ mod tests {
             client.master_url("AbCdEfGhIj0", VideoQuality::Auto).unwrap().as_str(),
             "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8"
         );
-        let guarded = VideoClient::new(Configuration { base_url: Url::parse("http://sonic.local:8650").unwrap(), token: Some("s3cret".into()) });
+        let guarded = VideoClient::new(Configuration {
+            base_url: Url::parse("http://sonic.local:8650").unwrap(),
+            token: Some("s3cret".into()),
+        });
         assert_eq!(
             guarded.master_url("AbCdEfGhIj0", VideoQuality::P480).unwrap().as_str(),
             "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8?height=480&token=s3cret"
         );
         assert_eq!(
-            VideoQuality::ALL.iter().map(|quality| quality.label()).collect::<Vec<_>>(),
+            VideoQuality::ALL
+                .iter()
+                .map(|quality| quality.label())
+                .collect::<Vec<_>>(),
             ["Auto", "1080p", "720p", "480p", "360p"]
         );
     }
 
     #[test]
     fn a_video_says_its_own_time() {
-        let video = Video { id: "x".into(), title: "t".into(), channel: String::new(), duration: Some(61.0), verified: None, views: None, artist: None, song: None };
+        let video = Video {
+            id: "x".into(),
+            title: "t".into(),
+            channel: String::new(),
+            duration: Some(61.0),
+            verified: None,
+            views: None,
+            artist: None,
+            song: None,
+        };
         assert_eq!(video.duration_text().as_deref(), Some("1:01"));
         assert_eq!(video.subtitle(), "1:01");
-        let long = Video { duration: Some(3725.0), ..video };
+        let long = Video {
+            duration: Some(3725.0),
+            ..video
+        };
         assert_eq!(long.duration_text().as_deref(), Some("1:02:05"));
         assert_eq!(long.subtitle(), "1:02:05");
     }

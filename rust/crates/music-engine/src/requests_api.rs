@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use music_core::grab::{GrabAsk, GrabRequest, SlskdMonitor};
 use music_core::sonic::{SonicError, SonicErrorKind};
@@ -197,7 +197,9 @@ fn find(app: &App, id: &str) -> Result<GrabRequest, SonicError> {
         .requests()
         .into_iter()
         .find(|request| request.id == id)
-        .ok_or_else(|| SonicError { kind: SonicErrorKind::NotFound })
+        .ok_or_else(|| SonicError {
+            kind: SonicErrorKind::NotFound,
+        })
 }
 
 /// The Soulseek screen open: slskd watched every few seconds while it is.

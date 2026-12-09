@@ -26,12 +26,19 @@ fn server() -> String {
             }
             let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
             let (kind, body): (&str, Vec<u8>) = if path.starts_with("/error") {
-                ("application/json", br#"{"subsonic-response":{"status":"failed"}}"#.to_vec())
+                (
+                    "application/json",
+                    br#"{"subsonic-response":{"status":"failed"}}"#.to_vec(),
+                )
             } else {
                 let kb: usize = path.rsplit('/').next().unwrap().parse().unwrap_or(1);
                 ("audio/flac", vec![7u8; kb * 1024])
             };
-            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
             let _ = stream.write_all(&body);
         }
     });
@@ -39,7 +46,12 @@ fn server() -> String {
 }
 
 fn song(id: &str) -> Song {
-    Song { id: id.into(), title: format!("Test {id}"), suffix: Some("flac".into()), ..Default::default() }
+    Song {
+        id: id.into(),
+        title: format!("Test {id}"),
+        suffix: Some("flac".into()),
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -52,9 +64,21 @@ fn fetches_in_order_refuses_errors_and_evicts_the_least_used() {
     cache.set_on_cached(move |s, _| seen.lock().unwrap().push(s.id.clone()));
     let base = server();
     cache.prefetch(vec![
-        Request { song: song("a"), variant: StreamVariant::Original, url: format!("{base}/song/100") },
-        Request { song: song("bad"), variant: StreamVariant::Original, url: format!("{base}/error") },
-        Request { song: song("b"), variant: StreamVariant::Original, url: format!("{base}/song/100") },
+        Request {
+            song: song("a"),
+            variant: StreamVariant::Original,
+            url: format!("{base}/song/100"),
+        },
+        Request {
+            song: song("bad"),
+            variant: StreamVariant::Original,
+            url: format!("{base}/error"),
+        },
+        Request {
+            song: song("b"),
+            variant: StreamVariant::Original,
+            url: format!("{base}/song/100"),
+        },
     ]);
     let deadline = Instant::now() + Duration::from_secs(10);
     while landed.lock().unwrap().len() < 2 && Instant::now() < deadline {

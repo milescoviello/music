@@ -18,28 +18,28 @@ mod icons;
 mod item_list;
 mod lyrics_pane;
 mod menus;
+mod now_playing;
 mod page;
-mod pairing_prompt;
 mod pages;
+mod pairing_prompt;
+mod play_on;
+mod player_bar;
 mod playlist_artwork;
 mod playlist_picker;
-mod player_bar;
 mod queue_pane;
-mod now_playing;
-mod play_on;
-mod screen_awake;
-mod similar_tracks;
-mod song_about;
-mod visualizer_pane;
 mod reactive;
 mod record_about;
 mod remote;
 mod remote_session;
+mod screen_awake;
 mod seek_bar;
 mod selection;
 mod shell;
+mod similar_tracks;
+mod song_about;
 mod style;
 mod video_window;
+mod visualizer_pane;
 mod widths;
 
 use std::cell::RefCell;
@@ -193,16 +193,61 @@ fn install_quick_play(application: &adw::Application) {
     let none = glib::Char::from(0);
     let flags = glib::OptionFlags::NONE;
     let options: [(&str, glib::OptionArg, String, Option<&str>); 10] = [
-        ("action", glib::OptionArg::String, format!("Start playing: {names}"), Some("NAME")),
-        ("mix", glib::OptionArg::Int, "With --action=play-made-for-you: which mix, from 1".into(), Some("N")),
-        ("play-playlist", glib::OptionArg::String, "Play the playlist with this name".into(), Some("NAME")),
-        ("play-artist", glib::OptionArg::String, "Play the artist with this name".into(), Some("NAME")),
-        ("play-album", glib::OptionArg::String, "Play the album with this name".into(), Some("NAME")),
-        ("shuffle", glib::OptionArg::None, "With --play-playlist, --play-artist or --play-album: shuffled".into(), None),
+        (
+            "action",
+            glib::OptionArg::String,
+            format!("Start playing: {names}"),
+            Some("NAME"),
+        ),
+        (
+            "mix",
+            glib::OptionArg::Int,
+            "With --action=play-made-for-you: which mix, from 1".into(),
+            Some("N"),
+        ),
+        (
+            "play-playlist",
+            glib::OptionArg::String,
+            "Play the playlist with this name".into(),
+            Some("NAME"),
+        ),
+        (
+            "play-artist",
+            glib::OptionArg::String,
+            "Play the artist with this name".into(),
+            Some("NAME"),
+        ),
+        (
+            "play-album",
+            glib::OptionArg::String,
+            "Play the album with this name".into(),
+            Some("NAME"),
+        ),
+        (
+            "shuffle",
+            glib::OptionArg::None,
+            "With --play-playlist, --play-artist or --play-album: shuffled".into(),
+            None,
+        ),
         ("love", glib::OptionArg::None, "Love the song playing".into(), None),
-        ("song-radio", glib::OptionArg::None, "Start a radio from the song playing".into(), None),
-        ("add-to-playlist", glib::OptionArg::String, "Add the song playing to the playlist with this name".into(), Some("NAME")),
-        ("headless", glib::OptionArg::None, "Start the engine without a window; `mcli tui` drives it".into(), None),
+        (
+            "song-radio",
+            glib::OptionArg::None,
+            "Start a radio from the song playing".into(),
+            None,
+        ),
+        (
+            "add-to-playlist",
+            glib::OptionArg::String,
+            "Add the song playing to the playlist with this name".into(),
+            Some("NAME"),
+        ),
+        (
+            "headless",
+            glib::OptionArg::None,
+            "Start the engine without a window; `mcli tui` drives it".into(),
+            None,
+        ),
     ];
     for (name, kind, help, value) in options {
         application.add_main_option(name, none, flags, kind, &help, value);
@@ -261,7 +306,9 @@ fn install_quick_play_actions(app: &adw::Application) {
     }
     let command = gio::SimpleAction::new("command", Some(glib::VariantTy::STRING));
     command.connect_activate(|_, parameter| {
-        let Some(text) = parameter.and_then(|p| p.str()) else { return };
+        let Some(text) = parameter.and_then(|p| p.str()) else {
+            return;
+        };
         if let Some(decoded) = QuickCommand::decode(text) {
             run_command(decoded);
         }
@@ -306,7 +353,11 @@ fn log_version(app: &music_engine::app::App) -> String {
         .and_then(std::fs::metadata)
         .and_then(|m| m.modified())
         .ok()
-        .map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%-d %b %Y at %-I:%M %p").to_string());
+        .map(|t| {
+            chrono::DateTime::<chrono::Local>::from(t)
+                .format("%-d %b %Y at %-I:%M %p")
+                .to_string()
+        });
     if let Some(installed) = installed {
         text.push_str(&format!(", installed {installed}"));
     }
@@ -326,7 +377,9 @@ fn open_window(app: &adw::Application) {
     }
     style::install();
     icons::install();
-    let Some(env) = ENV.with(|e| e.borrow().clone()) else { return };
+    let Some(env) = ENV.with(|e| e.borrow().clone()) else {
+        return;
+    };
     let shell = shell::Shell::new(app, env);
     shell.present();
     SHELL.with(|s| *s.borrow_mut() = Some(shell));

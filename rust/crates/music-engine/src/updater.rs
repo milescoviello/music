@@ -32,7 +32,8 @@ pub struct Installed {
 /// The release's notes, where the newest build's commit is said.
 pub const RELEASE: &str = "https://api.github.com/repos/milescoviello/music/releases/tags/linux-latest";
 /// The build the release carries.
-pub const ASSET: &str = "https://github.com/milescoviello/music/releases/download/linux-latest/Music-linux-x86_64.tar.gz";
+pub const ASSET: &str =
+    "https://github.com/milescoviello/music/releases/download/linux-latest/Music-linux-x86_64.tar.gz";
 
 /// `Linux/get.sh`'s steps, from the release's URL (`$1`): the build downloaded and its
 /// checksum compared, its libraries checked, then its own installer run.
@@ -59,17 +60,22 @@ pub struct Updater {
 impl Updater {
     /// The build this one is, from the `BUILD` file the installer writes beside the data.
     pub fn new(root: &Path) -> Self {
-        let installed = std::fs::read_to_string(root.join("BUILD"))
-            .ok()
-            .and_then(|text| {
-                let parts: Vec<&str> = text.split(' ').map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
-                if parts.len() >= 2 {
-                    Some(Installed { commit: parts[0].to_string(), built: parts[1].to_string() })
-                } else {
-                    None
-                }
-            });
-        Self { state: Mutex::new(State::Idle), installed: Mutex::new(installed), newest: Mutex::new(None) }
+        let installed = std::fs::read_to_string(root.join("BUILD")).ok().and_then(|text| {
+            let parts: Vec<&str> = text.split(' ').map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
+            if parts.len() >= 2 {
+                Some(Installed {
+                    commit: parts[0].to_string(),
+                    built: parts[1].to_string(),
+                })
+            } else {
+                None
+            }
+        });
+        Self {
+            state: Mutex::new(State::Idle),
+            installed: Mutex::new(installed),
+            newest: Mutex::new(None),
+        }
     }
 
     pub fn state(&self) -> State {
@@ -120,7 +126,13 @@ impl Updater {
             return;
         };
         let newest = found.as_str().to_string();
-        let up_to_date = self.installed.lock().unwrap().as_ref().map(|i| i.commit == newest).unwrap_or(false);
+        let up_to_date = self
+            .installed
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|i| i.commit == newest)
+            .unwrap_or(false);
         *self.newest.lock().unwrap() = Some(newest.clone());
         *self.state.lock().unwrap() = if up_to_date { State::UpToDate } else { State::Available };
     }
@@ -133,7 +145,12 @@ impl Updater {
         }
         *self.state.lock().unwrap() = State::Updating;
         let (code, output) = tokio::task::spawn_blocking(|| {
-            let run = std::process::Command::new("/bin/sh").arg("-c").arg(SCRIPT).arg("update").arg(ASSET).output();
+            let run = std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(SCRIPT)
+                .arg("update")
+                .arg(ASSET)
+                .output();
             match run {
                 Ok(out) => {
                     let mut text = String::from_utf8_lossy(&out.stdout).to_string();
@@ -149,7 +166,10 @@ impl Updater {
         let newest = self.newest.lock().unwrap().clone();
         if code == 0 {
             let built = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-            let short = newest.as_deref().map(|c| c.chars().take(7).collect::<String>()).unwrap_or_else(|| "?".to_string());
+            let short = newest
+                .as_deref()
+                .map(|c| c.chars().take(7).collect::<String>())
+                .unwrap_or_else(|| "?".to_string());
             if let Some(commit) = newest {
                 *self.installed.lock().unwrap() = Some(Installed { commit, built });
             }
@@ -157,8 +177,11 @@ impl Updater {
             *self.state.lock().unwrap() = State::Updated;
         } else {
             diagnostics.record("app", &format!("update: failed: {last_line}"));
-            *self.state.lock().unwrap() =
-                State::Failed(if last_line.is_empty() { "The update didn't install.".into() } else { last_line });
+            *self.state.lock().unwrap() = State::Failed(if last_line.is_empty() {
+                "The update didn't install.".into()
+            } else {
+                last_line
+            });
         }
     }
 
@@ -170,7 +193,9 @@ impl Updater {
     /// something else.
     pub fn reopen(&self) -> Result<(), String> {
         let home = std::env::var("HOME").unwrap_or_else(|_| {
-            std::env::var("USER").map(|u| format!("/home/{u}")).unwrap_or_else(|_| "/root".into())
+            std::env::var("USER")
+                .map(|u| format!("/home/{u}"))
+                .unwrap_or_else(|_| "/root".into())
         });
         let binary = format!("{home}/.local/bin/music");
         let pid = std::process::id().to_string();
@@ -202,7 +227,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("updater-build-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("BUILD"), "0123456789abcdef0123456789abcdef01234567 2026-12-01T10:00:00Z\n").unwrap();
+        std::fs::write(
+            dir.join("BUILD"),
+            "0123456789abcdef0123456789abcdef01234567 2026-12-01T10:00:00Z\n",
+        )
+        .unwrap();
         let updater = Updater::new(&dir);
         let installed = updater.installed().unwrap();
         assert_eq!(installed.commit, "0123456789abcdef0123456789abcdef01234567");

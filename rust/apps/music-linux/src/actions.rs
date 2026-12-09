@@ -11,7 +11,7 @@ use music_engine::stations::Station;
 use music_engine::user_state::UserStateStore;
 
 use crate::env::{Destination, Env};
-use crate::menus::{action, Item};
+use crate::menus::{Item, action};
 
 fn send_songs(env: &Env, songs: Vec<Song>, f: fn(&mut music_engine::controller::PlaybackController, Vec<Song>)) {
     env.command(move |p| f(p, songs));
@@ -19,13 +19,19 @@ fn send_songs(env: &Env, songs: Vec<Song>, f: fn(&mut music_engine::controller::
 
 pub fn queue_items(env: &Env, songs: &[Song]) -> Vec<Item> {
     let (e, s) = (env.clone(), songs.to_vec());
-    let mut items = vec![action("Play Next", move || send_songs(&e, s.clone(), |p, s| p.play_next(s)))];
+    let mut items = vec![action("Play Next", move || {
+        send_songs(&e, s.clone(), |p, s| p.play_next(s))
+    })];
     if env.playback.with(|p| p.can_add_to_up_next) {
         let (e, s) = (env.clone(), songs.to_vec());
-        items.push(action("Add to Up Next", move || send_songs(&e, s.clone(), |p, s| p.add_to_up_next(s))));
+        items.push(action("Add to Up Next", move || {
+            send_songs(&e, s.clone(), |p, s| p.add_to_up_next(s))
+        }));
     }
     let (e, s) = (env.clone(), songs.to_vec());
-    items.push(action("Add to Queue", move || send_songs(&e, s.clone(), |p, s| p.append(s))));
+    items.push(action("Add to Queue", move || {
+        send_songs(&e, s.clone(), |p, s| p.append(s))
+    }));
     items
 }
 
@@ -38,16 +44,27 @@ pub fn new_playlist(env: &Env, songs: &[Song], suggested: &str) {
     let body = if songs.is_empty() {
         "An empty playlist you can add to later.".to_string()
     } else {
-        format!("{} {} will be added.", songs.len(), if songs.len() == 1 { "song" } else { "songs" })
+        format!(
+            "{} {} will be added.",
+            songs.len(),
+            if songs.len() == 1 { "song" } else { "songs" }
+        )
     };
     let (app, s) = (env.app.clone(), songs.to_vec());
-    crate::dialogs::prompt("New Playlist", Some(&body), "Playlist name", suggested, "Create", move |name| {
-        let (app, s) = (app.clone(), s.clone());
-        let a = app.clone();
-        app.runtime.spawn(async move {
-            a.playlist_store.create(&a, &name, &s).await;
-        });
-    });
+    crate::dialogs::prompt(
+        "New Playlist",
+        Some(&body),
+        "Playlist name",
+        suggested,
+        "Create",
+        move |name| {
+            let (app, s) = (app.clone(), s.clone());
+            let a = app.clone();
+            app.runtime.spawn(async move {
+                a.playlist_store.create(&a, &name, &s).await;
+            });
+        },
+    );
 }
 
 /// Plays songs with `name` as their source, as Swift's `startRadio`.
@@ -74,7 +91,10 @@ pub fn song(env: &Env, song: &Song, shows_navigation: bool, shows_rating: bool, 
     let app = &env.app;
     let mut sections: Vec<Vec<Item>> = Vec::new();
     if let Some(count) = song.play_count.filter(|c| *c > 0) {
-        sections.push(vec![Item::Disabled(format!("{count} {}", if count == 1 { "play" } else { "plays" }))]);
+        sections.push(vec![Item::Disabled(format!(
+            "{count} {}",
+            if count == 1 { "play" } else { "plays" }
+        ))]);
     }
     if shows_queue {
         sections.push(queue_items(env, std::slice::from_ref(song)));
@@ -83,35 +103,55 @@ pub fn song(env: &Env, song: &Song, shows_navigation: bool, shows_rating: bool, 
     let mut more = vec![action("Start Radio", move || song_radio(&a, &s))];
     if shows_navigation {
         let (e, s) = (env.clone(), song.clone());
-        more.push(action("Sonic Adventure…", move || e.open(Destination::SonicAdventure(Box::new(s.clone())))));
+        more.push(action("Sonic Adventure…", move || {
+            e.open(Destination::SonicAdventure(Box::new(s.clone())))
+        }));
     }
-    more.push(playlist_item(env, std::slice::from_ref(song), song.album.as_deref().unwrap_or(&song.title)));
+    more.push(playlist_item(
+        env,
+        std::slice::from_ref(song),
+        song.album.as_deref().unwrap_or(&song.title),
+    ));
     // From Soulseek, lossless, through the server: the rest of the album this song came
     // with, or the song itself again where its file is lossy.
     if app.grab.is_available() {
         if music_core::grab::is_on_its_own(song) {
             let (e, s) = (env.clone(), song.clone());
-            more.push(action("Get the Full Album\u{2026}", move || crate::pages::requests::show_add(&e, music_core::grab::AddMusicItem::FullAlbum(s.clone()))));
+            more.push(action("Get the Full Album\u{2026}", move || {
+                crate::pages::requests::show_add(&e, music_core::grab::AddMusicItem::FullAlbum(s.clone()))
+            }));
         }
         if music_core::grab::is_lossy(song) {
             let (e, s) = (env.clone(), song.clone());
-            more.push(action("Get It Lossless\u{2026}", move || crate::pages::requests::show_add(&e, music_core::grab::AddMusicItem::Lossless(s.clone()))));
+            more.push(action("Get It Lossless\u{2026}", move || {
+                crate::pages::requests::show_add(&e, music_core::grab::AddMusicItem::Lossless(s.clone()))
+            }));
         }
     }
     sections.push(more);
     let centre = &app.downloads_center;
     let (a, id) = (app.clone(), song.id.clone());
     if centre.is_downloaded_id(app, &song.id) {
-        sections.push(vec![Item::Destructive("Remove Download".into(), std::rc::Rc::new(move || DownloadCenter::remove(&a, &[id.clone()])))]);
+        sections.push(vec![Item::Destructive(
+            "Remove Download".into(),
+            std::rc::Rc::new(move || DownloadCenter::remove(&a, &[id.clone()])),
+        )]);
     } else if centre.is_arriving(app, &song.id) {
-        sections.push(vec![action("Cancel Download", move || DownloadCenter::remove(&a, &[id.clone()]))]);
+        sections.push(vec![action("Cancel Download", move || {
+            DownloadCenter::remove(&a, &[id.clone()])
+        })]);
     } else {
         let s = song.clone();
-        sections.push(vec![action("Download", move || DownloadCenter::download(&a, &[s.clone()], None, DownloadQuality::Original))]);
+        sections.push(vec![action("Download", move || {
+            DownloadCenter::download(&a, &[s.clone()], None, DownloadQuality::Original)
+        })]);
     }
     let starred = app.user_state.song_starred(song);
     let (a, s) = (app.clone(), song.clone());
-    let personal = vec![action(if starred { "Remove Favourite" } else { "Favourite" }, move || UserStateStore::toggle_song(&a, &s))];
+    let personal = vec![action(
+        if starred { "Remove Favourite" } else { "Favourite" },
+        move || UserStateStore::toggle_song(&a, &s),
+    )];
     // TODO(opinions): "Rate and Note…".
     let _ = shows_rating;
     sections.push(personal);
@@ -123,11 +163,24 @@ pub fn navigation_items(env: &Env, song: &Song) -> Vec<Item> {
     let mut items = Vec::new();
     if let (Some(id), Some(album)) = (song.album_id.clone(), song.album.clone()) {
         let (e, artist, cover) = (env.clone(), song.artist.clone(), song.cover_art.clone());
-        items.push(action("Go to Album", move || e.open(Destination::Album { id: id.clone(), name: album.clone(), artist: artist.clone(), cover_art: cover.clone() })));
+        items.push(action("Go to Album", move || {
+            e.open(Destination::Album {
+                id: id.clone(),
+                name: album.clone(),
+                artist: artist.clone(),
+                cover_art: cover.clone(),
+            })
+        }));
     }
     if let (Some(id), Some(artist)) = (song.artist_id.clone(), song.artist.clone()) {
         let e = env.clone();
-        items.push(action("Go to Artist", move || e.open(Destination::Artist { id: id.clone(), name: artist.clone(), cover_art: None })));
+        items.push(action("Go to Artist", move || {
+            e.open(Destination::Artist {
+                id: id.clone(),
+                name: artist.clone(),
+                cover_art: None,
+            })
+        }));
     }
     items
 }
@@ -141,22 +194,36 @@ pub fn artist(env: &Env, artist: &Artist) -> Vec<Vec<Item>> {
         a.runtime.spawn(async move {
             let scope = a2.library_scope();
             let mix = station_service::artist_radio(&a2, &ar.id, &scope, 60).await;
-            start_radio(&a2, &format!("{} Radio", ar.name), mix, Some(Station::artist_mix(vec![ar.id.clone()], vec![ar.name.clone()])));
+            start_radio(
+                &a2,
+                &format!("{} Radio", ar.name),
+                mix,
+                Some(Station::artist_mix(vec![ar.id.clone()], vec![ar.name.clone()])),
+            );
         });
     });
     let (a, ar) = (app.clone(), artist.clone());
-    vec![vec![radio], vec![action(if starred { "Remove Favourite" } else { "Favourite" }, move || UserStateStore::toggle_artist(&a, &ar))]]
+    vec![
+        vec![radio],
+        vec![action(
+            if starred { "Remove Favourite" } else { "Favourite" },
+            move || UserStateStore::toggle_artist(&a, &ar),
+        )],
+    ]
 }
 
 /// Runs `f` with an album's songs once fetched.
 fn with_album_songs(env: &Env, id: &str, f: impl Fn(&Env, Vec<Song>) + 'static) {
     let client = env.client();
     let (e, id) = (env.clone(), id.to_string());
-    env.load(async move { client.album_detail(&id).await.ok().and_then(|d| d.song) }, move |songs| {
-        if let Some(songs) = songs.filter(|s| !s.is_empty()) {
-            f(&e, songs);
-        }
-    });
+    env.load(
+        async move { client.album_detail(&id).await.ok().and_then(|d| d.song) },
+        move |songs| {
+            if let Some(songs) = songs.filter(|s| !s.is_empty()) {
+                f(&e, songs);
+            }
+        },
+    );
 }
 
 /// A playlist's songs to play: all of them, or only those on this device when the server
@@ -174,13 +241,19 @@ pub fn with_playlist_songs(env: &Env, id: &str, f: impl Fn(&Env, Vec<Song>) + 's
 fn collection_queue(env: &Env, fetch: impl Fn(&Env, Box<dyn Fn(&Env, Vec<Song>)>) + Clone + 'static) -> Vec<Item> {
     let f = fetch.clone();
     let e = env.clone();
-    let mut queue = vec![action("Play Next", move || f(&e, Box::new(|e, s| e.command(move |p| p.play_next(s)))))];
+    let mut queue = vec![action("Play Next", move || {
+        f(&e, Box::new(|e, s| e.command(move |p| p.play_next(s))))
+    })];
     if env.playback.with(|p| p.can_add_to_up_next) {
         let (f, e) = (fetch.clone(), env.clone());
-        queue.push(action("Add to Up Next", move || f(&e, Box::new(|e, s| e.command(move |p| p.add_to_up_next(s))))));
+        queue.push(action("Add to Up Next", move || {
+            f(&e, Box::new(|e, s| e.command(move |p| p.add_to_up_next(s))))
+        }));
     }
     let (f, e) = (fetch, env.clone());
-    queue.push(action("Add to Queue", move || f(&e, Box::new(|e, s| e.command(move |p| p.append(s))))));
+    queue.push(action("Add to Queue", move || {
+        f(&e, Box::new(|e, s| e.command(move |p| p.append(s))))
+    }));
     queue
 }
 
@@ -203,21 +276,37 @@ pub fn album(env: &Env, album: &Album) -> Vec<Vec<Item>> {
     });
     let download = if app.downloads_center.has_download(&app, &album.id) {
         let (a, id) = (app.clone(), id.clone());
-        Item::Destructive("Remove Download".into(), std::rc::Rc::new(move || DownloadCenter::remove_group(&a, &id, None)))
+        Item::Destructive(
+            "Remove Download".into(),
+            std::rc::Rc::new(move || DownloadCenter::remove_group(&a, &id, None)),
+        )
     } else {
         let (f, e, id, name) = (fetch.clone(), env.clone(), id.clone(), album.name.clone());
         action("Download", move || {
             let (id, name) = (id.clone(), name.clone());
-            f(&e, Box::new(move |e, s| DownloadCenter::download(&e.app, &s, Some((&id, &name)), DownloadQuality::Original)))
+            f(
+                &e,
+                Box::new(move |e, s| {
+                    DownloadCenter::download(&e.app, &s, Some((&id, &name)), DownloadQuality::Original)
+                }),
+            )
         })
     };
     let starred = app.user_state.album_starred(album);
     let (a, al) = (app.clone(), album.clone());
-    let favourite = action(if starred { "Remove Favourite" } else { "Favourite" }, move || UserStateStore::toggle_album(&a, &al));
+    let favourite = action(if starred { "Remove Favourite" } else { "Favourite" }, move || {
+        UserStateStore::toggle_album(&a, &al)
+    });
     let mut last = vec![favourite];
     if let (Some(id), Some(name)) = (album.artist_id.clone(), album.artist.clone()) {
         let e = env.clone();
-        last.push(action("Go to Artist", move || e.open(Destination::Artist { id: id.clone(), name: name.clone(), cover_art: None })));
+        last.push(action("Go to Artist", move || {
+            e.open(Destination::Artist {
+                id: id.clone(),
+                name: name.clone(),
+                cover_art: None,
+            })
+        }));
     } else {
         last.push(Item::Disabled("Go to Artist".into()));
     }
@@ -243,21 +332,38 @@ pub fn playlist(env: &Env, playlist: &Playlist) -> Vec<Vec<Item>> {
     });
     let download = if app.downloads_center.has_download(&app, &playlist.id) {
         let (a, id) = (app.clone(), id.clone());
-        Item::Destructive("Remove Download".into(), std::rc::Rc::new(move || DownloadCenter::remove_group(&a, &id, None)))
+        Item::Destructive(
+            "Remove Download".into(),
+            std::rc::Rc::new(move || DownloadCenter::remove_group(&a, &id, None)),
+        )
     } else {
         let (f, e, id, name) = (fetch.clone(), env.clone(), id.clone(), playlist.name.clone());
         action("Download", move || {
             let (id, name) = (id.clone(), name.clone());
-            f(&e, Box::new(move |e, s| DownloadCenter::download(&e.app, &s, Some((&id, &name)), DownloadQuality::Original)))
+            f(
+                &e,
+                Box::new(move |e, s| {
+                    DownloadCenter::download(&e.app, &s, Some((&id, &name)), DownloadQuality::Original)
+                }),
+            )
         })
     };
     let (a, p) = (app.clone(), playlist.clone());
-    let pin = action(if app.is_pinned(playlist) { "Unpin" } else { "Pin to Top" }, move || a.toggle_pin(&p));
+    let pin = action(
+        if app.is_pinned(playlist) { "Unpin" } else { "Pin to Top" },
+        move || a.toggle_pin(&p),
+    );
     let (e, p) = (env.clone(), playlist.clone());
     let rename = action("Rename…", move || edit_playlist(&e, &p));
     let (e, p) = (env.clone(), playlist.clone());
     let delete = Item::Destructive("Delete…".into(), std::rc::Rc::new(move || delete_playlist(&e, &p)));
-    vec![vec![play, shuffle], collection_queue(env, fetch), vec![download], vec![pin], vec![rename, delete]]
+    vec![
+        vec![play, shuffle],
+        collection_queue(env, fetch),
+        vec![download],
+        vec![pin],
+        vec![rename, delete],
+    ]
 }
 
 pub fn edit_playlist(env: &Env, playlist: &Playlist) {
@@ -275,7 +381,10 @@ pub fn edit_playlist(env: &Env, playlist: &Playlist) {
     crate::dialogs::alert(
         "Edit Playlist",
         None,
-        &[("cancel", "Cancel", libadwaita::ResponseAppearance::Default), ("save", "Save", libadwaita::ResponseAppearance::Suggested)],
+        &[
+            ("cancel", "Cancel", libadwaita::ResponseAppearance::Default),
+            ("save", "Save", libadwaita::ResponseAppearance::Suggested),
+        ],
         Some("save"),
         Some(group.upcast_ref()),
         move |response| {
@@ -284,7 +393,11 @@ pub fn edit_playlist(env: &Env, playlist: &Playlist) {
             }
             let (a, p, name, comment) = (app.clone(), p.clone(), n.text().to_string(), c.text().to_string());
             app.runtime.spawn(async move {
-                let comment = if comment.trim().is_empty() { None } else { Some(comment.trim().to_string()) };
+                let comment = if comment.trim().is_empty() {
+                    None
+                } else {
+                    Some(comment.trim().to_string())
+                };
                 a.playlist_store.rename(&a, &p, &name, comment.as_deref()).await;
             });
         },
@@ -296,7 +409,10 @@ pub fn delete_playlist(env: &Env, playlist: &Playlist) {
     crate::dialogs::alert(
         &format!("Delete “{}”?", playlist.name),
         Some("The songs stay in your library."),
-        &[("cancel", "Cancel", libadwaita::ResponseAppearance::Default), ("delete", "Delete Playlist", libadwaita::ResponseAppearance::Destructive)],
+        &[
+            ("cancel", "Cancel", libadwaita::ResponseAppearance::Default),
+            ("delete", "Delete Playlist", libadwaita::ResponseAppearance::Destructive),
+        ],
         None,
         None,
         move |response| {

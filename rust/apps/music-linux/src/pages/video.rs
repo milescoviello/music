@@ -51,8 +51,19 @@ pub fn video_thumbnail(env: &Env, video: &Video, width: i32) -> gtk::Widget {
 
 /// A video in a list: thumbnail, title, channel and length; the chosen one ringed, a note
 /// under it, and an action of its own.
-pub fn video_row(env: &Env, video: &Video, is_chosen: bool, note: Option<&str>, suffix: Option<gtk::Widget>, action: impl Fn() + 'static) -> gtk::Widget {
-    let channel = if video.verified == Some(true) { format!("\u{2713} {}", video.channel) } else { video.channel.clone() };
+pub fn video_row(
+    env: &Env,
+    video: &Video,
+    is_chosen: bool,
+    note: Option<&str>,
+    suffix: Option<gtk::Widget>,
+    action: impl Fn() + 'static,
+) -> gtk::Widget {
+    let channel = if video.verified == Some(true) {
+        format!("\u{2713} {}", video.channel)
+    } else {
+        video.channel.clone()
+    };
     let mut parts: Vec<String> = Vec::new();
     if !channel.is_empty() {
         parts.push(channel);
@@ -61,7 +72,10 @@ pub fn video_row(env: &Env, video: &Video, is_chosen: bool, note: Option<&str>, 
         parts.push(length);
     }
     let text = gtk::Box::new(gtk::Orientation::Vertical, 3);
-    let title = components::label(&video.title, &[if is_chosen { "video-title-chosen" } else { "video-title" }]);
+    let title = components::label(
+        &video.title,
+        &[if is_chosen { "video-title-chosen" } else { "video-title" }],
+    );
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_halign(gtk::Align::Start);
     text.append(&title);
@@ -133,16 +147,32 @@ pub fn add_video_to_library(env: &Env, video: &Video) {
 /// in the video window; the add button gets it, lossless, through the Soulseek pipeline.
 pub fn youtube_results(env: &Env, query: &str, found: Option<Vec<Video>>) -> gtk::Widget {
     if !VideoService::is_available(&env.app) {
-        return status("video-x-generic-symbolic", "YouTube Needs the Sonic Service", Some("Videos come through the service on the server. It isn't answering right now."));
+        return status(
+            "video-x-generic-symbolic",
+            "YouTube Needs the Sonic Service",
+            Some("Videos come through the service on the server. It isn't answering right now."),
+        );
     }
     if query.is_empty() {
-        return status("video-x-generic-symbolic", "Search YouTube", Some("Music videos, and songs that aren't in your library yet. Play one, or add it to the library."));
+        return status(
+            "video-x-generic-symbolic",
+            "Search YouTube",
+            Some("Music videos, and songs that aren't in your library yet. Play one, or add it to the library."),
+        );
     }
     let Some(found) = found else {
-        return status("network-offline-symbolic", "Can\u{2019}t Reach YouTube", Some("The search didn't go through. Try again in a moment."));
+        return status(
+            "network-offline-symbolic",
+            "Can\u{2019}t Reach YouTube",
+            Some("The search didn't go through. Try again in a moment."),
+        );
     };
     if found.is_empty() {
-        return status("system-search-symbolic", "No Results", Some(&format!("YouTube has nothing for \u{201C}{query}\u{201D}.")));
+        return status(
+            "system-search-symbolic",
+            "No Results",
+            Some(&format!("YouTube has nothing for \u{201C}{query}\u{201D}.")),
+        );
     }
     let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
     for video in found {
@@ -158,18 +188,19 @@ pub fn youtube_results(env: &Env, query: &str, found: Option<Vec<Video>>) -> gtk
                 SearchService::record(&env.app, &query);
                 let (app, watching, shown) = (env.app.clone(), video.clone(), video.clone());
                 let (loader, presenter) = (env.clone(), env.clone());
-                loader.load(
-                    async move { app.video.watch(&app, &watching).await },
-                    move |_| crate::video_window::present(&presenter, &shown),
-                );
+                loader.load(async move { app.video.watch(&app, &watching).await }, move |_| {
+                    crate::video_window::present(&presenter, &shown)
+                });
             }
         });
         crate::menus::context_menu(&row, {
             let (env, video) = (env.clone(), video.clone());
-            move || Some(vec![vec![crate::menus::action("Add to Library\u{2026}", {
-                let (env, video) = (env.clone(), video.clone());
-                move || add_video_to_library(&env, &video)
-            })]])
+            move || {
+                Some(vec![vec![crate::menus::action("Add to Library\u{2026}", {
+                    let (env, video) = (env.clone(), video.clone());
+                    move || add_video_to_library(&env, &video)
+                })]])
+            }
         });
         list.append(&row);
     }
@@ -217,7 +248,11 @@ pub fn change_video(env: &Env, song: &Song) {
             };
             current.set_visible(true);
             current.append(&components::label("Playing Now", &["heading"]));
-            let note = if matched.manual { "Chosen by you" } else { "Picked automatically" };
+            let note = if matched.manual {
+                "Chosen by you"
+            } else {
+                "Picked automatically"
+            };
             current.append(&video_row(&env, &chosen, true, Some(note), None, || {}));
             if matched.manual {
                 let (env, song) = (env.clone(), song.clone());
@@ -238,7 +273,15 @@ pub fn change_video(env: &Env, song: &Song) {
     show_current();
 
     let load: Rc<dyn Fn(String)> = {
-        let (env, list, status_label, stack, generation, song, dialog_slot) = (env.clone(), list.clone(), status_label.clone(), stack.clone(), generation.clone(), song.clone(), dialog_slot.clone());
+        let (env, list, status_label, stack, generation, song, dialog_slot) = (
+            env.clone(),
+            list.clone(),
+            status_label.clone(),
+            stack.clone(),
+            generation.clone(),
+            song.clone(),
+            dialog_slot.clone(),
+        );
         Rc::new(move |text: String| {
             generation.set(generation.get() + 1);
             let current = generation.get();
@@ -247,10 +290,20 @@ pub fn change_video(env: &Env, song: &Song) {
             // The search owns one song and app; the rows get their own.
             let (search_song, search_app) = (song.clone(), env.app.clone());
             let (rows_song, rows_app, rows_env) = (song.clone(), env.app.clone(), env.clone());
-            let (generation_cb, dialog_slot, list, status_label, stack) = (generation.clone(), dialog_slot.clone(), list.clone(), status_label.clone(), stack.clone());
+            let (generation_cb, dialog_slot, list, status_label, stack) = (
+                generation.clone(),
+                dialog_slot.clone(),
+                list.clone(),
+                status_label.clone(),
+                stack.clone(),
+            );
             env.load(
                 async move {
-                    let query = if trimmed.is_empty() { None } else { Some(trimmed.as_str()) };
+                    let query = if trimmed.is_empty() {
+                        None
+                    } else {
+                        Some(trimmed.as_str())
+                    };
                     search_app.video.candidates(&search_app, &search_song, query).await
                 },
                 move |found| {
@@ -261,30 +314,46 @@ pub fn change_video(env: &Env, song: &Song) {
                         list.remove(&child);
                     }
                     let empty = found.is_empty();
-                    let chosen = rows_app.video.lookup(&rows_song.id).and_then(|lookup| lookup.video().map(|video| video.id.clone()));
+                    let chosen = rows_app
+                        .video
+                        .lookup(&rows_song.id)
+                        .and_then(|lookup| lookup.video().map(|video| video.id.clone()));
                     for video in found {
                         let is_chosen = chosen.as_deref() == Some(video.id.as_str());
                         let row_env = rows_env.clone();
                         let action_env = rows_env.clone();
                         let row = video_row(&row_env, &video, is_chosen, None, None, {
-                            let (app, video, song, dialog_slot) = (action_env.app.clone(), video.clone(), rows_song.clone(), dialog_slot.clone());
+                            let (app, video, song, dialog_slot) = (
+                                action_env.app.clone(),
+                                video.clone(),
+                                rows_song.clone(),
+                                dialog_slot.clone(),
+                            );
                             move || {
                                 let (app, video, song) = (app.clone(), video.clone(), song.clone());
-                                let (dialog_slot, env2, env3) = (dialog_slot.clone(), action_env.clone(), action_env.clone());
-                                env2.load(async move { app.video.choose(&app, &song, &video).await }, move |done| {
-                                    if done {
-                                        if let Some(dialog) = dialog_slot.borrow().as_ref() {
-                                            dialog.close();
+                                let (dialog_slot, env2, env3) =
+                                    (dialog_slot.clone(), action_env.clone(), action_env.clone());
+                                env2.load(
+                                    async move { app.video.choose(&app, &song, &video).await },
+                                    move |done| {
+                                        if done {
+                                            if let Some(dialog) = dialog_slot.borrow().as_ref() {
+                                                dialog.close();
+                                            }
+                                        } else {
+                                            env3.toast("Couldn't save the video choice.");
                                         }
-                                    } else {
-                                        env3.toast("Couldn't save the video choice.");
-                                    }
-                                });
+                                    },
+                                );
                             }
                         });
                         list.append(&row);
                     }
-                    status_label.set_label(if empty { "No videos found. Try other words, or paste a YouTube link." } else { "" });
+                    status_label.set_label(if empty {
+                        "No videos found. Try other words, or paste a YouTube link."
+                    } else {
+                        ""
+                    });
                     status_label.set_visible(empty);
                     stack.set_visible_child_name("results");
                 },
@@ -303,7 +372,10 @@ pub fn change_video(env: &Env, song: &Song) {
     body.append(&entry);
     body.append(&status_label);
     body.append(&stack);
-    let note = components::label("Your choice is kept for this song on every device.", &["caption", "dim"]);
+    let note = components::label(
+        "Your choice is kept for this song on every device.",
+        &["caption", "dim"],
+    );
     body.append(&note);
     let scroller = gtk::ScrolledWindow::new();
     let clamp = adw::Clamp::new();

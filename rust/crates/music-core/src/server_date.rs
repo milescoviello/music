@@ -83,7 +83,12 @@ impl ServerDate {
             }
             Some(result)
         };
-        if text[4] != b'-' || text[7] != b'-' || (text[10] != b'T' && text[10] != b't') || text[13] != b':' || text[16] != b':' {
+        if text[4] != b'-'
+            || text[7] != b'-'
+            || (text[10] != b'T' && text[10] != b't')
+            || text[13] != b':'
+            || text[16] != b':'
+        {
             return None;
         }
         let year = number(0, 4)?;
@@ -92,7 +97,13 @@ impl ServerDate {
         let hour = number(11, 2)?;
         let minute = number(14, 2)?;
         let second = number(17, 2)?;
-        if !(1..=12).contains(&month) || day < 1 || day > Self::days_in(month as u32, year) || hour >= 24 || minute >= 60 || second >= 60 {
+        if !(1..=12).contains(&month)
+            || day < 1
+            || day > Self::days_in(month as u32, year)
+            || hour >= 24
+            || minute >= 60
+            || second >= 60
+        {
             return None;
         }
 
@@ -250,7 +261,10 @@ mod tests {
 
     #[test]
     fn only_the_fraction_is_touched() {
-        assert_eq!(ServerDate::milliseconds("2026-10-31T19:02:17.7Z"), "2026-10-31T19:02:17.700Z");
+        assert_eq!(
+            ServerDate::milliseconds("2026-10-31T19:02:17.7Z"),
+            "2026-10-31T19:02:17.700Z"
+        );
         assert_eq!(
             ServerDate::milliseconds("2026-10-31T19:02:17.123456789-07:00"),
             "2026-10-31T19:02:17.123-07:00"

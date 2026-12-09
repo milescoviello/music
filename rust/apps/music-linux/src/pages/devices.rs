@@ -12,7 +12,7 @@ use libadwaita::prelude::*;
 
 use music_engine::dates::Date;
 use music_engine::remote::server::Device;
-use music_engine::server_link::{ApiKey, Status, SCOPES};
+use music_engine::server_link::{ApiKey, SCOPES, Status};
 
 use crate::components;
 use crate::env::Env;
@@ -49,7 +49,9 @@ fn every_second(widget: &impl IsA<gtk::Widget>, tick: impl Fn() + 'static) {
     tick();
     let weak = widget.downgrade();
     glib::timeout_add_seconds_local(1, move || {
-        let Some(widget) = weak.upgrade() else { return glib::ControlFlow::Break };
+        let Some(widget) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
         if widget.is_mapped() {
             tick();
         }
@@ -96,14 +98,24 @@ pub fn summary(env: &Env) -> String {
     if !env.app.remote_enabled() {
         return "Off".into();
     }
-    let Some(remote) = env.remote.as_ref() else { return "On".into() };
+    let Some(remote) = env.remote.as_ref() else {
+        return "On".into();
+    };
     if remote.link.status() == Status::Linked {
         let others = remote.link.devices().iter().filter(|d| d.online).count();
-        return if others == 1 { "Linked · 1 other device".into() } else { format!("Linked · {others} other devices") };
+        return if others == 1 {
+            "Linked · 1 other device".into()
+        } else {
+            format!("Linked · {others} other devices")
+        };
     }
     let listening = remote.listener_count();
     if listening > 0 {
-        return if listening == 1 { "1 phone connected".into() } else { format!("{listening} phones connected") };
+        return if listening == 1 {
+            "1 phone connected".into()
+        } else {
+            format!("{listening} phones connected")
+        };
     }
     match remote.devices().len() {
         0 => "On".into(),
@@ -132,7 +144,12 @@ pub fn remote_control(env: &Env) -> Page {
     let name = adw::EntryRow::new();
     name.set_title("Name");
     name.set_show_apply_button(true);
-    name.set_text(&env.remote.as_ref().map(|r| r.server.name()).unwrap_or_else(|| app.device_name()));
+    name.set_text(
+        &env.remote
+            .as_ref()
+            .map(|r| r.server.name())
+            .unwrap_or_else(|| app.device_name()),
+    );
     let address = action_row("Address", None);
     let address_value = label("", &["dim"]);
     address_value.set_selectable(true);
@@ -176,7 +193,12 @@ pub fn remote_control(env: &Env) -> Page {
             for y in 0..size {
                 for x in 0..size {
                     if colors[y * size + x] == qrcode::Color::Dark {
-                        cairo.rectangle(left + (x + 4) as f64 * scale, top + (y + 4) as f64 * scale, scale, scale);
+                        cairo.rectangle(
+                            left + (x + 4) as f64 * scale,
+                            top + (y + 4) as f64 * scale,
+                            scale,
+                            scale,
+                        );
                     }
                 }
             }
@@ -208,9 +230,19 @@ pub fn remote_control(env: &Env) -> Page {
     // What changes while the page is up, read again each second (Swift observes it).
     let listed: Rc<RefCell<Option<Vec<(String, String)>>>> = Rc::new(RefCell::new(None));
     let refresh: Rc<dyn Fn()> = {
-        let (env, name, address_value, connected_value) =
-            (env.clone(), name.clone(), address_value.clone(), connected_value.clone());
-        let (area, caption, list, shown, listed) = (area.clone(), caption.clone(), list.clone(), shown.clone(), listed.clone());
+        let (env, name, address_value, connected_value) = (
+            env.clone(),
+            name.clone(),
+            address_value.clone(),
+            connected_value.clone(),
+        );
+        let (area, caption, list, shown, listed) = (
+            area.clone(),
+            caption.clone(),
+            list.clone(),
+            shown.clone(),
+            listed.clone(),
+        );
         Rc::new(move || {
             let on = env.app.remote_enabled();
             name.set_sensitive(on);
@@ -223,7 +255,11 @@ pub fn remote_control(env: &Env) -> Page {
                     if addresses.is_empty() {
                         format!("Port {port}")
                     } else {
-                        addresses.iter().map(|a| format!("{a}:{port}")).collect::<Vec<_>>().join(", ")
+                        addresses
+                            .iter()
+                            .map(|a| format!("{a}:{port}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     }
                 }
             });
@@ -335,7 +371,11 @@ fn link_group(env: &Env) -> adw::PreferencesGroup {
         let lines: Vec<String> = devices
             .iter()
             .map(|device| {
-                let mut bits = vec![if device.online { "linked now".to_string() } else { "not linked".to_string() }];
+                let mut bits = vec![if device.online {
+                    "linked now".to_string()
+                } else {
+                    "not linked".to_string()
+                }];
                 if device.playing == Some(true) {
                     bits.push("playing".into());
                 }
@@ -356,7 +396,10 @@ fn link_group(env: &Env) -> adw::PreferencesGroup {
         *listed.borrow_mut() = Some(lines.clone());
         clear(&list);
         if lines.is_empty() {
-            list.append(&action_row("No other devices yet", Some("Each one appears once its app has linked.")));
+            list.append(&action_row(
+                "No other devices yet",
+                Some("Each one appears once its app has linked."),
+            ));
         }
         for line in lines {
             let (title, subtitle) = line.split_once('\n').unwrap_or((line.as_str(), ""));
@@ -368,10 +411,16 @@ fn link_group(env: &Env) -> adw::PreferencesGroup {
 
 /// What the settings list says about the Server API. (Swift: `ServerApiPage.summary`.)
 pub fn server_api_summary(env: &Env) -> String {
-    let Some(remote) = env.remote.as_ref() else { return "Off".into() };
+    let Some(remote) = env.remote.as_ref() else {
+        return "Off".into();
+    };
     match remote.link.status() {
         Status::Linked => {
-            if remote.link.is_admin() { "Linked".into() } else { "Linked, can't make keys".into() }
+            if remote.link.is_admin() {
+                "Linked".into()
+            } else {
+                "Linked, can't make keys".into()
+            }
         }
         Status::Linking => "Linking…".into(),
         Status::Off => "Off".into(),
@@ -407,7 +456,10 @@ struct KeysState {
 /// powers it needs. Shown once when made; revoked here or on the server's /admin page.
 pub fn server_api(env: &Env) -> Page {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    let state = Rc::new(RefCell::new(KeysState { keys: Vec::new(), problem: None }));
+    let state = Rc::new(RefCell::new(KeysState {
+        keys: Vec::new(),
+        problem: None,
+    }));
     let list = boxed_list();
     let problem = label("", &["caption", "error"]);
     problem.set_wrap(true);
@@ -436,7 +488,13 @@ pub fn server_api(env: &Env) -> Page {
         })
     };
     {
-        let (env, state, list, problem, reload) = (env.clone(), state.clone(), list.clone(), problem.clone(), reload.clone());
+        let (env, state, list, problem, reload) = (
+            env.clone(),
+            state.clone(),
+            list.clone(),
+            problem.clone(),
+            reload.clone(),
+        );
         *fill.borrow_mut() = Some(Rc::new(move || {
             clear(&list);
             let state_now = state.borrow();
@@ -448,7 +506,10 @@ pub fn server_api(env: &Env) -> Page {
             let me = env.remote.as_ref().map(|r| r.server.id.clone());
             let now = Date::now().unix();
             for key in &state_now.keys {
-                let used = key.last_used.map(|at| format!("used {}", relative(now - at))).unwrap_or_else(|| "never used".into());
+                let used = key
+                    .last_used
+                    .map(|at| format!("used {}", relative(now - at)))
+                    .unwrap_or_else(|| "never used".into());
                 let row = action_row(&key.name, Some(&format!("{} · {used}", key.scopes.join(", "))));
                 if key.device.is_some() && key.device == me {
                     row.add_suffix(&label("This computer", &["dim"]));
@@ -476,12 +537,15 @@ pub fn server_api(env: &Env) -> Page {
                                 let link = remote.link.clone();
                                 let id = key.id.clone();
                                 let (state, reload) = (state.clone(), reload.clone());
-                                env.load(async move { link.revoke_key(&id).await.map_err(|e| e.0) }, move |result| {
-                                    if let Err(why) = result {
-                                        state.borrow_mut().problem = Some(why);
-                                    }
-                                    reload();
-                                });
+                                env.load(
+                                    async move { link.revoke_key(&id).await.map_err(|e| e.0) },
+                                    move |result| {
+                                        if let Err(why) = result {
+                                            state.borrow_mut().problem = Some(why);
+                                        }
+                                        reload();
+                                    },
+                                );
                             },
                         );
                     });
@@ -502,7 +566,11 @@ pub fn server_api(env: &Env) -> Page {
         every_second(&status, move || {
             let Some(remote) = env.remote.as_ref() else { return };
             status_value.set_text(&match remote.link.status() {
-                Status::Linked => remote.link.base().map(|b| b.to_string()).unwrap_or_else(|| "Linked".into()),
+                Status::Linked => remote
+                    .link
+                    .base()
+                    .map(|b| b.to_string())
+                    .unwrap_or_else(|| "Linked".into()),
                 Status::Linking => "Linking…".into(),
                 Status::Off => "Not linked".into(),
                 Status::Unavailable(why) => why,
@@ -515,7 +583,9 @@ pub fn server_api(env: &Env) -> Page {
         row.add_suffix(&components::chevron());
         let env = env.clone();
         row.connect_activated(move |_| {
-            let Some(base) = env.remote.as_ref().and_then(|r| r.link.base()) else { return };
+            let Some(base) = env.remote.as_ref().and_then(|r| r.link.base()) else {
+                return;
+            };
             let url = format!("{}/{path}", base.as_str().trim_end_matches('/'));
             let _ = gtk::gio::AppInfo::launch_default_for_uri(&url, None::<&gtk::gio::AppLaunchContext>);
         });
@@ -568,8 +638,15 @@ pub fn server_api(env: &Env) -> Page {
     make.set_halign(gtk::Align::Start);
     make.set_margin_top(12);
     {
-        let (env, name, chosen, state, fill, reload, list) =
-            (env.clone(), name.clone(), chosen.clone(), state.clone(), fill.clone(), reload.clone(), list.clone());
+        let (env, name, chosen, state, fill, reload, list) = (
+            env.clone(),
+            name.clone(),
+            chosen.clone(),
+            state.clone(),
+            fill.clone(),
+            reload.clone(),
+            list.clone(),
+        );
         make.connect_clicked(move |_| {
             let title = name.text().trim().to_string();
             if title.is_empty() {
@@ -583,16 +660,19 @@ pub fn server_api(env: &Env) -> Page {
             let link = remote.link.clone();
             let scopes = chosen.borrow().clone();
             let (name, state, reload, list) = (name.clone(), state.clone(), reload.clone(), list.clone());
-            env.load(async move { link.make_key(&title, &scopes).await.map_err(|e| e.0) }, move |result| {
-                match result {
-                    Ok((key, token)) => {
-                        show_token(&token, &key.name, &list);
-                        name.set_text("");
+            env.load(
+                async move { link.make_key(&title, &scopes).await.map_err(|e| e.0) },
+                move |result| {
+                    match result {
+                        Ok((key, token)) => {
+                            show_token(&token, &key.name, &list);
+                            name.set_text("");
+                        }
+                        Err(why) => state.borrow_mut().problem = Some(why),
                     }
-                    Err(why) => state.borrow_mut().problem = Some(why),
-                }
-                reload();
-            });
+                    reload();
+                },
+            );
         });
     }
     make_group.add(&make);
@@ -610,8 +690,11 @@ pub fn server_api(env: &Env) -> Page {
     {
         let env = env.clone();
         copy.connect_activated(move |row| {
-            let Some(base) = env.remote.as_ref().and_then(|r| r.link.base()) else { return };
-            row.clipboard().set_text(&format!("{}/mcp", base.as_str().trim_end_matches('/')));
+            let Some(base) = env.remote.as_ref().and_then(|r| r.link.base()) else {
+                return;
+            };
+            row.clipboard()
+                .set_text(&format!("{}/mcp", base.as_str().trim_end_matches('/')));
         });
     }
     mcp.add(&copy);
@@ -630,7 +713,10 @@ fn show_token(token: &str, name: &str, over: &gtk::ListBox) {
     crate::dialogs::alert(
         &format!("Key for \u{201c}{name}\u{201d}"),
         Some("Copy it now: it isn't shown again."),
-        &[("cancel", "Done", adw::ResponseAppearance::Default), ("copy", "Copy", adw::ResponseAppearance::Suggested)],
+        &[
+            ("cancel", "Done", adw::ResponseAppearance::Default),
+            ("copy", "Copy", adw::ResponseAppearance::Suggested),
+        ],
         Some("copy"),
         Some(field.upcast_ref()),
         move |response| {

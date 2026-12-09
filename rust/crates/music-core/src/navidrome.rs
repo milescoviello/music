@@ -56,7 +56,10 @@ pub struct NativeSong {
 
 impl NativeSong {
     pub fn main_genre(&self) -> Option<String> {
-        crate::genre::MainGenre::pick(&crate::genre::MainGenre::names(self.genres.as_deref(), self.genre.as_deref()))
+        crate::genre::MainGenre::pick(&crate::genre::MainGenre::names(
+            self.genres.as_deref(),
+            self.genre.as_deref(),
+        ))
     }
 }
 
@@ -77,8 +80,16 @@ pub const PAGE_SIZE: usize = 1000;
 
 impl NavidromeClient {
     pub fn new(route: Option<Arc<ServerRoute>>) -> Self {
-        let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build().unwrap_or_default();
-        Self { http, credentials: Arc::new(Mutex::new(None)), token: Arc::new(Mutex::new(None)), route }
+        let http = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap_or_default();
+        Self {
+            http,
+            credentials: Arc::new(Mutex::new(None)),
+            token: Arc::new(Mutex::new(None)),
+            route,
+        }
     }
 
     pub fn configure(&self, credentials: Option<Credentials>) {
@@ -87,7 +98,12 @@ impl NavidromeClient {
     }
 
     fn base(&self) -> Result<(url::Url, Credentials), ClientError> {
-        let credentials = self.credentials.lock().unwrap().clone().ok_or(ClientError::NotConfigured)?;
+        let credentials = self
+            .credentials
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(ClientError::NotConfigured)?;
         let base = match &self.route {
             Some(route) => route.resolve(&credentials.base_url),
             None => credentials.base_url.clone(),
@@ -114,8 +130,15 @@ impl NavidromeClient {
         if answer.status().as_u16() != 200 {
             return Err(ClientError::Server("Navidrome rejected the login.".into()));
         }
-        let body: serde_json::Value = answer.json().await.map_err(|_| ClientError::Server("Navidrome rejected the login.".into()))?;
-        let token = body.get("token").and_then(|t| t.as_str()).ok_or_else(|| ClientError::Server("Navidrome rejected the login.".into()))?.to_string();
+        let body: serde_json::Value = answer
+            .json()
+            .await
+            .map_err(|_| ClientError::Server("Navidrome rejected the login.".into()))?;
+        let token = body
+            .get("token")
+            .and_then(|t| t.as_str())
+            .ok_or_else(|| ClientError::Server("Navidrome rejected the login.".into()))?
+            .to_string();
         *self.token.lock().unwrap() = Some(token.clone());
         Ok(token)
     }
@@ -128,7 +151,11 @@ impl NavidromeClient {
         }
     }
 
-    async fn request<T: serde::de::DeserializeOwned>(&self, path: &str, query: &[(String, String)]) -> Result<(T, Option<usize>), ClientError> {
+    async fn request<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+    ) -> Result<(T, Option<usize>), ClientError> {
         for attempt in 0..2 {
             let bearer = self.bearer().await?;
             let (base, _) = self.base()?;
@@ -160,16 +187,28 @@ impl NavidromeClient {
                     *self.token.lock().unwrap() = Some(refreshed.to_string());
                 }
             }
-            let total = answer.headers().get("x-total-count").and_then(|h| h.to_str().ok()).and_then(|t| t.parse().ok());
+            let total = answer
+                .headers()
+                .get("x-total-count")
+                .and_then(|h| h.to_str().ok())
+                .and_then(|t| t.parse().ok());
             let bytes = answer.bytes().await.map_err(|e| ClientError::from_request_error(&e))?;
             crate::subsonic::record_if_slow(path, bytes.len(), started);
-            let decoded = serde_json::from_slice(&bytes).map_err(|e| ClientError::Server(format!("unreadable answer: {e}")))?;
+            let decoded =
+                serde_json::from_slice(&bytes).map_err(|e| ClientError::Server(format!("unreadable answer: {e}")))?;
             return Ok((decoded, total));
         }
         Err(ClientError::Server("Navidrome would not authenticate.".into()))
     }
 
-    pub async fn songs(&self, filters: &[(&str, &str)], sorted_by: &str, ascending: bool, start: usize, limit: usize) -> Result<Page<NativeSong>, ClientError> {
+    pub async fn songs(
+        &self,
+        filters: &[(&str, &str)],
+        sorted_by: &str,
+        ascending: bool,
+        start: usize,
+        limit: usize,
+    ) -> Result<Page<NativeSong>, ClientError> {
         let mut query: Vec<(String, String)> = filters.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         query.push(("_sort".into(), sorted_by.into()));
         query.push(("_order".into(), if ascending { "ASC" } else { "DESC" }.into()));
@@ -199,21 +238,42 @@ impl NavidromeClient {
 
     /// Starred songs, least recently played first.
     pub async fn forgotten_favourites(&self, limit: usize) -> Result<Vec<NativeSong>, ClientError> {
-        Ok(self.songs(&[("starred", "true")], "playDate", true, 0, limit).await?.items)
+        Ok(self
+            .songs(&[("starred", "true")], "playDate", true, 0, limit)
+            .await?
+            .items)
     }
 
     pub async fn recently_played(&self, limit: usize) -> Result<Vec<NativeSong>, ClientError> {
-        Ok(self.songs(&[], "playDate", false, 0, limit).await?.items.into_iter().filter(|s| s.play_date.is_some() && s.play_count.unwrap_or(0) > 0).collect())
+        Ok(self
+            .songs(&[], "playDate", false, 0, limit)
+            .await?
+            .items
+            .into_iter()
+            .filter(|s| s.play_date.is_some() && s.play_count.unwrap_or(0) > 0)
+            .collect())
     }
 
     pub async fn most_played(&self, limit: usize) -> Result<Vec<NativeSong>, ClientError> {
-        Ok(self.songs(&[], "playCount", false, 0, limit).await?.items.into_iter().filter(|s| s.play_count.unwrap_or(0) > 0).collect())
+        Ok(self
+            .songs(&[], "playCount", false, 0, limit)
+            .await?
+            .items
+            .into_iter()
+            .filter(|s| s.play_count.unwrap_or(0) > 0)
+            .collect())
     }
 
     /// Most played, copies of one recording (same title and artist) counted together.
     pub async fn most_played_recordings(&self, limit: usize) -> Result<Vec<NativeSong>, ClientError> {
         let counted = self.most_played(limit * 4).await?;
-        let key = |s: &NativeSong| format!("{}\u{1F}{}", crate::search::SearchRanking::normalised(&s.title), crate::search::SearchRanking::normalised(s.artist.as_deref().unwrap_or("")));
+        let key = |s: &NativeSong| {
+            format!(
+                "{}\u{1F}{}",
+                crate::search::SearchRanking::normalised(&s.title),
+                crate::search::SearchRanking::normalised(s.artist.as_deref().unwrap_or(""))
+            )
+        };
         let mut order: Vec<String> = Vec::new();
         let mut first: std::collections::HashMap<String, NativeSong> = Default::default();
         let mut totals: std::collections::HashMap<String, i64> = Default::default();
@@ -272,7 +332,12 @@ impl NavidromeClient {
     }
 
     /// Moves the track at `position` to just before `insert_before`, in place on the server.
-    pub async fn move_playlist_track(&self, playlist_id: &str, position: usize, insert_before: usize) -> Result<(), ClientError> {
+    pub async fn move_playlist_track(
+        &self,
+        playlist_id: &str,
+        position: usize,
+        insert_before: usize,
+    ) -> Result<(), ClientError> {
         if crate::models::test_copy::is_on() {
             return Err(ClientError::Server("A test copy does not write to the server.".into()));
         }

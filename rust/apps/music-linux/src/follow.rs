@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 use music_engine::app::App;
 use music_engine::dates::Date;
-use music_engine::remote::handoff::{self, Answer};
 use music_engine::remote::bridge::EnginePlayer;
+use music_engine::remote::handoff::{self, Answer};
 use music_engine::remote::{RemoteNow, RemotePeer};
 use music_engine::runtime::EngineHandle;
 
@@ -59,19 +59,34 @@ pub struct Hub {
 
 impl Hub {
     pub fn new(app: Arc<App>, engine: EngineHandle, state: Arc<Mutex<State>>) -> Arc<Hub> {
-        Arc::new(Hub { inner: Mutex::new(Inner::default()), state, app, engine })
+        Arc::new(Hub {
+            inner: Mutex::new(Inner::default()),
+            state,
+            app,
+            engine,
+        })
     }
 
     /// Whether this device watches at all: idle here, with somewhere to show it.
     async fn should_watch(&self, peer_id: &str) -> bool {
         // Playing here, or playing to another device: no watching. (Swift: `isIdle`.)
-        let playing = !self.app.engine_ask(|e| e.playback.is_idle_here()).await.unwrap_or(false);
+        let playing = !self
+            .app
+            .engine_ask(|e| e.playback.is_idle_here())
+            .await
+            .unwrap_or(false);
         let paired = crate::handoff::paired_peers(&self.app).iter().any(|p| p.id == peer_id);
         !playing && paired
     }
 
     fn following(&self, peer_id: &str) -> bool {
-        self.inner.lock().unwrap().followed.as_ref().map(|f| f.peer_id == peer_id).unwrap_or(false)
+        self.inner
+            .lock()
+            .unwrap()
+            .followed
+            .as_ref()
+            .map(|f| f.peer_id == peer_id)
+            .unwrap_or(false)
     }
 
     fn is_quiet(&self, peer_id: &str) -> bool {
@@ -148,11 +163,17 @@ impl Hub {
             .app
             .engine_ask(move |e| {
                 let queue = e.playback.queue();
-                let track = queue.order.get(index).and_then(|i| queue.tracks.get(*i)).map(|s| s.id.clone());
+                let track = queue
+                    .order
+                    .get(index)
+                    .and_then(|i| queue.tracks.get(*i))
+                    .map(|s| s.id.clone());
                 (queue.list_id(), queue.order.len(), track)
             })
             .await;
-        let Some((list_id, order_len, track_id)) = local else { return };
+        let Some((list_id, order_len, track_id)) = local else {
+            return;
+        };
         let taken = self.inner.lock().unwrap().taken.clone();
         let holds_theirs = taken
             .map(|t| t.peer_id == peer_id && t.list_id == now.list_id)
@@ -176,14 +197,25 @@ impl Hub {
             let set_volume: Arc<dyn Fn(f64) + Send + Sync> = Arc::new(|_| {});
             let player = EnginePlayer::new(self.engine.clone(), volume, set_volume);
             if handoff::bring(&player, taken_answer, false, &self.app.device_name()).await {
-                let list_id: String =
-                    self.app.engine_ask(|e| e.playback.queue().list_id()).await.unwrap_or_default();
+                let list_id: String = self
+                    .app
+                    .engine_ask(|e| e.playback.queue().list_id())
+                    .await
+                    .unwrap_or_default();
                 let mut inner = self.inner.lock().unwrap();
-                inner.taken = Some(Taken { peer_id: peer_id.clone(), list_id });
+                inner.taken = Some(Taken {
+                    peer_id: peer_id.clone(),
+                    list_id,
+                });
             }
         }
         let mut inner = self.inner.lock().unwrap();
-        inner.followed = Some(Followed { peer_id, base: answer.base, now, read_at });
+        inner.followed = Some(Followed {
+            peer_id,
+            base: answer.base,
+            now,
+            read_at,
+        });
         drop(inner);
         self.tick();
     }
@@ -228,9 +260,13 @@ impl Hub {
             return;
         };
         let playing = followed.now.state.is_playing && !followed.now.state.is_buffering;
-        let seconds = followed.now.state.elapsed_after(Date::now().time_interval_since(followed.read_at));
+        let seconds = followed
+            .now
+            .state
+            .elapsed_after(Date::now().time_interval_since(followed.read_at));
         drop(inner);
-        self.app.engine_send(move |e| e.playback.show_followed(seconds, playing));
+        self.app
+            .engine_send(move |e| e.playback.show_followed(seconds, playing));
     }
 }
 
@@ -241,7 +277,9 @@ async fn watch(hub: Arc<Hub>, peer_id: String) {
     let mut streams = true;
     loop {
         let peers = crate::handoff::paired_peers(&hub.app);
-        let Some(peer) = peers.into_iter().find(|p| p.id == peer_id) else { return };
+        let Some(peer) = peers.into_iter().find(|p| p.id == peer_id) else {
+            return;
+        };
         if !hub.should_watch(&peer_id).await {
             // Playing here, or gone from the pairing: the watch ends; the manager notes it.
             return;
@@ -261,7 +299,11 @@ async fn watch(hub: Arc<Hub>, peer_id: String) {
                 streams = listen(&peer, &base, &hub).await;
                 // Ended after a good while: asked again at once. Straight away, or not
                 // there to listen to: a second's rest, so nothing spins.
-                wait = if streams && started.elapsed() > Duration::from_secs(10) { 0.0 } else { 1.0 };
+                wait = if streams && started.elapsed() > Duration::from_secs(10) {
+                    0.0
+                } else {
+                    1.0
+                };
             } else {
                 // An older build: asked each second while followed.
                 wait = if hub.following(&peer_id) { 1.0 } else { 3.0 };

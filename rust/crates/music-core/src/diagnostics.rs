@@ -31,7 +31,11 @@ impl Line {
         // Sub-second precision is kept: `lines(after:)` compares strictly newer, and
         // lines recorded in the same second must still sort apart.
         let unix = at.timestamp() as f64 + at.timestamp_subsec_nanos() as f64 / 1e9;
-        Self { at: unix - APPLE_EPOCH as f64, area: area.into(), message }
+        Self {
+            at: unix - APPLE_EPOCH as f64,
+            area: area.into(),
+            message,
+        }
     }
 
     pub fn time(&self) -> Option<chrono::DateTime<chrono::Utc>> {
@@ -70,7 +74,11 @@ impl Diagnostics {
             legacy_url: directory.join("diagnostics.json"),
             limit,
             slack,
-            state: Mutex::new(State { lines: Vec::new(), on_disk: 0, did_load: false }),
+            state: Mutex::new(State {
+                lines: Vec::new(),
+                on_disk: 0,
+                did_load: false,
+            }),
         }
     }
 
@@ -176,7 +184,10 @@ impl Diagnostics {
         }
         state.did_load = true;
         if let Ok(text) = std::fs::read_to_string(url) {
-            let stored: Vec<Line> = text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+            let stored: Vec<Line> = text
+                .lines()
+                .filter_map(|line| serde_json::from_str(line).ok())
+                .collect();
             state.on_disk = stored.len();
             let mut lines: Vec<Line> = stored.into_iter().rev().collect();
             if lines.len() > limit {
@@ -201,7 +212,9 @@ impl Diagnostics {
     }
 
     fn append(url: &Path, line: &Line) {
-        let Ok(mut encoded) = serde_json::to_string(line) else { return };
+        let Ok(mut encoded) = serde_json::to_string(line) else {
+            return;
+        };
         encoded.push('\n');
         use std::io::Write;
         // A missing file is created; a file that went is rewritten from memory on the
@@ -308,8 +321,16 @@ mod tests {
     fn the_old_log_is_carried_over() {
         let folder = tempFolder("legacy");
         let older = vec![
-            Line { at: 200.0 - APPLE_EPOCH as f64, area: "cache".into(), message: "newer".into() },
-            Line { at: 100.0 - APPLE_EPOCH as f64, area: "cache".into(), message: "older".into() },
+            Line {
+                at: 200.0 - APPLE_EPOCH as f64,
+                area: "cache".into(),
+                message: "newer".into(),
+            },
+            Line {
+                at: 100.0 - APPLE_EPOCH as f64,
+                area: "cache".into(),
+                message: "older".into(),
+            },
         ];
         std::fs::write(folder.join("diagnostics.json"), serde_json::to_string(&older).unwrap()).unwrap();
 
@@ -318,7 +339,11 @@ mod tests {
         let messages: Vec<String> = log.recent().iter().map(|l| l.message.clone()).collect();
         assert_eq!(messages, ["launched", "newer", "older"]);
         assert!(!folder.join("diagnostics.json").exists());
-        let again: Vec<String> = Diagnostics::new(&folder).recent().iter().map(|l| l.message.clone()).collect();
+        let again: Vec<String> = Diagnostics::new(&folder)
+            .recent()
+            .iter()
+            .map(|l| l.message.clone())
+            .collect();
         assert_eq!(again, ["launched", "newer", "older"]);
         std::fs::remove_dir_all(&folder).ok();
     }
@@ -330,7 +355,11 @@ mod tests {
         log.record("test", "one");
         log.clear();
         log.record("test", "two");
-        let messages: Vec<String> = Diagnostics::new(&folder).recent().iter().map(|l| l.message.clone()).collect();
+        let messages: Vec<String> = Diagnostics::new(&folder)
+            .recent()
+            .iter()
+            .map(|l| l.message.clone())
+            .collect();
         assert_eq!(messages, ["two"]);
         std::fs::remove_dir_all(&folder).ok();
     }
@@ -345,12 +374,30 @@ mod tests {
         let all = log.lines_after(None, 600_000);
         let messages: Vec<String> = all.iter().map(|l| l.message.clone()).collect();
         assert_eq!(messages, ["1", "2", "3", "4", "5"]);
-        assert_eq!(log.lines_after(all[2].time(), 600_000).iter().map(|l| l.message.clone()).collect::<Vec<_>>(), ["4", "5"]);
+        assert_eq!(
+            log.lines_after(all[2].time(), 600_000)
+                .iter()
+                .map(|l| l.message.clone())
+                .collect::<Vec<_>>(),
+            ["4", "5"]
+        );
         assert!(log.lines_after(all[4].time(), 600_000).is_empty());
         // A small piece: the oldest first, the rest for the next one.
-        assert_eq!(log.lines_after(None, 50).iter().map(|l| l.message.clone()).collect::<Vec<_>>(), ["1", "2"]);
+        assert_eq!(
+            log.lines_after(None, 50)
+                .iter()
+                .map(|l| l.message.clone())
+                .collect::<Vec<_>>(),
+            ["1", "2"]
+        );
         // Never nothing while there is something, however small the piece.
-        assert_eq!(log.lines_after(None, 1).iter().map(|l| l.message.clone()).collect::<Vec<_>>(), ["1"]);
+        assert_eq!(
+            log.lines_after(None, 1)
+                .iter()
+                .map(|l| l.message.clone())
+                .collect::<Vec<_>>(),
+            ["1"]
+        );
         std::fs::remove_dir_all(&folder).ok();
     }
 
@@ -372,7 +419,10 @@ mod tests {
     fn no_token_in_a_url() {
         let folder = tempFolder("redact");
         let log = Diagnostics::new(&folder);
-        log.record("stream", "http://server/rest/stream.view?u=someone&t=secret&s=salt failed");
+        log.record(
+            "stream",
+            "http://server/rest/stream.view?u=someone&t=secret&s=salt failed",
+        );
         assert_eq!(log.recent()[0].message, "http://server/rest/stream.view?… failed");
         assert!(!lines_in(&folder).join("").contains("secret"));
         std::fs::remove_dir_all(&folder).ok();

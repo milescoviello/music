@@ -141,7 +141,14 @@ impl PlaybackQueue {
         let digest = Sha256::digest(serde_json::to_string(&list).unwrap_or_default());
         let hex = hex(&digest);
         // Shaped like a UUID so anything reading it as one keeps working.
-        format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+        format!(
+            "{}-{}-{}-{}-{}",
+            &hex[0..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..32]
+        )
     }
 
     pub fn current(&self) -> Option<&Song> {
@@ -158,7 +165,10 @@ impl PlaybackQueue {
             return Vec::new();
         }
         let end = (start + count).min(self.order.len());
-        self.order[start..end].iter().filter_map(|&i| self.tracks.get(i).cloned()).collect()
+        self.order[start..end]
+            .iter()
+            .filter_map(|&i| self.tracks.get(i).cloned())
+            .collect()
     }
 
     /// How many tracks follow the current one -- without building them, which for a
@@ -185,7 +195,10 @@ impl PlaybackQueue {
     /// What already played, oldest first: the queue view's Earlier tab.
     pub fn earlier(&self) -> Vec<Song> {
         if self.position > 0 && self.position <= self.order.len() {
-            return self.order[..self.position].iter().filter_map(|&i| self.tracks.get(i).cloned()).collect();
+            return self.order[..self.position]
+                .iter()
+                .filter_map(|&i| self.tracks.get(i).cloned())
+                .collect();
         }
         Vec::new()
     }
@@ -214,7 +227,11 @@ impl PlaybackQueue {
         if !self.order.indices().contains(&self.position) {
             return Vec::new();
         }
-        self.order[self.position + 1..].iter().take_while(|&&i| i >= base).copied().collect()
+        self.order[self.position + 1..]
+            .iter()
+            .take_while(|&&i| i >= base)
+            .copied()
+            .collect()
     }
 
     /// With `keeping_current`, what was added to come next stays next, in its order, and
@@ -252,7 +269,11 @@ impl PlaybackQueue {
         if self.is_shuffled && self.order.indices().contains(&self.position) {
             let start = self.position + 1 + self.added_up_next().len();
             let tail = self.order.get(start..).unwrap_or_default();
-            return tail.iter().filter_map(|&i| self.tracks.get(i)).map(|s| s.id.clone()).collect();
+            return tail
+                .iter()
+                .filter_map(|&i| self.tracks.get(i))
+                .map(|s| s.id.clone())
+                .collect();
         }
         Vec::new()
     }
@@ -379,10 +400,18 @@ impl PlaybackQueue {
     /// the earlier copy, and everything between the two played again.
     pub fn order_index_following(&self, song_id: &str) -> Option<usize> {
         let matches = |index: usize| {
-            self.order.get(index).map_or(false, |&t| self.tracks.get(t).map_or(false, |s| s.id == song_id))
+            self.order
+                .get(index)
+                .map_or(false, |&t| self.tracks.get(t).map_or(false, |s| s.id == song_id))
         };
-        let after = if self.order.indices().contains(&self.position) { self.position + 1 } else { 0 };
-        (after..self.order.len()).find(|&i| matches(i)).or_else(|| (0..after.min(self.order.len())).find(|&i| matches(i)))
+        let after = if self.order.indices().contains(&self.position) {
+            self.position + 1
+        } else {
+            0
+        };
+        (after..self.order.len())
+            .find(|&i| matches(i))
+            .or_else(|| (0..after.min(self.order.len())).find(|&i| matches(i)))
     }
 
     pub fn jump(&mut self, to: usize) {
@@ -398,7 +427,9 @@ impl PlaybackQueue {
     /// went in ahead of it, so it is still further down. Taking these as the last thing
     /// added put the next Add to Up Next ahead of the earlier additions.
     pub fn insert_next(&mut self, songs: Vec<Song>) {
-        let pending = self.up_next_insertion_point().map(|order_index| self.order[order_index]);
+        let pending = self
+            .up_next_insertion_point()
+            .map(|order_index| self.order[order_index]);
         self.insert(songs, self.position);
         if let Some(pending) = pending {
             self.last_added_track_index = Some(pending);
@@ -478,13 +509,18 @@ impl PlaybackQueue {
             }
             None => {
                 let repeat = self.repeat_mode;
-                *self = Self { repeat_mode: repeat, ..Self::default() };
+                *self = Self {
+                    repeat_mode: repeat,
+                    ..Self::default()
+                };
             }
         }
     }
 
     pub fn remove_at_order_index(&mut self, index: usize) {
-        let Some(&track_index) = self.order.get(index) else { return };
+        let Some(&track_index) = self.order.get(index) else {
+            return;
+        };
         self.order.remove(index);
 
         // The track has to leave `tracks` as well, not just the running order.
@@ -536,7 +572,11 @@ impl PlaybackQueue {
         let Some(&value) = self.order.get(source) else { return };
         let playing = self.order.get(self.position).copied();
         self.order.remove(source);
-        let insert_at = if destination > source { destination - 1 } else { destination };
+        let insert_at = if destination > source {
+            destination - 1
+        } else {
+            destination
+        };
         let insert_at = insert_at.min(self.order.len());
         self.order.insert(insert_at, value);
         if let Some(playing) = playing {
@@ -586,7 +626,9 @@ mod tests {
     use crate::models::song;
 
     pub(crate) fn songs(count: usize) -> Vec<Song> {
-        (1..=count).map(|index| song(&format!("s{}", index), &format!("Track {}", index))).collect()
+        (1..=count)
+            .map(|index| song(&format!("s{}", index), &format!("Track {}", index)))
+            .collect()
     }
 
     fn ids(queue: &PlaybackQueue) -> Vec<String> {
@@ -721,12 +763,7 @@ mod tests {
     /// in the queue twice, not back to the first one -- which replayed everything between.
     #[test]
     fn following_a_song_in_the_queue_twice_goes_forward() {
-        let tracks = vec![
-            song("a", "A"),
-            song("b", "B"),
-            song("c", "C"),
-            song("b", "B"),
-        ];
+        let tracks = vec![song("a", "A"), song("b", "B"), song("c", "C"), song("b", "B")];
         let mut queue = make(tracks, 2, false, "Playlist");
         assert_eq!(queue.order_index_following("b"), Some(3));
 
@@ -842,7 +879,11 @@ mod tests {
         let mut queue = make(songs(6), 3, true, "Glass Harbor");
         queue.repeat_mode = RepeatMode::All;
 
-        let snapshot = QueueSnapshot { queue, position_seconds: 42.5, saved_at: crate::dates::Date::now() };
+        let snapshot = QueueSnapshot {
+            queue,
+            position_seconds: 42.5,
+            saved_at: crate::dates::Date::now(),
+        };
         let text = serde_json::to_string(&snapshot).unwrap();
         let restored: QueueSnapshot = serde_json::from_str(&text).unwrap();
 
@@ -930,10 +971,7 @@ mod tests {
     fn a_queue_saved_before_additions_were_tracked_still_decodes() {
         let queue = make(songs(2), 0, false, "Album");
         let mut object = serde_json::to_value(&queue).unwrap();
-        object
-            .as_object_mut()
-            .unwrap()
-            .remove("lastAddedTrackIndex");
+        object.as_object_mut().unwrap().remove("lastAddedTrackIndex");
         let text = serde_json::to_string(&object).unwrap();
         let decoded: PlaybackQueue = serde_json::from_str(&text).unwrap();
         assert!(decoded.last_added_track_index.is_none());

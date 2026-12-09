@@ -18,18 +18,80 @@ async fn main() {
         Ok(s) => println!("ok   {what}: {s}"),
         Err(e) => println!("FAIL {what}: {e}"),
     };
-    report("music folders", client.music_folders().await.map(|v| format!("{}", v.len())).map_err(|e| e.to_string()));
+    report(
+        "music folders",
+        client
+            .music_folders()
+            .await
+            .map(|v| format!("{}", v.len()))
+            .map_err(|e| e.to_string()),
+    );
     let playlists = client.playlists().await;
-    report("playlists", playlists.as_ref().map(|v| format!("{}", v.len())).map_err(|e| e.to_string()));
-    report("artists", client.artists(&all).await.map(|v| format!("{} index groups, {} artists", v.len(), v.iter().map(|i| i.artist.as_ref().map(|a| a.len()).unwrap_or(0)).sum::<usize>())).map_err(|e| e.to_string()));
-    report("genres", client.genres(&all).await.map(|v| format!("{}", v.len())).map_err(|e| e.to_string()));
-    report("starred", client.starred(&all).await.map(|s| format!("{} songs, {} albums", s.songs().len(), s.albums().len())).map_err(|e| e.to_string()));
+    report(
+        "playlists",
+        playlists
+            .as_ref()
+            .map(|v| format!("{}", v.len()))
+            .map_err(|e| e.to_string()),
+    );
+    report(
+        "artists",
+        client
+            .artists(&all)
+            .await
+            .map(|v| {
+                format!(
+                    "{} index groups, {} artists",
+                    v.len(),
+                    v.iter()
+                        .map(|i| i.artist.as_ref().map(|a| a.len()).unwrap_or(0))
+                        .sum::<usize>()
+                )
+            })
+            .map_err(|e| e.to_string()),
+    );
+    report(
+        "genres",
+        client
+            .genres(&all)
+            .await
+            .map(|v| format!("{}", v.len()))
+            .map_err(|e| e.to_string()),
+    );
+    report(
+        "starred",
+        client
+            .starred(&all)
+            .await
+            .map(|s| format!("{} songs, {} albums", s.songs().len(), s.albums().len()))
+            .map_err(|e| e.to_string()),
+    );
     let albums = client.albums_in("newest", 5, 0, &all, None).await;
-    report("newest albums", albums.as_ref().map(|v| format!("{}", v.len())).map_err(|e| e.to_string()));
-    report("random songs", client.random_songs(5, None, None, None, &all).await.map(|v| format!("{}", v.len())).map_err(|e| e.to_string()));
+    report(
+        "newest albums",
+        albums
+            .as_ref()
+            .map(|v| format!("{}", v.len()))
+            .map_err(|e| e.to_string()),
+    );
+    report(
+        "random songs",
+        client
+            .random_songs(5, None, None, None, &all)
+            .await
+            .map(|v| format!("{}", v.len()))
+            .map_err(|e| e.to_string()),
+    );
     if let Ok(list) = &playlists {
         if let Some(p) = list.first() {
-            report("a playlist", client.playlist_detail(&p.id).await.map(|d| format!("{} songs", d.songs().len())).map_err(|e| e.to_string()));
+            report(
+                "a playlist",
+                client
+                    .playlist_detail(&p.id)
+                    .await
+                    .map(|d| format!("{} songs", d.songs().len()))
+                    .map_err(|e| e.to_string()),
+            );
         }
     }
     if let Ok(list) = &albums {
@@ -39,8 +101,22 @@ async fn main() {
                     let songs = detail.songs();
                     println!("ok   an album: {} songs", songs.len());
                     if let Some(s) = songs.first() {
-                        report("its first song's lyrics", client.lyrics(&s.id).await.map(|l| format!("{} sets", l.len())).map_err(|e| e.to_string()));
-                        report("similar songs", client.similar_songs(&s.id, 5).await.map(|v| format!("{}", v.len())).map_err(|e| e.to_string()));
+                        report(
+                            "its first song's lyrics",
+                            client
+                                .lyrics(&s.id)
+                                .await
+                                .map(|l| format!("{} sets", l.len()))
+                                .map_err(|e| e.to_string()),
+                        );
+                        report(
+                            "similar songs",
+                            client
+                                .similar_songs(&s.id, 5)
+                                .await
+                                .map(|v| format!("{}", v.len()))
+                                .map_err(|e| e.to_string()),
+                        );
                     }
                 }
                 Err(e) => println!("FAIL an album: {e}"),

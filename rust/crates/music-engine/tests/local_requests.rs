@@ -62,7 +62,6 @@ const RADAR: &str = r#"{"items":[{"id":"r1","artist":"Glass Harbor","title":"Hig
 
 const DUPES: &str = r#"{"items":[{"name":"Salt Year","artist":"Glass Harbor","alike":false,"copies":[{"albumId":"al1","name":"Salt Year","artist":"Glass Harbor","library":"music","tracks":1,"format":"MP3","size":100,"plays":1,"folder":"Salt Year","lossless":false},{"albumId":"al2","name":"Salt Year","artist":"Glass Harbor","library":"my_music","tracks":1,"format":"FLAC","size":900,"plays":0,"folder":"Salt Year","lossless":true}]}]}"#;
 
-
 /// A fake request service: answers each path with its fixture and records every request
 /// (`METHOD path`, then the body for a POST) in the shared list the test reads.
 async fn fake_server(record: Arc<Mutex<Vec<String>>>, mode: Arc<AtomicU8>) -> Url {
@@ -70,7 +69,9 @@ async fn fake_server(record: Arc<Mutex<Vec<String>>>, mode: Arc<AtomicU8>) -> Ur
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { break };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
             let record = record.clone();
             let mode = mode.clone();
             tokio::spawn(async move {
@@ -142,7 +143,9 @@ fn answer(method: &str, path: &str, mode: u8) -> (u16, &'static str) {
         ("GET", "/v1/radar", _) => (200, RADAR),
         ("GET", "/v1/library/duplicates", _) => (200, DUPES),
         ("POST", "/v1/grab/requests", _) => (200, ONE),
-        ("POST", "/v1/grab/requests/a1/choose", _) | ("POST", "/v1/grab/requests/a1/retry", _) | ("POST", "/v1/grab/requests/a1/cancel", _) => (200, ONE),
+        ("POST", "/v1/grab/requests/a1/choose", _)
+        | ("POST", "/v1/grab/requests/a1/retry", _)
+        | ("POST", "/v1/grab/requests/a1/cancel", _) => (200, ONE),
         ("POST", "/v1/grab/requests/a2/choose", _) => (200, CHOOSING),
         _ => (404, r#"{"error":"no such endpoint"}"#),
     }
@@ -151,13 +154,22 @@ fn answer(method: &str, path: &str, mode: u8) -> (u16, &'static str) {
 fn app(base: Url) -> Arc<App> {
     let dir = std::env::temp_dir().join(format!("local-requests-{}", uuid::Uuid::new_v4()));
     let app = App::with(Paths::new(Some(dir.clone()), Some(dir)), Settings::memory());
-    app.sonic.set_configuration(&app, Configuration { base_url: base.clone(), token: None });
+    app.sonic.set_configuration(
+        &app,
+        Configuration {
+            base_url: base.clone(),
+            token: None,
+        },
+    );
     // The library client the pages look songs up with, over the same fake service.
-    app.client.write().unwrap().configure(Some(music_core::subsonic::Credentials {
-        base_url: base,
-        username: "someone".into(),
-        password: "x".into(),
-    }));
+    app.client
+        .write()
+        .unwrap()
+        .configure(Some(music_core::subsonic::Credentials {
+            base_url: base,
+            username: "someone".into(),
+            password: "x".into(),
+        }));
     app
 }
 
@@ -194,7 +206,11 @@ async fn the_requests_page_lists_what_was_asked() {
     assert_eq!(rows[0]["title"], "Low Tide");
     assert_eq!(rows[0]["subtitle"], "Glass Harbor · Song");
     // The progress stands in the detail line, as the terminal's rows say it.
-    assert!(rows[0]["detail"].as_str().unwrap().contains("25%"), "{}", rows[0]["detail"]);
+    assert!(
+        rows[0]["detail"].as_str().unwrap().contains("25%"),
+        "{}",
+        rows[0]["detail"]
+    );
     assert_eq!(rows[0]["open"], "request/a1");
     assert_eq!(rows[0]["item"]["kind"], "request");
     // And the page's own buttons.
@@ -230,7 +246,11 @@ async fn a_search_lists_what_can_be_got_and_asking_reaches_the_server() {
     assert_eq!(done["open"], "request/a1");
     let record = record.lock().unwrap();
     assert!(record.contains(&"POST /v1/grab/requests".to_string()), "{record:?}");
-    let body = record.iter().find(|line| line.contains("\"kind\"")).cloned().unwrap_or_default();
+    let body = record
+        .iter()
+        .find(|line| line.contains("\"kind\""))
+        .cloned()
+        .unwrap_or_default();
     let body: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(body["kind"], "song");
     assert_eq!(body["title"], "Low Tide");
@@ -263,7 +283,10 @@ async fn one_request_lists_its_copies_and_picking_one_reaches_the_server() {
     assert_eq!(done["ok"], true);
     assert_eq!(done["message"], "Getting that copy");
     let record = record.lock().unwrap();
-    assert!(record.contains(&"POST /v1/grab/requests/a2/choose".to_string()), "{record:?}");
+    assert!(
+        record.contains(&"POST /v1/grab/requests/a2/choose".to_string()),
+        "{record:?}"
+    );
 }
 
 #[tokio::test]
@@ -282,8 +305,14 @@ async fn retry_and_cancel_reach_their_paths() {
     assert_eq!(done["message"], "Cancelled");
     assert_eq!(done["open"], "requests");
     let record = record.lock().unwrap();
-    assert!(record.contains(&"POST /v1/grab/requests/a1/retry".to_string()), "{record:?}");
-    assert!(record.contains(&"POST /v1/grab/requests/a1/cancel".to_string()), "{record:?}");
+    assert!(
+        record.contains(&"POST /v1/grab/requests/a1/retry".to_string()),
+        "{record:?}"
+    );
+    assert!(
+        record.contains(&"POST /v1/grab/requests/a1/cancel".to_string()),
+        "{record:?}"
+    );
 }
 
 #[tokio::test]
@@ -318,7 +347,10 @@ async fn the_pages_say_when_the_service_is_away() {
     let app = app(base);
     // Health says no: the pages say so, and ask for nothing.
     let page = local::page_for(&app, "get?q=anything").await.unwrap();
-    assert_eq!(page["empty"], "Soulseek Needs the Server. The request service isn't answering.");
+    assert_eq!(
+        page["empty"],
+        "Soulseek Needs the Server. The request service isn't answering."
+    );
     app.grab.refresh_availability(&app, true).await;
     let page = local::requests(&app).await;
     assert_eq!(page["empty"], "The request service isn't answering.");
@@ -332,7 +364,10 @@ async fn the_requests_page_says_when_nothing_was_asked() {
     let app = app(base);
     app.grab.refresh_availability(&app, true).await;
     let page = local::requests(&app).await;
-    assert_eq!(page["empty"], "Nothing Asked For. Get Music finds songs and albums that aren't in your library.");
+    assert_eq!(
+        page["empty"],
+        "Nothing Asked For. Get Music finds songs and albums that aren't in your library."
+    );
     let rows = page["sections"][0]["rows"].as_array().unwrap();
     assert!(rows.is_empty());
 }
@@ -353,7 +388,11 @@ async fn a_song_in_the_library_can_be_asked_for_whole_or_lossless() {
     settle(&record, 5).await;
     assert_eq!(done["ok"], true);
     let record = record.lock().unwrap();
-    let body = record.iter().find(|line| line.contains("\"replace\"")).cloned().unwrap_or_default();
+    let body = record
+        .iter()
+        .find(|line| line.contains("\"replace\""))
+        .cloned()
+        .unwrap_or_default();
     let body: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(body["replace"], "s1");
     assert_eq!(body["kind"], "song");
@@ -373,7 +412,10 @@ async fn a_test_copy_refuses_to_ask() {
     assert_eq!(done["ok"], false);
     assert_eq!(done["message"], "A test copy doesn't write to the server.");
     // Nothing reached the server.
-    assert!(!record.lock().unwrap().iter().any(|line| line.starts_with("POST")), "{record:?}");
+    assert!(
+        !record.lock().unwrap().iter().any(|line| line.starts_with("POST")),
+        "{record:?}"
+    );
 }
 
 #[tokio::test]
@@ -398,7 +440,10 @@ async fn an_album_page_lists_its_songs_and_details() {
     let page = local::page_for(&app, "album/al1").await.unwrap();
     assert_eq!(page["title"], "Salt Year");
     let subtitle = page["subtitle"].as_str().unwrap();
-    assert!(subtitle.contains("Glass Harbor") && subtitle.contains("2024") && subtitle.contains("1 song"), "{subtitle}");
+    assert!(
+        subtitle.contains("Glass Harbor") && subtitle.contains("2024") && subtitle.contains("1 song"),
+        "{subtitle}"
+    );
     assert_eq!(page["item"]["kind"], "album");
     // The songs, numbered by their track.
     let rows = page["sections"][0]["rows"].as_array().unwrap();
@@ -416,13 +461,23 @@ async fn an_album_page_lists_its_songs_and_details() {
     let plays = facts.iter().find(|fact| fact["title"] == "Plays").unwrap();
     assert_eq!(plays["detail"], "3");
     // The album's other copy in the other library, from the service's one answer.
-    let copies = page["sections"].as_array().unwrap().iter().find(|section| section["title"] == "Other Copies").unwrap();
+    let copies = page["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|section| section["title"] == "Other Copies")
+        .unwrap();
     let rows = copies["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["item"]["albumID"], "al2");
     assert_eq!(rows[0]["open"], "album/al2");
     // The favourite is there, unchecked, ready to check.
-    let favourite = page["actions"].as_array().unwrap().iter().find(|action| action["do"] == "favourite").unwrap();
+    let favourite = page["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["do"] == "favourite")
+        .unwrap();
     assert_eq!(favourite["label"], "Favourite");
     assert_eq!(favourite["checked"], false);
 }
@@ -442,7 +497,10 @@ async fn an_artist_page_lists_their_songs_and_albums() {
     assert_eq!(top[0]["do"]["list"], "artist/ar1/top");
     // The discography splits the way Plexamp splits it.
     let sections = page["sections"].as_array().unwrap();
-    let titles: Vec<&str> = sections[1..].iter().filter_map(|section| section["title"].as_str()).collect();
+    let titles: Vec<&str> = sections[1..]
+        .iter()
+        .filter_map(|section| section["title"].as_str())
+        .collect();
     assert!(titles.contains(&"Albums"), "{titles:?}");
     let albums: Vec<&serde_json::Value> = sections[1..]
         .iter()
@@ -461,7 +519,10 @@ async fn a_playlist_page_lists_its_songs_and_keeps_its_actions() {
     let page = local::page_for(&app, "playlist/pl1").await.unwrap();
     assert_eq!(page["title"], "Low Tide");
     let subtitle = page["subtitle"].as_str().unwrap();
-    assert!(subtitle.contains("for the beach") && subtitle.contains("1 song"), "{subtitle}");
+    assert!(
+        subtitle.contains("for the beach") && subtitle.contains("1 song"),
+        "{subtitle}"
+    );
     let rows = page["sections"][0]["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["title"], "Low Tide");
@@ -491,16 +552,23 @@ async fn a_new_release_can_be_asked_for() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, "High Water");
     // The ask goes to the grab service, and the release is remembered as asked.
-    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "getRelease", "id": "r1" })).await.unwrap();
+    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "getRelease", "id": "r1" }))
+        .await
+        .unwrap();
     assert_eq!(done["ok"], true);
     assert_eq!(done["message"], "Requested High Water");
     assert!(app.radar.is_requested("r1"));
     // An id the radar does not know fails.
-    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "getRelease", "id": "nope" })).await.unwrap();
+    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "getRelease", "id": "nope" }))
+        .await
+        .unwrap();
     assert_eq!(done["ok"], false);
     assert_eq!(done["message"], "No such release");
     let record = record.lock().unwrap();
-    assert!(record.iter().any(|line| line.starts_with("POST /v1/grab/requests")), "{record:?}");
+    assert!(
+        record.iter().any(|line| line.starts_with("POST /v1/grab/requests")),
+        "{record:?}"
+    );
 }
 
 #[tokio::test]
@@ -509,18 +577,27 @@ async fn a_playlist_cover_is_read_and_checked() {
     let base = fake_server(record.clone(), mode(0)).await;
     let app = app(base);
     // No id: no such playlist.
-    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "playlistCover" })).await.unwrap();
+    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "playlistCover" }))
+        .await
+        .unwrap();
     assert_eq!(done["ok"], false);
     assert_eq!(done["message"], "No such playlist");
     // A path that is not there cannot be read.
-    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "playlistCover", "id": "pl1" })).await.unwrap();
+    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "playlistCover", "id": "pl1" }))
+        .await
+        .unwrap();
     assert_eq!(done["message"], "Couldn't read that file");
     // A file that is not an image is refused.
     let dir = std::env::temp_dir().join(format!("cover-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("not-an-image.png");
     std::fs::write(&path, b"this is not an image").unwrap();
-    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "playlistCover", "id": "pl1", "text": path.to_str().unwrap() })).await.unwrap();
+    let done = music_engine::local_play::perform(
+        &app,
+        &serde_json::json!({ "do": "playlistCover", "id": "pl1", "text": path.to_str().unwrap() }),
+    )
+    .await
+    .unwrap();
     assert_eq!(done["message"], "That isn't an image");
     // A real image passes the check; the app's store takes it from here.
     let mut png = Vec::new();
@@ -529,7 +606,12 @@ async fn a_playlist_cover_is_read_and_checked() {
         .unwrap();
     let path = dir.join("cover.png");
     std::fs::write(&path, &png).unwrap();
-    let done = music_engine::local_play::perform(&app, &serde_json::json!({ "do": "playlistCover", "id": "pl1", "text": path.to_str().unwrap() })).await.unwrap();
+    let done = music_engine::local_play::perform(
+        &app,
+        &serde_json::json!({ "do": "playlistCover", "id": "pl1", "text": path.to_str().unwrap() }),
+    )
+    .await
+    .unwrap();
     assert_eq!(done["ok"], true);
     assert_eq!(done["message"], "Cover set");
 }

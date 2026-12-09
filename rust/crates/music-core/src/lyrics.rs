@@ -41,7 +41,10 @@ pub mod cleanup {
             if value.trim().is_empty() && !line.value.trim().is_empty() {
                 continue;
             }
-            kept.push(LyricLine { start: line.start, value });
+            kept.push(LyricLine {
+                start: line.start,
+                value,
+            });
         }
         kept
     }
@@ -49,7 +52,9 @@ pub mod cleanup {
     /// "[ar:Artist]", "[length:03:37.93]": an LRC ID tag on a line of its own.
     pub fn is_lrc_tag(line: &str) -> bool {
         static TAG: OnceLock<regex::Regex> = OnceLock::new();
-        let tag = TAG.get_or_init(|| regex::Regex::new(r"^\s*\[(ti|ar|al|au|lr|length|by|offset|re|tool|ve|#):[^\]]*\]\s*$").unwrap());
+        let tag = TAG.get_or_init(|| {
+            regex::Regex::new(r"^\s*\[(ti|ar|al|au|lr|length|by|offset|re|tool|ve|#):[^\]]*\]\s*$").unwrap()
+        });
         tag.is_match(line)
     }
 
@@ -57,7 +62,9 @@ pub mod cleanup {
     pub fn without_header(line: &str) -> String {
         static HEADER: OnceLock<regex::Regex> = OnceLock::new();
         let header = HEADER.get_or_init(|| regex::Regex::new(r"^\s*\d+\s*Contributors?").unwrap());
-        let Some(found) = header.find(line) else { return line.to_string() };
+        let Some(found) = header.find(line) else {
+            return line.to_string();
+        };
         let rest = &line[found.end()..];
         // The page title ends at its first "Lyrics"; what follows on the same line is the song.
         match rest.find("Lyrics") {
@@ -79,7 +86,13 @@ pub mod cleanup {
 
     /// A site's album or artist page rather than a song's words.
     pub fn is_page(text: &str) -> bool {
-        ["Discographies:", "Album History", "Don't hesitate and leave EP/album suggestions"].iter().any(|m| text.contains(m))
+        [
+            "Discographies:",
+            "Album History",
+            "Don't hesitate and leave EP/album suggestions",
+        ]
+        .iter()
+        .any(|m| text.contains(m))
     }
 }
 
@@ -98,7 +111,14 @@ pub fn cleaned(lyrics: &StructuredLyrics) -> Option<StructuredLyrics> {
 pub fn preferred_language() -> Option<String> {
     for key in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(key) {
-            let first = value.split(':').next().unwrap_or("").split(['.', '@']).next().unwrap_or("").replace('_', "-");
+            let first = value
+                .split(':')
+                .next()
+                .unwrap_or("")
+                .split(['.', '@'])
+                .next()
+                .unwrap_or("")
+                .replace('_', "-");
             if !first.is_empty() && first != "C" && first != "POSIX" {
                 return Some(first);
             }
@@ -110,12 +130,21 @@ pub fn preferred_language() -> Option<String> {
 /// The set the lyrics screens show: a synced one in the reader's language, else any synced
 /// one, else the first.
 pub fn shown(sets: &[StructuredLyrics], language: Option<&str>) -> Option<StructuredLyrics> {
-    let preferred: String = language.unwrap_or("").chars().take(2).collect::<String>().to_lowercase();
+    let preferred: String = language
+        .unwrap_or("")
+        .chars()
+        .take(2)
+        .collect::<String>()
+        .to_lowercase();
     let sets: Vec<StructuredLyrics> = sets.iter().filter_map(cleaned).collect();
     let synced: Vec<&StructuredLyrics> = sets.iter().filter(|s| s.synced).collect();
     synced
         .iter()
-        .find(|s| s.lang.as_deref().is_some_and(|l| l.to_lowercase().starts_with(&preferred)))
+        .find(|s| {
+            s.lang
+                .as_deref()
+                .is_some_and(|l| l.to_lowercase().starts_with(&preferred))
+        })
         .or_else(|| synced.first())
         .map(|s| (*s).clone())
         .or_else(|| sets.first().cloned())
@@ -184,26 +213,50 @@ pub mod word_timing {
         let mut cues = HashMap::new();
         for (index, line) in lines.iter().enumerate() {
             let words = key(&line.value);
-            let (Some(start), Some(twins)) = (line.start, by_words.get(&words)) else { continue };
+            let (Some(start), Some(twins)) = (line.start, by_words.get(&words)) else {
+                continue;
+            };
             if words.is_empty() {
                 continue;
             }
-            let Some(&twin) = twins.iter().min_by_key(|t| (timed[**t].start + shift - start).abs()) else { continue };
+            let Some(&twin) = twins.iter().min_by_key(|t| (timed[**t].start + shift - start).abs()) else {
+                continue;
+            };
             let source = &timed[twin];
-            cues.insert(index, source.words.iter().map(|w| WordCue { offset: (w.start - source.start).max(0), text: w.text.clone() }).collect());
+            cues.insert(
+                index,
+                source
+                    .words
+                    .iter()
+                    .map(|w| WordCue {
+                        offset: (w.start - source.start).max(0),
+                        text: w.text.clone(),
+                    })
+                    .collect(),
+            );
         }
         cues
     }
 
     /// How many of the words are sung `elapsed` milliseconds into the line.
     pub fn sung(cues: &[WordCue], elapsed: i64) -> usize {
-        cues.iter().rposition(|c| c.offset <= elapsed).map(|i| i + 1).unwrap_or(0)
+        cues.iter()
+            .rposition(|c| c.offset <= elapsed)
+            .map(|i| i + 1)
+            .unwrap_or(0)
     }
 
     /// Words alone, for comparing: lower case, letters and digits, single spaces.
     pub fn key(text: &str) -> String {
-        let folded: String = text.nfd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).flat_map(|c| c.to_lowercase()).collect();
-        let kept: String = folded.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+        let folded: String = text
+            .nfd()
+            .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+            .flat_map(|c| c.to_lowercase())
+            .collect();
+        let kept: String = folded
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect();
         kept.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 }
@@ -329,10 +382,17 @@ pub mod language {
         detected.or_else(|| code_from_tag(tag))
     }
 
-    const PARTICLES: [&str; 18] = ["no", "ga", "wo", "o", "wa", "ni", "de", "to", "mo", "ne", "yo", "ka", "sa", "na", "kara", "made", "dake", "demo"];
+    const PARTICLES: [&str; 18] = [
+        "no", "ga", "wo", "o", "wa", "ni", "de", "to", "mo", "ne", "yo", "ka", "sa", "na", "kara", "made", "dake",
+        "demo",
+    ];
 
     fn words(line: &str) -> Vec<String> {
-        line.to_lowercase().split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+        line.to_lowercase()
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
     }
 
     pub fn looks_romanized_japanese(lines: &[String]) -> bool {
@@ -343,20 +403,28 @@ pub mod language {
         }
         let spelled: Vec<&String> = split
             .iter()
-            .filter(|w| w.iter().all(|x| is_romaji_syllables(x)) && (w.len() >= 3 || w.iter().any(|x| PARTICLES.contains(&x.as_str()))))
+            .filter(|w| {
+                w.iter().all(|x| is_romaji_syllables(x))
+                    && (w.len() >= 3 || w.iter().any(|x| PARTICLES.contains(&x.as_str())))
+            })
             .flatten()
             .collect();
         if spelled.is_empty() || spelled.len() * 5 < count * 2 {
             return false;
         }
         let particled = spelled.iter().filter(|w| PARTICLES.contains(&w.as_str())).count();
-        let hard = spelled.iter().filter(|w| w.chars().any(|c| "stdgzbjry".contains(c))).count();
+        let hard = spelled
+            .iter()
+            .filter(|w| w.chars().any(|c| "stdgzbjry".contains(c)))
+            .count();
         particled * 10 >= spelled.len() && hard * 4 >= spelled.len()
     }
 
     pub fn is_romaji_syllables(word: &str) -> bool {
         let letters: Vec<char> = word.chars().collect();
-        let vowels = ['a', 'i', 'u', 'e', 'o', 'ā', 'ī', 'ū', 'ē', 'ō', 'â', 'î', 'û', 'ê', 'ô'];
+        let vowels = [
+            'a', 'i', 'u', 'e', 'o', 'ā', 'ī', 'ū', 'ē', 'ō', 'â', 'î', 'û', 'ê', 'ô',
+        ];
         let is_vowel = |at: usize| at < letters.len() && vowels.contains(&letters[at]);
         let pairs = ["ch", "sh", "ts", "ky", "gy", "ny", "hy", "by", "py", "my", "ry"];
         let mut at = 0;
@@ -365,7 +433,10 @@ pub mod language {
                 at += 1;
                 continue;
             }
-            if at + 1 < letters.len() && "kstpgdzbfjhc".contains(letters[at]) && (letters[at + 1] == letters[at] || (letters[at] == 't' && letters[at + 1] == 'c')) {
+            if at + 1 < letters.len()
+                && "kstpgdzbfjhc".contains(letters[at])
+                && (letters[at + 1] == letters[at] || (letters[at] == 't' && letters[at + 1] == 'c'))
+            {
                 at += 1;
             }
             if at + 1 < letters.len() && pairs.contains(&letters[at..=at + 1].iter().collect::<String>().as_str()) {
@@ -392,7 +463,11 @@ pub mod language {
     pub fn guess(lines: &[String]) -> Option<String> {
         let (mut cyrillic, mut ukrainian, mut russian, mut hard, mut belarusian) = (0, 0, 0, 0, 0);
         for line in lines {
-            for c in line.to_lowercase().chars().filter(|c| ('\u{0400}'..='\u{04FF}').contains(c)) {
+            for c in line
+                .to_lowercase()
+                .chars()
+                .filter(|c| ('\u{0400}'..='\u{04FF}').contains(c))
+            {
                 cyrillic += 1;
                 match c {
                     'і' | 'ї' | 'є' | 'ґ' => ukrainian += 1,
@@ -422,14 +497,19 @@ pub mod language {
     }
 
     const ENGLISH: &[&str] = &[
-        "the", "and", "you", "your", "you're", "to", "of", "is", "that", "it", "it's", "i'm", "don't", "my", "with", "what", "this", "be", "for", "we", "when", "are", "was", "have",
-        "can", "just", "know", "like", "all", "but", "they", "she", "he", "her", "his", "there", "if", "not", "get", "got", "want", "never", "feel", "yeah", "baby", "love", "can't",
-        "i'll", "i've", "won't",
+        "the", "and", "you", "your", "you're", "to", "of", "is", "that", "it", "it's", "i'm", "don't", "my", "with",
+        "what", "this", "be", "for", "we", "when", "are", "was", "have", "can", "just", "know", "like", "all", "but",
+        "they", "she", "he", "her", "his", "there", "if", "not", "get", "got", "want", "never", "feel", "yeah", "baby",
+        "love", "can't", "i'll", "i've", "won't",
     ];
 
     pub fn looks_english(lines: &[String]) -> bool {
         let text = lines.join(" ").to_lowercase();
-        let words: Vec<String> = text.split(|c: char| !c.is_alphabetic() && c != '\'' && c != '’').filter(|w| !w.is_empty()).map(|w| w.replace('’', "'")).collect();
+        let words: Vec<String> = text
+            .split(|c: char| !c.is_alphabetic() && c != '\'' && c != '’')
+            .filter(|w| !w.is_empty())
+            .map(|w| w.replace('’', "'"))
+            .collect();
         if words.len() < 12 {
             return false;
         }
@@ -513,7 +593,11 @@ pub mod romanizer {
     }
 
     pub fn style_for(language: Option<&str>) -> Style {
-        if language::base(language).as_deref() == Some("ja") { Style::Japanese } else { Style::General }
+        if language::base(language).as_deref() == Some("ja") {
+            Style::Japanese
+        } else {
+            Style::General
+        }
     }
 
     /// Each line's romanization, or None where there is nothing to add.
@@ -622,9 +706,17 @@ pub mod romanizer {
 
     // Korean: Revised Romanization, a run of syllables at a time.
 
-    const INITIALS: [&str; 19] = ["g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"];
-    const VOWELS: [&str; 21] = ["a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i"];
-    const FINALS: [&str; 28] = ["", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t"];
+    const INITIALS: [&str; 19] = [
+        "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h",
+    ];
+    const VOWELS: [&str; 21] = [
+        "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu",
+        "eu", "ui", "i",
+    ];
+    const FINALS: [&str; 28] = [
+        "", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p", "t", "t", "ng",
+        "t", "t", "k", "t", "p", "t",
+    ];
     const LIAISON: [(&str, &str); 28] = [
         ("", ""),
         ("", "g"),
@@ -669,7 +761,11 @@ pub mod romanizer {
             return None;
         }
         let index = (v - 0xAC00) as usize;
-        Some(Syllable { initial: index / 588, vowel: index % 588 / 28, last: index % 28 })
+        Some(Syllable {
+            initial: index / 588,
+            vowel: index % 588 / 28,
+            last: index % 28,
+        })
     }
 
     pub fn hangul(text: &str) -> String {
@@ -842,7 +938,12 @@ pub mod romanizer {
                 }
             }
         }
-        let plain: String = mapped.nfd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).collect::<String>().nfc().collect();
+        let plain: String = mapped
+            .nfd()
+            .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+            .collect::<String>()
+            .nfc()
+            .collect();
         respaced(&plain)
     }
 
@@ -892,13 +993,39 @@ impl LyricsTiming {
         let original: Vec<String> = lyrics.lines().iter().map(|l| l.value.clone()).collect();
         let (lines, next) = if lyrics.synced {
             let offset = lyrics.offset.unwrap_or(0);
-            (lyrics.lines().iter().map(|l| LyricLine { start: l.start.map(|s| (s - offset).max(0)), value: l.value.clone() }).collect::<Vec<_>>(), None)
+            (
+                lyrics
+                    .lines()
+                    .iter()
+                    .map(|l| LyricLine {
+                        start: l.start.map(|s| (s - offset).max(0)),
+                        value: l.value.clone(),
+                    })
+                    .collect::<Vec<_>>(),
+                None,
+            )
         } else {
-            let lines: Vec<LyricLine> = lyrics.lines().iter().filter(|l| !is_blank(&l.value)).map(|l| LyricLine { start: None, value: l.value.clone() }).collect();
+            let lines: Vec<LyricLine> = lyrics
+                .lines()
+                .iter()
+                .filter(|l| !is_blank(&l.value))
+                .map(|l| LyricLine {
+                    start: None,
+                    value: l.value.clone(),
+                })
+                .collect();
             let next = (!lines.is_empty()).then_some(0);
             (lines, next)
         };
-        LyricsTiming { original, was_synced: lyrics.synced, starting: lines.clone(), lines, next, shift: 0, history: Vec::new() }
+        LyricsTiming {
+            original,
+            was_synced: lyrics.synced,
+            starting: lines.clone(),
+            lines,
+            next,
+            shift: 0,
+            history: Vec::new(),
+        }
     }
 
     pub fn lines(&self) -> &[LyricLine] {
@@ -973,7 +1100,10 @@ impl LyricsTiming {
             return;
         }
         self.remember();
-        self.lines[index] = LyricLine { start: self.lines[index].start, value: words.to_string() };
+        self.lines[index] = LyricLine {
+            start: self.lines[index].start,
+            value: words.to_string(),
+        };
     }
 
     pub fn delete(&mut self, index: usize) {
@@ -1062,7 +1192,12 @@ pub fn is_whole_song(engine: Option<&str>) -> bool {
 
 /// English for `asked` (the indices of the lines sent), placed under the lines it
 /// translates; None under a line where it would only repeat it.
-pub fn placed(english: &[String], notes: &[Option<String>], asked: &[usize], lines: &[String]) -> (Vec<Option<String>>, Vec<Option<String>>) {
+pub fn placed(
+    english: &[String],
+    notes: &[Option<String>],
+    asked: &[usize],
+    lines: &[String],
+) -> (Vec<Option<String>>, Vec<Option<String>>) {
     let mut placed_lines = vec![None; lines.len()];
     let mut placed_notes = vec![None; lines.len()];
     for (k, &index) in asked.iter().enumerate() {
@@ -1070,7 +1205,11 @@ pub fn placed(english: &[String], notes: &[Option<String>], asked: &[usize], lin
             continue;
         }
         placed_lines[index] = shown_translation(&english[k], &lines[index]);
-        placed_notes[index] = if placed_lines[index].is_none() { None } else { notes.get(k).cloned().flatten() };
+        placed_notes[index] = if placed_lines[index].is_none() {
+            None
+        } else {
+            notes.get(k).cloned().flatten()
+        };
     }
     (placed_lines, placed_notes)
 }
@@ -1082,19 +1221,33 @@ pub fn shown_translation(translated: &str, original: &str) -> Option<String> {
 }
 
 fn comparable(text: &str) -> String {
-    text.nfd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).flat_map(|c| c.to_lowercase()).filter(|c| c.is_alphanumeric()).collect()
+    text.nfd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .flat_map(|c| c.to_lowercase())
+        .filter(|c| c.is_alphanumeric())
+        .collect()
 }
 
 /// Lyric search with no server: the first line of each song's kept lyrics holding every
 /// word of the query.
-pub fn kept_matches<'a, S>(query: &str, songs: impl IntoIterator<Item = (&'a S, &'a [StructuredLyrics])>, limit: usize) -> Vec<(&'a S, String)> {
-    let words: Vec<String> = word_timing::key(query).split(' ').filter(|w| !w.is_empty()).map(str::to_string).collect();
+pub fn kept_matches<'a, S>(
+    query: &str,
+    songs: impl IntoIterator<Item = (&'a S, &'a [StructuredLyrics])>,
+    limit: usize,
+) -> Vec<(&'a S, String)> {
+    let words: Vec<String> = word_timing::key(query)
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect();
     if words.is_empty() || words.concat().chars().count() < 3 {
         return Vec::new();
     }
     let mut found = Vec::new();
     for (song, sets) in songs {
-        let Some(shown) = shown(sets, preferred_language().as_deref()) else { continue };
+        let Some(shown) = shown(sets, preferred_language().as_deref()) else {
+            continue;
+        };
         let hit = shown.lines().iter().find(|line| {
             let line_words: HashSet<String> = word_timing::key(&line.value).split(' ').map(str::to_string).collect();
             words.iter().all(|w| line_words.contains(w))
@@ -1114,14 +1267,24 @@ mod tests {
     use super::*;
 
     fn line(start: Option<i64>, value: &str) -> LyricLine {
-        LyricLine { start, value: value.into() }
+        LyricLine {
+            start,
+            value: value.into(),
+        }
     }
 
     #[test]
     fn a_sites_header_and_footer_go() {
-        let lines = vec![line(None, "9 ContributorsMiss Ann LyricsFirst line"), line(None, "Second You might also like"), line(None, "Last12Embed")];
+        let lines = vec![
+            line(None, "9 ContributorsMiss Ann LyricsFirst line"),
+            line(None, "Second You might also like"),
+            line(None, "Last12Embed"),
+        ];
         let cleaned = cleanup::clean(&lines);
-        assert_eq!(cleaned.iter().map(|l| l.value.as_str()).collect::<Vec<_>>(), ["First line", "Second ", "Last"]);
+        assert_eq!(
+            cleaned.iter().map(|l| l.value.as_str()).collect::<Vec<_>>(),
+            ["First line", "Second ", "Last"]
+        );
         assert!(cleanup::clean(&[line(None, "Album History"), line(None, "x")]).is_empty());
     }
 
@@ -1136,7 +1299,8 @@ mod tests {
         assert_eq!(language::detect(&korean, None).as_deref(), Some("ko"));
         let russian = vec!["Я тебя люблю, ты моя звезда, это наша жизнь".to_string()];
         assert_eq!(language::detect(&russian, Some("eng")).as_deref(), Some("ru"));
-        let english = vec!["We walked along the river while the evening light was on the water all the time".to_string()];
+        let english =
+            vec!["We walked along the river while the evening light was on the water all the time".to_string()];
         assert_eq!(language::detect(&english, None).as_deref(), Some("en"));
         let mixed = vec!["君が好き".to_string(), "Oh baby".to_string(), "♪".to_string()];
         assert_eq!(language::lines_to_translate(&mixed), vec![0]);
@@ -1150,14 +1314,32 @@ mod tests {
         assert_eq!(romanizer::cyrillic("Я тебя люблю", Some("ru")), "Ya tebya lyublyu");
         assert_eq!(romanizer::cyrillic("гарно", Some("uk")), "harno");
         let tokens = vec![
-            romanizer::Token { text: "君".into(), reading: Some("kimi".into()) },
-            romanizer::Token { text: "は".into(), reading: Some("ha".into()) },
-            romanizer::Token { text: "、".into(), reading: None },
-            romanizer::Token { text: "Tokyo".into(), reading: None },
+            romanizer::Token {
+                text: "君".into(),
+                reading: Some("kimi".into()),
+            },
+            romanizer::Token {
+                text: "は".into(),
+                reading: Some("ha".into()),
+            },
+            romanizer::Token {
+                text: "、".into(),
+                reading: None,
+            },
+            romanizer::Token {
+                text: "Tokyo".into(),
+                reading: None,
+            },
         ];
-        assert_eq!(romanizer::romanize_tokens(&tokens, "君は、Tokyo").as_deref(), Some("kimi wa, Tokyo"));
+        assert_eq!(
+            romanizer::romanize_tokens(&tokens, "君は、Tokyo").as_deref(),
+            Some("kimi wa, Tokyo")
+        );
         assert_eq!(romanizer::romanize_line("Hello", romanizer::Style::General, None), None);
-        assert_eq!(romanizer::romanize_line("中国", romanizer::Style::General, Some("zh")).as_deref(), Some("zhong guo"));
+        assert_eq!(
+            romanizer::romanize_line("中国", romanizer::Style::General, Some("zh")).as_deref(),
+            Some("zhong guo")
+        );
         assert_eq!(romanizer::tidy("Tōkyō （ok）"), "Tokyo (ok)");
     }
 
@@ -1165,18 +1347,63 @@ mod tests {
     fn words_laid_over_their_line() {
         let lines = vec![line(Some(10_000), "Hello there"), line(Some(20_000), "General Kenobi")];
         let timed = vec![
-            WordLine { start: 9_000, end: 11_000, text: "hello there".into(), words: vec![Word { start: 9_000, text: "hello ".into() }, Word { start: 9_500, text: "there".into() }] },
-            WordLine { start: 19_000, end: 21_000, text: "General Kenobi!".into(), words: vec![Word { start: 19_000, text: "General ".into() }, Word { start: 19_800, text: "Kenobi!".into() }] },
+            WordLine {
+                start: 9_000,
+                end: 11_000,
+                text: "hello there".into(),
+                words: vec![
+                    Word {
+                        start: 9_000,
+                        text: "hello ".into(),
+                    },
+                    Word {
+                        start: 9_500,
+                        text: "there".into(),
+                    },
+                ],
+            },
+            WordLine {
+                start: 19_000,
+                end: 21_000,
+                text: "General Kenobi!".into(),
+                words: vec![
+                    Word {
+                        start: 19_000,
+                        text: "General ".into(),
+                    },
+                    Word {
+                        start: 19_800,
+                        text: "Kenobi!".into(),
+                    },
+                ],
+            },
         ];
         let cues = word_timing::align(&lines, &timed);
-        assert_eq!(cues[&1][1], WordCue { offset: 800, text: "Kenobi!".into() });
+        assert_eq!(
+            cues[&1][1],
+            WordCue {
+                offset: 800,
+                text: "Kenobi!".into()
+            }
+        );
         assert_eq!(word_timing::sung(&cues[&1], 900), 2);
         assert_eq!(word_timing::sung(&cues[&1], -1), 0);
     }
 
     #[test]
     fn timing_by_hand_carries_later_lines() {
-        let lyrics = StructuredLyrics { display_artist: None, display_title: None, lang: None, offset: Some(500), synced: true, line: Some(vec![line(Some(1_000), "a"), line(Some(5_000), "b"), line(Some(9_000), "c")]) };
+        let lyrics = StructuredLyrics {
+            display_artist: None,
+            display_title: None,
+            lang: None,
+            offset: Some(500),
+            synced: true,
+            line: Some(vec![
+                line(Some(1_000), "a"),
+                line(Some(5_000), "b"),
+                line(Some(9_000), "c"),
+            ]),
+        };
         let mut timing = LyricsTiming::new(&lyrics);
         assert_eq!(timing.lines()[0].start, Some(500));
         timing.mark(Some(1));
@@ -1195,7 +1422,12 @@ mod tests {
     #[test]
     fn translations_placed_under_their_lines() {
         let lines = vec!["君が好き".to_string(), "Oh baby".to_string(), "名前".to_string()];
-        let (placed_lines, notes) = placed(&["I love you".into(), "Name".into()], &[Some("a note".into()), None], &[0, 2], &lines);
+        let (placed_lines, notes) = placed(
+            &["I love you".into(), "Name".into()],
+            &[Some("a note".into()), None],
+            &[0, 2],
+            &lines,
+        );
         assert_eq!(placed_lines, vec![Some("I love you".into()), None, Some("Name".into())]);
         assert_eq!(notes[0].as_deref(), Some("a note"));
         assert_eq!(shown_translation("Oh, baby", "Oh baby"), None);
@@ -1208,10 +1440,21 @@ mod lrc_tag_tests {
 
     #[test]
     fn lrc_tags_left_in_untimed_lyrics_are_dropped() {
-        let lines: Vec<LyricLine> = ["[ti:Made Up Song]", "[ar:Invented Band]", "[length:03:37.93]", "[by:LRCLIB via sonic]", "First real line", "[Chorus]", "Second line"]
-            .iter()
-            .map(|v| LyricLine { start: None, value: v.to_string() })
-            .collect();
+        let lines: Vec<LyricLine> = [
+            "[ti:Made Up Song]",
+            "[ar:Invented Band]",
+            "[length:03:37.93]",
+            "[by:LRCLIB via sonic]",
+            "First real line",
+            "[Chorus]",
+            "Second line",
+        ]
+        .iter()
+        .map(|v| LyricLine {
+            start: None,
+            value: v.to_string(),
+        })
+        .collect();
         let kept: Vec<String> = cleanup::clean(&lines).into_iter().map(|l| l.value).collect();
         assert_eq!(kept, vec!["First real line", "[Chorus]", "Second line"]);
     }

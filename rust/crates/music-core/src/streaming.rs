@@ -55,11 +55,7 @@ impl StreamQuality {
 
     /// Nil for the stored file, unconverted.
     pub fn max_bit_rate(&self) -> Option<i64> {
-        if *self == Self::ORIGINAL {
-            None
-        } else {
-            Some(self.0)
-        }
+        if *self == Self::ORIGINAL { None } else { Some(self.0) }
     }
 
     pub fn label(&self) -> String {
@@ -121,7 +117,9 @@ impl Serialize for StreamVariant {
         use serde::ser::SerializeMap;
         let mut map = serializer.serialize_map(Some(1))?;
         match self {
-            StreamVariant::Original => map.serialize_entry("original", &serde_json::Value::Object(Default::default()))?,
+            StreamVariant::Original => {
+                map.serialize_entry("original", &serde_json::Value::Object(Default::default()))?
+            }
             StreamVariant::Mp3(kbps) => {
                 map.serialize_entry("mp3", &serde_json::json!({"kbps": kbps}))?;
             }
@@ -296,7 +294,9 @@ impl StreamingPolicy {
         if Self::needs_transcode(song.suffix.as_deref()) {
             return StreamVariant::Mp3(ceiling.unwrap_or(320).min(320));
         }
-        let Some(ceiling) = ceiling else { return StreamVariant::Original };
+        let Some(ceiling) = ceiling else {
+            return StreamVariant::Original;
+        };
         if let Some(rate) = song.bit_rate {
             if rate > 0 && rate <= ceiling {
                 return StreamVariant::Original;
@@ -326,36 +326,69 @@ mod tests {
     use super::*;
 
     fn song(suffix: &str, bit_rate: Option<i64>) -> Song {
-        Song { id: "s".into(), title: "S".into(), suffix: Some(suffix.into()), bit_rate, ..Default::default() }
+        Song {
+            id: "s".into(),
+            title: "S".into(),
+            suffix: Some(suffix.into()),
+            bit_rate,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn maximum_asks_for_the_stored_file() {
         let policy = StreamingPolicy::default();
-        assert_eq!(policy.variant(&song("flac", Some(900)), NetworkKind::Wifi), StreamVariant::Original);
-        assert_eq!(policy.variant(&song("flac", Some(900)), NetworkKind::Cellular), StreamVariant::Original);
+        assert_eq!(
+            policy.variant(&song("flac", Some(900)), NetworkKind::Wifi),
+            StreamVariant::Original
+        );
+        assert_eq!(
+            policy.variant(&song("flac", Some(900)), NetworkKind::Cellular),
+            StreamVariant::Original
+        );
     }
 
     #[test]
     fn a_ceiling_converts_only_what_is_above_it() {
         let mut policy = StreamingPolicy::default();
         policy.cellular_quality = StreamQuality::KBPS128;
-        assert_eq!(policy.variant(&song("flac", Some(900)), NetworkKind::Cellular), StreamVariant::Mp3(128));
+        assert_eq!(
+            policy.variant(&song("flac", Some(900)), NetworkKind::Cellular),
+            StreamVariant::Mp3(128)
+        );
         // Converting a 128 kbps MP3 to 128 kbps would only add a generation of loss.
-        assert_eq!(policy.variant(&song("mp3", Some(128)), NetworkKind::Cellular), StreamVariant::Original);
-        assert_eq!(policy.variant(&song("mp3", Some(320)), NetworkKind::Cellular), StreamVariant::Mp3(128));
+        assert_eq!(
+            policy.variant(&song("mp3", Some(128)), NetworkKind::Cellular),
+            StreamVariant::Original
+        );
+        assert_eq!(
+            policy.variant(&song("mp3", Some(320)), NetworkKind::Cellular),
+            StreamVariant::Mp3(128)
+        );
         // Wi-Fi is its own setting.
-        assert_eq!(policy.variant(&song("flac", Some(900)), NetworkKind::Wifi), StreamVariant::Original);
+        assert_eq!(
+            policy.variant(&song("flac", Some(900)), NetworkKind::Wifi),
+            StreamVariant::Original
+        );
     }
 
     #[test]
     fn undecodable_containers_are_converted_and_vorbis_is_not() {
         // One player on both platforms: Opus is converted everywhere, Ogg Vorbis nowhere.
         let mut policy = StreamingPolicy::default();
-        assert_eq!(policy.variant(&song("opus", Some(160)), NetworkKind::Wifi), StreamVariant::Mp3(320));
+        assert_eq!(
+            policy.variant(&song("opus", Some(160)), NetworkKind::Wifi),
+            StreamVariant::Mp3(320)
+        );
         policy.wifi_quality = StreamQuality::KBPS192;
-        assert_eq!(policy.variant(&song("opus", None), NetworkKind::Wifi), StreamVariant::Mp3(192));
-        assert_eq!(policy.variant(&song("ogg", Some(160)), NetworkKind::Wifi), StreamVariant::Original);
+        assert_eq!(
+            policy.variant(&song("opus", None), NetworkKind::Wifi),
+            StreamVariant::Mp3(192)
+        );
+        assert_eq!(
+            policy.variant(&song("ogg", Some(160)), NetworkKind::Wifi),
+            StreamVariant::Original
+        );
     }
 
     #[test]

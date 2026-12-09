@@ -15,10 +15,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use music_core::models::Song;
-use serde::Serialize;
 use music_player::dsp::DspChain;
 use music_player::output::{AudioOutput, Fade, PlayerEvent, Policy};
 use music_player::track::MediaLocation;
+use serde::Serialize;
 
 use crate::context::{AppContext, Network, Variant};
 use crate::dates::Date;
@@ -67,7 +67,8 @@ impl PlayTrouble {
     /// What the player's strip says; `None` when it is not for the song playing now.
     pub fn line(&self, current: Option<&str>) -> Option<String> {
         match self.step {
-            TroubleStep::Retrying => (Some(self.song_id.as_str()) == current).then(|| "Couldn't play this song, trying again\u{2026}".to_string()),
+            TroubleStep::Retrying => (Some(self.song_id.as_str()) == current)
+                .then(|| "Couldn't play this song, trying again\u{2026}".to_string()),
             TroubleStep::Skipped => Some(format!("Skipped \u{201c}{}\u{201d}: it wouldn't play", self.title)),
             TroubleStep::Stopped => Some(format!("Couldn't play the last {UNPLAYABLE_LIMIT} songs")),
         }
@@ -98,7 +99,11 @@ pub struct PlaybackPolicy {
 
 impl PlaybackPolicy {
     pub fn new(app: Arc<dyn AppContext>) -> Arc<Self> {
-        Arc::new(PlaybackPolicy { app, sources: Mutex::new(HashMap::new()), last_fade_note: Mutex::new(String::new()) })
+        Arc::new(PlaybackPolicy {
+            app,
+            sources: Mutex::new(HashMap::new()),
+            last_fade_note: Mutex::new(String::new()),
+        })
     }
 
     pub fn source_of(&self, song_id: &str) -> Option<String> {
@@ -121,7 +126,13 @@ impl PlaybackPolicy {
             return;
         }
         *last = note;
-        self.app.log("fades", &format!("\u{201c}{}\u{201d} into \u{201c}{}\u{201d}: {what}", from.title, to.title));
+        self.app.log(
+            "fades",
+            &format!(
+                "\u{201c}{}\u{201d} into \u{201c}{}\u{201d}: {what}",
+                from.title, to.title
+            ),
+        );
     }
 
     /// Whether `locate` plays a song from its stored file rather than a server conversion.
@@ -152,22 +163,54 @@ impl Policy for PlaybackPolicy {
         let download = app.download_path(song);
         if let Some(path) = &download {
             if app.uses_download(network) {
-                return Some(self.located(song, "the download".into(), MediaLocation { url: path.clone(), mime_type: None, is_local: true }));
+                return Some(self.located(
+                    song,
+                    "the download".into(),
+                    MediaLocation {
+                        url: path.clone(),
+                        mime_type: None,
+                        is_local: true,
+                    },
+                ));
             }
         }
         let variant = app.variant(song, network);
         if let Some(cached) = app.cached_file(&song.id, variant) {
-            return Some(self.located(song, "the cache".into(), MediaLocation { url: cached, mime_type: None, is_local: true }));
+            return Some(self.located(
+                song,
+                "the cache".into(),
+                MediaLocation {
+                    url: cached,
+                    mime_type: None,
+                    is_local: true,
+                },
+            ));
         }
         if network != Network::Offline && app.is_server_silent() && download.is_none() {
             if let Some(peer) = app.peer_url(song) {
                 let mime = song.content_type.clone().or_else(|| mime_type(song.suffix.as_deref()));
-                return Some(self.located(song, "a download on another device".into(), MediaLocation { url: peer, mime_type: mime, is_local: false }));
+                return Some(self.located(
+                    song,
+                    "a download on another device".into(),
+                    MediaLocation {
+                        url: peer,
+                        mime_type: mime,
+                        is_local: false,
+                    },
+                ));
             }
         }
         if network == Network::Offline {
             if let Some(local) = download.or_else(|| app.any_cached_file(&song.id)) {
-                return Some(self.located(song, "a copy kept for offline".into(), MediaLocation { url: local, mime_type: None, is_local: true }));
+                return Some(self.located(
+                    song,
+                    "a copy kept for offline".into(),
+                    MediaLocation {
+                        url: local,
+                        mime_type: None,
+                        is_local: true,
+                    },
+                ));
             }
         }
         let url = app.stream_url(song, variant)?;
@@ -179,7 +222,11 @@ impl Policy for PlaybackPolicy {
         Some(self.located(
             song,
             format!("a stream, {}, on {network}", variant.label()),
-            MediaLocation { url, mime_type: mime, is_local: false },
+            MediaLocation {
+                url,
+                mime_type: mime,
+                is_local: false,
+            },
         ))
     }
 
@@ -196,7 +243,11 @@ impl Policy for PlaybackPolicy {
             return Some(fade);
         }
         if !self.plays_stored_file(from) || !self.plays_stored_file(to) {
-            self.note_fade(from, to, "plain fade: one of them plays from a converted copy, whose beats can be off");
+            self.note_fade(
+                from,
+                to,
+                "plain fade: one of them plays from a converted copy, whose beats can be off",
+            );
             return Some(fade);
         }
         match self.app.beat_match(from, to, overlap) {
@@ -350,7 +401,13 @@ pub struct PlaybackController {
 pub const LEAVING_WIFI_AHEAD: usize = 40;
 
 impl PlaybackController {
-    pub fn new(output: Box<dyn AudioOutput>, app: Arc<dyn AppContext>, policy: Arc<PlaybackPolicy>, store: PlaybackQueueStore, jobs: Sender<Job>) -> Self {
+    pub fn new(
+        output: Box<dyn AudioOutput>,
+        app: Arc<dyn AppContext>,
+        policy: Arc<PlaybackPolicy>,
+        store: PlaybackQueueStore,
+        jobs: Sender<Job>,
+    ) -> Self {
         PlaybackController {
             queue: PlaybackQueue::default(),
             is_playing: false,
@@ -439,7 +496,11 @@ impl PlaybackController {
     /// Whether what is playing comes over the network right now.
     pub fn is_streaming(&self) -> bool {
         self.is_playing
-            && self.current_song.as_ref().and_then(|s| self.policy.source_of(&s.id)).is_some_and(|source| source.starts_with("a stream"))
+            && self
+                .current_song
+                .as_ref()
+                .and_then(|s| self.policy.source_of(&s.id))
+                .is_some_and(|source| source.starts_with("a stream"))
     }
 
     pub fn is_time_moving(&self) -> bool {
@@ -453,7 +514,13 @@ impl PlaybackController {
     /// Autoplay applies to the queue as it stands: switched on, repeat off, a short queue,
     /// nothing that extends itself, and not while another device is played to.
     pub fn autoplay_active(&self) -> bool {
-        self.remote.is_none() && crate::autoplay::rules::is_active(self.queue.repeat_mode, self.queue.up_next_count(), self.is_self_extending()) && self.app.autoplay_enabled()
+        self.remote.is_none()
+            && crate::autoplay::rules::is_active(
+                self.queue.repeat_mode,
+                self.queue.up_next_count(),
+                self.is_self_extending(),
+            )
+            && self.app.autoplay_enabled()
     }
 
     pub fn output(&self) -> &dyn AudioOutput {
@@ -461,7 +528,10 @@ impl PlaybackController {
     }
 
     /// The ring the mixer copies what it plays into, for the visualiser; `None` to stop.
-    pub fn set_spectrum_sink(&mut self, sink: Option<std::sync::Arc<std::sync::Mutex<music_player::sample_buffer::SampleBuffer>>>) {
+    pub fn set_spectrum_sink(
+        &mut self,
+        sink: Option<std::sync::Arc<std::sync::Mutex<music_player::sample_buffer::SampleBuffer>>>,
+    ) {
         self.spectrum_sink = sink.clone();
         self.output.set_spectrum_sink(sink);
     }
@@ -498,7 +568,11 @@ impl PlaybackController {
 
     fn schedule(&mut self, after: Duration, key: &'static str, job: Job) {
         self.cancel_timer(key);
-        self.timers.push(Timer { at: Instant::now() + after, key, job });
+        self.timers.push(Timer {
+            at: Instant::now() + after,
+            key,
+            job,
+        });
     }
 
     fn cancel_timer(&mut self, key: &'static str) {
@@ -510,12 +584,20 @@ impl PlaybackController {
     }
 
     /// Runs `work` on a worker thread and `then` back here with its answer.
-    fn ask<R: Send + 'static>(&self, work: impl FnOnce() -> R + Send + 'static, then: impl FnOnce(&mut PlaybackController, R) + Send + 'static) {
+    fn ask<R: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> R + Send + 'static,
+        then: impl FnOnce(&mut PlaybackController, R) + Send + 'static,
+    ) {
         let jobs = self.jobs.clone();
-        let _ = std::thread::Builder::new().name("engine question".into()).spawn(move || {
-            let answer = work();
-            let _ = jobs.send(Box::new(move |controller: &mut PlaybackController| then(controller, answer)));
-        });
+        let _ = std::thread::Builder::new()
+            .name("engine question".into())
+            .spawn(move || {
+                let answer = work();
+                let _ = jobs.send(Box::new(move |controller: &mut PlaybackController| {
+                    then(controller, answer)
+                }));
+            });
     }
 
     /// What the player said: called by the loop for each event.
@@ -538,12 +620,21 @@ impl PlaybackController {
 
     /// Every command in the log, from the screen, the lock screen, a remote or a shortcut.
     fn log_command(&self, what: &str) {
-        let remote = if self.remote.is_some() { " (to the device being controlled)" } else { "" };
+        let remote = if self.remote.is_some() {
+            " (to the device being controlled)"
+        } else {
+            ""
+        };
         self.log("controls", &format!("{what}{remote}"));
     }
 
     fn pressed(&mut self, what: &str) {
-        self.press = Some(Press { what: what.to_string(), at: Instant::now(), steps: Vec::new(), told_to_play: None });
+        self.press = Some(Press {
+            what: what.to_string(),
+            at: Instant::now(),
+            steps: Vec::new(),
+            told_to_play: None,
+        });
     }
 
     /// Something the press waited on, by whoever did the waiting: the handoff, say.
@@ -563,7 +654,11 @@ impl PlaybackController {
                 parts.push(source);
             }
         }
-        parts.push(if self.output.reused_waiting() { "already loaded".into() } else { "loaded anew".into() });
+        parts.push(if self.output.reused_waiting() {
+            "already loaded".into()
+        } else {
+            "loaded anew".into()
+        });
         if let Some(told) = press.told_to_play {
             parts.push(format!("told to play at {told:.2}s"));
         }
@@ -573,7 +668,10 @@ impl PlaybackController {
                 parts.push(report);
             }
         }
-        self.log("latency", &format!("{} \u{2192} sound in {took:.2}s: {}", press.what, parts.join(", ")));
+        self.log(
+            "latency",
+            &format!("{} \u{2192} sound in {took:.2}s: {}", press.what, parts.join(", ")),
+        );
     }
 
     fn announce(&mut self, song: &Song) {
@@ -588,22 +686,35 @@ impl PlaybackController {
 
     fn log_start(&mut self, song: &Song, source: &str) {
         self.unannounced_song_id = None;
-        self.log("playback", &format!("\u{201c}{}\u{201d} ({}) from {source}", song.title, song.id));
+        self.log(
+            "playback",
+            &format!("\u{201c}{}\u{201d} ({}) from {source}", song.title, song.id),
+        );
     }
 
     fn buffering_changed(&mut self) {
         if self.is_buffering {
             self.buffering_since = Some(Instant::now());
-            self.buffering_song = self.current_song.as_ref().map(|s| (s.id.clone(), s.title.clone(), self.elapsed));
+            self.buffering_song = self
+                .current_song
+                .as_ref()
+                .map(|s| (s.id.clone(), s.title.clone(), self.elapsed));
             return;
         }
-        let Some(since) = self.buffering_since.take() else { return };
+        let Some(since) = self.buffering_since.take() else {
+            return;
+        };
         let waited = since.elapsed().as_secs_f64();
-        let Some((id, title, at)) = self.buffering_song.take() else { return };
+        let Some((id, title, at)) = self.buffering_song.take() else {
+            return;
+        };
         if waited <= 2.0 {
             return;
         }
-        let mut line = format!("\u{201c}{title}\u{201d} ({id}) waited {waited:.1} s for data at {}", clock(at));
+        let mut line = format!(
+            "\u{201c}{title}\u{201d} ({id}) waited {waited:.1} s for data at {}",
+            clock(at)
+        );
         if self.current_song.as_ref().map(|s| &s.id) != Some(&id) {
             line.push_str(", until another track was picked");
         }
@@ -678,7 +789,11 @@ impl PlaybackController {
         self.tracker.interrupted(self.elapsed);
         self.video = Some(Box::new(WaitingForVideo));
         self.video_waiting = true;
-        self.schedule(VIDEO_PATIENCE, "video-wait", Box::new(|c: &mut PlaybackController| c.video_wait_over()));
+        self.schedule(
+            VIDEO_PATIENCE,
+            "video-wait",
+            Box::new(|c: &mut PlaybackController| c.video_wait_over()),
+        );
     }
 
     /// No answer from the video service in time: the track plays.
@@ -697,11 +812,15 @@ impl PlaybackController {
     }
 
     fn current_window(&self) -> Vec<Song> {
-        let Some(current) = self.queue.current().cloned() else { return Vec::new() };
+        let Some(current) = self.queue.current().cloned() else {
+            return Vec::new();
+        };
         if self.queue.repeat_mode == RepeatMode::One {
             return vec![current];
         }
-        std::iter::once(current).chain(self.queue.upcoming(WINDOW_SIZE - 1)).collect()
+        std::iter::once(current)
+            .chain(self.queue.upcoming(WINDOW_SIZE - 1))
+            .collect()
     }
 
     // MARK: - Cache ahead
@@ -714,9 +833,19 @@ impl PlaybackController {
             return;
         }
         let window = self.current_window();
-        let hold = window.first().is_some_and(|c| self.opening_song_id.as_deref() == Some(c.id.as_str()) && self.video.is_none());
-        let ahead_count = if self.left_wifi_list_id.as_deref() == Some(self.queue.list_id().as_str()) { LEAVING_WIFI_AHEAD } else { 0 };
-        let upcoming = if self.queue.repeat_mode == RepeatMode::One { Vec::new() } else { self.queue.upcoming(ahead_count.max(15)) };
+        let hold = window
+            .first()
+            .is_some_and(|c| self.opening_song_id.as_deref() == Some(c.id.as_str()) && self.video.is_none());
+        let ahead_count = if self.left_wifi_list_id.as_deref() == Some(self.queue.list_id().as_str()) {
+            LEAVING_WIFI_AHEAD
+        } else {
+            0
+        };
+        let upcoming = if self.queue.repeat_mode == RepeatMode::One {
+            Vec::new()
+        } else {
+            self.queue.upcoming(ahead_count.max(15))
+        };
         self.app.plan_cache(&window, &upcoming, hold);
     }
 
@@ -760,7 +889,15 @@ impl PlaybackController {
 
     /// Another device's queue, loaded here paused at `position_seconds` into the track at
     /// `index`. Not `uploading` when it came from that device or the server.
-    pub fn adopt(&mut self, songs: Vec<Song>, index: usize, position_seconds: f64, source: &str, station: Option<Station>, uploading: bool) {
+    pub fn adopt(
+        &mut self,
+        songs: Vec<Song>,
+        index: usize,
+        position_seconds: f64,
+        source: &str,
+        station: Option<Station>,
+        uploading: bool,
+    ) {
         if songs.is_empty() {
             return;
         }
@@ -785,7 +922,15 @@ impl PlaybackController {
     }
 
     /// `start_at` is seconds into the first track: for "play from this lyric", and resuming.
-    pub fn play_songs(&mut self, songs: Vec<Song>, index: usize, source: &str, shuffled: bool, start_at: f64, station: Option<Station>) {
+    pub fn play_songs(
+        &mut self,
+        songs: Vec<Song>,
+        index: usize,
+        source: &str,
+        shuffled: bool,
+        start_at: f64,
+        station: Option<Station>,
+    ) {
         let mut line = format!("play {} songs from {source}, from number {}", songs.len(), index + 1);
         if shuffled {
             line.push_str(", shuffled");
@@ -816,8 +961,18 @@ impl PlaybackController {
         self.pressed("tap");
         let repeat = self.queue.repeat_mode;
         let ordering = self.app.shuffle_ordering();
-        let ordering_ref: Option<&dyn Fn(&[usize], &[Song]) -> Vec<usize>> = ordering.as_ref().map(|f| f.as_ref() as &dyn Fn(&[usize], &[Song]) -> Vec<usize>);
-        let queue = PlaybackQueue::make(songs.clone(), index, shuffled, source, repeat, station.clone(), ordering_ref);
+        let ordering_ref: Option<&dyn Fn(&[usize], &[Song]) -> Vec<usize>> = ordering
+            .as_ref()
+            .map(|f| f.as_ref() as &dyn Fn(&[usize], &[Song]) -> Vec<usize>);
+        let queue = PlaybackQueue::make(
+            songs.clone(),
+            index,
+            shuffled,
+            source,
+            repeat,
+            station.clone(),
+            ordering_ref,
+        );
         self.set_queue(queue);
         if shuffled {
             self.smoothen();
@@ -827,10 +982,19 @@ impl PlaybackController {
         self.clear_trouble();
         // A saved position only applies when the caller did not ask for one.
         let mut start = start_at;
-        let resume = if start_at == 0.0 { self.queue.current().and_then(|c| self.resume.resume_point(c).map(|p| (c.id.clone(), p))) } else { None };
+        let resume = if start_at == 0.0 {
+            self.queue
+                .current()
+                .and_then(|c| self.resume.resume_point(c).map(|p| (c.id.clone(), p)))
+        } else {
+            None
+        };
         if let Some((id, point)) = resume {
             start = point;
-            self.resume_notice = Some(ResumeNotice { song_id: id, seconds: point });
+            self.resume_notice = Some(ResumeNotice {
+                song_id: id,
+                seconds: point,
+            });
         } else {
             self.resume_notice = None;
         }
@@ -949,7 +1113,11 @@ impl PlaybackController {
     /// A press of play. `handing_off`, for one made here by a person, first asks the paired
     /// devices whether the music plays on one of them, to carry on from it.
     pub fn play(&mut self, handing_off: bool) {
-        self.log_command(if handing_off { "play" } else { "play, without handing off" });
+        self.log_command(if handing_off {
+            "play"
+        } else {
+            "play, without handing off"
+        });
         if let Some(remote) = &self.remote {
             remote.send(RemoteCommand::new(Action::Play));
             return;
@@ -982,7 +1150,11 @@ impl PlaybackController {
         }
         self.cancel_timer("retry");
         self.retrying = false;
-        if self.play_trouble.as_ref().is_some_and(|t| t.step == TroubleStep::Stopped) {
+        if self
+            .play_trouble
+            .as_ref()
+            .is_some_and(|t| t.step == TroubleStep::Stopped)
+        {
             self.clear_trouble();
         }
         // A track that failed to load leaves nothing to resume: pressing play loads it again.
@@ -1031,7 +1203,9 @@ impl PlaybackController {
                 if !c.is_playing || c.remote.is_some() {
                     return;
                 }
-                let (Some(stuck), Some(current)) = (c.output.unopened(), c.queue.current().cloned()) else { return };
+                let (Some(stuck), Some(current)) = (c.output.unopened(), c.queue.current().cloned()) else {
+                    return;
+                };
                 if stuck.song_id != current.id {
                     return;
                 }
@@ -1052,13 +1226,21 @@ impl PlaybackController {
     }
 
     fn note_reopen(&mut self, waited: f64) {
-        let Some(song) = self.queue.current().cloned() else { return };
+        let Some(song) = self.queue.current().cloned() else {
+            return;
+        };
         let tries = match &self.reopened {
             Some((id, n)) if *id == song.id => *n,
             _ => 0,
         };
         self.reopened = Some((song.id.clone(), tries + 1));
-        self.log("playback", &format!("\u{201c}{}\u{201d} ({}) had not opened after {waited:.1} s: asking for it again", song.title, song.id));
+        self.log(
+            "playback",
+            &format!(
+                "\u{201c}{}\u{201d} ({}) had not opened after {waited:.1} s: asking for it again",
+                song.title, song.id
+            ),
+        );
     }
 
     pub fn pause(&mut self) {
@@ -1072,7 +1254,14 @@ impl PlaybackController {
             return;
         }
         if let Some(press) = self.press.take() {
-            self.log("latency", &format!("{}: paused after {:.2}s, before it was heard", press.what, press.at.elapsed().as_secs_f64()));
+            self.log(
+                "latency",
+                &format!(
+                    "{}: paused after {:.2}s, before it was heard",
+                    press.what,
+                    press.at.elapsed().as_secs_f64()
+                ),
+            );
         }
         self.cancel_timer("retry");
         self.retrying = false;
@@ -1107,7 +1296,14 @@ impl PlaybackController {
         if self.is_playing {
             self.pause();
         }
-        self.log("handoff", &format!("handed over to {} at {}", device.unwrap_or("another device"), clock(self.elapsed)));
+        self.log(
+            "handoff",
+            &format!(
+                "handed over to {} at {}",
+                device.unwrap_or("another device"),
+                clock(self.elapsed)
+            ),
+        );
     }
 
     /// Following another device on to another place in the queue both hold: shown there,
@@ -1132,7 +1328,11 @@ impl PlaybackController {
             return;
         }
         self.shows_followed_playing = playing;
-        let place = if self.duration > 0.0 { seconds.clamp(0.0, self.duration) } else { seconds.max(0.0) };
+        let place = if self.duration > 0.0 {
+            seconds.clamp(0.0, self.duration)
+        } else {
+            seconds.max(0.0)
+        };
         if (self.elapsed - place).abs() >= 0.05 {
             self.set_elapsed(place);
         }
@@ -1182,7 +1382,11 @@ impl PlaybackController {
             return;
         }
         self.output.set_volume(1.0 - step as f32 / steps as f32);
-        self.schedule(Duration::from_secs_f64(over / steps as f64), "fade", Box::new(move |c: &mut PlaybackController| c.fade_step(step + 1, steps, over)));
+        self.schedule(
+            Duration::from_secs_f64(over / steps as f64),
+            "fade",
+            Box::new(move |c: &mut PlaybackController| c.fade_step(step + 1, steps, over)),
+        );
     }
 
     pub fn next(&mut self) {
@@ -1219,7 +1423,10 @@ impl PlaybackController {
         self.ask(
             move || app.autoplay_extend(generation),
             move |c, songs| {
-                if c.play_generation != generation || c.remote.is_some() || c.queue.current().map(|s| s.id.clone()) != from {
+                if c.play_generation != generation
+                    || c.remote.is_some()
+                    || c.queue.current().map(|s| s.id.clone()) != from
+                {
                     return;
                 }
                 if !songs.is_empty() && !c.queue.has_up_next() {
@@ -1266,7 +1473,15 @@ impl PlaybackController {
         }
         let since_move = self.last_move_by_hand.map(|t| t.elapsed().as_secs_f64());
         if skip::is_passing_through(since_move, self.elapsed) {
-            self.log("skips", &format!("\u{201c}{}\u{201d} ({}) passed over at {}: not counted", song.title, song.id, clock(self.elapsed)));
+            self.log(
+                "skips",
+                &format!(
+                    "\u{201c}{}\u{201d} ({}) passed over at {}: not counted",
+                    song.title,
+                    song.id,
+                    clock(self.elapsed)
+                ),
+            );
             return;
         }
         self.app.record_skip(&song, self.elapsed);
@@ -1283,7 +1498,13 @@ impl PlaybackController {
 
     fn log_skip(&self, what: &str, target: Option<&str>) {
         let Some(song) = &self.current_song else { return };
-        let mut line = format!("{what} \u{201c}{}\u{201d} ({}) at {} of {}", song.title, song.id, clock(self.elapsed), clock(self.current_length()));
+        let mut line = format!(
+            "{what} \u{201c}{}\u{201d} ({}) at {} of {}",
+            song.title,
+            song.id,
+            clock(self.elapsed),
+            clock(self.current_length())
+        );
         if let Some(target) = target {
             line.push_str(&format!(", to {target}"));
         }
@@ -1335,7 +1556,16 @@ impl PlaybackController {
             return;
         }
         if let Some(song) = self.queue.current() {
-            self.log("playback", &format!("\u{201c}{}\u{201d} ({}) moved from {} to {}", song.title, song.id, clock(self.elapsed), clock(seconds)));
+            self.log(
+                "playback",
+                &format!(
+                    "\u{201c}{}\u{201d} ({}) moved from {} to {}",
+                    song.title,
+                    song.id,
+                    clock(self.elapsed),
+                    clock(seconds)
+                ),
+            );
         }
         if self.is_playing {
             self.pressed("seek");
@@ -1388,7 +1618,11 @@ impl PlaybackController {
     }
 
     pub fn move_in_queue(&mut self, source: usize, destination: usize) {
-        self.log_command(&format!("move number {} to {} in the queue", source + 1, destination + 1));
+        self.log_command(&format!(
+            "move number {} to {} in the queue",
+            source + 1,
+            destination + 1
+        ));
         let mut command = RemoteCommand::new(Action::Move);
         command.index = Some(source);
         command.to = Some(destination);
@@ -1409,7 +1643,11 @@ impl PlaybackController {
     }
 
     pub fn toggle_shuffle(&mut self) {
-        self.log_command(if self.queue.is_shuffled { "shuffle off" } else { "shuffle on" });
+        self.log_command(if self.queue.is_shuffled {
+            "shuffle off"
+        } else {
+            "shuffle on"
+        });
         if let Some(remote) = &self.remote {
             let mut command = RemoteCommand::new(Action::Shuffle);
             command.shuffled = Some(!self.queue.is_shuffled);
@@ -1420,7 +1658,9 @@ impl PlaybackController {
             self.queue.unshuffle();
         } else {
             let ordering = self.app.shuffle_ordering();
-            let ordering_ref: Option<&dyn Fn(&[usize], &[Song]) -> Vec<usize>> = ordering.as_ref().map(|f| f.as_ref() as &dyn Fn(&[usize], &[Song]) -> Vec<usize>);
+            let ordering_ref: Option<&dyn Fn(&[usize], &[Song]) -> Vec<usize>> = ordering
+                .as_ref()
+                .map(|f| f.as_ref() as &dyn Fn(&[usize], &[Song]) -> Vec<usize>);
             self.queue.shuffle(true, ordering_ref);
             self.smoothen();
         }
@@ -1437,7 +1677,9 @@ impl PlaybackController {
         if self.remote.is_some() || !self.app.smooth_shuffle() {
             return;
         }
-        let Some(current) = self.queue.current().map(|s| s.id.clone()) else { return };
+        let Some(current) = self.queue.current().map(|s| s.id.clone()) else {
+            return;
+        };
         let upcoming = self.queue.upcoming_shuffled_ids();
         if upcoming.len() < 2 {
             return;
@@ -1460,7 +1702,13 @@ impl PlaybackController {
                     c.log("shuffle", "smooth shuffle: the queue changed before sonic answered");
                     return;
                 }
-                c.log("shuffle", &format!("smooth shuffle: {count} songs put in order by sonic in {:.1} s", started.elapsed().as_secs_f64()));
+                c.log(
+                    "shuffle",
+                    &format!(
+                        "smooth shuffle: {count} songs put in order by sonic in {:.1} s",
+                        started.elapsed().as_secs_f64()
+                    ),
+                );
             },
         );
     }
@@ -1522,7 +1770,8 @@ impl PlaybackController {
     }
 
     pub fn is_self_extending(&self) -> bool {
-        self.queue.station.as_ref().is_some_and(|s| s.is_endless()) || self.app.mix_extends(&self.queue.source_description)
+        self.queue.station.as_ref().is_some_and(|s| s.is_endless())
+            || self.app.mix_extends(&self.queue.source_description)
     }
 
     // MARK: - Remote player
@@ -1570,11 +1819,23 @@ impl PlaybackController {
     }
 
     /// What the device being controlled says it is doing.
-    pub fn mirror(&mut self, queue: PlaybackQueue, is_playing: bool, is_buffering: bool, can_add_to_up_next: bool, duration: f64, speed: f32, elapsed: f64) {
+    pub fn mirror(
+        &mut self,
+        queue: PlaybackQueue,
+        is_playing: bool,
+        is_buffering: bool,
+        can_add_to_up_next: bool,
+        duration: f64,
+        speed: f32,
+        elapsed: f64,
+    ) {
         if self.remote.is_none() {
             return;
         }
-        if self.queue.list_id() != queue.list_id() || self.queue.position != queue.position || self.queue.repeat_mode != queue.repeat_mode {
+        if self.queue.list_id() != queue.list_id()
+            || self.queue.position != queue.position
+            || self.queue.repeat_mode != queue.repeat_mode
+        {
             self.set_queue(queue);
         }
         self.can_add_to_up_next = can_add_to_up_next;
@@ -1650,9 +1911,17 @@ impl PlaybackController {
         self.cancel_timer("video-wait");
         self.is_playing = false;
         self.is_buffering = false;
-        self.duration = if self.output.duration() > 0.0 { self.output.duration() } else { self.queue.current().and_then(|s| s.duration).unwrap_or(0) as f64 };
+        self.duration = if self.output.duration() > 0.0 {
+            self.output.duration()
+        } else {
+            self.queue.current().and_then(|s| s.duration).unwrap_or(0) as f64
+        };
         if let Some(seconds) = resuming_at {
-            let target = if self.duration > 1.0 { seconds.clamp(0.0, self.duration - 1.0) } else { seconds.max(0.0) };
+            let target = if self.duration > 1.0 {
+                seconds.clamp(0.0, self.duration - 1.0)
+            } else {
+                seconds.max(0.0)
+            };
             self.output.seek(target);
             self.set_elapsed(target);
         }
@@ -1732,7 +2001,11 @@ impl PlaybackController {
         };
         // With no server, a song that would have to be streamed cannot start: on to the next
         // one on this device rather than a stream that never comes.
-        if start_playing && self.app.is_server_unreachable() && self.streams(&current) && !self.app.is_playable_here(&current) {
+        if start_playing
+            && self.app.is_server_unreachable()
+            && self.streams(&current)
+            && !self.app.is_playable_here(&current)
+        {
             self.unreachable_song_id = Some(current.id.clone());
             if self.move_to_playable_here(&current.id) {
                 return;
@@ -1764,7 +2037,9 @@ impl PlaybackController {
         if self.app.download_path(song).is_some() && self.app.uses_download(network) {
             return false;
         }
-        self.app.cached_file(&song.id, self.app.variant(song, network)).is_none()
+        self.app
+            .cached_file(&song.id, self.app.variant(song, network))
+            .is_none()
     }
 
     fn reload_current(&mut self) {
@@ -1772,7 +2047,11 @@ impl PlaybackController {
         if window.is_empty() {
             return;
         }
-        let start = if self.elapsed > 0.0 && (self.duration <= 0.0 || self.elapsed < self.duration - 1.0) { self.elapsed } else { 0.0 };
+        let start = if self.elapsed > 0.0 && (self.duration <= 0.0 || self.elapsed < self.duration - 1.0) {
+            self.elapsed
+        } else {
+            0.0
+        };
         self.output.replace_players();
         self.output.load(&window, start);
         self.set_elapsed(start);
@@ -1795,7 +2074,11 @@ impl PlaybackController {
         self.queue_version += 1;
         self.plan_cache();
         self.autoplay_requested = false;
-        let about = crate::autoplay::QueueAbout { remote: self.remote.is_some(), self_extending: self.is_self_extending(), generation: self.play_generation };
+        let about = crate::autoplay::QueueAbout {
+            remote: self.remote.is_some(),
+            self_extending: self.is_self_extending(),
+            generation: self.play_generation,
+        };
         self.app.queue_changed(&self.queue, about);
     }
 
@@ -1815,11 +2098,18 @@ impl PlaybackController {
             self.press_heard();
         }
         // Heard: the cache can have the connection back.
-        if is_moving && self.opening_song_id.is_some() && self.opening_song_id.as_deref() == self.queue.current().map(|s| s.id.as_str()) {
+        if is_moving
+            && self.opening_song_id.is_some()
+            && self.opening_song_id.as_deref() == self.queue.current().map(|s| s.id.as_str())
+        {
             self.opening_song_id = None;
             self.plan_cache();
         }
-        if is_moving && self.last_position_save.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
+        if is_moving
+            && self
+                .last_position_save
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
+        {
             self.save_position();
         }
         if self.is_buffering != self.output.is_buffering() {
@@ -1845,15 +2135,28 @@ impl PlaybackController {
             }
         }
         // Autoplay goes on half a minute before the end, so its first track is there in time.
-        if !self.autoplay_requested && self.is_playing && !self.queue.has_up_next() && self.duration > 0.0 && self.duration - self.elapsed < 30.0 && self.autoplay_active() {
+        if !self.autoplay_requested
+            && self.is_playing
+            && !self.queue.has_up_next()
+            && self.duration > 0.0
+            && self.duration - self.elapsed < 30.0
+            && self.autoplay_active()
+        {
             self.autoplay_requested = true;
             let app = self.app.clone();
             let generation = self.play_generation;
-            self.ask(move || app.autoplay_extend(generation), move |c, songs| {
-                if !songs.is_empty() && c.play_generation == generation && c.remote.is_none() && !c.queue.has_up_next() {
-                    c.append(songs);
-                }
-            });
+            self.ask(
+                move || app.autoplay_extend(generation),
+                move |c, songs| {
+                    if !songs.is_empty()
+                        && c.play_generation == generation
+                        && c.remote.is_none()
+                        && !c.queue.has_up_next()
+                    {
+                        c.append(songs);
+                    }
+                },
+            );
         }
         if self.is_playing && is_moving && self.unreachable_song_id.is_some() {
             self.unreachable_song_id = None;
@@ -1862,7 +2165,11 @@ impl PlaybackController {
         if self.is_playing && is_moving && (self.unplayable_in_a_row > 0 || self.retried_open.is_some()) {
             self.unplayable_in_a_row = 0;
             self.retried_open = None;
-            if self.play_trouble.as_ref().is_some_and(|t| t.step == TroubleStep::Retrying) {
+            if self
+                .play_trouble
+                .as_ref()
+                .is_some_and(|t| t.step == TroubleStep::Retrying)
+            {
                 self.play_trouble = None;
             }
         }
@@ -1886,7 +2193,10 @@ impl PlaybackController {
             // track stays where it is; a press of play loads it again. Without this the
             // restored queue was run through, and whatever came next started on its own.
             if !self.is_playing && !self.output.holds_current() {
-                self.log("playback", "nothing to play this track from yet: it stays, and play loads it again");
+                self.log(
+                    "playback",
+                    "nothing to play this track from yet: it stays, and play loads it again",
+                );
                 return;
             }
             // Ran off the end of the window: the queue decides, and the output is rebuilt
@@ -1937,7 +2247,11 @@ impl PlaybackController {
         self.resume_notice = None;
         self.queue.position = order_index;
         self.queue_did_change();
-        self.duration = if self.output.duration() > 0.0 { self.output.duration() } else { next.duration.unwrap_or(0) as f64 };
+        self.duration = if self.output.duration() > 0.0 {
+            self.output.duration()
+        } else {
+            next.duration.unwrap_or(0) as f64
+        };
         self.set_elapsed(0.0);
         let current = self.queue.current().cloned();
         self.tracker.track_changed(current.as_ref(), self.duration, true);
@@ -1959,7 +2273,9 @@ impl PlaybackController {
         if self.remote.is_some() || self.video.is_some() {
             return;
         }
-        let Some(current) = self.queue.current().cloned() else { return };
+        let Some(current) = self.queue.current().cloned() else {
+            return;
+        };
         if current.id != song_id {
             return;
         }
@@ -1968,7 +2284,10 @@ impl PlaybackController {
         }
         self.unreachable_song_id = Some(song_id.to_string());
         if !self.is_playing {
-            self.log("playback", &format!("{}: server unreachable, holding it", current.title));
+            self.log(
+                "playback",
+                &format!("{}: server unreachable, holding it", current.title),
+            );
             return;
         }
         // With no server, a song on this device further down the queue plays where this
@@ -1976,7 +2295,10 @@ impl PlaybackController {
         if self.app.is_server_unreachable() && self.move_to_playable_here(song_id) {
             return;
         }
-        self.log("playback", &format!("{}: server unreachable, holding it", current.title));
+        self.log(
+            "playback",
+            &format!("{}: server unreachable, holding it", current.title),
+        );
         if !self.app.is_server_unreachable() {
             let generation = self.play_generation;
             let app = self.app.clone();
@@ -1984,7 +2306,11 @@ impl PlaybackController {
             self.ask(
                 move || app.server_answers_quickly(),
                 move |c, answers| {
-                    if !answers && c.play_generation == generation && c.unreachable_song_id.as_deref() == Some(id.as_str()) && c.queue.current().map(|s| s.id.as_str()) == Some(id.as_str()) {
+                    if !answers
+                        && c.play_generation == generation
+                        && c.unreachable_song_id.as_deref() == Some(id.as_str())
+                        && c.queue.current().map(|s| s.id.as_str()) == Some(id.as_str())
+                    {
                         c.move_to_playable_here(&id);
                     }
                 },
@@ -2007,7 +2333,10 @@ impl PlaybackController {
             "retry",
             Box::new(move |c: &mut PlaybackController| {
                 c.retrying = false;
-                if c.remote.is_none() && c.unreachable_song_id.as_deref() == Some(id.as_str()) && c.queue.current().map(|s| s.id.as_str()) == Some(id.as_str()) {
+                if c.remote.is_none()
+                    && c.unreachable_song_id.as_deref() == Some(id.as_str())
+                    && c.queue.current().map(|s| s.id.as_str()) == Some(id.as_str())
+                {
                     c.play(false);
                 }
             }),
@@ -2019,7 +2348,9 @@ impl PlaybackController {
         if self.remote.is_some() || self.video.is_some() || !self.is_playing {
             return;
         }
-        let Some(current) = self.queue.current().cloned() else { return };
+        let Some(current) = self.queue.current().cloned() else {
+            return;
+        };
         if self.opening_song_id.as_deref() != Some(current.id.as_str()) || self.app.is_playable_here(&current) {
             return;
         }
@@ -2028,14 +2359,20 @@ impl PlaybackController {
     }
 
     fn next_playable_here(&self) -> Option<usize> {
-        ((self.queue.position + 1)..self.queue.order.len()).find(|&i| self.app.is_playable_here(&self.queue.tracks[self.queue.order[i]]))
+        ((self.queue.position + 1)..self.queue.order.len())
+            .find(|&i| self.app.is_playable_here(&self.queue.tracks[self.queue.order[i]]))
     }
 
     fn play_here_at(&mut self, index: usize, song_id: &str) {
-        let from = self.queue.current().map(|s| s.title.clone()).unwrap_or_else(|| song_id.to_string());
+        let from = self
+            .queue
+            .current()
+            .map(|s| s.title.clone())
+            .unwrap_or_else(|| song_id.to_string());
         let next = self.queue.tracks[self.queue.order[index]].title.clone();
         let passed = index - self.queue.position - 1;
-        let mut line = format!("\u{201c}{from}\u{201d} can't be reached: on to \u{201c}{next}\u{201d}, which is on this device");
+        let mut line =
+            format!("\u{201c}{from}\u{201d} can't be reached: on to \u{201c}{next}\u{201d}, which is on this device");
         if passed > 0 {
             line.push_str(&format!(", past {passed} that aren't"));
         }
@@ -2061,7 +2398,11 @@ impl PlaybackController {
         self.ask(
             move || app.autoplay_extend(generation),
             move |c, songs| {
-                if songs.is_empty() || c.play_generation != generation || c.queue.current().map(|s| s.id.as_str()) != Some(id.as_str()) || c.unreachable_song_id.as_deref() != Some(id.as_str()) {
+                if songs.is_empty()
+                    || c.play_generation != generation
+                    || c.queue.current().map(|s| s.id.as_str()) != Some(id.as_str())
+                    || c.unreachable_song_id.as_deref() != Some(id.as_str())
+                {
                     return;
                 }
                 if !c.queue.has_up_next() {
@@ -2079,7 +2420,9 @@ impl PlaybackController {
         if self.remote.is_some() || self.video.is_some() || !self.is_playing {
             return;
         }
-        let Some(wanted) = self.queue.tracks.iter().find(|s| s.id == song_id).cloned() else { return };
+        let Some(wanted) = self.queue.tracks.iter().find(|s| s.id == song_id).cloned() else {
+            return;
+        };
         let length = wanted.duration.unwrap_or(0) as f64;
         // At its very end there is nothing left to hear: moving on was right.
         if length > 0.0 && position >= length - 3.0 {
@@ -2087,18 +2430,31 @@ impl PlaybackController {
         }
         let index = if self.queue.current().map(|s| s.id.as_str()) == Some(song_id) {
             self.queue.position
-        } else if self.queue.position > 0 && self.queue.tracks[self.queue.order[self.queue.position - 1]].id == song_id && self.elapsed < 10.0 {
+        } else if self.queue.position > 0
+            && self.queue.tracks[self.queue.order[self.queue.position - 1]].id == song_id
+            && self.elapsed < 10.0
+        {
             self.queue.position - 1
         } else {
             return;
         };
-        self.mid_track_retries.retain(|t| t.elapsed() <= Duration::from_secs(120));
+        self.mid_track_retries
+            .retain(|t| t.elapsed() <= Duration::from_secs(120));
         if self.mid_track_retries.len() >= 2 {
-            self.log("playback", &format!("\u{201c}{}\u{201d} gave out again, letting it go", wanted.title));
+            self.log(
+                "playback",
+                &format!("\u{201c}{}\u{201d} gave out again, letting it go", wanted.title),
+            );
             return;
         }
         self.mid_track_retries.push(Instant::now());
-        self.log("playback", &format!("\u{201c}{}\u{201d} gave out at {position:.1} s, playing it again from there", wanted.title));
+        self.log(
+            "playback",
+            &format!(
+                "\u{201c}{}\u{201d} gave out at {position:.1} s, playing it again from there",
+                wanted.title
+            ),
+        );
         self.queue.position = index;
         self.queue_did_change();
         let window = self.current_window();
@@ -2117,11 +2473,19 @@ impl PlaybackController {
             return;
         }
         if moved_on {
-            let title = self.queue.tracks.iter().find(|s| s.id == song_id).map(|s| s.title.clone()).unwrap_or_else(|| "A song".into());
+            let title = self
+                .queue
+                .tracks
+                .iter()
+                .find(|s| s.id == song_id)
+                .map(|s| s.title.clone())
+                .unwrap_or_else(|| "A song".into());
             self.went_past(song_id, &title, true);
             return;
         }
-        let Some(current) = self.queue.current().cloned() else { return };
+        let Some(current) = self.queue.current().cloned() else {
+            return;
+        };
         if current.id != song_id {
             self.failed_ahead.insert(song_id.to_string());
             return;
@@ -2135,9 +2499,19 @@ impl PlaybackController {
         let unreachable = app.is_server_unreachable();
         let id = song_id.to_string();
         self.ask(
-            move || if unreachable { false } else { app.server_answers_quickly() },
+            move || {
+                if unreachable {
+                    false
+                } else {
+                    app.server_answers_quickly()
+                }
+            },
             move |c, answers| {
-                if c.remote.is_some() || c.play_generation != generation || !c.is_playing || c.queue.current().map(|s| s.id.as_str()) != Some(id.as_str()) {
+                if c.remote.is_some()
+                    || c.play_generation != generation
+                    || !c.is_playing
+                    || c.queue.current().map(|s| s.id.as_str()) != Some(id.as_str())
+                {
                     return;
                 }
                 if answers {
@@ -2150,11 +2524,23 @@ impl PlaybackController {
     }
 
     fn could_not_play_current(&mut self, retried: bool) {
-        let Some(current) = self.queue.current().cloned() else { return };
+        let Some(current) = self.queue.current().cloned() else {
+            return;
+        };
         if !retried && self.retried_open.as_deref() != Some(current.id.as_str()) {
             self.retried_open = Some(current.id.clone());
-            self.log("playback", &format!("\u{201c}{}\u{201d} ({}) would not open: asking for it once more", current.title, current.id));
-            self.play_trouble = Some(PlayTrouble { song_id: current.id.clone(), title: current.title.clone(), step: TroubleStep::Retrying });
+            self.log(
+                "playback",
+                &format!(
+                    "\u{201c}{}\u{201d} ({}) would not open: asking for it once more",
+                    current.title, current.id
+                ),
+            );
+            self.play_trouble = Some(PlayTrouble {
+                song_id: current.id.clone(),
+                title: current.title.clone(),
+                step: TroubleStep::Retrying,
+            });
             self.reload_current();
             self.start_output();
             return;
@@ -2167,9 +2553,20 @@ impl PlaybackController {
         self.retried_open = None;
         if self.unplayable_in_a_row >= UNPLAYABLE_LIMIT {
             let count = self.unplayable_in_a_row;
-            self.log("playback", &format!("\u{201c}{title}\u{201d} ({song_id}) would not play either: {count} in a row, stopping"));
-            let (id, name) = self.queue.current().map(|s| (s.id.clone(), s.title.clone())).unwrap_or_else(|| (song_id.to_string(), title.to_string()));
-            self.play_trouble = Some(PlayTrouble { song_id: id, title: name, step: TroubleStep::Stopped });
+            self.log(
+                "playback",
+                &format!("\u{201c}{title}\u{201d} ({song_id}) would not play either: {count} in a row, stopping"),
+            );
+            let (id, name) = self
+                .queue
+                .current()
+                .map(|s| (s.id.clone(), s.title.clone()))
+                .unwrap_or_else(|| (song_id.to_string(), title.to_string()));
+            self.play_trouble = Some(PlayTrouble {
+                song_id: id,
+                title: name,
+                step: TroubleStep::Stopped,
+            });
             self.unplayable_in_a_row = 0;
             self.output.pause();
             self.is_playing = false;
@@ -2178,8 +2575,15 @@ impl PlaybackController {
             self.persist();
             return;
         }
-        self.log("playback", &format!("\u{201c}{title}\u{201d} ({song_id}) would not play: on to the next"));
-        self.play_trouble = Some(PlayTrouble { song_id: song_id.to_string(), title: title.to_string(), step: TroubleStep::Skipped });
+        self.log(
+            "playback",
+            &format!("\u{201c}{title}\u{201d} ({song_id}) would not play: on to the next"),
+        );
+        self.play_trouble = Some(PlayTrouble {
+            song_id: song_id.to_string(),
+            title: title.to_string(),
+            step: TroubleStep::Skipped,
+        });
         // The output has joined the next one on already.
         if moved_on {
             return;
@@ -2208,13 +2612,27 @@ impl PlaybackController {
     /// the window: those within five seconds are one restart; the system's own notice always
     /// counts.
     fn media_services_were_reset(&mut self, by_system: bool) {
-        if !by_system && self.last_media_reset.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
+        if !by_system
+            && self
+                .last_media_reset
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(5))
+        {
             return;
         }
         self.last_media_reset = Some(Instant::now());
         let playing = self.is_playing;
-        let title = self.queue.current().map(|s| s.title.clone()).unwrap_or_else(|| "nothing".into());
-        self.log("audio", &format!("the system's media services restarted: \u{201c}{title}\u{201d} loaded again{}", if playing { ", playing" } else { "" }));
+        let title = self
+            .queue
+            .current()
+            .map(|s| s.title.clone())
+            .unwrap_or_else(|| "nothing".into());
+        self.log(
+            "audio",
+            &format!(
+                "the system's media services restarted: \u{201c}{title}\u{201d} loaded again{}",
+                if playing { ", playing" } else { "" }
+            ),
+        );
         if self.remote.is_some() {
             return;
         }
@@ -2231,7 +2649,11 @@ impl PlaybackController {
             self.app.now_playing(None);
             return;
         };
-        let duration = if self.duration > 0.0 { self.duration } else { song.duration.unwrap_or(0) as f64 };
+        let duration = if self.duration > 0.0 {
+            self.duration
+        } else {
+            song.duration.unwrap_or(0) as f64
+        };
         self.app.now_playing(Some(crate::context::NowPlaying {
             song,
             elapsed: self.elapsed,
@@ -2247,7 +2669,11 @@ impl PlaybackController {
     // MARK: - Persistence
 
     fn snapshot(&self) -> QueueSnapshot {
-        QueueSnapshot { queue: self.queue.clone(), position_seconds: self.elapsed, saved_at: Date::now() }
+        QueueSnapshot {
+            queue: self.queue.clone(),
+            position_seconds: self.elapsed,
+            saved_at: Date::now(),
+        }
     }
 
     /// Saved two seconds after the last change; the server's copy is debounced in QueueSync.
@@ -2298,16 +2724,27 @@ impl PlaybackController {
 
     /// The queue from the last session, loaded paused.
     pub fn restore(&mut self) {
-        let Some(snapshot) = self.store.load_or_legacy() else { return };
+        let Some(snapshot) = self.store.load_or_legacy() else {
+            return;
+        };
         if snapshot.queue.is_empty() {
             return;
         }
         self.last_saved_at = Some(snapshot.saved_at);
         self.set_queue(snapshot.queue);
-        let title = self.queue.current().map(|s| s.title.clone()).unwrap_or_else(|| "?".into());
+        let title = self
+            .queue
+            .current()
+            .map(|s| s.title.clone())
+            .unwrap_or_else(|| "?".into());
         self.log(
             "playback",
-            &format!("restored the queue: #{} of {}, \u{201c}{title}\u{201d} at {}", self.queue.position + 1, self.queue.order.len(), clock(snapshot.position_seconds)),
+            &format!(
+                "restored the queue: #{} of {}, \u{201c}{title}\u{201d} at {}",
+                self.queue.position + 1,
+                self.queue.order.len(),
+                clock(snapshot.position_seconds)
+            ),
         );
         self.rebuild_output(false, snapshot.position_seconds);
     }

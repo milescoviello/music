@@ -44,7 +44,10 @@ pub struct DownloadCenter {
 
 impl Default for DownloadCenter {
     fn default() -> Self {
-        DownloadCenter { state: Mutex::new(State::default()), slots: Arc::new(tokio::sync::Semaphore::new(4)) }
+        DownloadCenter {
+            state: Mutex::new(State::default()),
+            slots: Arc::new(tokio::sync::Semaphore::new(4)),
+        }
     }
 }
 
@@ -54,7 +57,10 @@ impl DownloadCenter {
         let catalog = downloads.catalog();
         let mut copies = HashMap::new();
         for entry in catalog.entries.values() {
-            copies.insert(recording_key(&entry.song), (entry.song.id.clone(), entry.song.album_id.clone()));
+            copies.insert(
+                recording_key(&entry.song),
+                (entry.song.id.clone(), entry.song.album_id.clone()),
+            );
         }
         drop(downloads);
         let mut state = self.state.lock().unwrap();
@@ -93,7 +99,8 @@ impl DownloadCenter {
     }
 
     pub fn local_path(&self, app: &App, song: &Song) -> Option<std::path::PathBuf> {
-        app.download_path_of(&song.id).or_else(|| self.copy_of(song).and_then(|c| app.download_path_of(&c)))
+        app.download_path_of(&song.id)
+            .or_else(|| self.copy_of(song).and_then(|c| app.download_path_of(&c)))
     }
 
     pub fn status(&self, app: &App, song_id: &str) -> Status {
@@ -130,7 +137,8 @@ impl DownloadCenter {
     }
 
     pub fn has_download(&self, app: &App, group_id: &str) -> bool {
-        app.downloads.lock().unwrap().catalog().group_ids().contains(group_id) || self.state.lock().unwrap().asking.contains_key(group_id)
+        app.downloads.lock().unwrap().catalog().group_ids().contains(group_id)
+            || self.state.lock().unwrap().asking.contains_key(group_id)
     }
 
     pub fn collection_state(&self, app: &App, songs: &[Song], group_id: &str) -> CollectionState {
@@ -139,7 +147,11 @@ impl DownloadCenter {
             (state.progress.clone(), state.asking.contains_key(group_id))
         };
         let ids: Vec<String> = songs.iter().map(|s| s.id.clone()).collect();
-        app.downloads.lock().unwrap().catalog().collection_state(&ids, group_id, &progress, asked)
+        app.downloads
+            .lock()
+            .unwrap()
+            .catalog()
+            .collection_state(&ids, group_id, &progress, asked)
     }
 
     pub fn is_fully_local(&self, app: &App, songs: &[Song]) -> bool {
@@ -150,9 +162,17 @@ impl DownloadCenter {
     /// rate (and for the formats the player cannot read).
     fn request(app: &App, song: &Song, quality: DownloadQuality) -> Option<(String, String)> {
         let bit_rate = quality.max_bit_rate().unwrap_or(320);
-        let transcode = quality != DownloadQuality::Original || crate::controller::needs_transcode(song.suffix.as_deref());
+        let transcode =
+            quality != DownloadQuality::Original || crate::controller::needs_transcode(song.suffix.as_deref());
         if transcode {
-            let url = app.signed_url("stream.view", &[("id".into(), song.id.clone()), ("format".into(), "mp3".into()), ("maxBitRate".into(), bit_rate.to_string())])?;
+            let url = app.signed_url(
+                "stream.view",
+                &[
+                    ("id".into(), song.id.clone()),
+                    ("format".into(), "mp3".into()),
+                    ("maxBitRate".into(), bit_rate.to_string()),
+                ],
+            )?;
             Some((url, "mp3".into()))
         } else {
             let url = app.signed_url("download.view", &[("id".into(), song.id.clone())])?;
@@ -164,22 +184,43 @@ impl DownloadCenter {
     /// here or on the way join the group instead.
     pub fn download(app: &Arc<App>, songs: &[Song], group: Option<(&str, &str)>, quality: DownloadQuality) {
         let me = &app.downloads_center;
-        let membership = group.map(|(id, name)| Membership { id: id.to_string(), name: Some(name.to_string()) }).unwrap_or_else(Membership::own);
-        let present: Vec<String> = songs.iter().filter(|s| me.status(app, &s.id) != Status::None).map(|s| s.id.clone()).collect();
+        let membership = group
+            .map(|(id, name)| Membership {
+                id: id.to_string(),
+                name: Some(name.to_string()),
+            })
+            .unwrap_or_else(Membership::own);
+        let present: Vec<String> = songs
+            .iter()
+            .filter(|s| me.status(app, &s.id) != Status::None)
+            .map(|s| s.id.clone())
+            .collect();
         if !present.is_empty() {
             app.downloads.lock().unwrap().join(&present, &membership);
         }
         let wanted: Vec<&Song> = songs.iter().filter(|s| me.status(app, &s.id) == Status::None).collect();
         let wanted_songs: Vec<Song> = wanted.iter().map(|s| (*s).clone()).collect();
-        let what = group.map(|(_, n)| format!("“{n}”")).unwrap_or_else(|| format!("{} songs", songs.len()));
-        app.log("download", &format!("asked for {what}: {} to download, {} already here or on the way, {}", wanted.len(), present.len(), quality.raw()));
+        let what = group
+            .map(|(_, n)| format!("“{n}”"))
+            .unwrap_or_else(|| format!("{} songs", songs.len()));
+        app.log(
+            "download",
+            &format!(
+                "asked for {what}: {} to download, {} already here or on the way, {}",
+                wanted.len(),
+                present.len(),
+                quality.raw()
+            ),
+        );
         if wanted.is_empty() {
             app.emit(Event::Downloads);
             return;
         }
         let mut queued: Vec<(Entry, String)> = Vec::new();
         for song in wanted {
-            let Some((url, suffix)) = Self::request(app, song, quality) else { continue };
+            let Some((url, suffix)) = Self::request(app, song, quality) else {
+                continue;
+            };
             let entry = Entry {
                 song: song.clone(),
                 filename: format!("{}.{suffix}", song.id),
@@ -202,10 +243,17 @@ impl DownloadCenter {
                 state.asked_at.insert(entry.song.id.clone(), Instant::now());
             }
             if let Some((id, _)) = group {
-                state.asking.entry(id.to_string()).or_default().extend(queued.iter().map(|(e, _)| e.song.id.clone()));
+                state
+                    .asking
+                    .entry(id.to_string())
+                    .or_default()
+                    .extend(queued.iter().map(|(e, _)| e.song.id.clone()));
             }
         }
-        app.downloads.lock().unwrap().mark_pending(queued.iter().map(|(e, _)| e.clone()).collect());
+        app.downloads
+            .lock()
+            .unwrap()
+            .mark_pending(queued.iter().map(|(e, _)| e.clone()).collect());
         if let Some((id, _)) = group {
             let mut state = me.state.lock().unwrap();
             if let Some(asked) = state.asking.get_mut(id) {
@@ -265,8 +313,19 @@ impl DownloadCenter {
     }
 
     fn finished(&self, app: &App, song_id: &str, bytes: i64) {
-        let title = app.downloads.lock().unwrap().catalog().pending.get(song_id).map(|e| e.song.title.clone()).unwrap_or_else(|| song_id.to_string());
-        app.log("download", &format!("“{title}” ({song_id}) downloaded, {}", size_text(bytes)));
+        let title = app
+            .downloads
+            .lock()
+            .unwrap()
+            .catalog()
+            .pending
+            .get(song_id)
+            .map(|e| e.song.title.clone())
+            .unwrap_or_else(|| song_id.to_string());
+        app.log(
+            "download",
+            &format!("“{title}” ({song_id}) downloaded, {}", size_text(bytes)),
+        );
         {
             let mut state = self.state.lock().unwrap();
             state.progress.remove(song_id);
@@ -278,8 +337,19 @@ impl DownloadCenter {
     }
 
     fn interrupted(self: &Self, app: &Arc<App>, song_id: &str, reason: &str) {
-        let title = app.downloads.lock().unwrap().catalog().pending.get(song_id).map(|e| e.song.title.clone()).unwrap_or_else(|| song_id.to_string());
-        app.log("download", &format!("“{title}” ({song_id}) interrupted, trying again in a minute: {reason}"));
+        let title = app
+            .downloads
+            .lock()
+            .unwrap()
+            .catalog()
+            .pending
+            .get(song_id)
+            .map(|e| e.song.title.clone())
+            .unwrap_or_else(|| song_id.to_string());
+        app.log(
+            "download",
+            &format!("“{title}” ({song_id}) interrupted, trying again in a minute: {reason}"),
+        );
         self.state.lock().unwrap().progress.remove(song_id);
         app.emit(Event::Downloads);
         let app = app.clone();
@@ -291,7 +361,15 @@ impl DownloadCenter {
     }
 
     fn failed(&self, app: &App, song_id: &str, reason: &str) {
-        let title = app.downloads.lock().unwrap().catalog().pending.get(song_id).map(|e| e.song.title.clone()).unwrap_or_else(|| song_id.to_string());
+        let title = app
+            .downloads
+            .lock()
+            .unwrap()
+            .catalog()
+            .pending
+            .get(song_id)
+            .map(|e| e.song.title.clone())
+            .unwrap_or_else(|| song_id.to_string());
         app.log("download", &format!("“{title}” ({song_id}) failed: {reason}"));
         self.state.lock().unwrap().progress.remove(song_id);
         app.downloads.lock().unwrap().cancel_pending(song_id);
@@ -311,18 +389,29 @@ impl DownloadCenter {
             }
             state.resuming = true;
         }
-        let pending: Vec<Entry> = app.downloads.lock().unwrap().catalog().pending.values().cloned().collect();
+        let pending: Vec<Entry> = app
+            .downloads
+            .lock()
+            .unwrap()
+            .catalog()
+            .pending
+            .values()
+            .cloned()
+            .collect();
         let mut restarted = Vec::new();
         for entry in pending {
             let id = entry.song.id.clone();
             let running = {
                 let state = me.state.lock().unwrap();
-                state.progress.contains_key(&id) && state.asked_at.get(&id).is_some_and(|at| at.elapsed().as_secs() <= 30)
+                state.progress.contains_key(&id)
+                    && state.asked_at.get(&id).is_some_and(|at| at.elapsed().as_secs() <= 30)
             };
             if running {
                 continue;
             }
-            let Some((url, _)) = Self::request(app, &entry.song, entry.quality()) else { continue };
+            let Some((url, _)) = Self::request(app, &entry.song, entry.quality()) else {
+                continue;
+            };
             {
                 let mut state = me.state.lock().unwrap();
                 state.progress.insert(id.clone(), 0.0);
@@ -334,7 +423,15 @@ impl DownloadCenter {
         me.state.lock().unwrap().resuming = false;
         if !restarted.is_empty() {
             let names: Vec<String> = restarted.iter().take(3).map(|t| format!("“{t}”")).collect();
-            app.log("download", &format!("resumed {} waiting: {}{}", restarted.len(), names.join(", "), if restarted.len() > 3 { "…" } else { "" }));
+            app.log(
+                "download",
+                &format!(
+                    "resumed {} waiting: {}{}",
+                    restarted.len(),
+                    names.join(", "),
+                    if restarted.len() > 3 { "…" } else { "" }
+                ),
+            );
             app.emit(Event::Downloads);
         }
     }
@@ -374,7 +471,13 @@ impl DownloadCenter {
                 Err(_) => break,
             }
         }
-        app.log("downloads", &format!("found {} untracked files: re-adopted {adopted}, removed {removed}", untracked.len()));
+        app.log(
+            "downloads",
+            &format!(
+                "found {} untracked files: re-adopted {adopted}, removed {removed}",
+                untracked.len()
+            ),
+        );
         if adopted > 0 || removed > 0 {
             app.emit(Event::Downloads);
         }
@@ -450,7 +553,11 @@ enum Failure {
 }
 
 fn size_text(bytes: i64) -> String {
-    if bytes >= 1_000_000 { format!("{:.1} MB", bytes as f64 / 1_000_000.0) } else { format!("{} KB", (bytes / 1000).max(1)) }
+    if bytes >= 1_000_000 {
+        format!("{:.1} MB", bytes as f64 / 1_000_000.0)
+    } else {
+        format!("{} KB", (bytes / 1000).max(1))
+    }
 }
 
 /// Fetches a song to its `.part` file and moves it into place. The size of what arrived.
@@ -463,20 +570,34 @@ async fn fetch_file(app: &Arc<App>, entry: &Entry, url: &str) -> Result<i64, Fai
         .read_timeout(std::time::Duration::from_secs(300))
         .build()
         .map_err(|e| Failure::Failed(e.to_string()))?;
-    let answer = client.get(url).send().await.map_err(|e| Failure::Interrupted(e.to_string()))?;
+    let answer = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| Failure::Interrupted(e.to_string()))?;
     let status = answer.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(Failure::Failed(format!("HTTP {status}")));
     }
-    let kind = answer.headers().get("content-type").and_then(|h| h.to_str().ok()).unwrap_or("").to_string();
+    let kind = answer
+        .headers()
+        .get("content-type")
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     if kind.contains("json") || kind.contains("xml") {
         return Err(Failure::Failed("the server sent an error, not audio".into()));
     }
     let total = answer.content_length().unwrap_or(0);
     let destination = entry.path(&app.paths);
-    let part = destination.with_extension(format!("{}.part", destination.extension().and_then(|e| e.to_str()).unwrap_or("")));
+    let part = destination.with_extension(format!(
+        "{}.part",
+        destination.extension().and_then(|e| e.to_str()).unwrap_or("")
+    ));
     let _ = tokio::fs::create_dir_all(&app.paths.media).await;
-    let mut file = tokio::fs::File::create(&part).await.map_err(|e| Failure::Failed(format!("couldn't keep the file: {e}")))?;
+    let mut file = tokio::fs::File::create(&part)
+        .await
+        .map_err(|e| Failure::Failed(format!("couldn't keep the file: {e}")))?;
     let mut answer = answer;
     let mut written: u64 = 0;
     loop {
@@ -487,7 +608,9 @@ async fn fetch_file(app: &Arc<App>, entry: &Entry, url: &str) -> Result<i64, Fai
         }
         match answer.chunk().await {
             Ok(Some(chunk)) => {
-                file.write_all(&chunk).await.map_err(|e| Failure::Failed(format!("couldn't keep the file: {e}")))?;
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|e| Failure::Failed(format!("couldn't keep the file: {e}")))?;
                 written += chunk.len() as u64;
                 if total > 0 {
                     app.downloads_center.progressed(app, &id, written as f64 / total as f64);
@@ -508,6 +631,8 @@ async fn fetch_file(app: &Arc<App>, entry: &Entry, url: &str) -> Result<i64, Fai
         return Err(Failure::Failed("the server sent an error, not audio".into()));
     }
     let _ = tokio::fs::remove_file(&destination).await;
-    tokio::fs::rename(&part, &destination).await.map_err(|e| Failure::Failed(format!("couldn't keep the file: {e}")))?;
+    tokio::fs::rename(&part, &destination)
+        .await
+        .map_err(|e| Failure::Failed(format!("couldn't keep the file: {e}")))?;
     Ok(written as i64)
 }

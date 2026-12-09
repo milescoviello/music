@@ -16,7 +16,7 @@ use music_engine::station_service::{self, StationService};
 use music_engine::stations::Station;
 
 use crate::artwork::{ArtworkView, Shape, Size};
-use crate::components::{self, album_card, ellipsized, label, shelf, song_list, tile_grid, RowStyle, CARD_SIDE};
+use crate::components::{self, CARD_SIDE, RowStyle, album_card, ellipsized, label, shelf, song_list, tile_grid};
 use crate::env::{Destination, Env};
 use crate::menus;
 use crate::page::{self, Page, PageOptions};
@@ -37,7 +37,13 @@ pub fn make(env: &Env) -> Page {
     body.set_margin_end(12);
     body.set_margin_top(18);
     body.set_margin_bottom(18);
-    let state = Rc::new(State { env: env.clone(), model: RefCell::new(HomeModel::default()), shelves, rebuild_pending: Cell::new(false), loading: Cell::new(0) });
+    let state = Rc::new(State {
+        env: env.clone(),
+        model: RefCell::new(HomeModel::default()),
+        shelves,
+        rebuild_pending: Cell::new(false),
+        loading: Cell::new(0),
+    });
     crate::reactive::keep(&body, state.clone());
 
     // Loaded again when the library changes or the server comes back; built again when what
@@ -53,7 +59,16 @@ pub fn make(env: &Env) -> Page {
         }
         schedule_rebuild(&s);
     });
-    let page = page::make("Home", &body, PageOptions { scrolls: true, clamp: Some(1600), heading: true, tag: Some("home".into()) });
+    let page = page::make(
+        "Home",
+        &body,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(1600),
+            heading: true,
+            tag: Some("home".into()),
+        },
+    );
 
     let s = state.clone();
     let gear = menus::menu_button("emblem-system-symbolic", &["flat"], "", move || {
@@ -67,7 +82,12 @@ pub fn make(env: &Env) -> Page {
     page.header.pack_end(&gear);
     page.header.pack_end(&scope_menu(env));
     let e = env.clone();
-    let shuffle = components::icon_button("media-playlist-shuffle-symbolic", &["flat"], "Shuffle Library", move || StationService::play(&e.app, Station::Library));
+    let shuffle = components::icon_button(
+        "media-playlist-shuffle-symbolic",
+        &["flat"],
+        "Shuffle Library",
+        move || StationService::play(&e.app, Station::Library),
+    );
     page.header.pack_end(&shuffle);
     page
 }
@@ -76,7 +96,12 @@ pub fn make(env: &Env) -> Page {
 pub fn scope_menu(env: &Env) -> gtk::MenuButton {
     let app = env.app.clone();
     let button = menus::menu_button("folder-open-symbolic", &["flat"], "Library", move || {
-        let options: Vec<(String, String)> = app.scope.options().iter().map(|o| (o.cache_key(), o.short_name())).collect();
+        let options: Vec<(String, String)> = app
+            .scope
+            .options()
+            .iter()
+            .map(|o| (o.cache_key(), o.short_name()))
+            .collect();
         let selected = app.library_scope().cache_key();
         let app = app.clone();
         vec![vec![menus::choice("Library", options, &selected, move |key| {
@@ -86,7 +111,8 @@ pub fn scope_menu(env: &Env) -> gtk::MenuButton {
         })]]
     });
     let app = env.app.clone();
-    env.hub.watch(&button, move |b, _| b.set_visible(app.scope.is_switchable()));
+    env.hub
+        .watch(&button, move |b, _| b.set_visible(app.scope.is_switchable()));
     button
 }
 
@@ -190,19 +216,47 @@ fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> 
             if origins.is_empty() {
                 return None;
             }
-            Some(shelf("Recent Plays", None, None, origins.iter().map(|o| recent_play(env, o)).collect()))
+            Some(shelf(
+                "Recent Plays",
+                None,
+                None,
+                origins.iter().map(|o| recent_play(env, o)).collect(),
+            ))
         }
         HomeHub::Stations => Some(stations(env)),
-        HomeHub::RecentlyPlayed => albums(env, "Recently Played", &model.recently_played, Destination::Albums("recent".into())),
-        HomeHub::RecentlyAdded => albums(env, "Recently Added", &model.recently_added, Destination::Albums("newest".into())),
-        HomeHub::MostPlayed => albums(env, "Most Played", &model.most_played, Destination::Albums("frequent".into())),
+        HomeHub::RecentlyPlayed => albums(
+            env,
+            "Recently Played",
+            &model.recently_played,
+            Destination::Albums("recent".into()),
+        ),
+        HomeHub::RecentlyAdded => albums(
+            env,
+            "Recently Added",
+            &model.recently_added,
+            Destination::Albums("newest".into()),
+        ),
+        HomeHub::MostPlayed => albums(
+            env,
+            "Most Played",
+            &model.most_played,
+            Destination::Albums("frequent".into()),
+        ),
         HomeHub::MoreInGenre => {
             let (name, list) = model.more_in_genre.as_ref()?;
             albums(env, &format!("More in {name}"), list, Destination::Genre(name.clone()))
         }
         HomeHub::BestOfLastYear => {
             let title = format!("Best of {}", music_engine::home::last_year());
-            albums(env, &title, &model.best_of_last_year, Destination::AlbumCollection { title: title.clone(), albums: model.best_of_last_year.clone() })
+            albums(
+                env,
+                &title,
+                &model.best_of_last_year,
+                Destination::AlbumCollection {
+                    title: title.clone(),
+                    albums: model.best_of_last_year.clone(),
+                },
+            )
         }
         HomeHub::Favourites => {
             if model.favorite_songs.is_empty() {
@@ -211,7 +265,13 @@ fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> 
             let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
             let e = env.clone();
             column.append(&header("Favourites", move || e.open(Destination::Favorites)));
-            column.append(&song_list(env, &model.favorite_songs, "Favourites", RowStyle::Artwork, None));
+            column.append(&song_list(
+                env,
+                &model.favorite_songs,
+                "Favourites",
+                RowStyle::Artwork,
+                None,
+            ));
             Some(column.upcast())
         }
         HomeHub::ForgottenFavourites => {
@@ -223,8 +283,15 @@ fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> 
             let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
             let e = env.clone();
             column.append(&header("Forgotten Favourites", move || e.open(Destination::Favorites)));
-            let trailing = move |song: &music_core::models::Song| Some(last_played_text(last_played.get(&song.id).copied()));
-            column.append(&song_list(env, &songs, "Forgotten Favourites", RowStyle::Artwork, Some(&trailing)));
+            let trailing =
+                move |song: &music_core::models::Song| Some(last_played_text(last_played.get(&song.id).copied()));
+            column.append(&song_list(
+                env,
+                &songs,
+                "Forgotten Favourites",
+                RowStyle::Artwork,
+                Some(&trailing),
+            ));
             Some(column.upcast())
         }
         HomeHub::OnThisDay => {
@@ -237,7 +304,11 @@ fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> 
                 .map(|(album, years)| {
                     let card = gtk::Box::new(gtk::Orientation::Vertical, 2);
                     card.append(&album_card(env, album, CARD_SIDE));
-                    let when = if *years == 1 { "1 year ago today".to_string() } else { format!("{years} years ago today") };
+                    let when = if *years == 1 {
+                        "1 year ago today".to_string()
+                    } else {
+                        format!("{years} years ago today")
+                    };
                     let l = ellipsized(&when, &["caption", "accent"]);
                     l.set_margin_start(6);
                     l.set_margin_end(6);
@@ -258,7 +329,12 @@ fn new_releases(env: &Env) -> Option<gtk::Widget> {
     if items.is_empty() {
         return None;
     }
-    Some(shelf("New Releases", None, None, items.iter().map(|item| release_card(env, item)).collect()))
+    Some(shelf(
+        "New Releases",
+        None,
+        None,
+        items.iter().map(|item| release_card(env, item)).collect(),
+    ))
 }
 
 fn release_card(env: &Env, item: &music_core::sonic::RadarItem) -> gtk::Widget {
@@ -267,11 +343,17 @@ fn release_card(env: &Env, item: &music_core::sonic::RadarItem) -> gtk::Widget {
         Some(path) => {
             let app = env.app.clone();
             let path = path.clone();
-            artwork.show_remote(env, &item.title, async move { app.sonic.radar_cover(&app, &path).await.ok().flatten() });
+            artwork.show_remote(env, &item.title, async move {
+                app.sonic.radar_cover(&app, &path).await.ok().flatten()
+            });
         }
         None => artwork.show(env, item.cover.as_deref(), Size::Card, &item.title),
     }
-    let detail = if env.app.radar.is_requested(&item.id) { "Requested".to_string() } else { music_engine::discovery::ReleaseRadar::detail(item) };
+    let detail = if env.app.radar.is_requested(&item.id) {
+        "Requested".to_string()
+    } else {
+        music_engine::discovery::ReleaseRadar::detail(item)
+    };
     let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
     column.append(&artwork.root);
     let title = ellipsized(&item.title, &["card-title"]);
@@ -310,7 +392,10 @@ fn ask(env: &Env, item: &music_core::sonic::RadarItem) {
             crate::dialogs::alert(
                 &format!("“{}” by {}", item2.title, item2.artist),
                 Some(&music_engine::discovery::ReleaseRadar::offer(&item2, true)),
-                &[("cancel", "Cancel", adw::ResponseAppearance::Default), ("request", "Get It", adw::ResponseAppearance::Suggested)],
+                &[
+                    ("cancel", "Cancel", adw::ResponseAppearance::Default),
+                    ("request", "Get It", adw::ResponseAppearance::Suggested),
+                ],
                 None,
                 None,
                 move |response| {
@@ -322,7 +407,11 @@ fn ask(env: &Env, item: &music_core::sonic::RadarItem) {
                     let (e5, e6) = (e4.clone(), e4.clone());
                     let app = e5.app.clone();
                     e5.load(async move { app.radar.request(&app, &item3).await }, move |sent| {
-                        let text = if sent { format!("Getting “{title}”") } else { "Couldn't ask for it".to_string() };
+                        let text = if sent {
+                            format!("Getting “{title}”")
+                        } else {
+                            "Couldn't ask for it".to_string()
+                        };
                         e6.toast(&text);
                     });
                 },
@@ -339,7 +428,12 @@ fn shows_near_you(env: &Env) -> Option<gtk::Widget> {
     if items.is_empty() {
         return None;
     }
-    Some(shelf("Shows Near You", None, None, items.iter().map(|show| show_card(env, show)).collect()))
+    Some(shelf(
+        "Shows Near You",
+        None,
+        None,
+        items.iter().map(|show| show_card(env, show)).collect(),
+    ))
 }
 
 fn show_card(env: &Env, show: &music_core::sonic::Show) -> gtk::Widget {
@@ -356,8 +450,14 @@ fn show_card(env: &Env, show: &music_core::sonic::Show) -> gtk::Widget {
     let title = ellipsized(&show.artist, &["card-title"]);
     title.set_hexpand(true);
     column.append(&title);
-    column.append(&ellipsized(&music_engine::discovery::Shows::when(show), &["card-subtitle", "accent"]));
-    column.append(&ellipsized(&music_engine::discovery::Shows::place(show), &["caption", "dim"]));
+    column.append(&ellipsized(
+        &music_engine::discovery::Shows::when(show),
+        &["card-subtitle", "accent"],
+    ));
+    column.append(&ellipsized(
+        &music_engine::discovery::Shows::place(show),
+        &["caption", "dim"],
+    ));
     column.set_size_request(CARD_SIDE, -1);
     column.set_halign(gtk::Align::Center);
     let url = show.url.clone();
@@ -386,13 +486,21 @@ fn albums(env: &Env, title: &str, albums: &[music_core::models::Album], more: De
         return None;
     }
     let e = env.clone();
-    Some(shelf(title, None, Some(Box::new(move || e.open(more.clone()))), albums.iter().map(|a| album_card(env, a, CARD_SIDE)).collect()))
+    Some(shelf(
+        title,
+        None,
+        Some(Box::new(move || e.open(more.clone()))),
+        albums.iter().map(|a| album_card(env, a, CARD_SIDE)).collect(),
+    ))
 }
 
 /// "3 weeks ago", "Never" -- as Foundation's relative formatter says it.
 pub fn last_played_text(at: Option<f64>) -> String {
     let Some(at) = at else { return "Never".into() };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
     let seconds = (now - at).max(0.0);
     let (count, unit) = if seconds < 60.0 {
         return "now".into();
@@ -448,7 +556,12 @@ fn tile(env: &Env, origin: &PlayOrigin) -> gtk::Widget {
     let (e, o) = (env.clone(), origin.clone());
     open.connect_clicked(move |_| open_origin(&e, &o));
     let (e, o) = (env.clone(), origin.clone());
-    let play = components::icon_button("media-playback-start-symbolic", &["circular", "tile-play"], "Play", move || play_origin(&e, &o));
+    let play = components::icon_button(
+        "media-playback-start-symbolic",
+        &["circular", "tile-play"],
+        "Play",
+        move || play_origin(&e, &o),
+    );
     play.set_halign(gtk::Align::End);
     play.set_valign(gtk::Align::Center);
     play.set_margin_end(10);
@@ -486,9 +599,27 @@ fn recent_play(env: &Env, origin: &PlayOrigin) -> gtk::Widget {
 
 fn open_origin(env: &Env, origin: &PlayOrigin) {
     match origin {
-        PlayOrigin::Album { id, name, artist, cover_art } => env.open(Destination::Album { id: id.clone(), name: name.clone(), artist: artist.clone(), cover_art: cover_art.clone() }),
-        PlayOrigin::Playlist { id, name, cover_art } => env.open(Destination::Playlist { id: id.clone(), name: name.clone(), cover_art: cover_art.clone() }),
-        PlayOrigin::Artist { id, name, cover_art } => env.open(Destination::Artist { id: id.clone(), name: name.clone(), cover_art: cover_art.clone() }),
+        PlayOrigin::Album {
+            id,
+            name,
+            artist,
+            cover_art,
+        } => env.open(Destination::Album {
+            id: id.clone(),
+            name: name.clone(),
+            artist: artist.clone(),
+            cover_art: cover_art.clone(),
+        }),
+        PlayOrigin::Playlist { id, name, cover_art } => env.open(Destination::Playlist {
+            id: id.clone(),
+            name: name.clone(),
+            cover_art: cover_art.clone(),
+        }),
+        PlayOrigin::Artist { id, name, cover_art } => env.open(Destination::Artist {
+            id: id.clone(),
+            name: name.clone(),
+            cover_art: cover_art.clone(),
+        }),
         PlayOrigin::Station { station, .. } => StationService::play(&env.app, station.clone()),
     }
 }
@@ -498,34 +629,47 @@ fn play_origin(env: &Env, origin: &PlayOrigin) {
     match origin.clone() {
         PlayOrigin::Album { id, name, .. } => {
             let e = env.clone();
-            env.load(async move { client.album_detail(&id).await.ok().and_then(|d| d.song) }, move |songs| {
-                if let Some(songs) = songs.filter(|s| !s.is_empty()) {
-                    e.play(songs, 0, &name, false);
-                }
-            });
+            env.load(
+                async move { client.album_detail(&id).await.ok().and_then(|d| d.song) },
+                move |songs| {
+                    if let Some(songs) = songs.filter(|s| !s.is_empty()) {
+                        e.play(songs, 0, &name, false);
+                    }
+                },
+            );
         }
         PlayOrigin::Playlist { id, name, .. } => {
             let e = env.clone();
-            env.load(async move { client.playlist_detail(&id).await.ok().and_then(|d| d.entry) }, move |songs| {
-                if let Some(songs) = songs.filter(|s| !s.is_empty()) {
-                    e.play(songs, 0, &name, false);
-                }
-            });
+            env.load(
+                async move { client.playlist_detail(&id).await.ok().and_then(|d| d.entry) },
+                move |songs| {
+                    if let Some(songs) = songs.filter(|s| !s.is_empty()) {
+                        e.play(songs, 0, &name, false);
+                    }
+                },
+            );
         }
-        PlayOrigin::Artist { id, name, .. } => StationService::play(&env.app, Station::artist_mix(vec![id], vec![name])),
+        PlayOrigin::Artist { id, name, .. } => {
+            StationService::play(&env.app, Station::artist_mix(vec![id], vec![name]))
+        }
         PlayOrigin::Station { station, .. } => StationService::play(&env.app, station),
     }
 }
 
 fn stations(env: &Env) -> gtk::Widget {
-    let tiles: Vec<gtk::Widget> = station_service::CORE.iter().map(|s| station_tile(env, s.clone())).collect();
+    let tiles: Vec<gtk::Widget> = station_service::CORE
+        .iter()
+        .map(|s| station_tile(env, s.clone()))
+        .collect();
     let grid = tile_grid(tiles, 260, 3);
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let title = label("Stations", &["shelf-title"]);
     title.set_hexpand(true);
     top.append(&title);
     let e = env.clone();
-    top.append(&components::button("See All", &["flat", "see-all"], move || e.open(Destination::Stations)));
+    top.append(&components::button("See All", &["flat", "see-all"], move || {
+        e.open(Destination::Stations)
+    }));
     let column = gtk::Box::new(gtk::Orientation::Vertical, 10);
     column.append(&top);
     column.append(&grid);
@@ -613,7 +757,10 @@ fn edit_layout(state: &Rc<State>) {
     f();
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
     body.append(&list);
-    let note = label("Shelves with nothing to show stay out of the way on their own.", &["caption", "dim"]);
+    let note = label(
+        "Shelves with nothing to show stay out of the way on their own.",
+        &["caption", "dim"],
+    );
     note.set_wrap(true);
     body.append(&note);
     let (l, ff) = (layout.clone(), f.clone());
@@ -661,8 +808,14 @@ fn on_this_device(env: &Env) -> Option<gtk::Widget> {
     if folders.songs.is_empty() {
         return None;
     }
-    let mut kept: Vec<music_engine::download_folders::Folder> = folders.playlists.iter().chain(folders.albums.iter()).cloned().collect();
-    kept.sort_by(|a, b| b.added_at.0.partial_cmp(&a.added_at.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut kept: Vec<music_engine::download_folders::Folder> =
+        folders.playlists.iter().chain(folders.albums.iter()).cloned().collect();
+    kept.sort_by(|a, b| {
+        b.added_at
+            .0
+            .partial_cmp(&a.added_at.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     kept.truncate(24);
     let mut cards: Vec<gtk::Widget> = Vec::new();
     // Shuffle Downloads first.
@@ -681,7 +834,10 @@ fn on_this_device(env: &Env) -> Option<gtk::Widget> {
     t.set_hexpand(true);
     column.append(&t);
     let n = folders.songs.len();
-    column.append(&ellipsized(&format!("{n} {}", if n == 1 { "song" } else { "songs" }), &["card-subtitle"]));
+    column.append(&ellipsized(
+        &format!("{n} {}", if n == 1 { "song" } else { "songs" }),
+        &["card-subtitle"],
+    ));
     column.set_size_request(CARD_SIDE, -1);
     column.set_halign(gtk::Align::Center);
     let b = gtk::Button::new();
@@ -694,7 +850,13 @@ fn on_this_device(env: &Env) -> Option<gtk::Widget> {
     for folder in kept {
         let artwork = ArtworkView::new(Some(CARD_SIDE), Shape::Card);
         artwork.show(env, folder.cover_art.as_deref(), Size::Card, &folder.name);
-        let detail = folder.artist.clone().unwrap_or_else(|| format!("{} {}", folder.songs.len(), if folder.songs.len() == 1 { "song" } else { "songs" }));
+        let detail = folder.artist.clone().unwrap_or_else(|| {
+            format!(
+                "{} {}",
+                folder.songs.len(),
+                if folder.songs.len() == 1 { "song" } else { "songs" }
+            )
+        });
         let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
         column.append(&artwork.root);
         let t = ellipsized(&folder.name, &["card-title"]);
@@ -711,5 +873,10 @@ fn on_this_device(env: &Env) -> Option<gtk::Widget> {
         b.connect_clicked(move |_| e.open(Destination::DownloadFolder(id.clone())));
         cards.push(b.upcast());
     }
-    Some(shelf("On This Device", Some("The server can't be reached: these play here"), None, cards))
+    Some(shelf(
+        "On This Device",
+        Some("The server can't be reached: these play here"),
+        None,
+        cards,
+    ))
 }

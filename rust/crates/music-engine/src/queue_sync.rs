@@ -4,9 +4,9 @@
 //! playing changed. The fallback for handoff when the device the music was on cannot be
 //! asked directly. (Swift: `QueueSync`.)
 
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::app::App;
@@ -76,7 +76,10 @@ impl QueueSync {
     }
 
     fn allowed(app: &App, queue: &PlaybackQueue) -> bool {
-        !queue.order.is_empty() && !app.is_test_copy() && !app.is_server_silent() && app.phase() == crate::app::Phase::Ready
+        !queue.order.is_empty()
+            && !app.is_test_copy()
+            && !app.is_server_silent()
+            && app.phase() == crate::app::Phase::Ready
     }
 
     /// On the transitions that matter -- track change, pause -- when the list or the track
@@ -86,7 +89,10 @@ impl QueueSync {
             return;
         }
         let me = &app.queue_sync;
-        let upload = Upload { list_id: queue.list_id(), current_id: queue.current().map(|s| s.id.clone()) };
+        let upload = Upload {
+            list_id: queue.list_id(),
+            current_id: queue.current().map(|s| s.id.clone()),
+        };
         {
             let state = me.state.lock().unwrap();
             if state.hold_until.is_some_and(|h| Instant::now() < h) || state.last_pushed.as_ref() == Some(&upload) {
@@ -102,7 +108,10 @@ impl QueueSync {
             return;
         }
         let me = &app.queue_sync;
-        let upload = Upload { list_id: queue.list_id(), current_id: queue.current().map(|s| s.id.clone()) };
+        let upload = Upload {
+            list_id: queue.list_id(),
+            current_id: queue.current().map(|s| s.id.clone()),
+        };
         {
             let state = me.state.lock().unwrap();
             if state.hold_until.is_some_and(|h| Instant::now() < h) {
@@ -130,7 +139,13 @@ impl QueueSync {
         {
             return;
         }
-        let recent = app.queue_sync.state.lock().unwrap().last_pushed_at.is_some_and(|at| at.elapsed().map(|d| d < Duration::from_secs(60)).unwrap_or(false));
+        let recent = app
+            .queue_sync
+            .state
+            .lock()
+            .unwrap()
+            .last_pushed_at
+            .is_some_and(|at| at.elapsed().map(|d| d < Duration::from_secs(60)).unwrap_or(false));
         if !recent {
             Self::push_now(app, queue, elapsed);
         }
@@ -166,8 +181,7 @@ impl QueueSync {
                     position_seconds: saved.position.unwrap_or(0) as f64 / 1000.0,
                     changed_by,
                     changed_at: Date(
-                        changed_at.timestamp() as f64
-                            + changed_at.timestamp_subsec_millis() as f64 / 1000.0
+                        changed_at.timestamp() as f64 + changed_at.timestamp_subsec_millis() as f64 / 1000.0
                             - REF_EPOCH,
                     ),
                 })
@@ -178,7 +192,11 @@ impl QueueSync {
 
     fn schedule(app: &Arc<App>, queue: &PlaybackQueue, elapsed: f64, upload: Upload) {
         let ticket = app.queue_sync.ticket.fetch_add(1, Ordering::SeqCst) + 1;
-        let ids: Vec<String> = queue.order.iter().filter_map(|i| queue.tracks.get(*i).map(|s| s.id.clone())).collect();
+        let ids: Vec<String> = queue
+            .order
+            .iter()
+            .filter_map(|i| queue.tracks.get(*i).map(|s| s.id.clone()))
+            .collect();
         if ids.is_empty() {
             return;
         }
@@ -194,7 +212,11 @@ impl QueueSync {
                 let name = Self::upload_name(&app);
                 // A failed sync is not worth surfacing: the queue is kept on disk, and the
                 // next transition retries.
-                if client.save_queue(&ids, upload.current_id.as_deref(), (elapsed * 1000.0) as i64, &name).await.is_ok() {
+                if client
+                    .save_queue(&ids, upload.current_id.as_deref(), (elapsed * 1000.0) as i64, &name)
+                    .await
+                    .is_ok()
+                {
                     let mut state = app.queue_sync.state.lock().unwrap();
                     state.last_pushed = Some(upload);
                     state.last_pushed_seconds = Some(elapsed as i64);

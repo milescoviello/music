@@ -82,7 +82,10 @@ impl State {
 
     /// Whether a device went quiet lately (asked again, but not waited on as long).
     pub fn is_quiet(&self, id: &str) -> bool {
-        self.silent_since.get(id).map(|at| at.elapsed() < Duration::from_secs(300)).unwrap_or(false)
+        self.silent_since
+            .get(id)
+            .map(|at| at.elapsed() < Duration::from_secs(300))
+            .unwrap_or(false)
     }
 
     /// Notes a device answered: its quiet mark is lifted.
@@ -147,7 +150,9 @@ impl State {
     }
 
     fn server_stale(&self) -> bool {
-        self.server_look_at.map(|at| at.elapsed() > Duration::from_secs(60)).unwrap_or(true)
+        self.server_look_at
+            .map(|at| at.elapsed() > Duration::from_secs(60))
+            .unwrap_or(true)
     }
 
     fn mark_server_looked(&mut self) {
@@ -208,7 +213,10 @@ pub async fn press(
         server.as_ref().and_then(|queue| queue.changed_at),
         player.last_saved_at(),
     );
-    carry(app, &player, answers, server, choice, played, index, source, shuffled, state).await;
+    carry(
+        app, &player, answers, server, choice, played, index, source, shuffled, state,
+    )
+    .await;
 }
 
 /// The look: the app came to the front, or the window was focused -- or a press went
@@ -229,7 +237,10 @@ pub async fn look(
     }
     // Only over the press it followed: not if something else has been put on since.
     if let Some(expect) = expect_list {
-        let list_id: String = app.engine_ask(|e| e.playback.queue().list_id()).await.unwrap_or_default();
+        let list_id: String = app
+            .engine_ask(|e| e.playback.queue().list_id())
+            .await
+            .unwrap_or_default();
         if list_id != expect {
             return;
         }
@@ -248,7 +259,19 @@ pub async fn look(
         let mut state = state.lock().unwrap();
         state.note(&answers, &peers);
     }
-    carry(app, &player, answers, server, choice, Vec::new(), 0, String::new(), false, state).await;
+    carry(
+        app,
+        &player,
+        answers,
+        server,
+        choice,
+        Vec::new(),
+        0,
+        String::new(),
+        false,
+        state,
+    )
+    .await;
 }
 
 /// The decision carried out: the question when another device is playing, the carry
@@ -300,7 +323,13 @@ async fn carry(
                 let mut guard = state.lock().unwrap();
                 guard.is_moving = true;
             }
-            player.adopt(server.songs, server.current_id.as_deref().unwrap_or(""), server.position_seconds, &source, None);
+            player.adopt(
+                server.songs,
+                server.current_id.as_deref().unwrap_or(""),
+                server.position_seconds,
+                &source,
+                None,
+            );
             player.play(false);
             state.lock().unwrap().is_moving = false;
         }
@@ -372,7 +401,12 @@ pub fn question(state: &Arc<Mutex<State>>) -> Option<Question> {
 pub fn paired_peers(app: &Arc<App>) -> Vec<RemotePeer> {
     let account = crate::remote::account_token(app);
     match crate::remote::shared() {
-        Some(server) => server.state.lock().unwrap().players.paired_peers(&server.id, account.as_deref()),
+        Some(server) => server
+            .state
+            .lock()
+            .unwrap()
+            .players
+            .paired_peers(&server.id, account.as_deref()),
         None if app.is_test_copy() => Vec::new(),
         None => music_engine::remote::players::Players::load(&app.paths.root.join(music_engine::remote::players::FILE))
             .paired_peers(&app.remote_id(), account.as_deref()),

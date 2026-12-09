@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use music_core::download_catalog::CollectionState;
 use music_core::models::Song;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::local::{action, action_asked, action_confirmed, Route};
+use crate::local::{Route, action, action_asked, action_confirmed};
 use crate::local_play;
 use crate::stations::Station;
 
@@ -109,10 +109,25 @@ async fn queue_actions(app: &Arc<App>, songs: Vec<Song>) -> Vec<Value> {
 fn playlist_actions(app: &Arc<App>, songs: &[Song], suggested: &str) -> Vec<Value> {
     let writable = app.playlist_store.writable();
     let picker = app.for_picker(&writable);
-    let choices: Vec<Value> = picker.iter().map(|playlist| json!({ "label": playlist.name, "value": playlist.id })).collect();
+    let choices: Vec<Value> = picker
+        .iter()
+        .map(|playlist| json!({ "label": playlist.name, "value": playlist.id }))
+        .collect();
     vec![
-        choice_action("Add to Playlist…", "addToPlaylist", json!({ "songs": ids(songs) }), "Add to Playlist", choices),
-        action_asked("New Playlist…", "newPlaylist", json!({ "songs": ids(songs), "text": suggested }), "text", "Playlist name"),
+        choice_action(
+            "Add to Playlist…",
+            "addToPlaylist",
+            json!({ "songs": ids(songs) }),
+            "Add to Playlist",
+            choices,
+        ),
+        action_asked(
+            "New Playlist…",
+            "newPlaylist",
+            json!({ "songs": ids(songs), "text": suggested }),
+            "text",
+            "Playlist name",
+        ),
     ]
 }
 
@@ -120,10 +135,18 @@ fn playlist_actions(app: &Arc<App>, songs: &[Song], suggested: &str) -> Vec<Valu
 pub(crate) fn navigation(song: &Song) -> Vec<Value> {
     let mut items = Vec::new();
     if let (Some(album_id), Some(_)) = (&song.album_id, &song.album) {
-        items.push(entry("Go to Album", "open", json!({ "route": Route::of(&["album", album_id], &[]).text() })));
+        items.push(entry(
+            "Go to Album",
+            "open",
+            json!({ "route": Route::of(&["album", album_id], &[]).text() }),
+        ));
     }
     if let (Some(artist_id), Some(_)) = (&song.artist_id, &song.artist) {
-        items.push(entry("Go to Artist", "open", json!({ "route": Route::of(&["artist", artist_id], &[]).text() })));
+        items.push(entry(
+            "Go to Artist",
+            "open",
+            json!({ "route": Route::of(&["artist", artist_id], &[]).text() }),
+        ));
     }
     items
 }
@@ -183,7 +206,11 @@ async fn song_menu(app: &Arc<App>, song: &Song, list: Option<&str>, index: Optio
     let mut sections: Vec<Vec<Value>> = Vec::new();
     if let Some(count) = song.play_count {
         if count > 0 {
-            let label = if count == 1 { format!("{count} play") } else { format!("{count} plays") };
+            let label = if count == 1 {
+                format!("{count} play")
+            } else {
+                format!("{count} plays")
+            };
             sections.push(vec![entry(&label, "none", json!({}))]);
         }
     }
@@ -199,26 +226,58 @@ async fn song_menu(app: &Arc<App>, song: &Song, list: Option<&str>, index: Optio
 
     let mut more = vec![
         entry("Start Radio", "radio", json!({ "song": song.id })),
-        entry("Sonic Adventure…", "open", json!({ "route": Route::of(&["adventure", &song.id], &[]).text() })),
-        entry("Show Similar Tracks", "open", json!({ "route": Route::of(&["similar", &song.id], &[]).text() })),
+        entry(
+            "Sonic Adventure…",
+            "open",
+            json!({ "route": Route::of(&["adventure", &song.id], &[]).text() }),
+        ),
+        entry(
+            "Show Similar Tracks",
+            "open",
+            json!({ "route": Route::of(&["similar", &song.id], &[]).text() }),
+        ),
     ];
-    more.extend(playlist_actions(app, &[song.clone()], song.album.as_deref().unwrap_or(&song.title)));
+    more.extend(playlist_actions(
+        app,
+        &[song.clone()],
+        song.album.as_deref().unwrap_or(&song.title),
+    ));
     if app.grab.is_available() {
         if is_on_its_own(song) {
-            more.push(entry("Get the Full Album…", "open", json!({ "route": Route::of(&["get"], &[("album", &song.id)]).text() })));
+            more.push(entry(
+                "Get the Full Album…",
+                "open",
+                json!({ "route": Route::of(&["get"], &[("album", &song.id)]).text() }),
+            ));
         }
         if is_lossy(song) {
-            more.push(entry("Get It Lossless…", "open", json!({ "route": Route::of(&["get"], &[("lossless", &song.id)]).text() })));
+            more.push(entry(
+                "Get It Lossless…",
+                "open",
+                json!({ "route": Route::of(&["get"], &[("lossless", &song.id)]).text() }),
+            ));
         }
     }
     sections.push(more);
 
     if app.downloads_center.is_downloaded_id(app, &song.id) {
-        sections.push(vec![destructive("Remove Download", "removeDownload", json!({ "songs": ids(&[song.clone()]) }))]);
+        sections.push(vec![destructive(
+            "Remove Download",
+            "removeDownload",
+            json!({ "songs": ids(&[song.clone()]) }),
+        )]);
     } else if app.downloads_center.is_arriving(app, &song.id) {
-        sections.push(vec![entry("Cancel Download", "removeDownload", json!({ "songs": ids(&[song.clone()]) }))]);
+        sections.push(vec![entry(
+            "Cancel Download",
+            "removeDownload",
+            json!({ "songs": ids(&[song.clone()]) }),
+        )]);
     } else {
-        sections.push(vec![entry("Download", "download", json!({ "songs": ids(&[song.clone()]) }))]);
+        sections.push(vec![entry(
+            "Download",
+            "download",
+            json!({ "songs": ids(&[song.clone()]) }),
+        )]);
     }
 
     let starred = app.user_state.is_starred_id(&song.id, song.starred.is_some());
@@ -228,18 +287,46 @@ async fn song_menu(app: &Arc<App>, song: &Song, list: Option<&str>, index: Optio
         json!({ "kind": "song", "id": song.id, "on": !starred }),
         starred,
     )];
-    favourite.push(entry("Rate and Note…", "open", json!({ "route": Route::of(&["rate", "song", &song.id], &[]).text() })));
-    favourite.push(entry("About This Song", "open", json!({ "route": Route::of(&["about", &song.id], &[]).text() })));
+    favourite.push(entry(
+        "Rate and Note…",
+        "open",
+        json!({ "route": Route::of(&["rate", "song", &song.id], &[]).text() }),
+    ));
+    favourite.push(entry(
+        "About This Song",
+        "open",
+        json!({ "route": Route::of(&["about", &song.id], &[]).text() }),
+    ));
     sections.push(favourite);
     sections.push(navigation(song));
     if let (Some(list), Some(index)) = (list, index) {
         if let Some(id) = list.strip_prefix("playlist/") {
             sections.push(vec![
-                entry("Move to Top", "movePlaylistSong", json!({ "playlist": id, "from": index, "to": 0 })),
-                entry("Move Up", "movePlaylistSong", json!({ "playlist": id, "from": index, "to": index.saturating_sub(1) })),
-                entry("Move Down", "movePlaylistSong", json!({ "playlist": id, "from": index, "to": index + 1 })),
-                entry("Move to Bottom", "movePlaylistSong", json!({ "playlist": id, "from": index, "to": -1 })),
-                destructive("Remove from Playlist", "removeFromPlaylist", json!({ "playlist": id, "index": index, "song": song.id })),
+                entry(
+                    "Move to Top",
+                    "movePlaylistSong",
+                    json!({ "playlist": id, "from": index, "to": 0 }),
+                ),
+                entry(
+                    "Move Up",
+                    "movePlaylistSong",
+                    json!({ "playlist": id, "from": index, "to": index.saturating_sub(1) }),
+                ),
+                entry(
+                    "Move Down",
+                    "movePlaylistSong",
+                    json!({ "playlist": id, "from": index, "to": index + 1 }),
+                ),
+                entry(
+                    "Move to Bottom",
+                    "movePlaylistSong",
+                    json!({ "playlist": id, "from": index, "to": -1 }),
+                ),
+                destructive(
+                    "Remove from Playlist",
+                    "removeFromPlaylist",
+                    json!({ "playlist": id, "index": index, "song": song.id }),
+                ),
             ]);
         }
     }
@@ -258,16 +345,28 @@ async fn queue_menu(app: &Arc<App>, song: &Song, index: usize) -> Vec<Vec<Value>
     // Destinations as the queue counts them: before the row is lifted out (`move`).
     let mut moves = Vec::new();
     if index > current + 1 {
-        moves.push(entry("Move to Next", "queueMove", json!({ "from": index, "to": current + 1 })));
+        moves.push(entry(
+            "Move to Next",
+            "queueMove",
+            json!({ "from": index, "to": current + 1 }),
+        ));
         moves.push(entry("Move Up", "queueMove", json!({ "from": index, "to": index - 1 })));
     }
     if index > current && index + 1 < count {
-        moves.push(entry("Move Down", "queueMove", json!({ "from": index, "to": index + 2 })));
+        moves.push(entry(
+            "Move Down",
+            "queueMove",
+            json!({ "from": index, "to": index + 2 }),
+        ));
         moves.push(entry("Move to End", "queueToEnd", json!({ "from": index })));
     }
     let mut first = vec![entry("Play Now", "queueJump", json!({ "index": index }))];
     if index != current {
-        first.push(destructive("Remove from Queue", "queueRemove", json!({ "index": index })));
+        first.push(destructive(
+            "Remove from Queue",
+            "queueRemove",
+            json!({ "index": index }),
+        ));
     }
     let mut sections = vec![first, moves];
     let starred = app.user_state.is_starred_id(&song.id, song.starred.is_some());
@@ -277,9 +376,17 @@ async fn queue_menu(app: &Arc<App>, song: &Song, index: usize) -> Vec<Vec<Value>
         json!({ "kind": "song", "id": song.id, "on": !starred }),
         starred,
     )];
-    tail.push(entry("Rate and Note…", "open", json!({ "route": Route::of(&["rate", "song", &song.id], &[]).text() })));
+    tail.push(entry(
+        "Rate and Note…",
+        "open",
+        json!({ "route": Route::of(&["rate", "song", &song.id], &[]).text() }),
+    ));
     tail.push(entry("Start Radio", "radio", json!({ "song": song.id })));
-    tail.extend(playlist_actions(app, &[song.clone()], song.album.as_deref().unwrap_or(&song.title)));
+    tail.extend(playlist_actions(
+        app,
+        &[song.clone()],
+        song.album.as_deref().unwrap_or(&song.title),
+    ));
     sections.push(tail);
     sections.push(navigation(song));
     sections.into_iter().filter(|section| !section.is_empty()).collect()
@@ -293,7 +400,14 @@ async fn album_menu(app: &Arc<App>, item: &Item) -> Vec<Vec<Value>> {
         entry("Add to Queue", "albumTo", json!({ "album": item.id, "where": "end" })),
     ];
     if up_next(app).await {
-        middle.insert(1, entry("Add to Up Next", "albumTo", json!({ "album": item.id, "where": "upNext" })));
+        middle.insert(
+            1,
+            entry(
+                "Add to Up Next",
+                "albumTo",
+                json!({ "album": item.id, "where": "upNext" }),
+            ),
+        );
     }
     let download = if app.downloads_center.has_download(app, &item.id) {
         destructive("Remove Download", "removeDownloadGroup", json!({ "group": item.id }))
@@ -306,10 +420,22 @@ async fn album_menu(app: &Arc<App>, item: &Item) -> Vec<Vec<Value>> {
         json!({ "kind": "album", "id": item.id, "on": !starred }),
         starred,
     )];
-    marks.push(entry("Rate and Note…", "open", json!({ "route": Route::of(&["rate", "album", &item.id], &[]).text() })));
-    marks.push(entry("Rank Its Songs", "open", json!({ "route": Route::of(&["rank"], &[("album", &item.id)]).text() })));
+    marks.push(entry(
+        "Rate and Note…",
+        "open",
+        json!({ "route": Route::of(&["rate", "album", &item.id], &[]).text() }),
+    ));
+    marks.push(entry(
+        "Rank Its Songs",
+        "open",
+        json!({ "route": Route::of(&["rank"], &[("album", &item.id)]).text() }),
+    ));
     if let Some(artist_id) = &item.artist_id {
-        marks.push(entry("Go to Artist", "open", json!({ "route": Route::of(&["artist", artist_id], &[]).text() })));
+        marks.push(entry(
+            "Go to Artist",
+            "open",
+            json!({ "route": Route::of(&["artist", artist_id], &[]).text() }),
+        ));
     }
     vec![
         vec![
@@ -327,7 +453,11 @@ async fn album_menu(app: &Arc<App>, item: &Item) -> Vec<Vec<Value>> {
 fn artist_menu(app: &Arc<App>, item: &Item) -> Vec<Vec<Value>> {
     let starred = app.user_state.is_starred_id(&item.id, false);
     vec![
-        vec![entry("Start Artist Radio", "artistRadio", json!({ "artist": item.id, "name": item.title }))],
+        vec![entry(
+            "Start Artist Radio",
+            "artistRadio",
+            json!({ "artist": item.id, "name": item.title }),
+        )],
         vec![
             checked(
                 if starred { "Remove Favourite" } else { "Favourite" },
@@ -335,8 +465,16 @@ fn artist_menu(app: &Arc<App>, item: &Item) -> Vec<Vec<Value>> {
                 json!({ "kind": "artist", "id": item.id, "on": !starred }),
                 starred,
             ),
-            entry("Rate and Note…", "open", json!({ "route": Route::of(&["rate", "artist", &item.id], &[]).text() })),
-            entry("Rank Their Songs", "open", json!({ "route": Route::of(&["rank"], &[("artist", &item.id)]).text() })),
+            entry(
+                "Rate and Note…",
+                "open",
+                json!({ "route": Route::of(&["rate", "artist", &item.id], &[]).text() }),
+            ),
+            entry(
+                "Rank Their Songs",
+                "open",
+                json!({ "route": Route::of(&["rank"], &[("artist", &item.id)]).text() }),
+            ),
         ],
     ]
 }
@@ -353,19 +491,38 @@ fn playlist_menu(app: &Arc<App>, item: &Item) -> Vec<Vec<Value>> {
     vec![
         vec![
             entry("Play", "playPlaylist", json!({ "playlist": item.id })),
-            entry("Shuffle", "playPlaylist", json!({ "playlist": item.id, "shuffled": true })),
-            entry("Play Next", "playlistTo", json!({ "playlist": item.id, "where": "next" })),
-            entry("Add to Queue", "playlistTo", json!({ "playlist": item.id, "where": "end" })),
+            entry(
+                "Shuffle",
+                "playPlaylist",
+                json!({ "playlist": item.id, "shuffled": true }),
+            ),
+            entry(
+                "Play Next",
+                "playlistTo",
+                json!({ "playlist": item.id, "where": "next" }),
+            ),
+            entry(
+                "Add to Queue",
+                "playlistTo",
+                json!({ "playlist": item.id, "where": "end" }),
+            ),
         ],
         vec![
             download,
-            entry(if pinned { "Unpin" } else { "Pin to Top" }, "pinPlaylist", json!({ "id": item.id, "on": !pinned })),
+            entry(
+                if pinned { "Unpin" } else { "Pin to Top" },
+                "pinPlaylist",
+                json!({ "id": item.id, "on": !pinned }),
+            ),
             action_asked("Rename", "renamePlaylist", json!({ "id": item.id }), "text", "Name"),
             action_confirmed(
                 "Delete Playlist",
                 "deletePlaylist",
                 json!({ "id": item.id }),
-                &format!("Delete {}? The songs stay in your library.", item.title.as_deref().unwrap_or("this playlist")),
+                &format!(
+                    "Delete {}? The songs stay in your library.",
+                    item.title.as_deref().unwrap_or("this playlist")
+                ),
                 true,
             ),
         ],
@@ -383,8 +540,16 @@ pub fn download_actions(app: &Arc<App>, songs: &[Song], group: &str, name: &str)
             "downloadSongs",
             json!({ "songs": ids(songs), "group": group, "name": name }),
         )],
-        CollectionState::Working(_) => vec![entry("Cancel Download", "removeDownloadGroup", json!({ "group": group }))],
-        CollectionState::Complete => vec![destructive("Remove Download", "removeDownloadGroup", json!({ "group": group }))],
+        CollectionState::Working(_) => vec![entry(
+            "Cancel Download",
+            "removeDownloadGroup",
+            json!({ "group": group }),
+        )],
+        CollectionState::Complete => vec![destructive(
+            "Remove Download",
+            "removeDownloadGroup",
+            json!({ "group": group }),
+        )],
     }
 }
 
@@ -413,7 +578,10 @@ fn is_lossy(song: &Song) -> bool {
 
 /// Letters and numbers only, lowercased -- what the "named after it" check compares.
 fn bare(text: &str) -> String {
-    text.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
 }
 
 /// Drops each `(…)` or `[…]` part and the space before it, as Swift's regular

@@ -22,8 +22,14 @@ pub enum QuickPlay {
 }
 
 impl QuickPlay {
-    pub const ALL: [QuickPlay; 6] =
-        [QuickPlay::HeavyRotation, QuickPlay::MadeForYou, QuickPlay::MostPlayed, QuickPlay::ShuffleLibrary, QuickPlay::Favourites, QuickPlay::Resume];
+    pub const ALL: [QuickPlay; 6] = [
+        QuickPlay::HeavyRotation,
+        QuickPlay::MadeForYou,
+        QuickPlay::MostPlayed,
+        QuickPlay::ShuffleLibrary,
+        QuickPlay::Favourites,
+        QuickPlay::Resume,
+    ];
 
     pub fn raw(self) -> &'static str {
         match self {
@@ -70,7 +76,9 @@ impl SongAction {
     }
 
     fn from_raw(raw: &str) -> Option<SongAction> {
-        [SongAction::Love, SongAction::Radio, SongAction::AddToPlaylist].into_iter().find(|a| a.raw() == raw)
+        [SongAction::Love, SongAction::Radio, SongAction::AddToPlaylist]
+            .into_iter()
+            .find(|a| a.raw() == raw)
     }
 }
 
@@ -79,9 +87,18 @@ impl SongAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QuickCommand {
     Play(QuickPlay, i64),
-    Playlist { name: String, shuffled: bool },
-    Artist { name: String, shuffled: bool },
-    Album { name: String, shuffled: bool },
+    Playlist {
+        name: String,
+        shuffled: bool,
+    },
+    Artist {
+        name: String,
+        shuffled: bool,
+    },
+    Album {
+        name: String,
+        shuffled: bool,
+    },
     /// `playlist`: the name of the one to add to, for `AddToPlaylist`.
     Song(SongAction, Option<String>),
 }
@@ -96,7 +113,9 @@ impl QuickCommand {
             QuickCommand::Playlist { name, shuffled } => format!("playlist{s}{}{s}{name}", *shuffled as u8),
             QuickCommand::Artist { name, shuffled } => format!("artist{s}{}{s}{name}", *shuffled as u8),
             QuickCommand::Album { name, shuffled } => format!("album{s}{}{s}{name}", *shuffled as u8),
-            QuickCommand::Song(action, playlist) => format!("song{s}{}{s}{}", action.raw(), playlist.clone().unwrap_or_default()),
+            QuickCommand::Song(action, playlist) => {
+                format!("song{s}{}{s}{}", action.raw(), playlist.clone().unwrap_or_default())
+            }
         }
     }
 
@@ -107,10 +126,22 @@ impl QuickCommand {
         }
         Some(match parts[0] {
             "play" => QuickCommand::Play(QuickPlay::from_raw(parts[1])?, parts[2].parse().unwrap_or(1)),
-            "playlist" => QuickCommand::Playlist { name: parts[2].into(), shuffled: parts[1] == "1" },
-            "artist" => QuickCommand::Artist { name: parts[2].into(), shuffled: parts[1] == "1" },
-            "album" => QuickCommand::Album { name: parts[2].into(), shuffled: parts[1] == "1" },
-            "song" => QuickCommand::Song(SongAction::from_raw(parts[1])?, Some(parts[2].to_string()).filter(|p| !p.is_empty())),
+            "playlist" => QuickCommand::Playlist {
+                name: parts[2].into(),
+                shuffled: parts[1] == "1",
+            },
+            "artist" => QuickCommand::Artist {
+                name: parts[2].into(),
+                shuffled: parts[1] == "1",
+            },
+            "album" => QuickCommand::Album {
+                name: parts[2].into(),
+                shuffled: parts[1] == "1",
+            },
+            "song" => QuickCommand::Song(
+                SongAction::from_raw(parts[1])?,
+                Some(parts[2].to_string()).filter(|p| !p.is_empty()),
+            ),
             _ => return None,
         })
     }
@@ -123,7 +154,10 @@ impl QuickCommand {
             QuickCommand::Album { name, .. } => format!("Play Album {name}"),
             QuickCommand::Song(SongAction::Love, _) => "Love This Song".into(),
             QuickCommand::Song(SongAction::Radio, _) => "Start a Radio from This Song".into(),
-            QuickCommand::Song(SongAction::AddToPlaylist, name) => format!("Add This Song to {}", name.clone().unwrap_or_else(|| "a Playlist".into())),
+            QuickCommand::Song(SongAction::AddToPlaylist, name) => format!(
+                "Add This Song to {}",
+                name.clone().unwrap_or_else(|| "a Playlist".into())
+            ),
         }
     }
 }
@@ -167,7 +201,11 @@ pub async fn quick_play(app: &Arc<App>, what: QuickPlay, mix: i64) -> String {
             let chosen = all[index].clone();
             play(app, chosen.songs, &chosen.title, false, None);
             if mix as usize > all.len() {
-                format!("There are {} mixes today, so here's the last: {}.", all.len(), chosen.title)
+                format!(
+                    "There are {} mixes today, so here's the last: {}.",
+                    all.len(),
+                    chosen.title
+                )
             } else {
                 format!("Playing {}.", chosen.title)
             }
@@ -194,7 +232,10 @@ pub async fn quick_play(app: &Arc<App>, what: QuickPlay, mix: i64) -> String {
         }
         QuickPlay::ShuffleLibrary => {
             let scope = app.library_scope();
-            let songs = client.random_songs(100, None, None, None, &scope).await.unwrap_or_default();
+            let songs = client
+                .random_songs(100, None, None, None, &scope)
+                .await
+                .unwrap_or_default();
             if songs.is_empty() {
                 return "I couldn't reach your library.".into();
             }
@@ -203,7 +244,9 @@ pub async fn quick_play(app: &Arc<App>, what: QuickPlay, mix: i64) -> String {
         }
         QuickPlay::Favourites => {
             let scope = app.library_scope();
-            let Ok(starred) = client.starred(&scope).await else { return "I couldn't reach your library.".into() };
+            let Ok(starred) = client.starred(&scope).await else {
+                return "I couldn't reach your library.".into();
+            };
             let songs = starred.song.unwrap_or_default();
             if songs.is_empty() {
                 return "You haven't starred anything yet.".into();
@@ -217,7 +260,10 @@ pub async fn quick_play(app: &Arc<App>, what: QuickPlay, mix: i64) -> String {
                 return "There's nothing queued.".into();
             }
             app.engine_send(|e| e.playback.play(true));
-            snapshot.and_then(|s| s.current).map(|s| format!("Playing {}.", s.title)).unwrap_or_else(|| "Playing.".into())
+            snapshot
+                .and_then(|s| s.current)
+                .map(|s| format!("Playing {}.", s.title))
+                .unwrap_or_else(|| "Playing.".into())
         }
     }
 }
@@ -240,10 +286,19 @@ pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
                 return format!("{} is empty.", target.name);
             }
             play(app, songs, &target.name, *shuffled, None);
-            if *shuffled { format!("Shuffling {}.", target.name) } else { format!("Playing {}.", target.name) }
+            if *shuffled {
+                format!("Shuffling {}.", target.name)
+            } else {
+                format!("Playing {}.", target.name)
+            }
         }
         QuickCommand::Artist { name, shuffled } => {
-            let found = client.search(name).await.ok().and_then(|r| r.artist).unwrap_or_default();
+            let found = client
+                .search(name)
+                .await
+                .ok()
+                .and_then(|r| r.artist)
+                .unwrap_or_default();
             let Some(artist) = LibraryFacets::named(name, &found, |a| a.name.clone()) else {
                 return format!("I couldn't find an artist called {name}.");
             };
@@ -254,7 +309,11 @@ pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
                 return format!("I couldn't reach your library for {}.", artist.name);
             }
             play(app, songs, &artist.name, *shuffled, None);
-            if *shuffled { format!("Shuffling {}.", artist.name) } else { format!("Playing {}.", artist.name) }
+            if *shuffled {
+                format!("Shuffling {}.", artist.name)
+            } else {
+                format!("Playing {}.", artist.name)
+            }
         }
         QuickCommand::Album { name, shuffled } => {
             let mut found = client.search(name).await.ok().and_then(|r| r.album).unwrap_or_default();
@@ -271,10 +330,16 @@ pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
                 return format!("{} is empty.", album.name);
             }
             play(app, songs, &detail.name, *shuffled, None);
-            if *shuffled { format!("Shuffling {}.", detail.name) } else { format!("Playing {}.", detail.name) }
+            if *shuffled {
+                format!("Shuffling {}.", detail.name)
+            } else {
+                format!("Playing {}.", detail.name)
+            }
         }
         QuickCommand::Song(action, playlist) => {
-            let Some(song) = app.engine().and_then(|e| e.snapshot().current) else { return "Nothing is playing.".into() };
+            let Some(song) = app.engine().and_then(|e| e.snapshot().current) else {
+                return "Nothing is playing.".into();
+            };
             match action {
                 SongAction::Love => {
                     if app.user_state.song_starred(&song) {
@@ -290,17 +355,27 @@ pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
                     if songs.is_empty() {
                         return format!("I couldn't make a radio from {}.", song.title);
                     }
-                    play(app, songs, &title, false, Some(Station::radio(vec![song.id.clone()], &title)));
+                    play(
+                        app,
+                        songs,
+                        &title,
+                        false,
+                        Some(Station::radio(vec![song.id.clone()], &title)),
+                    );
                     format!("Starting {title}.")
                 }
                 SongAction::AddToPlaylist => {
-                    let Some(name) = playlist else { return "Which playlist?".into() };
+                    let Some(name) = playlist else {
+                        return "Which playlist?".into();
+                    };
                     app.playlist_store.load(app).await;
                     let playlists = app.playlist_store.playlists();
                     let Some(target) = LibraryFacets::named(name, &playlists, |p| p.name.clone()) else {
                         return format!("I couldn't find a playlist called {name}.");
                     };
-                    app.playlist_store.add(app, std::slice::from_ref(&song), std::slice::from_ref(&target)).await;
+                    app.playlist_store
+                        .add(app, std::slice::from_ref(&song), std::slice::from_ref(&target))
+                        .await;
                     format!("Added {} to {}.", song.title, target.name)
                 }
             }
@@ -316,17 +391,36 @@ mod tests {
     fn a_command_round_trips_as_a_second_launch_sends_it() {
         for command in [
             QuickCommand::Play(QuickPlay::MadeForYou, 3),
-            QuickCommand::Playlist { name: "Road Trip".into(), shuffled: true },
-            QuickCommand::Artist { name: "Test Artist".into(), shuffled: false },
-            QuickCommand::Album { name: "Album: With Colons".into(), shuffled: true },
+            QuickCommand::Playlist {
+                name: "Road Trip".into(),
+                shuffled: true,
+            },
+            QuickCommand::Artist {
+                name: "Test Artist".into(),
+                shuffled: false,
+            },
+            QuickCommand::Album {
+                name: "Album: With Colons".into(),
+                shuffled: true,
+            },
             QuickCommand::Song(SongAction::AddToPlaylist, Some("Mix A".into())),
             QuickCommand::Song(SongAction::Love, None),
         ] {
-            assert_eq!(QuickCommand::decode(&command.encoded()), Some(command.clone()), "{command:?}");
+            assert_eq!(
+                QuickCommand::decode(&command.encoded()),
+                Some(command.clone()),
+                "{command:?}"
+            );
         }
-        assert_eq!(QuickCommand::decode("play\u{1F}play-heavy-rotation\u{1F}1"), Some(QuickCommand::Play(QuickPlay::HeavyRotation, 1)));
+        assert_eq!(
+            QuickCommand::decode("play\u{1F}play-heavy-rotation\u{1F}1"),
+            Some(QuickCommand::Play(QuickPlay::HeavyRotation, 1))
+        );
         assert_eq!(QuickCommand::decode("nonsense"), None);
         assert_eq!(QuickPlay::from_raw("resume"), Some(QuickPlay::Resume));
-        assert_eq!(QuickCommand::Song(SongAction::AddToPlaylist, None).title(), "Add This Song to a Playlist");
+        assert_eq!(
+            QuickCommand::Song(SongAction::AddToPlaylist, None).title(),
+            "Add This Song to a Playlist"
+        );
     }
 }

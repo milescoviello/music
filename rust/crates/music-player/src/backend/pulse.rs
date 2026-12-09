@@ -75,7 +75,9 @@ impl Inner {
     /// The server asked for `bytes`: the mixer fills them. Mainloop thread, lock held.
     fn write(&self, bytes: usize) {
         let Some(stream) = self.stream() else { return };
-        let Ok(Some(data)) = stream.begin_write(Some(bytes)) else { return };
+        let Ok(Some(data)) = stream.begin_write(Some(bytes)) else {
+            return;
+        };
         let frames = data.len() / 8;
         if frames == 0 {
             let _ = stream.cancel_write();
@@ -91,15 +93,22 @@ impl Inner {
 
     /// The device the music is on, by name and description. Lock held.
     fn query_sink(&'static self, index: u32) {
-        let _ = self.context().introspect().get_sink_info_by_index(index, move |result| {
-            if let ListResult::Item(info) = result {
-                let id = info.name.as_deref().unwrap_or_default().to_string();
-                let name = info.description.as_deref().map(str::to_string).unwrap_or_else(|| id.clone());
-                if let Some(hook) = self.on_output.lock().unwrap().clone() {
-                    hook(OutputDevice { id, name });
+        let _ = self
+            .context()
+            .introspect()
+            .get_sink_info_by_index(index, move |result| {
+                if let ListResult::Item(info) = result {
+                    let id = info.name.as_deref().unwrap_or_default().to_string();
+                    let name = info
+                        .description
+                        .as_deref()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| id.clone());
+                    if let Some(hook) = self.on_output.lock().unwrap().clone() {
+                        hook(OutputDevice { id, name });
+                    }
                 }
-            }
-        });
+            });
     }
 
     /// The server moved the stream. If the device it was on has gone, the music pauses
@@ -113,19 +122,24 @@ impl Inner {
             self.query_sink(index);
         }
         if let Some(previous) = previous {
-            let _ = self.context().introspect().get_sink_info_by_index(previous, move |result| {
-                if let ListResult::Error = result {
-                    if let Some(hook) = self.on_lost.lock().unwrap().clone() {
-                        hook(());
+            let _ = self
+                .context()
+                .introspect()
+                .get_sink_info_by_index(previous, move |result| {
+                    if let ListResult::Error = result {
+                        if let Some(hook) = self.on_lost.lock().unwrap().clone() {
+                            hook(());
+                        }
                     }
-                }
-            });
+                });
         }
     }
 
     /// The stream's volume, as the desktop's mixer shows it. Lock held.
     fn read_volume(&'static self) {
-        let Some(index) = self.stream().and_then(|s| s.get_index()) else { return };
+        let Some(index) = self.stream().and_then(|s| s.get_index()) else {
+            return;
+        };
         let _ = self.context().introspect().get_sink_input_info(index, move |result| {
             if let ListResult::Item(info) = result {
                 let level = VolumeLinear::from(info.volume.avg()).0.cbrt();
@@ -203,7 +217,11 @@ impl PulseBackend {
             inner.mainloop().wait();
         }
         drop(op);
-        let server_rate = rate.lock().unwrap().filter(|r| (8_000..=384_000).contains(r)).unwrap_or(48_000);
+        let server_rate = rate
+            .lock()
+            .unwrap()
+            .filter(|r| (8_000..=384_000).contains(r))
+            .unwrap_or(48_000);
         inner.rate.set(server_rate);
 
         if !Self::open_stream(inner) {
@@ -211,11 +229,13 @@ impl PulseBackend {
             return None;
         }
         // Follows volume changes made elsewhere -- the panel's mixer, pavucontrol.
-        inner.context().set_subscribe_callback(Some(Box::new(move |facility, _op, index| {
-            if facility == Some(Facility::SinkInput) && inner.stream().and_then(|s| s.get_index()) == Some(index) {
-                inner.read_volume();
-            }
-        })));
+        inner
+            .context()
+            .set_subscribe_callback(Some(Box::new(move |facility, _op, index| {
+                if facility == Some(Facility::SinkInput) && inner.stream().and_then(|s| s.get_index()) == Some(index) {
+                    inner.read_volume();
+                }
+            })));
         let _ = inner.context().subscribe(InterestMaskSet::SINK_INPUT, |_| {});
         inner.read_volume();
         inner.unlock();
@@ -224,7 +244,11 @@ impl PulseBackend {
 
     /// With the lock held.
     fn open_stream(inner: &'static Inner) -> bool {
-        let spec = Spec { format: Format::F32le, channels: 2, rate: inner.rate.get() };
+        let spec = Spec {
+            format: Format::F32le,
+            channels: 2,
+            rate: inner.rate.get(),
+        };
         let mut props = match Proplist::new() {
             Some(p) => p,
             None => return false,
@@ -236,7 +260,8 @@ impl PulseBackend {
             m.init_stereo();
             m
         };
-        let Some(mut stream) = Stream::new_with_proplist(inner.context(), "Music", &spec, Some(&map), &mut props) else {
+        let Some(mut stream) = Stream::new_with_proplist(inner.context(), "Music", &spec, Some(&map), &mut props)
+        else {
             crate::log::record("audio", "could not open a playback stream");
             return false;
         };

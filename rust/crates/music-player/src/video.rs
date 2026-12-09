@@ -16,13 +16,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use ffmpeg_next as ffmpeg;
 use ffmpeg::codec;
 use ffmpeg::format;
 use ffmpeg::media;
 use ffmpeg::software::resampling;
 use ffmpeg::software::scaling;
 use ffmpeg::util::frame;
+use ffmpeg_next as ffmpeg;
 
 const RATE: u32 = 48_000;
 const QUEUE_LENGTH: usize = 8;
@@ -320,7 +320,14 @@ fn run_audio(url: &str, start: f64, state: Arc<Mutex<State>>, condition: Arc<Con
             written = state.lock().unwrap().clock_at - start;
         }
         // One decoded chunk, resampled; nil at the end.
-        let chunk = match next_chunk(&mut decoder, &mut input, &mut resampler, &mut decoded, &mut output, stream_index) {
+        let chunk = match next_chunk(
+            &mut decoder,
+            &mut input,
+            &mut resampler,
+            &mut decoded,
+            &mut output,
+            stream_index,
+        ) {
             Ok(chunk) => chunk,
             Err(_) => {
                 fail(&state, "The video's sound stopped.");
@@ -426,7 +433,10 @@ fn run_video(url: &str, start: f64, state: Arc<Mutex<State>>, condition: Arc<Con
         return;
     };
     // Every core: 1080p H.264 in software, at a fraction of real time.
-    context.set_threading(codec::threading::Config { kind: codec::threading::Type::Frame, count: 0 });
+    context.set_threading(codec::threading::Config {
+        kind: codec::threading::Type::Frame,
+        count: 0,
+    });
     let Ok(mut decoder) = context.decoder().video() else {
         fail(&state, "The video's picture wouldn't open.");
         return;
@@ -488,7 +498,10 @@ fn run_video(url: &str, start: f64, state: Arc<Mutex<State>>, condition: Arc<Con
         }
         let (showing, late) = {
             let state = state.lock().unwrap();
-            (state.wants_pictures, time < state.current_clock() - 0.1 && !state.frames.is_empty())
+            (
+                state.wants_pictures,
+                time < state.current_clock() - 0.1 && !state.frames.is_empty(),
+            )
         };
         if state.lock().unwrap().stopped {
             return;
@@ -558,13 +571,24 @@ fn scale(
     if source_width == 0 || source_height == 0 {
         return None;
     }
-    let factor = (1920.0 / source_width as f64).min(1.0).min(1080.0 / source_height as f64);
+    let factor = (1920.0 / source_width as f64)
+        .min(1.0)
+        .min(1080.0 / source_height as f64);
     // Even sizes: the scaler's chroma handling wants them.
     let width = ((source_width as f64 * factor) as u32).max(2) & !1;
     let height = ((source_height as f64 * factor) as u32).max(2) & !1;
     let source = decoded.format();
     if scaler.is_none() || *shape != (source, source_width, source_height) {
-        let context = scaling::Context::get(source, source_width, source_height, format::Pixel::RGB24, width, height, scaling::Flags::FAST_BILINEAR).ok()?;
+        let context = scaling::Context::get(
+            source,
+            source_width,
+            source_height,
+            format::Pixel::RGB24,
+            width,
+            height,
+            scaling::Flags::FAST_BILINEAR,
+        )
+        .ok()?;
         *scaler = Some(context);
         *shape = (source, source_width, source_height);
     }
@@ -582,7 +606,13 @@ fn scale(
         let to = &mut pixels[row * stride..row * stride + width as usize * 3];
         to.copy_from_slice(from);
     }
-    Some(Frame { time, pixels, width, height, stride })
+    Some(Frame {
+        time,
+        pixels,
+        width,
+        height,
+        stride,
+    })
 }
 
 #[cfg(test)]
@@ -594,7 +624,13 @@ mod tests {
     }
 
     fn frame_at(time: f64) -> Frame {
-        Frame { time, pixels: vec![0; 12], width: 2, height: 2, stride: 64 }
+        Frame {
+            time,
+            pixels: vec![0; 12],
+            width: 2,
+            height: 2,
+            stride: 64,
+        }
     }
 
     #[test]
@@ -716,18 +752,30 @@ mod tests {
                 .unwrap_or(false)
         };
         let made_audio = run(&[
-            "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "libopus", "-f", "opus",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=2",
+            "-c:a",
+            "libopus",
+            "-f",
+            "opus",
             audio.to_str().unwrap(),
         ]);
         let made_video = run(&[
-            "-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=25", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=2:size=320x240:rate=25",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
             video.to_str().unwrap(),
         ]);
-        if made_audio && made_video {
-            Some(dir)
-        } else {
-            None
-        }
+        if made_audio && made_video { Some(dir) } else { None }
     }
 
     #[test]

@@ -14,8 +14,8 @@ pub mod sweet_fades;
 
 pub use biquad::Biquad;
 pub use chain::DspChain;
-pub use equalizer::{resample, FREQUENCIES, LABELS, BAND_COUNT};
+pub use equalizer::{BAND_COUNT, FREQUENCIES, LABELS, resample};
 pub use leveling::{gain as leveling_gain, loudness as leveling_loudness};
-pub use meter::{integrated as integrated_loudness, momentary, LoudnessRamp, MomentaryLoudness};
+pub use meter::{LoudnessRamp, MomentaryLoudness, integrated as integrated_loudness, momentary};
 pub use params::{DspParameters, DspStore};
 pub use sweet_fades::{is_album_continuation, overlap as sweet_fades_overlap};

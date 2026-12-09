@@ -65,7 +65,10 @@ pub fn io_error(failure: HttpFailure) -> io::Error {
 
 /// The failure an `io::Error` carries, when it carries one of ours.
 pub fn failure_of(error: &io::Error) -> Option<HttpFailure> {
-    error.get_ref().and_then(|inner| inner.downcast_ref::<HttpFailure>()).cloned()
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<HttpFailure>())
+        .cloned()
 }
 
 /// The pool every stream shares.
@@ -133,7 +136,11 @@ impl Ranges {
 
     /// How many bytes from `at` are on disk without a break.
     fn run_from(&self, at: u64) -> u64 {
-        self.0.iter().find(|&&(s, e)| s <= at && at < e).map(|&(_, e)| e - at).unwrap_or(0)
+        self.0
+            .iter()
+            .find(|&&(s, e)| s <= at && at < e)
+            .map(|&(_, e)| e - at)
+            .unwrap_or(0)
     }
 
     /// The first byte not on disk at or after `from`, below `length`.
@@ -218,7 +225,8 @@ impl HttpSource {
         static SERIAL: AtomicU64 = AtomicU64::new(0);
         let name = format!("{}-{}.part", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed));
         let path = dir.join(name);
-        let writer = File::create(&path).map_err(|e| HttpFailure::Refused(format!("cannot stream into {}: {e}", path.display())))?;
+        let writer = File::create(&path)
+            .map_err(|e| HttpFailure::Refused(format!("cannot stream into {}: {e}", path.display())))?;
         let file = File::open(&path).map_err(|e| HttpFailure::Refused(e.to_string()))?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
@@ -259,7 +267,12 @@ impl HttpSource {
         }
         let content_type = state.content_type.clone();
         drop(state);
-        Ok(HttpSource { shared, file, position: 0, content_type })
+        Ok(HttpSource {
+            shared,
+            file,
+            position: 0,
+            content_type,
+        })
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -328,7 +341,10 @@ fn download(shared: Arc<Shared>, mut writer: File) {
         };
         let status = response.status().as_u16();
         if debug() {
-            eprintln!("http: GET from byte {from}: {status} in {:.0} ms", started.elapsed().as_secs_f64() * 1e3);
+            eprintln!(
+                "http: GET from byte {from}: {status} in {:.0} ms",
+                started.elapsed().as_secs_f64() * 1e3
+            );
         }
         let failure = match status {
             200 | 206 => None,
@@ -397,7 +413,13 @@ fn download(shared: Arc<Shared>, mut writer: File) {
                 Err(e) => {
                     // A drop: resume from here.
                     from = at;
-                    if fail_or_retry(&shared, HttpFailure::Unreachable(e.to_string()), &mut tries, &mut delay, false) {
+                    if fail_or_retry(
+                        &shared,
+                        HttpFailure::Unreachable(e.to_string()),
+                        &mut tries,
+                        &mut delay,
+                        false,
+                    ) {
                         continue 'requests;
                     }
                     break 'requests;
@@ -424,7 +446,11 @@ fn download(shared: Arc<Shared>, mut writer: File) {
             // Reached bytes already on disk (filling a gap): on to the next gap, if any.
             if let Some(length) = state.length {
                 if at < length && state.have.run_from(at) > 0 {
-                    match state.have.first_gap(at, length).or_else(|| state.have.first_gap(0, length)) {
+                    match state
+                        .have
+                        .first_gap(at, length)
+                        .or_else(|| state.have.first_gap(0, length))
+                    {
                         Some(gap) => {
                             from = gap;
                             continue 'requests;
@@ -447,7 +473,13 @@ fn download(shared: Arc<Shared>, mut writer: File) {
                     if at < length && gap == at {
                         // Stopped short with no gap filled: a drop, retried.
                         drop(state);
-                        if fail_or_retry(&shared, HttpFailure::Unreachable("the connection dropped".into()), &mut tries, &mut delay, false) {
+                        if fail_or_retry(
+                            &shared,
+                            HttpFailure::Unreachable("the connection dropped".into()),
+                            &mut tries,
+                            &mut delay,
+                            false,
+                        ) {
                             continue 'requests;
                         }
                         break 'requests;
@@ -531,7 +563,11 @@ impl Read for HttpSource {
                 if state.jump_to != Some(self.position) && state.quicker_to_jump(self.position) {
                     state.jump_to = Some(self.position);
                 }
-                let (next, _) = self.shared.changed.wait_timeout(state, Duration::from_millis(50)).unwrap();
+                let (next, _) = self
+                    .shared
+                    .changed
+                    .wait_timeout(state, Duration::from_millis(50))
+                    .unwrap();
                 state = next;
             }
         };

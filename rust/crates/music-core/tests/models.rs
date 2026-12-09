@@ -131,7 +131,8 @@ fn a_defaulted_field_does_not_survive_a_missing_key() {
     }
     let decoded: OptionalBacked = serde_json::from_value(serde_json::json!({"song_id": "abc"})).unwrap();
     assert_eq!(decoded.song_id, "abc");
-    let current: OptionalBacked = serde_json::from_value(serde_json::json!({"kind": "rating", "song_id": "abc"})).unwrap();
+    let current: OptionalBacked =
+        serde_json::from_value(serde_json::json!({"kind": "rating", "song_id": "abc"})).unwrap();
     assert_eq!(current.kind.as_deref(), Some("rating"));
 }
 
@@ -163,11 +164,23 @@ fn durations_and_sizes_read_like_foundation() {
 
 #[test]
 fn item_dates_spell_themselves_out() {
-    let full = ItemDate { year: Some(1997), month: Some(6), day: Some(3) };
+    let full = ItemDate {
+        year: Some(1997),
+        month: Some(6),
+        day: Some(3),
+    };
     assert_eq!(full.spelled_out().as_deref(), Some("3 June 1997"));
-    let no_day = ItemDate { year: Some(1997), month: Some(6), day: None };
+    let no_day = ItemDate {
+        year: Some(1997),
+        month: Some(6),
+        day: None,
+    };
     assert_eq!(no_day.spelled_out().as_deref(), Some("June 1997"));
-    let year_only = ItemDate { year: Some(1997), month: None, day: None };
+    let year_only = ItemDate {
+        year: Some(1997),
+        month: None,
+        day: None,
+    };
     assert_eq!(year_only.spelled_out().as_deref(), Some("1997"));
     assert_eq!(ItemDate::default().spelled_out(), None);
 }

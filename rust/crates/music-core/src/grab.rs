@@ -235,7 +235,10 @@ pub enum GrabState {
 impl GrabState {
     /// Still going, so worth watching.
     pub fn is_active(&self) -> bool {
-        matches!(self, Self::Searching | Self::Queued | Self::Downloading | Self::Importing)
+        matches!(
+            self,
+            Self::Searching | Self::Queued | Self::Downloading | Self::Importing
+        )
     }
 
     pub fn as_str(&self) -> &'static str {
@@ -283,7 +286,11 @@ impl GrabWatchPace {
 
     /// After a look: back to the first wait if anything changed, twice as long if not.
     pub fn looked(&mut self, changed: bool) {
-        self.wait = if changed { Self::FIRST } else { (self.wait * 2.0).min(Self::LONGEST) };
+        self.wait = if changed {
+            Self::FIRST
+        } else {
+            (self.wait * 2.0).min(Self::LONGEST)
+        };
     }
 
     pub fn wait(&self) -> f64 {
@@ -398,7 +405,8 @@ pub struct GrabRequest {
 impl GrabRequest {
     /// When it was asked for, if the server said.
     pub fn created_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        self.created.and_then(|seconds| chrono::DateTime::from_timestamp(seconds as i64, 0))
+        self.created
+            .and_then(|seconds| chrono::DateTime::from_timestamp(seconds as i64, 0))
     }
 
     /// What the row says under the title: the first target still going, else the first.
@@ -646,7 +654,8 @@ impl SlskdFolder {
     }
 
     pub fn date(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        self.at.and_then(|seconds| chrono::DateTime::from_timestamp(seconds as i64, 0))
+        self.at
+            .and_then(|seconds| chrono::DateTime::from_timestamp(seconds as i64, 0))
     }
 
     /// Whose it is and what it is for.
@@ -675,7 +684,10 @@ impl SlskdFolder {
             }
             FolderState::Queued => {
                 if self.files_done > 0 {
-                    format!("{} of {} · the rest waiting in {}'s queue", self.files_done, files, self.user)
+                    format!(
+                        "{} of {} · the rest waiting in {}'s queue",
+                        self.files_done, files, self.user
+                    )
                 } else {
                     format!("Waiting in {}'s queue · {}, {}", self.user, files, total)
                 }
@@ -812,7 +824,8 @@ impl<'de> Deserialize<'de> for ImportState {
 
 impl SlskdImport {
     pub fn date(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        self.at.and_then(|seconds| chrono::DateTime::from_timestamp(seconds as i64, 0))
+        self.at
+            .and_then(|seconds| chrono::DateTime::from_timestamp(seconds as i64, 0))
     }
 
     /// Who, what, and which library.
@@ -821,7 +834,11 @@ impl SlskdImport {
         if let Some(artist) = &self.artist {
             parts.push(artist.clone());
         }
-        parts.push(if self.kind == "album" { "Album".into() } else { "Song".into() });
+        parts.push(if self.kind == "album" {
+            "Album".into()
+        } else {
+            "Song".into()
+        });
         match self.library.as_deref() {
             Some("my_music") => parts.push("My Music".into()),
             Some("music") => parts.push("Music".into()),
@@ -953,7 +970,11 @@ pub fn ago(at: Option<f64>, now: f64) -> Option<String> {
         Some(format!("{} hr ago", (seconds / 3600.0) as i64))
     } else {
         let days = (seconds / 86400.0) as i64;
-        Some(if days == 1 { "yesterday".into() } else { format!("{days} days ago") })
+        Some(if days == 1 {
+            "yesterday".into()
+        } else {
+            format!("{days} days ago")
+        })
     }
 }
 
@@ -1042,7 +1063,15 @@ impl AddMusicItem {
     /// The request, as far as the item says; the sheet adds the library and the rest.
     pub fn ask(&self, library: Library, choose: bool, album_too: bool) -> GrabAsk {
         match self {
-            Self::Song { artist, title, album, album_id, seconds, video_id, .. } => GrabAsk {
+            Self::Song {
+                artist,
+                title,
+                album,
+                album_id,
+                seconds,
+                video_id,
+                ..
+            } => GrabAsk {
                 kind: Kind::Song,
                 artist: artist.clone(),
                 title: title.clone(),
@@ -1057,7 +1086,13 @@ impl AddMusicItem {
                 replace: None,
                 video_id: video_id.clone(),
             },
-            Self::Album { artist, title, year, album_id, .. } => GrabAsk {
+            Self::Album {
+                artist,
+                title,
+                year,
+                album_id,
+                ..
+            } => GrabAsk {
                 kind: Kind::Album,
                 artist: artist.clone(),
                 title: title.clone(),
@@ -1119,7 +1154,10 @@ pub fn is_on_its_own(song: &Song) -> bool {
     static PARENS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let parens = PARENS.get_or_init(|| regex::Regex::new(r"\s*[\(\[][^\)\]]*[\)\]]").unwrap());
     let bare = |text: &str| -> String {
-        text.to_lowercase().chars().filter(|c| c.is_alphabetic() || c.is_numeric()).collect()
+        text.to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphabetic() || c.is_numeric())
+            .collect()
     };
     let name = bare(&parens.replace_all(album, ""));
     let title = bare(&song.title);
@@ -1185,7 +1223,8 @@ impl SonicClient {
 
     /// One request, with every copy found for it.
     pub async fn grab_request(&self, id: &str) -> Result<Option<GrabRequest>, SonicError> {
-        self.get_if_present(&format!("v1/grab/requests/{id}"), &[], Duration::from_secs(10)).await
+        self.get_if_present(&format!("v1/grab/requests/{id}"), &[], Duration::from_secs(10))
+            .await
     }
 
     /// slskd itself, its downloads and the imports, put together on the server. Nil when
@@ -1204,19 +1243,25 @@ impl SonicClient {
             target: &'a str,
             choice: i64,
         }
-        self.grab_post(&format!("v1/grab/requests/{request_id}/choose"), &Choice { target, choice: copy }).await
+        self.grab_post(
+            &format!("v1/grab/requests/{request_id}/choose"),
+            &Choice { target, choice: copy },
+        )
+        .await
     }
 
     pub async fn retry(&self, request_id: &str) -> Result<GrabRequest, SonicError> {
         #[derive(Serialize)]
         struct Empty {}
-        self.grab_post(&format!("v1/grab/requests/{request_id}/retry"), &Empty {}).await
+        self.grab_post(&format!("v1/grab/requests/{request_id}/retry"), &Empty {})
+            .await
     }
 
     pub async fn cancel(&self, request_id: &str) -> Result<GrabRequest, SonicError> {
         #[derive(Serialize)]
         struct Empty {}
-        self.grab_post(&format!("v1/grab/requests/{request_id}/cancel"), &Empty {}).await
+        self.grab_post(&format!("v1/grab/requests/{request_id}/cancel"), &Empty {})
+            .await
     }
 
     async fn grab_post<B: Serialize>(&self, path: &str, body: &B) -> Result<GrabRequest, SonicError> {
@@ -1227,11 +1272,15 @@ impl SonicClient {
                 error: String,
             }
             if let Ok(problem) = serde_json::from_slice::<Problem>(&data) {
-                return Err(SonicError { kind: SonicErrorKind::Refused(capitalize_first(&problem.error)) });
+                return Err(SonicError {
+                    kind: SonicErrorKind::Refused(capitalize_first(&problem.error)),
+                });
             }
             return Err(SonicError::status(status));
         }
-        serde_json::from_slice(&data).map_err(|e| SonicError { kind: SonicErrorKind::Transport(format!("unreadable: {e}")) })
+        serde_json::from_slice(&data).map_err(|e| SonicError {
+            kind: SonicErrorKind::Transport(format!("unreadable: {e}")),
+        })
     }
 }
 
@@ -1240,7 +1289,11 @@ mod tests {
     use super::*;
 
     fn song(title: &str) -> Song {
-        Song { id: "s".into(), title: title.into(), ..Default::default() }
+        Song {
+            id: "s".into(),
+            title: title.into(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -1267,16 +1320,20 @@ mod tests {
                                           "formats": ["flac"], "files": [{"name": "01 Low Tide.flac", "bytes": 200, "seconds": 241}]}]}]}"#,
         )
         .unwrap();
-        assert_eq!(one.targets[0].copies.first().map(|c| c.formats.clone()), Some(vec!["flac".to_string()]));
+        assert_eq!(
+            one.targets[0].copies.first().map(|c| c.formats.clone()),
+            Some(vec!["flac".to_string()])
+        );
         assert_eq!(one.progress.as_ref().unwrap().fraction(), 0.25);
         assert!(one.state.is_active());
     }
 
     #[test]
     fn a_state_from_a_newer_server_reads_as_failed_rather_than_breaking_the_list() {
-        let request: GrabRequest =
-            serde_json::from_str(r#"{"id": "b", "library": "music", "choose": false, "state": "pondering", "targets": []}"#)
-                .unwrap();
+        let request: GrabRequest = serde_json::from_str(
+            r#"{"id": "b", "library": "music", "choose": false, "state": "pondering", "targets": []}"#,
+        )
+        .unwrap();
         assert_eq!(request.state, GrabState::Failed);
     }
 
@@ -1380,16 +1437,28 @@ mod tests {
         .unwrap();
         assert!(monitor.slskd.is_online());
         assert_eq!(monitor.slskd.headline(), "Connected as someone");
-        assert_eq!(monitor.slskd.connection_line(), Some("Signed in at server.example".into()));
-        assert_eq!(monitor.slskd.sharing_line(), Some("68,633 files in 2,838 folders".into()));
+        assert_eq!(
+            monitor.slskd.connection_line(),
+            Some("Signed in at server.example".into())
+        );
+        assert_eq!(
+            monitor.slskd.sharing_line(),
+            Some("68,633 files in 2,838 folders".into())
+        );
         assert_eq!(monitor.downloads.folders[0].fraction(), 0.25);
         // A state from a newer server reads as failed rather than breaking the page.
         assert_eq!(monitor.downloads.folders[2].state, FolderState::Failed);
         assert!(monitor.imports[0].state.is_under_way());
-        assert_eq!(monitor.activity_line(), "1 downloading · 1 waiting · 1 importing · 1 MB/s");
+        assert_eq!(
+            monitor.activity_line(),
+            "1 downloading · 1 waiting · 1 importing · 1 MB/s"
+        );
         let now = 1_795_620_000.0;
         let folders = &monitor.downloads.folders;
-        assert_eq!(folders[0].detail_line(now), "1 of 4 files · 100 bytes of 400 bytes · 1 MB/s");
+        assert_eq!(
+            folders[0].detail_line(now),
+            "1 of 4 files · 100 bytes of 400 bytes · 1 MB/s"
+        );
         assert_eq!(folders[0].source_line(), "sharer · Music app");
         assert_eq!(folders[1].detail_line(now), "Waiting in other's queue · 2 files, 2 KB");
         assert_eq!(folders[2].detail_line(now), "Failed: File not shared.");
@@ -1397,15 +1466,15 @@ mod tests {
         assert_eq!(folders[0].items[0].state_line(), "50% of 100 bytes");
         let item = &monitor.imports[0];
         assert_eq!(item.subtitle(), "Glass Harbor · Album · My Music · Music app");
-        assert_eq!(item.detail_line(now), "Copied in: waiting for Navidrome to list it · 1 flagged by the fake-FLAC check · 16 min ago");
+        assert_eq!(
+            item.detail_line(now),
+            "Copied in: waiting for Navidrome to list it · 1 flagged by the fake-FLAC check · 16 min ago"
+        );
     }
 
     #[test]
     fn slskd_away_or_signed_out_says_so() {
-        let away: SlskdStatus = serde_json::from_str(
-            r#"{"reachable": false, "error": "timed out"}"#,
-        )
-        .unwrap();
+        let away: SlskdStatus = serde_json::from_str(r#"{"reachable": false, "error": "timed out"}"#).unwrap();
         assert_eq!(away.headline(), "slskd isn't answering");
         assert_eq!(away.connection_line(), Some("timed out".into()));
         assert!(!away.is_online());

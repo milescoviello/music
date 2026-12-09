@@ -142,7 +142,11 @@ pub fn make(env: &Env, now_playing: &std::rc::Rc<crate::now_playing::NowPlaying>
 
     // Pieces go as the bar narrows, at the Swift app's widths: the bar's own width, inside
     // its padding, as Swift's one-pixel sizer reports it.
-    let pieces = (volume.clone(), [lyrics.clone(), queue.clone(), play_on.clone()], (shuffle.clone(), repeat.clone(), seek.clone()));
+    let pieces = (
+        volume.clone(),
+        [lyrics.clone(), queue.clone(), play_on.clone()],
+        (shuffle.clone(), repeat.clone(), seek.clone()),
+    );
     bar.append(&crate::widths::sizer(move |width| {
         pieces.0.set_visible(width >= 960);
         for b in &pieces.1 {
@@ -157,7 +161,11 @@ pub fn make(env: &Env, now_playing: &std::rc::Rc<crate::now_playing::NowPlaying>
     let e = env.clone();
     let shown = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     env.playback.watch(&bar, move |_, s| {
-        play.set_icon_name(if s.is_playing { "media-playback-pause-symbolic" } else { "media-playback-start-symbolic" });
+        play.set_icon_name(if s.is_playing {
+            "media-playback-pause-symbolic"
+        } else {
+            "media-playback-start-symbolic"
+        });
         play.set_tooltip_text(Some(if s.is_playing { "Pause" } else { "Play" }));
         let Some(song) = &s.current else { return };
         if *shown.borrow() == song.id {
@@ -166,12 +174,20 @@ pub fn make(env: &Env, now_playing: &std::rc::Rc<crate::now_playing::NowPlaying>
         *shown.borrow_mut() = song.id.clone();
         title.set_text(&song.title);
         artist.set_text(song.artist.as_deref().unwrap_or(""));
-        artwork.show(&e, song.cover_art.as_deref(), Size::Thumb, song.album.as_deref().unwrap_or(&song.title));
+        artwork.show(
+            &e,
+            song.cover_art.as_deref(),
+            Size::Thumb,
+            song.album.as_deref().unwrap_or(&song.title),
+        );
     });
     let refresh_heart = {
         let (e, heart) = (env.clone(), heart.clone());
         std::rc::Rc::new(move || {
-            let starred = e.playback.with(|s| s.current.as_ref().map(|c| e.app.user_state.song_starred(c))).unwrap_or(false);
+            let starred = e
+                .playback
+                .with(|s| s.current.as_ref().map(|c| e.app.user_state.song_starred(c)))
+                .unwrap_or(false);
             if starred {
                 heart.add_css_class("filled");
             } else {

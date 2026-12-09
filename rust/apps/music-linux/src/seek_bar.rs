@@ -30,7 +30,12 @@ struct State {
 }
 
 pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
-    let state = Rc::new(State { scrub: Cell::new(None), heights: RefCell::new(Vec::new()), elapsed: Cell::new(0.0), duration: Cell::new(0.0) });
+    let state = Rc::new(State {
+        scrub: Cell::new(None),
+        heights: RefCell::new(Vec::new()),
+        elapsed: Cell::new(0.0),
+        duration: Cell::new(0.0),
+    });
     let canvas = gtk::DrawingArea::new();
     canvas.set_content_height(DESKTOP_HEIGHT);
     canvas.set_hexpand(true);
@@ -182,17 +187,31 @@ fn draw(state: &State, cr: &gtk::cairo::Context, width: f64, height: f64) {
     let heights = state.heights.borrow();
     if !heights.is_empty() {
         let count = heights.len().min((width / 3.0) as usize).max(2);
-        let values: Vec<f64> = resample(&heights, count).into_iter().map(|v| (v / BAR_HEIGHT).min(1.0) * half).collect();
+        let values: Vec<f64> = resample(&heights, count)
+            .into_iter()
+            .map(|v| (v / BAR_HEIGHT).min(1.0) * half)
+            .collect();
         let step = width / (count - 1) as f64;
         let trace = |sign: f64| {
-            let points: Vec<(f64, f64)> = values.iter().enumerate().map(|(i, v)| (i as f64 * step, middle - sign * v)).collect();
+            let points: Vec<(f64, f64)> = values
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (i as f64 * step, middle - sign * v))
+                .collect();
             cr.line_to(points[0].0, points[0].1);
             for i in 0..points.len() - 1 {
                 let p0 = points[i.saturating_sub(1)];
                 let p1 = points[i];
                 let p2 = points[i + 1];
                 let p3 = points[(i + 2).min(points.len() - 1)];
-                cr.curve_to(p1.0 + (p2.0 - p0.0) / 6.0, p1.1 + (p2.1 - p0.1) / 6.0, p2.0 - (p3.0 - p1.0) / 6.0, p2.1 - (p3.1 - p1.1) / 6.0, p2.0, p2.1);
+                cr.curve_to(
+                    p1.0 + (p2.0 - p0.0) / 6.0,
+                    p1.1 + (p2.1 - p0.1) / 6.0,
+                    p2.0 - (p3.0 - p1.0) / 6.0,
+                    p2.1 - (p3.1 - p1.1) / 6.0,
+                    p2.0,
+                    p2.1,
+                );
             }
         };
         cr.move_to(0.0, middle);

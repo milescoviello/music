@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use music_engine::dates::Date;
 use music_engine::remote::players::Computer;
-use music_engine::remote::{events, pairing, Action, RemoteCommand, RemoteHello, RemoteInfo, RemoteMirror, RemoteNow, RemotePeer};
+use music_engine::remote::{
+    Action, RemoteCommand, RemoteHello, RemoteInfo, RemoteMirror, RemoteNow, RemotePeer, events, pairing,
+};
 use music_engine::runtime::EngineHandle;
 
 use crate::remote::Remote;
@@ -64,7 +66,13 @@ impl music_engine::controller::RemoteLink for Link {
 }
 
 impl Session {
-    fn new(computer: Computer, base: String, token: String, engine: EngineHandle, on_change: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
+    fn new(
+        computer: Computer,
+        base: String,
+        token: String,
+        engine: EngineHandle,
+        on_change: Arc<dyn Fn() + Send + Sync>,
+    ) -> Arc<Self> {
         let (commands, commands_rx) = tokio::sync::mpsc::unbounded_channel();
         Arc::new(Self {
             computer,
@@ -82,7 +90,10 @@ impl Session {
             tasks: Mutex::new(Vec::new()),
             on_unauthorized: Mutex::new(None),
             on_change,
-            client: reqwest::Client::builder().connect_timeout(Duration::from_secs(8)).build().unwrap_or_default(),
+            client: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(8))
+                .build()
+                .unwrap_or_default(),
         })
     }
 
@@ -111,7 +122,11 @@ impl Session {
     fn push(&self) {
         let (queue, state, elapsed) = {
             let mirror = self.mirror.lock().unwrap();
-            (mirror.queue().clone(), mirror.state().clone(), mirror.elapsed(Date::now()))
+            (
+                mirror.queue().clone(),
+                mirror.state().clone(),
+                mirror.elapsed(Date::now()),
+            )
         };
         self.engine.send(move |e| {
             e.playback.mirror(
@@ -162,7 +177,11 @@ impl Session {
         let mut failures: u32 = 0;
         let silence = Duration::from_secs_f64(music_engine::remote::SILENCE_SECONDS);
         loop {
-            let request = self.client.get(format!("{}/v1/events", self.base)).bearer_auth(&self.token).send();
+            let request = self
+                .client
+                .get(format!("{}/v1/events", self.base))
+                .bearer_auth(&self.token)
+                .send();
             if let Ok(Ok(mut response)) = tokio::time::timeout(silence, request).await {
                 if response.status().as_u16() == 401 {
                     if let Some(lost) = self.on_unauthorized.lock().unwrap().as_ref() {
@@ -189,7 +208,11 @@ impl Session {
                 }
             }
             failures += 1;
-            self.set_status(if failures >= 3 { Status::Unreachable } else { Status::Reconnecting });
+            self.set_status(if failures >= 3 {
+                Status::Unreachable
+            } else {
+                Status::Reconnecting
+            });
             tokio::time::sleep(Duration::from_secs_f64((failures as f64 * 2.0).min(10.0))).await;
         }
     }
@@ -202,11 +225,15 @@ impl Session {
                 return;
             }
             "queue" => {
-                let Ok(window) = serde_json::from_str(&event.data) else { return };
+                let Ok(window) = serde_json::from_str(&event.data) else {
+                    return;
+                };
                 self.mirror.lock().unwrap().apply_window(window);
             }
             "state" => {
-                let Ok(state) = serde_json::from_str(&event.data) else { return };
+                let Ok(state) = serde_json::from_str(&event.data) else {
+                    return;
+                };
                 self.mirror.lock().unwrap().apply_state(state, Date::now());
             }
             _ => return,
@@ -233,7 +260,10 @@ impl Session {
     /// Volume follows a finger, so only the latest value is sent once the one before it has
     /// gone, rather than every step of the drag.
     pub fn set_volume(&self, value: f64) {
-        self.mirror.lock().unwrap().anticipate(&RemoteCommand::volume(value), Date::now());
+        self.mirror
+            .lock()
+            .unwrap()
+            .anticipate(&RemoteCommand::volume(value), Date::now());
         let first = self.pending_volume.lock().unwrap().replace(value).is_none();
         if first {
             self.enqueue(RemoteCommand::new(Action::Volume));
@@ -244,7 +274,9 @@ impl Session {
         let mut command = command.clone();
         if command.action == Action::Volume && command.value.is_none() {
             // The coalesced volume: whatever the slider says now.
-            let Some(value) = self.pending_volume.lock().unwrap().take() else { return };
+            let Some(value) = self.pending_volume.lock().unwrap().take() else {
+                return;
+            };
             command.value = Some(value);
         }
         let sent = self
@@ -321,9 +353,19 @@ impl Remote {
     }
 
     /// The computers, as the picker lists them.
-    pub fn computers(&self) -> (Vec<Computer>, std::collections::HashSet<String>, std::collections::HashSet<String>) {
+    pub fn computers(
+        &self,
+    ) -> (
+        Vec<Computer>,
+        std::collections::HashSet<String>,
+        std::collections::HashSet<String>,
+    ) {
         let state = self.server.state.lock().unwrap();
-        (state.players.computers.clone(), state.players.nearby.clone(), state.players.linked_through_server.clone())
+        (
+            state.players.computers.clone(),
+            state.players.nearby.clone(),
+            state.players.linked_through_server.clone(),
+        )
     }
 
     pub fn has_account(&self) -> bool {
@@ -337,7 +379,12 @@ impl Remote {
 
     pub fn start_browsing(&self) {
         let keep = self.session().map(|s| s.computer.id.clone());
-        self.server.state.lock().unwrap().players.start_browsing(keep.as_deref());
+        self.server
+            .state
+            .lock()
+            .unwrap()
+            .players
+            .start_browsing(keep.as_deref());
         // The browser keeps running; what it last saw comes back at once.
         let seen: Vec<music_engine::remote::players::Sighting> = self
             .play_on
@@ -360,7 +407,11 @@ impl Remote {
         let account = self.server.state.lock().unwrap().account_token.clone();
         let mut routes: Vec<(String, String)> = Vec::new();
         if let Some(token) = computer.token.clone().or(account) {
-            routes = computer.candidates().into_iter().map(|base| (base, token.clone())).collect();
+            routes = computer
+                .candidates()
+                .into_iter()
+                .map(|base| (base, token.clone()))
+                .collect();
         }
         if let Some((relay, key)) = self.link.relay(&computer.id) {
             routes.push((relay.as_str().trim_end_matches('/').to_string(), key));
@@ -378,7 +429,13 @@ impl Remote {
         let asks = routes.into_iter().map(|(base, token)| {
             let client = client.clone();
             Box::pin(async move {
-                let answer = client.get(format!("{base}/v1/now")).bearer_auth(&token).timeout(timeout).send().await.ok()?;
+                let answer = client
+                    .get(format!("{base}/v1/now"))
+                    .bearer_auth(&token)
+                    .timeout(timeout)
+                    .send()
+                    .await
+                    .ok()?;
                 let status = answer.status().as_u16();
                 if status == 401 && !base.contains("/v2/devices/") {
                     return Some(Err(()));
@@ -398,7 +455,10 @@ impl Remote {
             match answer {
                 Some(Ok((now, base, token))) => {
                     if !base.contains("/v2/devices/") {
-                        if let Some(host) = url::Url::parse(&base).ok().and_then(|u| u.host_str().map(str::to_string)) {
+                        if let Some(host) = url::Url::parse(&base)
+                            .ok()
+                            .and_then(|u| u.host_str().map(str::to_string))
+                        {
                             self.server.state.lock().unwrap().players.answered(&computer.id, &host);
                         }
                     }
@@ -440,7 +500,10 @@ impl Remote {
                 return None;
             }
             let base = computer.base_url()?;
-            let token = computer.token.clone().or_else(|| self.server.state.lock().unwrap().account_token.clone())?;
+            let token = computer
+                .token
+                .clone()
+                .or_else(|| self.server.state.lock().unwrap().account_token.clone())?;
             Some((base, token))
         });
         let Some((base, token)) = route else {
@@ -487,19 +550,39 @@ impl Remote {
 
     /// The queue playing here, as one command to start it there.
     fn handover(&self) -> Option<RemoteCommand> {
-        let (queue, elapsed) = self.engine.ask(|e| (e.playback.queue().clone(), e.playback.elapsed_now()))?;
+        let (queue, elapsed) = self
+            .engine
+            .ask(|e| (e.playback.queue().clone(), e.playback.elapsed_now()))?;
         if queue.order.is_empty() {
             return None;
         }
-        let songs: Vec<_> = queue.order.iter().filter_map(|i| queue.tracks.get(*i).cloned()).collect();
-        let source = if queue.source_description.is_empty() { "Queue".to_string() } else { queue.source_description.clone() };
-        Some(RemoteCommand::play_songs(songs, queue.position, &source, false, elapsed, queue.station.clone(), false))
+        let songs: Vec<_> = queue
+            .order
+            .iter()
+            .filter_map(|i| queue.tracks.get(*i).cloned())
+            .collect();
+        let source = if queue.source_description.is_empty() {
+            "Queue".to_string()
+        } else {
+            queue.source_description.clone()
+        };
+        Some(RemoteCommand::play_songs(
+            songs,
+            queue.position,
+            &source,
+            false,
+            elapsed,
+            queue.station.clone(),
+            false,
+        ))
     }
 
     /// Plays here again. With `moving`, what the computer was playing comes here -- the part
     /// of its queue this one was shown -- and the computer pauses.
     pub async fn play_here(self: &Arc<Self>, moving: bool) {
-        let Some(session) = self.play_on_state.lock().unwrap().session.take() else { return };
+        let Some(session) = self.play_on_state.lock().unwrap().session.take() else {
+            return;
+        };
         let (queue, elapsed) = {
             let mirror = session.mirror.lock().unwrap();
             (mirror.queue().clone(), mirror.elapsed(Date::now()))
@@ -514,10 +597,19 @@ impl Remote {
         if !moving || queue.order.is_empty() {
             return;
         }
-        let songs: Vec<_> = queue.order.iter().filter_map(|i| queue.tracks.get(*i).cloned()).collect();
-        let source = if queue.source_description.is_empty() { "Queue".to_string() } else { queue.source_description.clone() };
+        let songs: Vec<_> = queue
+            .order
+            .iter()
+            .filter_map(|i| queue.tracks.get(*i).cloned())
+            .collect();
+        let source = if queue.source_description.is_empty() {
+            "Queue".to_string()
+        } else {
+            queue.source_description.clone()
+        };
         let (position, station) = (queue.position, queue.station.clone());
-        self.engine.send(move |e| e.playback.play_songs(songs, position, &source, false, elapsed, station));
+        self.engine
+            .send(move |e| e.playback.play_songs(songs, position, &source, false, elapsed, station));
     }
 
     /// The computer stopped accepting this one's token: forgotten there.
@@ -529,7 +621,10 @@ impl Remote {
                 state.players.save();
             }
         }
-        self.set_problem(Some(format!("{} has forgotten this computer. Choose it to pair again.", computer.name)));
+        self.set_problem(Some(format!(
+            "{} has forgotten this computer. Choose it to pair again.",
+            computer.name
+        )));
         let remote = self.clone();
         self.app.runtime.spawn(async move { remote.play_here(false).await });
     }
@@ -537,7 +632,10 @@ impl Remote {
     /// Asks the computer to show a code.
     pub async fn begin_pairing(&self, computer: Computer) {
         let Some(base) = computer.base_url() else {
-            self.set_problem(Some(format!("{} hasn't been found on this network yet.", computer.name)));
+            self.set_problem(Some(format!(
+                "{} hasn't been found on this network yet.",
+                computer.name
+            )));
             return;
         };
         let body = pairing::Request { device: device_name() };
@@ -562,10 +660,16 @@ impl Remote {
 
     /// Sends the code typed in, and plays to the computer once it is paired.
     pub async fn finish_pairing(self: &Arc<Self>, code: &str) {
-        let Some(computer) = self.play_on_state.lock().unwrap().pairing.take() else { return };
+        let Some(computer) = self.play_on_state.lock().unwrap().pairing.take() else {
+            return;
+        };
         let Some(base) = computer.base_url() else { return };
         let peer = self.introduction(&computer.id, &computer.name);
-        let body = pairing::Confirm { device: device_name(), code: code.to_string(), peer: peer.clone() };
+        let body = pairing::Confirm {
+            device: device_name(),
+            code: code.to_string(),
+            peer: peer.clone(),
+        };
         let answer = reqwest::Client::new()
             .post(format!("{base}/v1/pair/confirm"))
             .timeout(Duration::from_secs(8))
@@ -588,14 +692,23 @@ impl Remote {
                     if peer.is_some() {
                         state.players.introduced.insert(computer.id.clone());
                     }
-                    state.players.index(&computer.id).map(|i| state.players.computers[i].clone())
+                    state
+                        .players
+                        .index(&computer.id)
+                        .map(|i| state.players.computers[i].clone())
                 };
                 if let Some(updated) = updated {
                     self.select(updated, false).await;
                 }
             }
-            403 => self.set_problem(Some(format!("That isn't the code {} showed. Choose it to get a new one.", computer.name))),
-            _ => self.set_problem(Some(format!("The code on {} has expired. Choose it to get a new one.", computer.name))),
+            403 => self.set_problem(Some(format!(
+                "That isn't the code {} showed. Choose it to get a new one.",
+                computer.name
+            ))),
+            _ => self.set_problem(Some(format!(
+                "The code on {} has expired. Choose it to get a new one.",
+                computer.name
+            ))),
         }
     }
 
@@ -631,12 +744,17 @@ impl Remote {
             return;
         };
         let answer = reqwest::Client::new()
-            .get(format!("{}/v1/info", music_engine::remote::players::base_of(&host, port)))
+            .get(format!(
+                "{}/v1/info",
+                music_engine::remote::players::base_of(&host, port)
+            ))
             .timeout(Duration::from_secs(8))
             .send()
             .await;
         let info = match answer {
-            Ok(response) if response.status().as_u16() == 200 => response.json::<RemoteInfo>().await.map_err(|e| e.to_string()),
+            Ok(response) if response.status().as_u16() == 200 => {
+                response.json::<RemoteInfo>().await.map_err(|e| e.to_string())
+            }
             Ok(response) => Err(format!("it said {}", response.status().as_u16())),
             Err(error) => Err(error.to_string()),
         };
@@ -666,7 +784,10 @@ impl Remote {
                 }
             }
             state.players.save();
-            state.players.index(&info.id).map(|i| state.players.computers[i].clone())
+            state
+                .players
+                .index(&info.id)
+                .map(|i| state.players.computers[i].clone())
         };
         self.changed();
         if let Some(computer) = computer.filter(|c| !c.is_paired()) {
@@ -678,7 +799,9 @@ impl Remote {
     /// its songs' ids would mean nothing there.
     pub fn plays_from_another_server(&self) -> bool {
         let Some(session) = self.session() else { return false };
-        let Some(server) = session.hello.lock().unwrap().as_ref().and_then(|h| h.server.clone()) else { return false };
+        let Some(server) = session.hello.lock().unwrap().as_ref().and_then(|h| h.server.clone()) else {
+            return false;
+        };
         let Some(ours) = self.app.base_url() else { return false };
         server.trim_end_matches('/') != ours.trim_end_matches('/')
     }
@@ -708,7 +831,10 @@ impl music_engine::local_more::Devices for TerminalDevices {
             if has_queue {
                 act["ask"] = json!("choice");
                 act["prompt"] = json!("Play Here");
-                act["choices"] = json!([choice("Move What's Playing Here", true), choice("Play Here Separately", false)]);
+                act["choices"] = json!([
+                    choice("Move What's Playing Here", true),
+                    choice("Play Here Separately", false)
+                ]);
             }
             here["do"] = act;
         }
@@ -724,7 +850,11 @@ impl music_engine::local_more::Devices for TerminalDevices {
                     Status::Unreachable => "Can't be reached".into(),
                 }
             } else if computer.is_paired() {
-                if nearby.contains(&computer.id) { "Paired".into() } else { "Paired, not seen on this network".into() }
+                if nearby.contains(&computer.id) {
+                    "Paired".into()
+                } else {
+                    "Paired, not seen on this network".into()
+                }
             } else if nearby.contains(&computer.id) {
                 "On this network: choose it to connect".into()
             } else {
@@ -736,7 +866,11 @@ impl music_engine::local_more::Devices for TerminalDevices {
                 "marks": if is_current { json!(["playing"]) } else { serde_json::Value::Null },
             });
             if !is_current {
-                let mut act = action(&format!("Play on {}", computer.name), "playOn", json!({ "device": computer.id }));
+                let mut act = action(
+                    &format!("Play on {}", computer.name),
+                    "playOn",
+                    json!({ "device": computer.id }),
+                );
                 if has_queue && session.is_none() {
                     act["ask"] = json!("choice");
                     act["prompt"] = json!(format!("Play on {}", computer.name));
@@ -757,13 +891,23 @@ impl music_engine::local_more::Devices for TerminalDevices {
         });
         if let Some(pairing) = remote.pairing_with() {
             page["banner"] = json!(format!("Type the code {} is showing", pairing.name));
-            let ask = music_engine::local::action_asked("Enter the Code", "pairCode", json!({}), "text", &format!("The code {} shows", pairing.name));
+            let ask = music_engine::local::action_asked(
+                "Enter the Code",
+                "pairCode",
+                json!({}),
+                "text",
+                &format!("The code {} shows", pairing.name),
+            );
             page["actions"].as_array_mut().unwrap().insert(0, ask);
         }
         page
     }
 
-    fn perform(&self, name: String, ask: serde_json::Value) -> futures::future::BoxFuture<'static, Option<serde_json::Value>> {
+    fn perform(
+        &self,
+        name: String,
+        ask: serde_json::Value,
+    ) -> futures::future::BoxFuture<'static, Option<serde_json::Value>> {
         use serde_json::json;
         let remote = self.0.clone();
         Box::pin(async move {
@@ -772,7 +916,9 @@ impl music_engine::local_more::Devices for TerminalDevices {
             let find = |id: &str| remote.computers().0.into_iter().find(|c| c.id == id);
             Some(match name.as_str() {
                 "playOn" => {
-                    let Some(computer) = ask["device"].as_str().and_then(find) else { return Some(failed("No such device")) };
+                    let Some(computer) = ask["device"].as_str().and_then(find) else {
+                        return Some(failed("No such device"));
+                    };
                     let moving = ask["value"].as_bool().unwrap_or(false);
                     remote.select(computer.clone(), moving).await;
                     match remote.problem() {
@@ -785,7 +931,9 @@ impl music_engine::local_more::Devices for TerminalDevices {
                     said("Playing here")
                 }
                 "addComputer" => {
-                    let Some(address) = ask["text"].as_str().filter(|a| !a.is_empty()) else { return Some(failed("An address, please")) };
+                    let Some(address) = ask["text"].as_str().filter(|a| !a.is_empty()) else {
+                        return Some(failed("An address, please"));
+                    };
                     remote.add_address(address).await;
                     match remote.problem() {
                         Some(problem) => failed(&problem),
@@ -793,7 +941,9 @@ impl music_engine::local_more::Devices for TerminalDevices {
                     }
                 }
                 "pairCode" => {
-                    let Some(code) = ask["text"].as_str() else { return Some(failed("The code, please")) };
+                    let Some(code) = ask["text"].as_str() else {
+                        return Some(failed("The code, please"));
+                    };
                     let digits: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
                     remote.finish_pairing(&digits).await;
                     match remote.problem() {
@@ -802,14 +952,20 @@ impl music_engine::local_more::Devices for TerminalDevices {
                     }
                 }
                 "forgetComputer" => {
-                    let Some(computer) = ask["device"].as_str().and_then(find) else { return Some(failed("No such device")) };
+                    let Some(computer) = ask["device"].as_str().and_then(find) else {
+                        return Some(failed("No such device"));
+                    };
                     let name = computer.name.clone();
                     remote.forget_computer(computer).await;
                     said(&format!("Forgot {name}"))
                 }
                 "forgetPaired" => {
                     let id = ask["device"].as_str().unwrap_or("");
-                    let Some(device) = remote.devices().into_iter().find(|d| d.id.0.to_string().eq_ignore_ascii_case(id)) else {
+                    let Some(device) = remote
+                        .devices()
+                        .into_iter()
+                        .find(|d| d.id.0.to_string().eq_ignore_ascii_case(id))
+                    else {
                         return Some(failed("No such device"));
                     };
                     remote.forget(&device);
@@ -819,19 +975,36 @@ impl music_engine::local_more::Devices for TerminalDevices {
                     let text = ask["text"].as_str().unwrap_or("");
                     let powers = ["read", "library", "play", "grab", "admin"];
                     let words: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
-                    let scopes: Vec<String> = words.iter().filter(|w| powers.contains(w)).map(|w| w.to_string()).collect();
-                    let title = words.iter().filter(|w| !powers.contains(w)).cloned().collect::<Vec<_>>().join(" ");
+                    let scopes: Vec<String> = words
+                        .iter()
+                        .filter(|w| powers.contains(w))
+                        .map(|w| w.to_string())
+                        .collect();
+                    let title = words
+                        .iter()
+                        .filter(|w| !powers.contains(w))
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" ");
                     if title.is_empty() {
                         return Some(failed("Name the key first: what it's for."));
                     }
-                    let scopes = if scopes.is_empty() { vec!["read".to_string()] } else { scopes };
+                    let scopes = if scopes.is_empty() {
+                        vec!["read".to_string()]
+                    } else {
+                        scopes
+                    };
                     match remote.link.make_key(&title, &scopes).await {
-                        Ok((_, token)) => json!({ "ok": true, "message": "Copy it now: it isn't shown again.", "value": token }),
+                        Ok((_, token)) => {
+                            json!({ "ok": true, "message": "Copy it now: it isn't shown again.", "value": token })
+                        }
                         Err(why) => failed(&why.0),
                     }
                 }
                 "revokeKey" => {
-                    let Some(id) = ask["id"].as_str() else { return Some(failed("Which key?")) };
+                    let Some(id) = ask["id"].as_str() else {
+                        return Some(failed("Which key?"));
+                    };
                     match remote.link.revoke_key(id).await {
                         Ok(()) => said("Revoked"),
                         Err(why) => failed(&why.0),
@@ -868,8 +1041,18 @@ impl music_engine::local_more::Devices for TerminalDevices {
         let addresses = crate::remote::local_addresses();
         let address = match remote.port() {
             Some(port) if addresses.is_empty() => format!("Port {port}"),
-            Some(port) => addresses.iter().map(|a| format!("{a}:{port}")).collect::<Vec<_>>().join(", "),
-            None => if remote.app.remote_enabled() { "Not listening".into() } else { "Off".into() },
+            Some(port) => addresses
+                .iter()
+                .map(|a| format!("{a}:{port}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            None => {
+                if remote.app.remote_enabled() {
+                    "Not listening".into()
+                } else {
+                    "Off".into()
+                }
+            }
         };
         let devices = remote.devices();
         vec![
@@ -898,24 +1081,44 @@ impl music_engine::local_more::Devices for TerminalDevices {
                 { "title": "Server", "detail": if linked { if link.is_admin() { "Linked" } else { "Linked, can't make keys" } } else { "Not linked" } },
             ], "footer": "The server is an MCP server at /mcp. Make a key named for it, then: claude mcp add --transport http music <server>/mcp --header \"Authorization: Bearer <key>\"." })];
             if let Ok(keys) = link.keys().await {
-                let rows: Vec<serde_json::Value> = keys.iter().map(|key| {
-                    let used = key.last_used.map(|at| format!("Used {}", chrono::DateTime::<chrono::Local>::from(std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(at.max(0.0))).format("%-d %b %Y"))).unwrap_or_else(|| "Not used".into());
-                    let mine = key.device.as_deref() == Some(remote.server.id.as_str());
-                    json!({
-                        "title": key.name, "subtitle": key.scopes.join(", "), "detail": used,
-                        "do": if mine { serde_json::Value::Null } else {
-                            music_engine::local::action_confirmed("Revoke", "revokeKey", json!({ "id": key.id }),
-                                &format!("Revoke {}? Anything using it stops working.", key.name), true)
-                        },
+                let rows: Vec<serde_json::Value> = keys
+                    .iter()
+                    .map(|key| {
+                        let used = key
+                            .last_used
+                            .map(|at| {
+                                format!(
+                                    "Used {}",
+                                    chrono::DateTime::<chrono::Local>::from(
+                                        std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(at.max(0.0))
+                                    )
+                                    .format("%-d %b %Y")
+                                )
+                            })
+                            .unwrap_or_else(|| "Not used".into());
+                        let mine = key.device.as_deref() == Some(remote.server.id.as_str());
+                        json!({
+                            "title": key.name, "subtitle": key.scopes.join(", "), "detail": used,
+                            "do": if mine { serde_json::Value::Null } else {
+                                music_engine::local::action_confirmed("Revoke", "revokeKey", json!({ "id": key.id }),
+                                    &format!("Revoke {}? Anything using it stops working.", key.name), true)
+                            },
+                        })
                     })
-                }).collect();
+                    .collect();
                 let empty = rows.is_empty();
                 sections.push(json!({ "title": "Keys", "rows": rows, "footer": if empty { json!("No keys yet") } else { serde_json::Value::Null } }));
             }
-            let mut page = json!({ "route": "settings/api", "title": "Server API", "sections": sections, "actions": [] });
+            let mut page =
+                json!({ "route": "settings/api", "title": "Server API", "sections": sections, "actions": [] });
             if link.is_admin() {
-                page["actions"] = json!([music_engine::local::action_asked("Make a Key", "makeKey", json!({}), "text",
-                    "Name, then its powers: read library play grab admin (e.g. \"laptop scripts read play\")")]);
+                page["actions"] = json!([music_engine::local::action_asked(
+                    "Make a Key",
+                    "makeKey",
+                    json!({}),
+                    "text",
+                    "Name, then its powers: read library play grab admin (e.g. \"laptop scripts read play\")"
+                )]);
             }
             page
         })

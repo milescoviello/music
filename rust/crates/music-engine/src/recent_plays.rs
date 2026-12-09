@@ -55,7 +55,9 @@ impl PlayOrigin {
 
     pub fn title(&self) -> String {
         match self {
-            PlayOrigin::Album { name, .. } | PlayOrigin::Playlist { name, .. } | PlayOrigin::Artist { name, .. } => name.clone(),
+            PlayOrigin::Album { name, .. } | PlayOrigin::Playlist { name, .. } | PlayOrigin::Artist { name, .. } => {
+                name.clone()
+            }
             PlayOrigin::Station { station, .. } => station.title(),
         }
     }
@@ -80,24 +82,55 @@ impl PlayOrigin {
 
     /// What a list put on came from, when it can be told: a station, an album played as
     /// itself, a playlist by its name, an artist's songs.
-    pub fn infer(songs: &[Song], source: &str, station: Option<&Station>, playlists: &[Playlist]) -> Option<PlayOrigin> {
+    pub fn infer(
+        songs: &[Song],
+        source: &str,
+        station: Option<&Station>,
+        playlists: &[Playlist],
+    ) -> Option<PlayOrigin> {
         let first = songs.first()?;
         if let Some(station) = station {
-            return Some(PlayOrigin::Station { station: station.clone(), cover_art: first.cover_art.clone() });
+            return Some(PlayOrigin::Station {
+                station: station.clone(),
+                cover_art: first.cover_art.clone(),
+            });
         }
         if let Some(album_id) = &first.album_id {
             if songs.iter().all(|s| s.album_id.as_ref() == Some(album_id)) && Some(source) == first.album.as_deref() {
-                let artist = first.album_artists.as_ref().and_then(|a| a.first()).map(|a| a.name.clone()).or_else(|| first.artist.clone());
-                return Some(PlayOrigin::Album { id: album_id.clone(), name: source.into(), artist, cover_art: first.cover_art.clone() });
+                let artist = first
+                    .album_artists
+                    .as_ref()
+                    .and_then(|a| a.first())
+                    .map(|a| a.name.clone())
+                    .or_else(|| first.artist.clone());
+                return Some(PlayOrigin::Album {
+                    id: album_id.clone(),
+                    name: source.into(),
+                    artist,
+                    cover_art: first.cover_art.clone(),
+                });
             }
         }
         if let Some(p) = playlists.iter().find(|p| p.name == source) {
-            return Some(PlayOrigin::Playlist { id: p.id.clone(), name: p.name.clone(), cover_art: p.cover_art.clone().or_else(|| first.cover_art.clone()) });
+            return Some(PlayOrigin::Playlist {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                cover_art: p.cover_art.clone().or_else(|| first.cover_art.clone()),
+            });
         }
         if let Some(artist_id) = first.primary_artist_id() {
-            let name = first.album_artists.as_ref().and_then(|a| a.first()).map(|a| a.name.clone()).or_else(|| first.artist.clone());
+            let name = first
+                .album_artists
+                .as_ref()
+                .and_then(|a| a.first())
+                .map(|a| a.name.clone())
+                .or_else(|| first.artist.clone());
             if songs.iter().all(|s| s.primary_artist_id() == Some(artist_id)) && name.as_deref() == Some(source) {
-                return Some(PlayOrigin::Artist { id: artist_id.to_string(), name: source.into(), cover_art: first.cover_art.clone() });
+                return Some(PlayOrigin::Artist {
+                    id: artist_id.to_string(),
+                    name: source.into(),
+                    cover_art: first.cover_art.clone(),
+                });
             }
         }
         None
@@ -155,7 +188,11 @@ mod tests {
     fn newest_first_one_each_twenty_at_most() {
         let mut r = RecentPlays::default();
         for i in 0..25 {
-            r.record(PlayOrigin::Playlist { id: format!("p{}", i % 22), name: "x".into(), cover_art: None });
+            r.record(PlayOrigin::Playlist {
+                id: format!("p{}", i % 22),
+                name: "x".into(),
+                cover_art: None,
+            });
         }
         assert_eq!(r.origins.len(), LIMIT);
         assert_eq!(r.origins[0].id(), "playlist-p2");

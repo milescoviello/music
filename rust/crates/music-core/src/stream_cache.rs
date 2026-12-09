@@ -55,7 +55,12 @@ pub struct StreamCache {
 impl StreamCache {
     /// The song being fetched right now, if any (Swift's `fetchingSongID`).
     pub fn fetching_song_id(&self) -> Option<String> {
-        self.state.lock().unwrap().fetching.as_ref().map(|(id, _, _)| id.clone())
+        self.state
+            .lock()
+            .unwrap()
+            .fetching
+            .as_ref()
+            .map(|(id, _, _)| id.clone())
     }
 }
 
@@ -161,7 +166,11 @@ impl StreamCache {
         let now = SystemTime::now();
         let wanted: Vec<Request> = requests
             .into_iter()
-            .filter(|r| state.index.entry(&r.song.id, &r.variant).is_none() && !state.failed.contains(&r.song.id) && !state.retries.is_waiting(&r.song.id, now))
+            .filter(|r| {
+                state.index.entry(&r.song.id, &r.variant).is_none()
+                    && !state.failed.contains(&r.song.id)
+                    && !state.retries.is_waiting(&r.song.id, now)
+            })
             .collect();
         if let Some((id, _, cancel)) = &state.fetching {
             if !wanted.iter().any(|r| &r.song.id == id) {
@@ -171,7 +180,11 @@ impl StreamCache {
         let fetching = state.fetching.as_ref().map(|(id, v, _)| (id.clone(), v.clone()));
         state.plan = wanted
             .into_iter()
-            .filter(|r| !fetching.as_ref().is_some_and(|(id, v)| *id == r.song.id && v.satisfies(&r.variant)))
+            .filter(|r| {
+                !fetching
+                    .as_ref()
+                    .is_some_and(|(id, v)| *id == r.song.id && v.satisfies(&r.variant))
+            })
             .collect();
         drop(state);
         self.start_next();
@@ -193,7 +206,9 @@ impl StreamCache {
     pub fn next_retry(&self) -> Option<SystemTime> {
         let state = self.state.lock().unwrap();
         let ids: Vec<String> = state.last_requests.iter().map(|r| r.song.id.clone()).collect();
-        state.retries.next_try(ids.iter().map(|s| s.as_str()), SystemTime::now())
+        state
+            .retries
+            .next_try(ids.iter().map(|s| s.as_str()), SystemTime::now())
     }
 
     pub fn retry_due(self: &Arc<Self>) {
@@ -270,11 +285,22 @@ impl StreamCache {
         let result: Result<u64, (bool, String)> = (|| {
             let response = agent.get(&request.url).call().map_err(|e| (true, e.to_string()))?;
             let status = response.status().as_u16();
-            let kind = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            let kind = response
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
             // A Subsonic error is a 200 with a JSON body: never filed as music.
             if !(200..300).contains(&status) || kind.contains("json") || kind.contains("xml") {
                 let transient = status >= 500;
-                return Err((transient, format!("refused: HTTP {status}, {}", if kind.is_empty() { "no type" } else { &kind })));
+                return Err((
+                    transient,
+                    format!(
+                        "refused: HTTP {status}, {}",
+                        if kind.is_empty() { "no type" } else { &kind }
+                    ),
+                ));
             }
             let mut reader = response.into_body().into_reader();
             let mut file = std::fs::File::create(&temporary).map_err(|e| (false, e.to_string()))?;
@@ -301,7 +327,15 @@ impl StreamCache {
                 }
                 let mut state = self.state.lock().unwrap();
                 state.retries.succeeded(id);
-                note(&format!("cached, {:.1} MB{}", size as f64 / 1e6, if started.elapsed() > Duration::from_secs(60) { ", slowly" } else { "" }));
+                note(&format!(
+                    "cached, {:.1} MB{}",
+                    size as f64 / 1e6,
+                    if started.elapsed() > Duration::from_secs(60) {
+                        ", slowly"
+                    } else {
+                        ""
+                    }
+                ));
                 let previous = state.index.insert(CacheEntry {
                     song_id: id.clone(),
                     variant: request.variant.clone(),
@@ -353,7 +387,10 @@ impl StreamCache {
 
     fn load(&self) {
         let mut state = self.state.lock().unwrap();
-        if let Some(index) = std::fs::read(self.index_path()).ok().and_then(|d| serde_json::from_slice::<StreamCacheIndex>(&d).ok()) {
+        if let Some(index) = std::fs::read(self.index_path())
+            .ok()
+            .and_then(|d| serde_json::from_slice::<StreamCacheIndex>(&d).ok())
+        {
             state.index = index;
         }
         let present: HashSet<String> = std::fs::read_dir(&self.directory)
@@ -362,7 +399,13 @@ impl StreamCache {
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
-        let gone: Vec<String> = state.index.entries().values().filter(|e| !present.contains(&e.file_name)).map(|e| e.song_id.clone()).collect();
+        let gone: Vec<String> = state
+            .index
+            .entries()
+            .values()
+            .filter(|e| !present.contains(&e.file_name))
+            .map(|e| e.song_id.clone())
+            .collect();
         for id in gone {
             state.index.remove(&id);
         }
@@ -384,7 +427,9 @@ impl StreamCache {
     pub fn save(&self) {
         let mut state = self.state.lock().unwrap();
         state.dirty = false;
-        let Ok(data) = serde_json::to_vec(&state.index) else { return };
+        let Ok(data) = serde_json::to_vec(&state.index) else {
+            return;
+        };
         drop(state);
         let temporary = self.directory.join("index.json.new");
         if std::fs::write(&temporary, data).is_ok() {

@@ -20,21 +20,41 @@ use music_engine::station_service::{self, StationService};
 use music_engine::stations::Station;
 
 use crate::artwork::{ArtworkView, Shape, Size};
-use crate::components::{self, album_card, artist_card, ellipsized, label, shelf, song_list, spinner, RowStyle, CARD_SIDE};
+use crate::components::{
+    self, CARD_SIDE, RowStyle, album_card, artist_card, ellipsized, label, shelf, song_list, spinner,
+};
 use crate::env::{Destination, Env};
-use crate::item_list::{on_near_end, ItemList, Layout};
+use crate::item_list::{ItemList, Layout, on_near_end};
 use crate::menus;
-use crate::page::{self, status, Loader, Page, PageOptions};
+use crate::page::{self, Loader, Page, PageOptions, status};
 use crate::pages::home::scope_menu;
 
 const TAB_KEY: &str = "library.tab";
 
 fn whole(title: &str, content: &impl IsA<gtk::Widget>) -> Page {
-    page::make(title, content, PageOptions { scrolls: false, clamp: None, heading: false, tag: None })
+    page::make(
+        title,
+        content,
+        PageOptions {
+            scrolls: false,
+            clamp: None,
+            heading: false,
+            tag: None,
+        },
+    )
 }
 
 fn scrolling(title: &str, content: &impl IsA<gtk::Widget>) -> Page {
-    page::make(title, content, PageOptions { scrolls: true, clamp: Some(900), heading: true, tag: None })
+    page::make(
+        title,
+        content,
+        PageOptions {
+            scrolls: true,
+            clamp: Some(900),
+            heading: true,
+            tag: None,
+        },
+    )
 }
 
 fn margins(w: &impl IsA<gtk::Widget>, h: i32, v: i32) {
@@ -94,7 +114,14 @@ pub fn hub(env: &Env) -> Page {
     let switchers: Rc<RefCell<Vec<Vec<gtk::ToggleButton>>>> = Rc::new(RefCell::new(Vec::new()));
     let choose: Rc<RefCell<Option<Rc<dyn Fn(&'static str)>>>> = Rc::new(RefCell::new(None));
     let f: Rc<dyn Fn(&'static str)> = {
-        let (env, stack, tabs, built, switchers, choose) = (env.clone(), stack.clone(), tabs.clone(), built.clone(), switchers.clone(), choose.clone());
+        let (env, stack, tabs, built, switchers, choose) = (
+            env.clone(),
+            stack.clone(),
+            tabs.clone(),
+            built.clone(),
+            switchers.clone(),
+            choose.clone(),
+        );
         Rc::new(move |name: &'static str| {
             if !built.borrow().contains(&name) {
                 if let Some((_, _, make)) = tabs.iter().find(|t| t.0 == name) {
@@ -148,12 +175,20 @@ pub fn hub(env: &Env) -> Page {
     };
     *choose.borrow_mut() = Some(f.clone());
     let remembered = env.app.settings.string(TAB_KEY);
-    let first = tabs.iter().find(|t| Some(t.0) == remembered.as_deref()).map(|t| t.0).unwrap_or("albums");
+    let first = tabs
+        .iter()
+        .find(|t| Some(t.0) == remembered.as_deref())
+        .map(|t| t.0)
+        .unwrap_or("albums");
     f(first);
     let page = adw::NavigationPage::new(&stack, "Library");
     page.set_tag(Some("library"));
     // The tabs carry their own headers; this one is never shown.
-    Page { page, header: adw::HeaderBar::new(), scroller: None }
+    Page {
+        page,
+        header: adw::HeaderBar::new(),
+        scroller: None,
+    }
 }
 
 fn more(env: &Env) -> Page {
@@ -188,7 +223,11 @@ fn more(env: &Env) -> Page {
     more.add(&row("Favourites", "music-heart-symbolic", Destination::Favorites));
     more.add(&downloads);
     more.add(&row("Stats", "x-office-spreadsheet-symbolic", Destination::Stats));
-    more.add(&row("Rank Songs", "view-sort-descending-symbolic", Destination::Rank("all".into())));
+    more.add(&row(
+        "Rank Songs",
+        "view-sort-descending-symbolic",
+        Destination::Rank("all".into()),
+    ));
     let recent = gtk::FlowBox::new();
     recent.set_column_spacing(12);
     recent.set_row_spacing(12);
@@ -199,7 +238,9 @@ fn more(env: &Env) -> Page {
     let recent_group = adw::PreferencesGroup::new();
     recent_group.set_title("Recently Added");
     let e = env.clone();
-    recent_group.set_header_suffix(Some(&components::button("See All", &["flat", "see-all"], move || e.open(Destination::Albums("newest".into())))));
+    recent_group.set_header_suffix(Some(&components::button("See All", &["flat", "see-all"], move || {
+        e.open(Destination::Albums("newest".into()))
+    })));
     recent_group.add(&recent);
     recent_group.set_visible(false);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
@@ -216,15 +257,23 @@ fn more(env: &Env) -> Page {
         }
         let (client, scope) = (e.client(), e.app.library_scope());
         let (e2, rg, rf) = (e.clone(), rg.clone(), rf.clone());
-        e.load(async move { client.albums_in("newest", 12, 0, &scope, None).await.unwrap_or_default() }, move |albums| {
-            while let Some(child) = rf.first_child() {
-                rf.remove(&child);
-            }
-            for album in &albums {
-                rf.append(&album_card(&e2, album, CARD_SIDE));
-            }
-            rg.set_visible(!albums.is_empty());
-        });
+        e.load(
+            async move {
+                client
+                    .albums_in("newest", 12, 0, &scope, None)
+                    .await
+                    .unwrap_or_default()
+            },
+            move |albums| {
+                while let Some(child) = rf.first_child() {
+                    rf.remove(&child);
+                }
+                for album in &albums {
+                    rf.append(&album_card(&e2, album, CARD_SIDE));
+                }
+                rg.set_visible(!albums.is_empty());
+            },
+        );
     });
     let page = scrolling("More", &content);
     page.header.pack_end(&scope_menu(env));
@@ -250,11 +299,20 @@ struct AlbumListState {
     generation: Cell<u64>,
 }
 
-pub const ALBUM_SORTS: [(&str, &str); 5] = [("recent", "Recently Played"), ("newest", "Recently Added"), ("frequent", "Most Played"), ("alphabeticalByName", "A–Z"), ("random", "Random")];
+pub const ALBUM_SORTS: [(&str, &str); 5] = [
+    ("recent", "Recently Played"),
+    ("newest", "Recently Added"),
+    ("frequent", "Most Played"),
+    ("alphabeticalByName", "A–Z"),
+    ("random", "Random"),
+];
 
 pub fn album_list(env: &Env, sort: &str, genre: Option<&str>, decade: Option<i64>) -> Page {
     let state = album_list_state(env, sort, genre, decade);
-    let title = genre.map(String::from).or_else(|| decade.map(|d| format!("{d}s"))).unwrap_or_else(|| "Albums".into());
+    let title = genre
+        .map(String::from)
+        .or_else(|| decade.map(|d| format!("{d}s")))
+        .unwrap_or_else(|| "Albums".into());
     let page = whole(&title, &state.stack);
     if genre.is_none() && decade.is_none() {
         let s = state.clone();
@@ -263,10 +321,18 @@ pub fn album_list(env: &Env, sort: &str, genre: Option<&str>, decade: Option<i64
             let (a, b) = (s.clone(), s.clone());
             let on = a.env.app.settings.bool_or(DOWNLOADED_ONLY, false);
             vec![
-                vec![menus::choice("Sort", ALBUM_SORTS.iter().map(|(r, t)| (r.to_string(), t.to_string())).collect(), &current, move |raw| {
-                    *a.sort.borrow_mut() = raw;
-                    reload_albums(&a);
-                })],
+                vec![menus::choice(
+                    "Sort",
+                    ALBUM_SORTS
+                        .iter()
+                        .map(|(r, t)| (r.to_string(), t.to_string()))
+                        .collect(),
+                    &current,
+                    move |raw| {
+                        *a.sort.borrow_mut() = raw;
+                        reload_albums(&a);
+                    },
+                )],
                 vec![menus::toggle("Downloaded Only", on, move |on| {
                     b.env.app.settings.set(DOWNLOADED_ONLY, on);
                     reload_albums(&b);
@@ -280,7 +346,10 @@ pub fn album_list(env: &Env, sort: &str, genre: Option<&str>, decade: Option<i64
 }
 
 pub fn embedded_albums(env: &Env, genre: &str) -> gtk::Widget {
-    album_list_state(env, "newest", Some(genre), None).stack.clone().upcast()
+    album_list_state(env, "newest", Some(genre), None)
+        .stack
+        .clone()
+        .upcast()
 }
 
 fn album_list_state(env: &Env, sort: &str, genre: Option<&str>, decade: Option<i64>) -> Rc<AlbumListState> {
@@ -340,7 +409,11 @@ fn show_downloaded(s: &AlbumListState) {
     let empty = downloaded.is_empty();
     s.grid.set(downloaded);
     if empty {
-        s.status.set_child(Some(&status("folder-download-symbolic", "Nothing Downloaded", Some("Albums you download appear here, and play with no server at all."))));
+        s.status.set_child(Some(&status(
+            "folder-download-symbolic",
+            "Nothing Downloaded",
+            Some("Albums you download appear here, and play with no server at all."),
+        )));
         s.stack.set_visible_child_name("status");
     } else {
         s.stack.set_visible_child_name("grid");
@@ -372,22 +445,23 @@ fn load_alphabetical(s: &Rc<AlbumListState>) {
     let scope = app.library_scope();
     let weak = Rc::downgrade(s);
     let (a, sc) = (app.clone(), scope.clone());
-    s.env.load(async move { a.library_index.ensure_loaded(&a, &sc).await }, move |_| {
-        let Some(s) = weak.upgrade() else { return };
-        if s.generation.get() != current {
-            return;
-        }
-        s.loading.set(false);
-        let albums = app.library_index.albums();
-        if app.library_index.readiness(&scope) != Readiness::Ready || albums.is_empty() {
-            load_more_albums(&s);
-            return;
-        }
-        *s.albums.borrow_mut() = albums.to_vec();
-        s.can_load_more.set(false);
-        s.grid.set(NameOrder::sorted(&albums));
-        s.stack.set_visible_child_name("grid");
-    });
+    s.env
+        .load(async move { a.library_index.ensure_loaded(&a, &sc).await }, move |_| {
+            let Some(s) = weak.upgrade() else { return };
+            if s.generation.get() != current {
+                return;
+            }
+            s.loading.set(false);
+            let albums = app.library_index.albums();
+            if app.library_index.readiness(&scope) != Readiness::Ready || albums.is_empty() {
+                load_more_albums(&s);
+                return;
+            }
+            *s.albums.borrow_mut() = albums.to_vec();
+            s.can_load_more.set(false);
+            s.grid.set(NameOrder::sorted(&albums));
+            s.stack.set_visible_child_name("grid");
+        });
 }
 
 fn load_more_albums(s: &Rc<AlbumListState>) {
@@ -404,7 +478,10 @@ fn load_more_albums(s: &Rc<AlbumListState>) {
         async move {
             let client = app.client.read().unwrap().clone_for_tasks();
             if let Some(decade) = decade {
-                return client.albums_by_year(decade, decade + 9, ALBUM_PAGE, offset, &scope).await.ok();
+                return client
+                    .albums_by_year(decade, decade + 9, ALBUM_PAGE, offset, &scope)
+                    .await
+                    .ok();
             }
             if offset == 0 && genre.is_none() {
                 app.begin_load_pass();
@@ -413,11 +490,19 @@ fn load_more_albums(s: &Rc<AlbumListState>) {
                     .cached::<Vec<Album>, _, _>(&CacheKey::album_list(&sort, &scope.cache_key()), move || {
                         let client = client.clone_for_tasks();
                         let (sort, scope) = (sort2.clone(), scope2.clone());
-                        async move { client.albums_in(&sort, 100, 0, &scope, None).await.map_err(|e| e.message()) }
+                        async move {
+                            client
+                                .albums_in(&sort, 100, 0, &scope, None)
+                                .await
+                                .map_err(|e| e.message())
+                        }
                     })
                     .await;
             }
-            client.albums_in(&sort, ALBUM_PAGE, offset, &scope, genre.as_deref()).await.ok()
+            client
+                .albums_in(&sort, ALBUM_PAGE, offset, &scope, genre.as_deref())
+                .await
+                .ok()
         },
         move |page| {
             let Some(s) = weak.upgrade() else { return };
@@ -438,9 +523,14 @@ fn load_more_albums(s: &Rc<AlbumListState>) {
             s.can_load_more.set(count == ALBUM_PAGE && *s.sort.borrow() != "random");
             let shown = SearchRanking::one_of_each_albums(&s.albums.borrow());
             let empty = s.albums.borrow().is_empty();
-            s.grid.set(if *s.sort.borrow() == "alphabeticalByName" { NameOrder::sorted(&shown) } else { shown });
+            s.grid.set(if *s.sort.borrow() == "alphabeticalByName" {
+                NameOrder::sorted(&shown)
+            } else {
+                shown
+            });
             if empty {
-                s.status.set_child(Some(&status("folder-music-symbolic", "No Albums", None)));
+                s.status
+                    .set_child(Some(&status("folder-music-symbolic", "No Albums", None)));
                 s.stack.set_visible_child_name("status");
             } else {
                 s.stack.set_visible_child_name("grid");
@@ -493,9 +583,18 @@ impl ArtistRowCell {
         root.append(&heart);
         root.append(&count);
         margins(&root, 12, 4);
-        let cell = ArtistRowCell { root, artwork, name, heart, count, artist: Rc::new(RefCell::new(None)) };
+        let cell = ArtistRowCell {
+            root,
+            artwork,
+            name,
+            heart,
+            count,
+            artist: Rc::new(RefCell::new(None)),
+        };
         let (e, a) = (env.clone(), cell.artist.clone());
-        menus::context_menu(&cell.root, move || a.borrow().as_ref().map(|artist| crate::actions::artist(&e, artist)));
+        menus::context_menu(&cell.root, move || {
+            a.borrow().as_ref().map(|artist| crate::actions::artist(&e, artist))
+        });
         let (c, app) = (cell.clone(), env.app.clone());
         env.hub.watch(&cell.root, move |_, _| {
             if let Some(artist) = c.artist.borrow().as_ref() {
@@ -508,8 +607,10 @@ impl ArtistRowCell {
     fn bind(&self, env: &Env, artist: &Artist) {
         *self.artist.borrow_mut() = Some(artist.clone());
         self.name.set_text(&artist.name);
-        self.count.set_text(&artist.album_count.map(|c| c.to_string()).unwrap_or_default());
-        self.artwork.show(env, artist.cover_art.as_deref(), Size::Thumb, &artist.name);
+        self.count
+            .set_text(&artist.album_count.map(|c| c.to_string()).unwrap_or_default());
+        self.artwork
+            .show(env, artist.cover_art.as_deref(), Size::Thumb, &artist.name);
         self.heart.set_visible(env.app.user_state.artist_starred(artist));
     }
 }
@@ -529,7 +630,13 @@ pub fn artist_list(env: &Env) -> Page {
             (cell.root.clone().upcast(), cell)
         },
         move |cell: &ArtistRowCell, artist: &Artist, _| cell.bind(&e2, artist),
-        Some(Box::new(move |artist: &Artist, _, _| e3.open(Destination::Artist { id: artist.id.clone(), name: artist.name.clone(), cover_art: artist.cover_art.clone() }))),
+        Some(Box::new(move |artist: &Artist, _, _| {
+            e3.open(Destination::Artist {
+                id: artist.id.clone(),
+                name: artist.name.clone(),
+                cover_art: artist.cover_art.clone(),
+            })
+        })),
     );
     // Its own column beside the list, not over it, where it hid the album counts.
     let rail = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -552,10 +659,27 @@ pub fn artist_list(env: &Env) -> Page {
     let empty = adw::Bin::new();
     stack.add_named(&empty, Some("empty"));
     let apply: Rc<dyn Fn()> = {
-        let (filter, all, sections, list, rail, stack, empty, scroller) = (filter.clone(), all.clone(), sections.clone(), list.clone(), rail.clone(), stack.clone(), empty.clone(), scroller.clone());
+        let (filter, all, sections, list, rail, stack, empty, scroller) = (
+            filter.clone(),
+            all.clone(),
+            sections.clone(),
+            list.clone(),
+            rail.clone(),
+            stack.clone(),
+            empty.clone(),
+            scroller.clone(),
+        );
         Rc::new(move || {
             let text = filter.text().trim().to_lowercase();
-            let shown: Vec<Artist> = if text.is_empty() { all.borrow().clone() } else { all.borrow().iter().filter(|a| a.name.to_lowercase().contains(&text)).cloned().collect() };
+            let shown: Vec<Artist> = if text.is_empty() {
+                all.borrow().clone()
+            } else {
+                all.borrow()
+                    .iter()
+                    .filter(|a| a.name.to_lowercase().contains(&text))
+                    .cloned()
+                    .collect()
+            };
             let none = shown.is_empty();
             list.set(shown);
             while let Some(child) = rail.first_child() {
@@ -573,7 +697,11 @@ pub fn artist_list(env: &Env) -> Page {
                 }
             }
             if none {
-                empty.set_child(Some(&status("avatar-default-symbolic", if total == 0 { "No Artists" } else { "No Matches" }, None)));
+                empty.set_child(Some(&status(
+                    "avatar-default-symbolic",
+                    if total == 0 { "No Artists" } else { "No Matches" },
+                    None,
+                )));
                 stack.set_visible_child_name("empty");
             } else {
                 stack.set_visible_child_name("list");
@@ -604,11 +732,14 @@ pub fn artist_list(env: &Env) -> Page {
                 let client = app.client.read().unwrap().clone_for_tasks();
                 app.begin_load_pass();
                 let s2 = scope.clone();
-                app.cached::<Vec<music_core::models::ArtistIndex>, _, _>(&CacheKey::artist_index(&scope.cache_key()), move || {
-                    let client = client.clone_for_tasks();
-                    let scope = s2.clone();
-                    async move { client.artists(&scope).await.map_err(|e| e.message()) }
-                })
+                app.cached::<Vec<music_core::models::ArtistIndex>, _, _>(
+                    &CacheKey::artist_index(&scope.cache_key()),
+                    move || {
+                        let client = client.clone_for_tasks();
+                        let scope = s2.clone();
+                        async move { client.artists(&scope).await.map_err(|e| e.message()) }
+                    },
+                )
                 .await
                 .unwrap_or_default()
             },
@@ -640,7 +771,13 @@ pub fn artist_list(env: &Env) -> Page {
 
 fn playlist_row(env: &Env, playlist: &Playlist) -> gtk::Widget {
     let artwork = ArtworkView::new(Some(56), Shape::Thumb);
-    artwork.show_playlist(env, playlist.cover_art.as_deref(), &playlist.id, Size::Thumb, &playlist.name);
+    artwork.show_playlist(
+        env,
+        playlist.cover_art.as_deref(),
+        &playlist.id,
+        Size::Thumb,
+        &playlist.name,
+    );
     let mut parts = Vec::new();
     if let Some(count) = playlist.song_count {
         parts.push(format!("{count} songs"));
@@ -664,7 +801,11 @@ fn playlist_row(env: &Env, playlist: &Playlist) -> gtk::Widget {
 
 pub fn long_duration(seconds: i64) -> String {
     let (h, m) = (seconds / 3600, seconds % 3600 / 60);
-    if h > 0 { format!("{h} hr {m} min") } else { format!("{m} min") }
+    if h > 0 {
+        format!("{h} hr {m} min")
+    } else {
+        format!("{m} min")
+    }
 }
 
 /// A row that can be dragged onto another of the same list (`prefix:index`), and dropped on.
@@ -688,9 +829,18 @@ pub fn playlist_list(env: &Env) -> Page {
     let pinned_list = boxed_list();
     let rest_heading = label("Playlists", &["heading"]);
     let list = boxed_list();
-    let footer = label("Playlists are shown from every library. Drag one to move it.", &["caption", "dim"]);
+    let footer = label(
+        "Playlists are shown from every library. Drag one to move it.",
+        &["caption", "dim"],
+    );
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    for w in [pinned_heading.upcast_ref::<gtk::Widget>(), pinned_list.upcast_ref(), rest_heading.upcast_ref(), list.upcast_ref(), footer.upcast_ref()] {
+    for w in [
+        pinned_heading.upcast_ref::<gtk::Widget>(),
+        pinned_list.upcast_ref(),
+        rest_heading.upcast_ref(),
+        list.upcast_ref(),
+        footer.upcast_ref(),
+    ] {
         body.append(w);
     }
     margins(&body, 12, 24);
@@ -703,7 +853,14 @@ pub fn playlist_list(env: &Env) -> Page {
         list.append(&row);
         row
     };
-    let (e, pl, l, ph, rh, f) = (env.clone(), pinned_list.clone(), list.clone(), pinned_heading.clone(), rest_heading.clone(), footer.clone());
+    let (e, pl, l, ph, rh, f) = (
+        env.clone(),
+        pinned_list.clone(),
+        list.clone(),
+        pinned_heading.clone(),
+        rest_heading.clone(),
+        footer.clone(),
+    );
     env.hub.watch(&body, move |_, _| {
         let app = &e.app;
         let playlists = app.playlist_store.playlists();
@@ -715,7 +872,9 @@ pub fn playlist_list(env: &Env) -> Page {
             let row = open_row(&pl, &e, playlist);
             let (a, shown) = (app.clone(), split.pinned.clone());
             draggable(&row, format!("pinned:{index}"), move |text| {
-                let Some(from) = dropped(text, "pinned:").filter(|f| *f != index) else { return false };
+                let Some(from) = dropped(text, "pinned:").filter(|f| *f != index) else {
+                    return false;
+                };
                 a.move_pinned(from, if from < index { index + 1 } else { index }, &shown);
                 true
             });
@@ -728,7 +887,9 @@ pub fn playlist_list(env: &Env) -> Page {
             let (a, shown) = (app.clone(), split.rest.clone());
             // Moving one by hand makes the order his own: My Order in the sort menu.
             draggable(&row, format!("rest:{index}"), move |text| {
-                let Some(from) = dropped(text, "rest:").filter(|f| *f != index) else { return false };
+                let Some(from) = dropped(text, "rest:").filter(|f| *f != index) else {
+                    return false;
+                };
                 a.move_rest(from, if from < index { index + 1 } else { index }, &shown);
                 true
             });
@@ -756,18 +917,33 @@ pub fn playlist_list(env: &Env) -> Page {
     env.load(async move { a.playlist_store.refresh_if_stale(&a, 60).await }, |_| {});
     let page = scrolling("Playlists", &body);
     let a = app.clone();
-    let sort = menus::menu_button("view-sort-descending-symbolic", &["flat"], "Sort Playlists", move || {
-        let a = a.clone();
-        vec![vec![menus::choice("Sort", PlaylistSort::ALL.iter().map(|s| (s.raw().to_string(), s.title().to_string())).collect(), a.playlist_sort().raw(), move |raw| {
-            if let Some(s) = PlaylistSort::from_raw(&raw) {
-                a.set_playlist_sort(s);
-            }
-        })]]
-    });
+    let sort = menus::menu_button(
+        "view-sort-descending-symbolic",
+        &["flat"],
+        "Sort Playlists",
+        move || {
+            let a = a.clone();
+            vec![vec![menus::choice(
+                "Sort",
+                PlaylistSort::ALL
+                    .iter()
+                    .map(|s| (s.raw().to_string(), s.title().to_string()))
+                    .collect(),
+                a.playlist_sort().raw(),
+                move |raw| {
+                    if let Some(s) = PlaylistSort::from_raw(&raw) {
+                        a.set_playlist_sort(s);
+                    }
+                },
+            )]]
+        },
+    );
     let e = env.clone();
     let add = menus::menu_button("list-add-symbolic", &["flat"], "", move || {
         let e = e.clone();
-        vec![vec![menus::action("New Playlist…", move || crate::actions::new_playlist(&e, &[], ""))]]
+        vec![vec![menus::action("New Playlist…", move || {
+            crate::actions::new_playlist(&e, &[], "")
+        })]]
     });
     let a = app.clone();
     let refresh = components::icon_button("view-refresh-symbolic", &["flat"], "Refresh", move || {
@@ -828,7 +1004,12 @@ pub fn genre_list(env: &Env) -> Page {
                 let list = boxed_list();
                 for genre in genres {
                     let (e3, name) = (e2.clone(), genre.value.clone());
-                    let row = link_row(&genre.value, None, Some(&genre.album_count.map(|c| c.to_string()).unwrap_or_default()), move || e3.open(Destination::Genre(name.clone())));
+                    let row = link_row(
+                        &genre.value,
+                        None,
+                        Some(&genre.album_count.map(|c| c.to_string()).unwrap_or_default()),
+                        move || e3.open(Destination::Genre(name.clone())),
+                    );
                     let (e4, name) = (e2.clone(), genre.value.clone());
                     menus::context_menu(&row, move || {
                         let (e5, n) = (e4.clone(), name.clone());
@@ -873,12 +1054,23 @@ pub fn genre_page(env: &Env, genre: &str) -> Page {
     let page = whole(genre, &stack);
     page.header.set_title_widget(Some(&switcher));
     let (e, g) = (env.clone(), genre.to_string());
-    page.header.pack_end(&components::icon_button("network-wireless-symbolic", &["flat"], "Genre Radio", move || genre_radio(&e, &g)));
+    page.header.pack_end(&components::icon_button(
+        "network-wireless-symbolic",
+        &["flat"],
+        "Genre Radio",
+        move || genre_radio(&e, &g),
+    ));
     page
 }
 
 /// A list paged from the server as it scrolls: `fetch(offset)` gives a page or nothing.
-fn paged_songs(env: &Env, source: &str, page_size: usize, fetch: impl Fn(&Env, usize) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Vec<Song>>> + Send>> + 'static, empty: Option<gtk::Widget>) -> gtk::Widget {
+fn paged_songs(
+    env: &Env,
+    source: &str,
+    page_size: usize,
+    fetch: impl Fn(&Env, usize) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Vec<Song>>> + Send>> + 'static,
+    empty: Option<gtk::Widget>,
+) -> gtk::Widget {
     let list = components::long_song_list(env, source, RowStyle::Artwork);
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_child(Some(&list.view));
@@ -896,10 +1088,23 @@ fn paged_songs(env: &Env, source: &str, page_size: usize, fetch: impl Fn(&Env, u
         more: bool,
         generation: u64,
     }
-    let state = Rc::new(RefCell::new(Paging { songs: Vec::new(), fetched: 0, loading: false, more: true, generation: 0 }));
+    let state = Rc::new(RefCell::new(Paging {
+        songs: Vec::new(),
+        fetched: 0,
+        loading: false,
+        more: true,
+        generation: 0,
+    }));
     let fetch = Rc::new(fetch);
     let load_more: Rc<dyn Fn()> = {
-        let (env, state, list, stack, fetch, has_empty) = (env.clone(), state.clone(), list.clone(), stack.clone(), fetch.clone(), empty.is_some());
+        let (env, state, list, stack, fetch, has_empty) = (
+            env.clone(),
+            state.clone(),
+            list.clone(),
+            stack.clone(),
+            fetch.clone(),
+            empty.is_some(),
+        );
         Rc::new(move || {
             let (offset, asked) = {
                 let mut s = state.borrow_mut();
@@ -928,7 +1133,11 @@ fn paged_songs(env: &Env, source: &str, page_size: usize, fetch: impl Fn(&Env, u
                 all.extend(page);
                 s.songs = SearchRanking::one_of_each_songs(&all);
                 list.set(s.songs.clone());
-                stack.set_visible_child_name(if s.songs.is_empty() && has_empty { "empty" } else { "list" });
+                stack.set_visible_child_name(if s.songs.is_empty() && has_empty {
+                    "empty"
+                } else {
+                    "list"
+                });
             });
         })
     };
@@ -971,20 +1180,35 @@ fn genre_songs(env: &Env, genre: &str) -> gtk::Widget {
 }
 
 pub fn tracks_page(env: &Env) -> Page {
-    let empty = status("view-list-symbolic", "No Tracks Listed", Some("This server does not list every track at once. Albums and Artists still have them all."));
+    let empty = status(
+        "view-list-symbolic",
+        "No Tracks Listed",
+        Some("This server does not list every track at once. Albums and Artists still have them all."),
+    );
     let content = paged_songs(
         env,
         "Tracks",
         200,
         |env, offset| {
             let (client, scope) = (env.client(), env.app.library_scope());
-            Box::pin(async move { client.search_page("", 0, 0, 200, 0, 0, offset as i64, &scope).await.ok().and_then(|r| r.song) })
+            Box::pin(async move {
+                client
+                    .search_page("", 0, 0, 200, 0, 0, offset as i64, &scope)
+                    .await
+                    .ok()
+                    .and_then(|r| r.song)
+            })
         },
         Some(empty),
     );
     let page = whole("Tracks", &content);
     let a = env.app.clone();
-    page.header.pack_end(&components::icon_button("media-playlist-shuffle-symbolic", &["flat"], "Shuffle All Tracks", move || StationService::play(&a, Station::Library)));
+    page.header.pack_end(&components::icon_button(
+        "media-playlist-shuffle-symbolic",
+        &["flat"],
+        "Shuffle All Tracks",
+        move || StationService::play(&a, Station::Library),
+    ));
     page
 }
 
@@ -994,16 +1218,25 @@ pub fn favorites(env: &Env) -> Page {
     let loader = Loader::new();
     let songs: Rc<RefCell<Vec<Song>>> = Rc::new(RefCell::new(Vec::new()));
     let (e, s) = (env.clone(), songs.clone());
-    let shuffle = components::icon_button("media-playlist-shuffle-symbolic", &["flat"], "Shuffle Favourites", move || {
-        let list = s.borrow().clone();
-        if !list.is_empty() {
-            e.play(list, 0, "Favourites", true);
-        }
-    });
+    let shuffle = components::icon_button(
+        "media-playlist-shuffle-symbolic",
+        &["flat"],
+        "Shuffle Favourites",
+        move || {
+            let list = s.borrow().clone();
+            if !list.is_empty() {
+                e.play(list, 0, "Favourites", true);
+            }
+        },
+    );
     let last = Rc::new(Cell::new((u64::MAX, u64::MAX)));
     let (e, bin, s) = (env.clone(), loader.bin.clone(), songs.clone());
     env.hub.watch(&loader.bin, move |_, hub| {
-        let delivered = e.app.user_state.stars_delivered.load(std::sync::atomic::Ordering::SeqCst);
+        let delivered = e
+            .app
+            .user_state
+            .stars_delivered
+            .load(std::sync::atomic::Ordering::SeqCst);
         if last.replace((hub.scope, delivered)) == (hub.scope, delivered) {
             return;
         }
@@ -1027,20 +1260,49 @@ pub fn favorites(env: &Env) -> Page {
                     return;
                 };
                 let user = &e2.app.user_state;
-                let songs: Vec<Song> = fetched.song.unwrap_or_default().into_iter().filter(|x| user.song_starred(x)).collect();
-                let albums: Vec<Album> = fetched.album.unwrap_or_default().into_iter().filter(|x| user.album_starred(x)).collect();
-                let artists: Vec<Artist> = fetched.artist.unwrap_or_default().into_iter().filter(|x| user.artist_starred(x)).collect();
+                let songs: Vec<Song> = fetched
+                    .song
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|x| user.song_starred(x))
+                    .collect();
+                let albums: Vec<Album> = fetched
+                    .album
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|x| user.album_starred(x))
+                    .collect();
+                let artists: Vec<Artist> = fetched
+                    .artist
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|x| user.artist_starred(x))
+                    .collect();
                 *s.borrow_mut() = songs.clone();
                 if songs.is_empty() && albums.is_empty() && artists.is_empty() {
-                    bin.set_child(Some(&status("music-heart-symbolic", "No Favourites", Some("Starred songs, albums and artists appear here."))));
+                    bin.set_child(Some(&status(
+                        "music-heart-symbolic",
+                        "No Favourites",
+                        Some("Starred songs, albums and artists appear here."),
+                    )));
                     return;
                 }
                 let body = gtk::Box::new(gtk::Orientation::Vertical, 24);
                 if !artists.is_empty() {
-                    body.append(&shelf("Artists", None, None, artists.iter().map(|a| artist_card(&e2, a, 96)).collect()));
+                    body.append(&shelf(
+                        "Artists",
+                        None,
+                        None,
+                        artists.iter().map(|a| artist_card(&e2, a, 96)).collect(),
+                    ));
                 }
                 if !albums.is_empty() {
-                    body.append(&shelf("Albums", None, None, albums.iter().map(|a| album_card(&e2, a, CARD_SIDE)).collect()));
+                    body.append(&shelf(
+                        "Albums",
+                        None,
+                        None,
+                        albums.iter().map(|a| album_card(&e2, a, CARD_SIDE)).collect(),
+                    ));
                 }
                 if !songs.is_empty() {
                     body.append(&label("Songs", &["shelf-title"]));
@@ -1065,69 +1327,77 @@ pub fn folder_page(env: &Env, folder: Option<(String, String)>) -> Page {
     let client = env.client();
     let e = env.clone();
     match folder {
-        Some((id, _)) => env.load(async move { client.music_directory(&id).await.ok() }, move |directory| {
-            let Some(directory) = directory else {
-                bin.set_child(Some(&Loader::offline()));
-                return;
-            };
-            let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
-            let folders = directory.folders();
-            let songs = directory.songs();
-            if !folders.is_empty() {
-                let list = boxed_list();
-                for child in folders {
-                    let artwork = ArtworkView::new(Some(40), Shape::Thumb);
-                    artwork.show(&e, child.song.cover_art.as_deref(), Size::Thumb, &child.song.title);
-                    let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-                    line.append(&artwork.root);
-                    let name = ellipsized(&child.song.title, &[]);
-                    name.set_hexpand(true);
-                    line.append(&name);
-                    line.append(&crate::components::chevron());
-                    margins(&line, 12, 6);
-                    let row = gtk::ListBoxRow::new();
-                    row.set_child(Some(&line));
-                    let (e2, id, n) = (e.clone(), child.song.id.clone(), child.song.title.clone());
-                    row.connect_activate(move |_| e2.open(Destination::Folder(Some((id.clone(), n.clone())))));
-                    list.append(&row);
-                }
-                list.connect_row_activated(|_, row| row.emit_activate());
-                body.append(&list);
-            }
-            if !songs.is_empty() {
-                body.append(&song_list(&e, &songs, &directory.name, RowStyle::Artwork, None));
-            }
-            if body.first_child().is_none() {
-                bin.set_child(Some(&status("folder-symbolic", "Empty Folder", None)));
-                return;
-            }
-            margins(&body, 12, 24);
-            bin.set_child(Some(&body));
-        }),
-        None => {
-            let scope = env.app.library_scope();
-            env.load(async move { client.folder_indexes(&scope).await.ok() }, move |indexes| {
-                let Some(indexes) = indexes else {
+        Some((id, _)) => env.load(
+            async move { client.music_directory(&id).await.ok() },
+            move |directory| {
+                let Some(directory) = directory else {
                     bin.set_child(Some(&Loader::offline()));
                     return;
                 };
-                if indexes.is_empty() {
-                    bin.set_child(Some(&status("folder-symbolic", "No Folders", None)));
-                    return;
-                }
                 let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
-                for index in indexes {
-                    let group = adw::PreferencesGroup::new();
-                    group.set_title(&glib::markup_escape_text(&index.name));
-                    for entry in index.artist.unwrap_or_default() {
-                        let (e2, id, n) = (e.clone(), entry.id.clone(), entry.name.clone());
-                        group.add(&link_row(&entry.name, Some("folder-symbolic"), None, move || e2.open(Destination::Folder(Some((id.clone(), n.clone()))))));
+                let folders = directory.folders();
+                let songs = directory.songs();
+                if !folders.is_empty() {
+                    let list = boxed_list();
+                    for child in folders {
+                        let artwork = ArtworkView::new(Some(40), Shape::Thumb);
+                        artwork.show(&e, child.song.cover_art.as_deref(), Size::Thumb, &child.song.title);
+                        let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                        line.append(&artwork.root);
+                        let name = ellipsized(&child.song.title, &[]);
+                        name.set_hexpand(true);
+                        line.append(&name);
+                        line.append(&crate::components::chevron());
+                        margins(&line, 12, 6);
+                        let row = gtk::ListBoxRow::new();
+                        row.set_child(Some(&line));
+                        let (e2, id, n) = (e.clone(), child.song.id.clone(), child.song.title.clone());
+                        row.connect_activate(move |_| e2.open(Destination::Folder(Some((id.clone(), n.clone())))));
+                        list.append(&row);
                     }
-                    body.append(&group);
+                    list.connect_row_activated(|_, row| row.emit_activate());
+                    body.append(&list);
+                }
+                if !songs.is_empty() {
+                    body.append(&song_list(&e, &songs, &directory.name, RowStyle::Artwork, None));
+                }
+                if body.first_child().is_none() {
+                    bin.set_child(Some(&status("folder-symbolic", "Empty Folder", None)));
+                    return;
                 }
                 margins(&body, 12, 24);
                 bin.set_child(Some(&body));
-            });
+            },
+        ),
+        None => {
+            let scope = env.app.library_scope();
+            env.load(
+                async move { client.folder_indexes(&scope).await.ok() },
+                move |indexes| {
+                    let Some(indexes) = indexes else {
+                        bin.set_child(Some(&Loader::offline()));
+                        return;
+                    };
+                    if indexes.is_empty() {
+                        bin.set_child(Some(&status("folder-symbolic", "No Folders", None)));
+                        return;
+                    }
+                    let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
+                    for index in indexes {
+                        let group = adw::PreferencesGroup::new();
+                        group.set_title(&glib::markup_escape_text(&index.name));
+                        for entry in index.artist.unwrap_or_default() {
+                            let (e2, id, n) = (e.clone(), entry.id.clone(), entry.name.clone());
+                            group.add(&link_row(&entry.name, Some("folder-symbolic"), None, move || {
+                                e2.open(Destination::Folder(Some((id.clone(), n.clone()))))
+                            }));
+                        }
+                        body.append(&group);
+                    }
+                    margins(&body, 12, 24);
+                    bin.set_child(Some(&body));
+                },
+            );
         }
     }
     scrolling(&title, &loader.bin)
@@ -1161,7 +1431,11 @@ pub fn facet_page(env: &Env, facet: &str) -> Page {
             match app.library_index.readiness(&scope) {
                 Readiness::Loading => return,
                 Readiness::Unavailable => {
-                    s2.set_child(Some(&status("network-offline-symbolic", "Couldn't Load the Library", Some("It could not be fetched, and there is no saved copy."))));
+                    s2.set_child(Some(&status(
+                        "network-offline-symbolic",
+                        "Couldn't Load the Library",
+                        Some("It could not be fetched, and there is no saved copy."),
+                    )));
                     return;
                 }
                 Readiness::Ready => {}
@@ -1172,10 +1446,22 @@ pub fn facet_page(env: &Env, facet: &str) -> Page {
             let widget = match facet.as_str() {
                 "labels" => facet_groups(&e2, LibraryFacets::labels(&albums), "No record labels tagged"),
                 "moods" => facet_groups(&e2, LibraryFacets::moods(&albums), "No moods tagged"),
-                "compilations" => album_collection_grid(&e2, &LibraryFacets::of_kind(ReleaseKind::Compilation, &albums), "No Albums"),
-                "soundtracks" => album_collection_grid(&e2, &LibraryFacets::of_kind(ReleaseKind::Soundtrack, &albums), "No Albums"),
+                "compilations" => album_collection_grid(
+                    &e2,
+                    &LibraryFacets::of_kind(ReleaseKind::Compilation, &albums),
+                    "No Albums",
+                ),
+                "soundtracks" => album_collection_grid(
+                    &e2,
+                    &LibraryFacets::of_kind(ReleaseKind::Soundtrack, &albums),
+                    "No Albums",
+                ),
                 "live" => album_collection_grid(&e2, &LibraryFacets::of_kind(ReleaseKind::Live, &albums), "No Albums"),
-                _ => album_collection_grid(&e2, &LibraryFacets::of_kind(ReleaseKind::SingleOrEP, &albums), "No Albums"),
+                _ => album_collection_grid(
+                    &e2,
+                    &LibraryFacets::of_kind(ReleaseKind::SingleOrEP, &albums),
+                    "No Albums",
+                ),
             };
             s2.set_child(Some(&widget));
         });
@@ -1185,12 +1471,26 @@ pub fn facet_page(env: &Env, facet: &str) -> Page {
 
 fn facet_groups(env: &Env, groups: Vec<music_core::facets::Group>, empty: &str) -> gtk::Widget {
     if groups.is_empty() {
-        return status("music-tag-symbolic", empty, Some("Your server reads these from the files' tags."));
+        return status(
+            "music-tag-symbolic",
+            empty,
+            Some("Your server reads these from the files' tags."),
+        );
     }
     let list = boxed_list();
     for group in groups {
         let (e, title, albums) = (env.clone(), group.name.clone(), group.albums.clone());
-        list.append(&link_row(&group.name, None, Some(&group.albums.len().to_string()), move || e.open(Destination::AlbumCollection { title: title.clone(), albums: albums.clone() })));
+        list.append(&link_row(
+            &group.name,
+            None,
+            Some(&group.albums.len().to_string()),
+            move || {
+                e.open(Destination::AlbumCollection {
+                    title: title.clone(),
+                    albums: albums.clone(),
+                })
+            },
+        ));
     }
     margins(&list, 12, 24);
     let clamp = adw::Clamp::new();

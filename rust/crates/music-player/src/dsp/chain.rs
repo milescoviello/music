@@ -95,8 +95,13 @@ impl DspChain {
             return;
         }
 
-        let gain_db = leveling::gain(self.replay_gain.as_ref(), latest.loudness_leveling, latest.preamp, latest.limiter)
-            .unwrap_or(0.0);
+        let gain_db = leveling::gain(
+            self.replay_gain.as_ref(),
+            latest.loudness_leveling,
+            latest.preamp,
+            latest.limiter,
+        )
+        .unwrap_or(0.0);
         let eq_preamp = if latest.is_equalizer_flat() {
             0.0
         } else {

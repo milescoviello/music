@@ -150,9 +150,16 @@ pub struct VideoService {
 impl VideoService {
     pub fn new(settings: &Settings) -> Self {
         let wants_video = settings.bool_or(WANTS_VIDEO_KEY, false);
-        let quality = settings.int(QUALITY_KEY).and_then(VideoQuality::from_raw).unwrap_or(VideoQuality::Auto);
+        let quality = settings
+            .int(QUALITY_KEY)
+            .and_then(VideoQuality::from_raw)
+            .unwrap_or(VideoQuality::Auto);
         Self {
-            inner: Mutex::new(Inner { wants_video, quality, ..Default::default() }),
+            inner: Mutex::new(Inner {
+                wants_video,
+                quality,
+                ..Default::default()
+            }),
             #[cfg(target_os = "linux")]
             player: Mutex::new(music_player::video_player::VideoPlayer::new()),
         }
@@ -182,7 +189,9 @@ impl VideoService {
         app.settings.set(WANTS_VIDEO_KEY, on);
         app.emit(Event::Video);
         if on {
-            let Some(snapshot) = app.engine().map(|e| e.snapshot()) else { return };
+            let Some(snapshot) = app.engine().map(|e| e.snapshot()) else {
+                return;
+            };
             if let Some(song) = snapshot.current.clone() {
                 self.show(app, song, snapshot.elapsed, snapshot.is_playing);
             }
@@ -320,26 +329,49 @@ impl VideoService {
                 }];
             }
             let title = format!("YouTube video {id}");
-            return vec![Video { id, title, channel: String::new(), duration: None, verified: None, views: None, artist: None, song: None }];
+            return vec![Video {
+                id,
+                title,
+                channel: String::new(),
+                duration: None,
+                verified: None,
+                views: None,
+                artist: None,
+                song: None,
+            }];
         }
         let mut words: Vec<&str> = Vec::new();
         if let Some(artist) = song.artist.as_deref().filter(|artist| !artist.is_empty()) {
             words.push(artist);
         }
         words.push(&song.title);
-        let text = if typed.is_empty() { words.join(" ") } else { typed.to_string() };
+        let text = if typed.is_empty() {
+            words.join(" ")
+        } else {
+            typed.to_string()
+        };
         Self::client(app).search(&text, 15).await.unwrap_or_default()
     }
 
     /// From now on this song plays `video`, on every device.
     pub async fn choose(&self, app: &Arc<App>, song: &Song, video: &Video) -> bool {
         if test_copy() {
-            app.log("video", &format!("a test copy doesn't write the video choice for {}", song.id));
+            app.log(
+                "video",
+                &format!("a test copy doesn't write the video choice for {}", song.id),
+            );
             return false;
         }
-        match Self::client(app).choose(video, song.artist.as_deref().unwrap_or(""), &song.title).await {
+        match Self::client(app)
+            .choose(video, song.artist.as_deref().unwrap_or(""), &song.title)
+            .await
+        {
             Ok(matched) => {
-                self.inner.lock().unwrap().lookups.insert(song.id.clone(), Lookup::Found(matched));
+                self.inner
+                    .lock()
+                    .unwrap()
+                    .lookups
+                    .insert(song.id.clone(), Lookup::Found(matched));
                 app.emit(Event::Video);
                 self.reload_if_showing(app, song);
                 true
@@ -351,10 +383,17 @@ impl VideoService {
     /// Back to the video the service picks itself.
     pub async fn use_automatic(&self, app: &Arc<App>, song: &Song) -> bool {
         if test_copy() {
-            app.log("video", &format!("a test copy doesn't reset the video pick for {}", song.id));
+            app.log(
+                "video",
+                &format!("a test copy doesn't reset the video pick for {}", song.id),
+            );
             return false;
         }
-        if Self::client(app).use_automatic(song.artist.as_deref().unwrap_or(""), &song.title).await.is_err() {
+        if Self::client(app)
+            .use_automatic(song.artist.as_deref().unwrap_or(""), &song.title)
+            .await
+            .is_err()
+        {
             return false;
         }
         self.inner.lock().unwrap().lookups.remove(&song.id);
@@ -386,7 +425,9 @@ impl VideoService {
             return false;
         }
         let inner = self.inner.lock().unwrap();
-        inner.song_id.is_none() && inner.watching.is_none() && !matches!(inner.lookups.get(&song.id), Some(Lookup::Unavailable | Lookup::Failed))
+        inner.song_id.is_none()
+            && inner.watching.is_none()
+            && !matches!(inner.lookups.get(&song.id), Some(Lookup::Unavailable | Lookup::Failed))
     }
 
     /// From the player, on its thread: the song changed (`changed`), or play was pressed
@@ -420,7 +461,12 @@ impl VideoService {
                 inner.current = None;
                 inner.showing = Showing::Loading;
                 inner.song_id = Some(song.id.clone());
-                inner.progress = Progress { elapsed: seconds, duration, is_playing: playing, is_waiting: true };
+                inner.progress = Progress {
+                    elapsed: seconds,
+                    duration,
+                    is_playing: playing,
+                    is_waiting: true,
+                };
                 inner.generation
             };
             self.player.lock().unwrap().stop();
@@ -432,7 +478,13 @@ impl VideoService {
                 let playing = e.playback.is_playing;
                 e.playback.mirror_video(seconds, duration, playing, true);
             });
-            app.log("video", &format!("\u{201c}{}\u{201d} ({}): its video in the track's place, from {seconds:.0} s", song.title, song.id));
+            app.log(
+                "video",
+                &format!(
+                    "\u{201c}{}\u{201d} ({}): its video in the track's place, from {seconds:.0} s",
+                    song.title, song.id
+                ),
+            );
             app.emit(Event::Video);
             let app = app.clone();
             let runtime = app.runtime.handle().clone();
@@ -448,10 +500,25 @@ impl VideoService {
                     _ => None,
                 };
                 let Some((video, offset)) = found else {
-                    app.log("video", &format!("{}: {}, so the track plays", song.id, if lookup == Lookup::Failed { "the video service didn't answer" } else { "no video" }));
+                    app.log(
+                        "video",
+                        &format!(
+                            "{}: {}, so the track plays",
+                            song.id,
+                            if lookup == Lookup::Failed {
+                                "the video service didn't answer"
+                            } else {
+                                "no video"
+                            }
+                        ),
+                    );
                     {
                         let mut inner = app.video.inner.lock().unwrap();
-                        inner.showing = if lookup == Lookup::Failed { Showing::Failed("Couldn't reach the video service.".into()) } else { Showing::NoVideo };
+                        inner.showing = if lookup == Lookup::Failed {
+                            Showing::Failed("Couldn't reach the video service.".into())
+                        } else {
+                            Showing::NoVideo
+                        };
                         inner.song_id = None;
                         inner.current = None;
                         inner.progress = Progress::default();
@@ -467,7 +534,11 @@ impl VideoService {
                     inner.showing = Showing::Video;
                 }
                 app.emit(Event::Video);
-                if let Err(message) = app.video.open(&app, &video, (seconds + offset).max(0.0), playing_now).await {
+                if let Err(message) = app
+                    .video
+                    .open(&app, &video, (seconds + offset).max(0.0), playing_now)
+                    .await
+                {
                     if app.video.is_generation(generation, &song.id) {
                         app.video.failed(&app, &message);
                     }
@@ -575,12 +646,21 @@ impl VideoService {
 
     /// A new pick for the song playing: shown at once, from where it was.
     pub fn reload_if_showing(&self, app: &Arc<App>, song: &Song) {
-        let Some(snapshot) = app.engine().map(|e| e.snapshot()) else { return };
-        if snapshot.current.as_ref().map(|c| &c.id) != Some(&song.id) || !self.mode(app) || self.inner.lock().unwrap().watching.is_some() {
+        let Some(snapshot) = app.engine().map(|e| e.snapshot()) else {
+            return;
+        };
+        if snapshot.current.as_ref().map(|c| &c.id) != Some(&song.id)
+            || !self.mode(app)
+            || self.inner.lock().unwrap().watching.is_some()
+        {
             return;
         }
         let standing = self.inner.lock().unwrap().song_id.as_deref() == Some(song.id.as_str());
-        let seconds = if standing { self.song_position(app) } else { snapshot.elapsed };
+        let seconds = if standing {
+            self.song_position(app)
+        } else {
+            snapshot.elapsed
+        };
         self.inner.lock().unwrap().song_id = None;
         self.show(app, song.clone(), seconds, snapshot.is_playing);
     }
@@ -602,7 +682,11 @@ impl VideoService {
         }
         let song_video = self.inner.lock().unwrap().song_id.is_some();
         let playing = snapshot.as_ref().is_some_and(|s| s.is_playing);
-        let position = if song_video { self.song_position(app) } else { snapshot.map(|s| s.elapsed).unwrap_or(0.0) };
+        let position = if song_video {
+            self.song_position(app)
+        } else {
+            snapshot.map(|s| s.elapsed).unwrap_or(0.0)
+        };
         if song_video {
             // Its place kept: the switch stays on Video, and closing brings it back.
             {
@@ -626,7 +710,12 @@ impl VideoService {
             inner.current = Some(video.clone());
             inner.watch_error = None;
             inner.offset = 0.0;
-            inner.progress = Progress { elapsed: 0.0, duration: video.duration.unwrap_or(0.0), is_playing: true, is_waiting: true };
+            inner.progress = Progress {
+                elapsed: 0.0,
+                duration: video.duration.unwrap_or(0.0),
+                is_playing: true,
+                is_waiting: true,
+            };
         }
         // A stand-in too, so the media keys and the desktop's controls drive the video, not
         // the paused music underneath -- shown there as the video, never counted as a play.
@@ -662,7 +751,10 @@ impl VideoService {
             inner.ended_reported = false;
             inner.surfaces > 0
         };
-        self.player.lock().unwrap().open(&video.id, resolved, at, playing, pictures);
+        self.player
+            .lock()
+            .unwrap()
+            .open(&video.id, resolved, at, playing, pictures);
         self.start_ticking(app);
         Ok(())
     }
@@ -680,7 +772,9 @@ impl VideoService {
         }
         let back = self.clear_watch();
         app.engine_send(move |e| e.playback.end_video(back.map(|b| b.2), false));
-        let Some((song_video, playing, position)) = back else { return };
+        let Some((song_video, playing, position)) = back else {
+            return;
+        };
         if !resume {
             return;
         }
@@ -720,12 +814,14 @@ impl VideoService {
             inner.ticking = true;
         }
         let weak = Arc::downgrade(app);
-        let _ = std::thread::Builder::new().name("Music video".into()).spawn(move || loop {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-            let Some(app) = weak.upgrade() else { return };
-            if !app.video.tick_once(&app) {
-                app.video.inner.lock().unwrap().ticking = false;
-                return;
+        let _ = std::thread::Builder::new().name("Music video".into()).spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let Some(app) = weak.upgrade() else { return };
+                if !app.video.tick_once(&app) {
+                    app.video.inner.lock().unwrap().ticking = false;
+                    return;
+                }
             }
         });
     }
@@ -741,7 +837,9 @@ impl VideoService {
         if !song_video && !watching {
             return false;
         }
-        let Ok(mut player) = self.player.try_lock() else { return true };
+        let Ok(mut player) = self.player.try_lock() else {
+            return true;
+        };
         if !player.is_open() {
             return true;
         }
@@ -753,7 +851,12 @@ impl VideoService {
         drop(player);
         let ended = {
             let mut inner = self.inner.lock().unwrap();
-            inner.progress = Progress { elapsed: progress.elapsed, duration: progress.duration, is_playing: progress.is_playing, is_waiting: progress.is_waiting };
+            inner.progress = Progress {
+                elapsed: progress.elapsed,
+                duration: progress.duration,
+                is_playing: progress.is_playing,
+                is_waiting: progress.is_waiting,
+            };
             let first = tick.ended && !inner.ended_reported;
             if tick.ended {
                 inner.ended_reported = true;
@@ -790,7 +893,10 @@ impl VideoService {
             return true;
         }
         let p = self.progress();
-        app.engine_send(move |e| e.playback.mirror_video(p.elapsed, p.duration, p.is_playing, p.is_waiting));
+        app.engine_send(move |e| {
+            e.playback
+                .mirror_video(p.elapsed, p.duration, p.is_playing, p.is_waiting)
+        });
         true
     }
 
@@ -872,7 +978,11 @@ impl VideoService {
                 return;
             };
             let progress = inner.progress;
-            let cap = if progress.duration > 0.0 { progress.duration - 0.5 } else { seconds };
+            let cap = if progress.duration > 0.0 {
+                progress.duration - 0.5
+            } else {
+                seconds
+            };
             (video, seconds.max(0.0).min(cap.max(0.0)))
         };
         let playing = self.inner.lock().unwrap().progress.is_playing;

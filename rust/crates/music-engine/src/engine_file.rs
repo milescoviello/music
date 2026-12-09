@@ -36,7 +36,12 @@ pub fn path() -> Option<PathBuf> {
 /// preferred one when that was taken by another engine.
 pub fn write(port: u16, token: &str, headless: bool) -> std::io::Result<()> {
     let Some(url) = path() else { return Ok(()) };
-    let contents = Contents { port, token: token.into(), pid: std::process::id(), headless };
+    let contents = Contents {
+        port,
+        token: token.into(),
+        pid: std::process::id(),
+        headless,
+    };
     let data = serde_json::to_vec(&contents).unwrap_or_default();
     if let Some(folder) = url.parent() {
         std::fs::create_dir_all(folder)?;

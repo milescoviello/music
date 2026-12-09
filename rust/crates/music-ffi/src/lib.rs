@@ -43,7 +43,9 @@ fn listener_slot() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Playba
 pub fn register_playback_listener(listener: Option<std::sync::Arc<dyn PlaybackListener>>) {
     *listener_slot().lock().unwrap() = listener;
     music_engine::runtime::set_snapshot_sink(Some(std::sync::Arc::new(|snapshot| {
-        let Ok(json) = serde_json::to_string(snapshot) else { return };
+        let Ok(json) = serde_json::to_string(snapshot) else {
+            return;
+        };
         if let Some(listener) = listener_slot().lock().unwrap().as_ref() {
             listener.on_playback(json);
         }
@@ -55,9 +57,17 @@ pub fn register_playback_listener(listener: Option<std::sync::Arc<dyn PlaybackLi
 /// and the decades (with the library's albums for the years). `plays_json` is the play
 /// log as `Play` JSON -- `at` in seconds since 2001, not unix.
 #[uniffi::export]
-pub fn insights_json(plays_json: String, subject_json: Option<String>, albums_json: Option<String>, days: i64, minimum: i64, limit: i64) -> String {
+pub fn insights_json(
+    plays_json: String,
+    subject_json: Option<String>,
+    albums_json: Option<String>,
+    days: i64,
+    minimum: i64,
+    limit: i64,
+) -> String {
     let plays: Vec<music_engine::history::Play> = serde_json::from_str(&plays_json).unwrap_or_default();
-    let subject: Option<music_engine::insights::ListeningSubject> = subject_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
+    let subject: Option<music_engine::insights::ListeningSubject> =
+        subject_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
     let (rise, cooling) = music_engine::insights::movers(&plays, days, minimum as usize, limit as usize);
     let on_repeat = music_engine::insights::on_repeat(&plays, days, minimum as usize, limit as usize);
     let (new_to_you, count) = music_engine::insights::new_artists(&plays, days, limit as usize);
@@ -94,15 +104,19 @@ pub fn biggest_day_json(plays_json: String, date: String) -> String {
 pub fn explored_json(plays_json: String, albums_json: String, favourites: i64, limit: i64) -> String {
     let plays: Vec<music_engine::history::Play> = serde_json::from_str(&plays_json).unwrap_or_default();
     let albums: Vec<music_core::models::Album> = serde_json::from_str(&albums_json).unwrap_or_default();
-    serde_json::to_string(&music_engine::insights::explored(&plays, &albums, favourites as usize, limit as usize))
-        .unwrap_or_else(|_| "{}".to_string())
+    serde_json::to_string(&music_engine::insights::explored(
+        &plays,
+        &albums,
+        favourites as usize,
+        limit as usize,
+    ))
+    .unwrap_or_else(|_| "{}".to_string())
 }
 
 // MARK: - The visualiser's ring
 
 fn spectrum_slot() -> &'static Mutex<Option<Arc<Mutex<music_player::sample_buffer::SampleBuffer>>>> {
-    static SLOT: OnceLock<Mutex<Option<Arc<Mutex<music_player::sample_buffer::SampleBuffer>>>>> =
-        OnceLock::new();
+    static SLOT: OnceLock<Mutex<Option<Arc<Mutex<music_player::sample_buffer::SampleBuffer>>>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)
 }
 
@@ -165,7 +179,7 @@ use music_core::paths::Paths;
 use music_core::settings::Settings;
 use music_engine::app::{App, EngineContext};
 use music_engine::context::{AppContext, Network};
-use music_engine::controller::{PlaybackController, PlaybackPolicy, PlayTrouble, TroubleStep};
+use music_engine::controller::{PlayTrouble, PlaybackController, PlaybackPolicy, TroubleStep};
 use music_engine::queue_store::PlaybackQueueStore;
 use music_engine::runtime::{Engine, EngineHandle};
 use music_player::backend::Backend;
@@ -195,7 +209,11 @@ fn pending_credentials() -> &'static Mutex<Option<Option<music_core::keychain::S
 pub fn use_credentials(base_url: Option<String>, username: String, password: String) {
     let saved = base_url
         .filter(|b| !b.is_empty())
-        .map(|base_url| music_core::keychain::StoredCredentials { base_url, username, password });
+        .map(|base_url| music_core::keychain::StoredCredentials {
+            base_url,
+            username,
+            password,
+        });
     let app = app_slot().lock().unwrap().clone();
     match app {
         Some(app) => app.use_credentials(saved),
@@ -236,7 +254,9 @@ fn plist_to_json(value: &music_core::settings::Value) -> Option<serde_json::Valu
             .or_else(|| i.as_unsigned().map(|u| serde_json::json!(u))),
         Value::Real(r) => serde_json::Number::from_f64(*r).map(serde_json::Value::Number),
         Value::String(s) => Some(serde_json::json!(s)),
-        Value::Array(items) => Some(serde_json::Value::Array(items.iter().filter_map(plist_to_json).collect())),
+        Value::Array(items) => Some(serde_json::Value::Array(
+            items.iter().filter_map(plist_to_json).collect(),
+        )),
         Value::Dictionary(dict) => {
             let mut map = serde_json::Map::new();
             for (key, item) in dict {
@@ -288,7 +308,9 @@ impl music_core::settings::SettingsBackend for PhoneSettings {
             Value::Data(bytes) => Value::String(String::from_utf8_lossy(&bytes).into_owned()),
             other => other,
         });
-        let json = value.and_then(|v| plist_to_json(&v)).and_then(|v| serde_json::to_string(&v).ok());
+        let json = value
+            .and_then(|v| plist_to_json(&v))
+            .and_then(|v| serde_json::to_string(&v).ok());
         let json = json.map(|v| format!("{{\"v\":{v}}}"));
         self.0.set(key.to_string(), json);
     }
@@ -304,11 +326,7 @@ impl music_core::settings::SettingsBackend for PhoneSettings {
 /// `settings` is the phone's `UserDefaults` behind a [`SettingsBridge`]; nil takes the
 /// platform's own store (the plist file on Linux).
 #[uniffi::export]
-pub fn start_engine(
-    data_dir: Option<String>,
-    cache_dir: Option<String>,
-    settings: Option<Arc<dyn SettingsBridge>>,
-) {
+pub fn start_engine(data_dir: Option<String>, cache_dir: Option<String>, settings: Option<Arc<dyn SettingsBridge>>) {
     let paths = Paths::new(
         data_dir.map(std::path::PathBuf::from),
         cache_dir.map(std::path::PathBuf::from),
@@ -439,11 +457,23 @@ fn station_of(station_json: Option<&str>) -> Option<music_engine::stations::Stat
 /// `Station`'s wire JSON (`{"library":{}}`, `{"decade":{"_0":1997}}`, ...) or nil.
 /// (Swift: `PlaybackController.play(songs:startingAt:source:shuffled:startAt:station:)`.)
 #[uniffi::export]
-pub fn play_songs(songs_json: String, index: i64, source: String, shuffled: bool, start_at: f64, station_json: Option<String>) {
+pub fn play_songs(
+    songs_json: String,
+    index: i64,
+    source: String,
+    shuffled: bool,
+    start_at: f64,
+    station_json: Option<String>,
+) {
     let songs = songs_of(&songs_json);
     let station = station_of(station_json.as_deref());
     let index = usize::try_from(index).unwrap_or(0);
-    with_engine(move |e| e.send(move |g| g.playback.play_songs(songs, index, &source, shuffled, start_at, station)));
+    with_engine(move |e| {
+        e.send(move |g| {
+            g.playback
+                .play_songs(songs, index, &source, shuffled, start_at, station)
+        })
+    });
 }
 
 /// Another device's queue, loaded here paused: `current_id` picks the track (nil takes
@@ -451,7 +481,15 @@ pub fn play_songs(songs_json: String, index: i64, source: String, shuffled: bool
 /// server, which already have it -- this device's copy goes up once it plays.
 /// (Swift: `PlaybackController.adopt(songs:currentID:positionSeconds:source:)`.)
 #[uniffi::export]
-pub fn adopt(songs_json: String, current_id: Option<String>, index: i64, position_seconds: f64, source: String, station_json: Option<String>, uploading: bool) {
+pub fn adopt(
+    songs_json: String,
+    current_id: Option<String>,
+    index: i64,
+    position_seconds: f64,
+    source: String,
+    station_json: Option<String>,
+    uploading: bool,
+) {
     let songs = songs_of(&songs_json);
     let station = station_of(station_json.as_deref());
     with_engine(move |e| {
@@ -460,7 +498,8 @@ pub fn adopt(songs_json: String, current_id: Option<String>, index: i64, positio
                 .as_deref()
                 .and_then(|id| songs.iter().position(|s| s.id == id))
                 .unwrap_or_else(|| usize::try_from(index).unwrap_or(0));
-            g.playback.adopt(songs, index, position_seconds, &source, station, uploading);
+            g.playback
+                .adopt(songs, index, position_seconds, &source, station, uploading);
         });
     });
 }
@@ -505,7 +544,12 @@ pub fn add_to_up_next_songs(songs_json: String) {
 #[uniffi::export]
 pub fn insert_picks(songs_json: String, after_order_index: i64) {
     let songs = songs_of(&songs_json);
-    with_engine(move |e| e.send(move |g| g.playback.insert_picks(songs, usize::try_from(after_order_index).unwrap_or(0))));
+    with_engine(move |e| {
+        e.send(move |g| {
+            g.playback
+                .insert_picks(songs, usize::try_from(after_order_index).unwrap_or(0))
+        })
+    });
 }
 
 /// The upcoming tracks a carousel's picks replaced, out of the queue (Swift:
@@ -551,10 +595,14 @@ pub fn remove_from_queue(index: i64) {
 /// A track to another place in the queue (Swift: `PlaybackController.moveInQueue(from:to:)`).
 #[uniffi::export]
 pub fn move_in_queue(source: i64, destination: i64) {
-    with_engine(move |e| e.send(move |g| g.playback.move_in_queue(
-        usize::try_from(source).unwrap_or(0),
-        usize::try_from(destination).unwrap_or(0),
-    )));
+    with_engine(move |e| {
+        e.send(move |g| {
+            g.playback.move_in_queue(
+                usize::try_from(source).unwrap_or(0),
+                usize::try_from(destination).unwrap_or(0),
+            )
+        })
+    });
 }
 
 /// A track to the very end of the queue (Swift: `PlaybackController.moveToEnd(fromOrderIndex:)`).
@@ -657,9 +705,31 @@ pub fn control_locally() {
 
 /// What the device being controlled says it is doing (Swift: `PlaybackController.mirror`).
 #[uniffi::export]
-pub fn mirror(queue_json: String, is_playing: bool, is_buffering: bool, can_add_to_up_next: bool, duration: f64, speed: f32, elapsed: f64) {
-    let Ok(queue) = serde_json::from_str::<music_engine::queue::PlaybackQueue>(&queue_json) else { return };
-    with_engine(move |e| e.send(move |g| g.playback.mirror(queue, is_playing, is_buffering, can_add_to_up_next, duration, speed, elapsed)));
+pub fn mirror(
+    queue_json: String,
+    is_playing: bool,
+    is_buffering: bool,
+    can_add_to_up_next: bool,
+    duration: f64,
+    speed: f32,
+    elapsed: f64,
+) {
+    let Ok(queue) = serde_json::from_str::<music_engine::queue::PlaybackQueue>(&queue_json) else {
+        return;
+    };
+    with_engine(move |e| {
+        e.send(move |g| {
+            g.playback.mirror(
+                queue,
+                is_playing,
+                is_buffering,
+                can_add_to_up_next,
+                duration,
+                speed,
+                elapsed,
+            )
+        })
+    });
 }
 
 // MARK: - A video in the track's place
@@ -675,9 +745,15 @@ pub trait VideoStandInLink: Send + Sync {
 struct VideoBridge(std::sync::Mutex<std::sync::Arc<dyn VideoStandInLink>>);
 
 impl music_engine::controller::VideoStandIn for VideoBridge {
-    fn play(&mut self) { self.0.lock().unwrap().play(); }
-    fn pause(&mut self) { self.0.lock().unwrap().pause(); }
-    fn seek(&mut self, seconds: f64) { self.0.lock().unwrap().seek(seconds); }
+    fn play(&mut self) {
+        self.0.lock().unwrap().play();
+    }
+    fn pause(&mut self) {
+        self.0.lock().unwrap().pause();
+    }
+    fn seek(&mut self, seconds: f64) {
+        self.0.lock().unwrap().seek(seconds);
+    }
 }
 
 /// The phone's Swift side, for what it keeps itself: the log (it shows and sends it), and the
@@ -736,7 +812,9 @@ impl music_engine::app::PlayHooks for PhonePlays {
 /// with a deadline stays the Swift side's, which fades the player out itself.
 #[uniffi::export]
 pub fn set_sleep_at_track_end(mode: String, album_id: Option<String>) {
-    let Some(app) = app_slot().lock().unwrap().clone() else { return };
+    let Some(app) = app_slot().lock().unwrap().clone() else {
+        return;
+    };
     let mut timer = app.sleep_timer.lock().unwrap();
     match (mode.as_str(), album_id) {
         ("track", _) => timer.arm_end_of_track(),
@@ -794,7 +872,9 @@ fn video_mode_slot() -> &'static std::sync::atomic::AtomicBool {
 /// The phone's video side, for the player to tell. Registered once the engine has started.
 #[uniffi::export]
 pub fn register_video_follower(follower: std::sync::Arc<dyn VideoFollower>) {
-    let Some(app) = app_slot().lock().unwrap().clone() else { return };
+    let Some(app) = app_slot().lock().unwrap().clone() else {
+        return;
+    };
     *app.video_hooks.write().unwrap() = Some(Box::new(FollowerHooks { follower }));
 }
 
@@ -809,7 +889,12 @@ pub fn set_video_mode(on: bool) {
 #[uniffi::export]
 pub fn begin_video(stand_in: std::sync::Arc<dyn VideoStandInLink>, showing_json: Option<String>) {
     let showing: Option<music_core::models::Song> = showing_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
-    with_engine(move |e| e.send(move |g| g.playback.begin_video(Box::new(VideoBridge(std::sync::Mutex::new(stand_in))), showing)));
+    with_engine(move |e| {
+        e.send(move |g| {
+            g.playback
+                .begin_video(Box::new(VideoBridge(std::sync::Mutex::new(stand_in))), showing)
+        })
+    });
 }
 
 /// The video closed, and the track carries on (Swift: `VideoService`'s `endVideo`).
@@ -924,7 +1009,11 @@ pub struct Match {
 
 impl From<music_core::video::Match> for Match {
     fn from(matched: music_core::video::Match) -> Self {
-        Self { video: matched.video.map(Video::from), manual: matched.manual, offset: matched.offset }
+        Self {
+            video: matched.video.map(Video::from),
+            manual: matched.manual,
+            offset: matched.offset,
+        }
     }
 }
 
@@ -998,7 +1087,13 @@ fn recap_plays_of(json: &str) -> Vec<music_engine::history::Play> {
 /// albums, for the release years the Listening Age asks; `skips_json`, the year's early skips
 /// as unix seconds. Nil when the log cannot be read.
 #[uniffi::export]
-pub fn recap_json(plays_json: &str, albums_json: Option<String>, year: i32, limit: i64, skips_json: Option<String>) -> Option<String> {
+pub fn recap_json(
+    plays_json: &str,
+    albums_json: Option<String>,
+    year: i32,
+    limit: i64,
+    skips_json: Option<String>,
+) -> Option<String> {
     use music_engine::history::Play;
     let all = recap_plays_of(plays_json);
     let skips: Vec<music_engine::dates::Date> = skips_json
@@ -1009,7 +1104,13 @@ pub fn recap_json(plays_json: &str, albums_json: Option<String>, year: i32, limi
         .and_then(|a| serde_json::from_str::<Vec<music_core::models::Album>>(&a).ok())
         .map(|albums| music_engine::insights::AlbumYears::new(&albums));
     let built = match &years {
-        Some(years) => music_engine::recap::make(&all, year, limit.max(0) as usize, &skips, Some(&|play: &Play| years.year_of(play).map(|y| y as i32))),
+        Some(years) => music_engine::recap::make(
+            &all,
+            year,
+            limit.max(0) as usize,
+            &skips,
+            Some(&|play: &Play| years.year_of(play).map(|y| y as i32)),
+        ),
         None => music_engine::recap::make(&all, year, limit.max(0) as usize, &skips, None),
     };
     serde_json::to_string(&built).ok()
@@ -1032,13 +1133,21 @@ mod tests {
     /// `SwiftDate`: seconds since 2001-01-01, not since 1970.
     fn recap_play_json(title: &str, year: i32, month: u32, day: u32) -> String {
         use chrono::TimeZone;
-        let at = chrono::Local.with_ymd_and_hms(year, month, day, 12, 0, 0).unwrap().timestamp() as f64 - music_engine::dates::REF_EPOCH;
+        let at = chrono::Local
+            .with_ymd_and_hms(year, month, day, 12, 0, 0)
+            .unwrap()
+            .timestamp() as f64
+            - music_engine::dates::REF_EPOCH;
         format!(r#"{{"songID":"s1","title":"{title}","artist":"A","album":"B","duration":180,"at":{at}}}"#)
     }
 
     #[test]
     fn a_recap_round_trips_through_json() {
-        let log = format!("[{},{}]", recap_play_json("One", 2001, 1, 1), recap_play_json("Two", 2001, 6, 15));
+        let log = format!(
+            "[{},{}]",
+            recap_play_json("One", 2001, 1, 1),
+            recap_play_json("Two", 2001, 6, 15)
+        );
         let json = recap_json(&log, None, 2001, 20, None).expect("a recap");
         let built: music_engine::recap::Recap = serde_json::from_str(&json).expect("readable back");
         assert_eq!(built.plays, 2);
@@ -1051,12 +1160,16 @@ mod tests {
     fn the_wrapped_years_keep_the_played_ones() {
         use chrono::Datelike;
         let this_year = chrono::Local::now().year();
-        let log = format!("[{},{},{}]", recap_play_json("Old", 2001, 1, 1), recap_play_json("Between", 2011, 3, 2), recap_play_json("Now", this_year, 5, 9));
+        let log = format!(
+            "[{},{},{}]",
+            recap_play_json("Old", 2001, 1, 1),
+            recap_play_json("Between", 2011, 3, 2),
+            recap_play_json("Now", this_year, 5, 9)
+        );
         let years: Vec<serde_json::Value> = serde_json::from_str(&wrapped_years_json(&log, this_year)).unwrap();
         assert_eq!(years.len(), 3);
         assert_eq!(years[0]["year"], this_year);
     }
-
 
     #[test]
     fn a_video_says_itself() {
@@ -1064,13 +1177,19 @@ mod tests {
         assert_eq!(video_duration_text(Some(3725.0)).as_deref(), Some("1:02:05"));
         assert_eq!(video_duration_text(Some(0.0)), None);
         assert_eq!(video_duration_text(None), None);
-        assert_eq!(video_subtitle("GlassHarborVEVO".into(), Some(241.0)), "GlassHarborVEVO · 4:01");
+        assert_eq!(
+            video_subtitle("GlassHarborVEVO".into(), Some(241.0)),
+            "GlassHarborVEVO · 4:01"
+        );
         assert_eq!(video_subtitle(String::new(), Some(61.0)), "1:01");
     }
 
     #[test]
     fn a_link_gives_its_video() {
-        assert_eq!(video_id_from_link("https://youtu.be/AbCdEfGhIj0".into()).as_deref(), Some("AbCdEfGhIj0"));
+        assert_eq!(
+            video_id_from_link("https://youtu.be/AbCdEfGhIj0".into()).as_deref(),
+            Some("AbCdEfGhIj0")
+        );
         assert_eq!(video_id_from_link("glass harbor".into()), None);
     }
 
@@ -1136,11 +1255,22 @@ mod tests {
     fn the_insights_batch_pins_the_keys_the_screens_decode() {
         // Three recent plays as the Swift layer sends them: camelCase keys, the ID keys
         // spelled songID/albumID/artistID, `at` in seconds since 2001.
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() - 978_307_200.0;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64()
+            - 978_307_200.0;
         let play = |id: &str, at: f64| {
-            format!(r#"{{"songID":"{id}","title":"Song","artist":"Artist A","album":"Album A","duration":200,"at":{at},"albumID":"al1","artistID":"ar1"}}"#)
+            format!(
+                r#"{{"songID":"{id}","title":"Song","artist":"Artist A","album":"Album A","duration":200,"at":{at},"albumID":"al1","artistID":"ar1"}}"#
+            )
         };
-        let plays = format!("[{}, {}, {}]", play("s1", now), play("s1", now - 60.0), play("s2", now - 120.0));
+        let plays = format!(
+            "[{}, {}, {}]",
+            play("s1", now),
+            play("s1", now - 60.0),
+            play("s2", now - 120.0)
+        );
         let json = insights_json(plays, None, None, 30, 1, 10);
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
 
@@ -1164,9 +1294,15 @@ mod tests {
     #[test]
     fn the_focus_pins_the_keys_the_screen_decodes() {
         // Two plays of one song, and an artist subject that matches them by id.
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() - 978_307_200.0;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64()
+            - 978_307_200.0;
         let play = |id: &str, at: f64| {
-            format!(r#"{{"songID":"{id}","title":"Song","artist":"Artist A","album":"Album A","duration":200,"at":{at},"albumID":"al1","artistID":"ar1"}}"#)
+            format!(
+                r#"{{"songID":"{id}","title":"Song","artist":"Artist A","album":"Album A","duration":200,"at":{at},"albumID":"al1","artistID":"ar1"}}"#
+            )
         };
         let plays = format!("[{}, {}]", play("s1", now), play("s1", now - 60.0));
         let subject = r#"{"kind":"artist","title":"Artist A","artistID":"ar1"}"#;

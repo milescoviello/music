@@ -13,7 +13,7 @@ use music_core::download_catalog::DownloadQuality;
 use music_core::models::{Playlist, Song};
 use music_core::subsonic::StarKind;
 use rand::Rng;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::local::{done, done_open, failed};
@@ -55,7 +55,13 @@ pub fn remember(songs: Vec<Song>, key: &str) {
 
 /// What a page showed as `key`, if it still is remembered.
 pub fn remembered(key: &str) -> Option<Vec<Song>> {
-    shown().lock().unwrap().lists.iter().find(|(kept, _)| kept == key).map(|(_, songs)| songs.clone())
+    shown()
+        .lock()
+        .unwrap()
+        .lists
+        .iter()
+        .find(|(kept, _)| kept == key)
+        .map(|(_, songs)| songs.clone())
 }
 
 /// Songs by id: those pages have shown, then the queue, then the server for the rest.
@@ -69,7 +75,14 @@ pub async fn songs(app: &Arc<App>, ids: &[String]) -> Vec<Song> {
         }
         let wanted = id.clone();
         let in_queue = app
-            .engine_ask(move |e| e.playback.queue().tracks.iter().find(|track| track.id == wanted).cloned())
+            .engine_ask(move |e| {
+                e.playback
+                    .queue()
+                    .tracks
+                    .iter()
+                    .find(|track| track.id == wanted)
+                    .cloned()
+            })
             .await
             .flatten();
         if let Some(song) = in_queue {
@@ -97,7 +110,15 @@ async fn asked_songs(app: &Arc<App>, ask: &Value) -> Vec<Song> {
 }
 
 fn string_list(values: Option<&Vec<Value>>) -> Vec<String> {
-    values.map(|values| values.iter().filter_map(|value| value.as_str()).map(str::to_string).collect()).unwrap_or_default()
+    values
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(|value| value.as_str())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn int(ask: &Value, key: &str) -> Option<usize> {
@@ -178,7 +199,10 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             };
             let index = int(ask, "index").unwrap_or(0).clamp(0, all.len() - 1);
             let shuffled = flag(ask, "shuffled");
-            let source = ask["source"].as_str().map(str::to_string).unwrap_or_else(|| source_name(list));
+            let source = ask["source"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| source_name(list));
             if flag(ask, "only") {
                 let song = all[index].clone();
                 app.engine_send(move |e| e.playback.play_songs(vec![song], 0, &source, false, 0.0, None));
@@ -204,7 +228,11 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             if found.is_empty() {
                 return Some(failed("No songs"));
             }
-            let said = if found.len() == 1 { "Playing next".to_string() } else { format!("{} songs playing next", found.len()) };
+            let said = if found.len() == 1 {
+                "Playing next".to_string()
+            } else {
+                format!("{} songs playing next", found.len())
+            };
             app.engine_send(move |e| e.playback.play_next(found));
             Some(done(&said))
         }
@@ -221,7 +249,11 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             if found.is_empty() {
                 return Some(failed("No songs"));
             }
-            let said = if found.len() == 1 { "Added to the queue".to_string() } else { format!("{} songs added to the queue", found.len()) };
+            let said = if found.len() == 1 {
+                "Added to the queue".to_string()
+            } else {
+                format!("{} songs added to the queue", found.len())
+            };
             app.engine_send(move |e| e.playback.append(found));
             Some(done(&said))
         }
@@ -286,13 +318,25 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             };
             let artist = match ask["name"].as_str() {
                 Some(name) => name.to_string(),
-                None => {
-                    app.client.read().unwrap().clone_for_tasks().artist_detail(id).await.ok().map(|d| d.name).unwrap_or_else(|| "Artist".into())
-                }
+                None => app
+                    .client
+                    .read()
+                    .unwrap()
+                    .clone_for_tasks()
+                    .artist_detail(id)
+                    .await
+                    .ok()
+                    .map(|d| d.name)
+                    .unwrap_or_else(|| "Artist".into()),
             };
             let scope = app.library_scope();
             let mix = crate::station_service::artist_radio(app, id, &scope, 50).await;
-            start_radio(app, &format!("{artist} Radio"), mix, Some(Station::artist_mix(vec![id.to_string()], vec![artist.clone()])));
+            start_radio(
+                app,
+                &format!("{artist} Radio"),
+                mix,
+                Some(Station::artist_mix(vec![id.to_string()], vec![artist.clone()])),
+            );
             Some(done(&format!("Starting {artist} Radio")))
         }
         "albumRadio" => {
@@ -334,7 +378,10 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         // MARK: The queue
         "queueJump" => {
             let index = int(ask, "index").unwrap_or(usize::MAX);
-            let in_queue = app.engine_ask(move |e| e.playback.queue().order.len()).await.unwrap_or(0);
+            let in_queue = app
+                .engine_ask(move |e| e.playback.queue().order.len())
+                .await
+                .unwrap_or(0);
             if index >= in_queue {
                 return Some(failed("Not in the queue"));
             }
@@ -344,7 +391,10 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         "queueMove" => {
             let from = int(ask, "from").unwrap_or(usize::MAX);
             let to = ask["to"].as_i64().unwrap_or(-1);
-            let count = app.engine_ask(move |e| e.playback.queue().order.len()).await.unwrap_or(0);
+            let count = app
+                .engine_ask(move |e| e.playback.queue().order.len())
+                .await
+                .unwrap_or(0);
             if from >= count || to < 0 {
                 return Some(failed("Not in the queue"));
             }
@@ -354,7 +404,10 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         }
         "queueToEnd" => {
             let from = int(ask, "from").unwrap_or(usize::MAX);
-            let count = app.engine_ask(move |e| e.playback.queue().order.len()).await.unwrap_or(0);
+            let count = app
+                .engine_ask(move |e| e.playback.queue().order.len())
+                .await
+                .unwrap_or(0);
             if from >= count {
                 return Some(failed("Not in the queue"));
             }
@@ -363,7 +416,10 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         }
         "queueRemove" => {
             let index = int(ask, "index").unwrap_or(usize::MAX);
-            let count = app.engine_ask(move |e| e.playback.queue().order.len()).await.unwrap_or(0);
+            let count = app
+                .engine_ask(move |e| e.playback.queue().order.len())
+                .await
+                .unwrap_or(0);
             if index >= count {
                 return Some(failed("Not in the queue"));
             }
@@ -395,7 +451,11 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         "download" => {
             let found = asked_songs(app, ask).await;
             crate::downloads::DownloadCenter::download(app, &found, None, DownloadQuality::Original);
-            let said = if found.len() == 1 { "Downloading".to_string() } else { format!("Downloading {} songs", found.len()) };
+            let said = if found.len() == 1 {
+                "Downloading".to_string()
+            } else {
+                format!("Downloading {} songs", found.len())
+            };
             Some(done(&said))
         }
         "downloadSongs" | "downloadList" => {
@@ -420,7 +480,12 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 Err(_) => return Some(failed("Couldn't load the album")),
             };
             let songs = detail.song.clone().unwrap_or_default();
-            crate::downloads::DownloadCenter::download(app, &songs, Some((id, &detail.name)), DownloadQuality::Original);
+            crate::downloads::DownloadCenter::download(
+                app,
+                &songs,
+                Some((id, &detail.name)),
+                DownloadQuality::Original,
+            );
             Some(done(&format!("Downloading {}", detail.name)))
         }
         "downloadPlaylist" => {
@@ -433,7 +498,12 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 Err(_) => return Some(failed("Couldn't load the playlist")),
             };
             let entries = detail.entry.unwrap_or_default();
-            crate::downloads::DownloadCenter::download(app, &entries, Some((&format!("playlist-{id}"), &detail.name)), DownloadQuality::Original);
+            crate::downloads::DownloadCenter::download(
+                app,
+                &entries,
+                Some((&format!("playlist-{id}"), &detail.name)),
+                DownloadQuality::Original,
+            );
             Some(done(&format!("Downloading {}", detail.name)))
         }
         "removeDownload" => {
@@ -455,13 +525,21 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 None => return Some(failed("No such download")),
             };
             let folders = app.folders();
-            let folder = folders.albums.iter().chain(folders.playlists.iter()).find(|folder| folder.id == id);
+            let folder = folders
+                .albums
+                .iter()
+                .chain(folders.playlists.iter())
+                .find(|folder| folder.id == id);
             let folder = match folder {
                 Some(folder) => folder,
                 None => return Some(failed("No such download")),
             };
-            let ids: Vec<String> =
-                folder.songs.iter().chain(folder.waiting.iter()).map(|song| song.id.clone()).collect();
+            let ids: Vec<String> = folder
+                .songs
+                .iter()
+                .chain(folder.waiting.iter())
+                .map(|song| song.id.clone())
+                .collect();
             crate::downloads::DownloadCenter::remove_folder(app, &folder.key, &ids);
             Some(done(&format!("Removed {}", folder.name)))
         }
@@ -483,8 +561,12 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         "addToPlaylist" => {
             let found = asked_songs(app, ask).await;
             let id = ask["value"].as_str().or_else(|| ask["playlist"].as_str())?;
-            let chosen: Vec<Playlist> =
-                app.playlist_store.playlists().into_iter().filter(|playlist| playlist.id == id).collect();
+            let chosen: Vec<Playlist> = app
+                .playlist_store
+                .playlists()
+                .into_iter()
+                .filter(|playlist| playlist.id == id)
+                .collect();
             if chosen.is_empty() {
                 return Some(failed("No such playlist"));
             }
@@ -498,13 +580,21 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             };
             let found = asked_songs(app, ask).await;
             match app.playlist_store.create(app, name, &found).await {
-                Some(made) => Some(done_open(&format!("Made {}", made.name), &format!("playlist/{}", made.id))),
+                Some(made) => Some(done_open(
+                    &format!("Made {}", made.name),
+                    &format!("playlist/{}", made.id),
+                )),
                 None => Some(failed("Couldn't make the playlist")),
             }
         }
         "renamePlaylist" | "describePlaylist" => {
             let id = ask["id"].as_str()?;
-            let playlist = match app.playlist_store.playlists().into_iter().find(|playlist| playlist.id == id) {
+            let playlist = match app
+                .playlist_store
+                .playlists()
+                .into_iter()
+                .find(|playlist| playlist.id == id)
+            {
                 Some(playlist) => playlist,
                 None => return Some(failed("No such playlist")),
             };
@@ -513,15 +603,24 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                     Some(new_name) => new_name,
                     None => return Some(failed("A playlist needs a name")),
                 };
-                app.playlist_store.rename(app, &playlist, new_name, playlist.comment.as_deref()).await;
+                app.playlist_store
+                    .rename(app, &playlist, new_name, playlist.comment.as_deref())
+                    .await;
             } else {
-                app.playlist_store.rename(app, &playlist, &playlist.name, text(ask)).await;
+                app.playlist_store
+                    .rename(app, &playlist, &playlist.name, text(ask))
+                    .await;
             }
             Some(done("Saved"))
         }
         "deletePlaylist" => {
             let id = ask["id"].as_str()?;
-            let playlist = match app.playlist_store.playlists().into_iter().find(|playlist| playlist.id == id) {
+            let playlist = match app
+                .playlist_store
+                .playlists()
+                .into_iter()
+                .find(|playlist| playlist.id == id)
+            {
                 Some(playlist) => playlist,
                 None => return Some(failed("No such playlist")),
             };
@@ -530,7 +629,12 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         }
         "pinPlaylist" => {
             let id = ask["id"].as_str()?;
-            let playlist = match app.playlist_store.playlists().into_iter().find(|playlist| playlist.id == id) {
+            let playlist = match app
+                .playlist_store
+                .playlists()
+                .into_iter()
+                .find(|playlist| playlist.id == id)
+            {
                 Some(playlist) => playlist,
                 None => return Some(failed("No such playlist")),
             };
@@ -587,9 +691,17 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             // As the window's drag: before the song now at the place it goes to, or at
             // the end.
             let anchor_index = if to > from as i64 { to + 1 } else { to };
-            let anchor = all.get(anchor_index as usize).map(|song| (song.clone(), anchor_index as usize));
+            let anchor = all
+                .get(anchor_index as usize)
+                .map(|song| (song.clone(), anchor_index as usize));
             app.playlist_store
-                .move_song(app, &all[from], from, anchor.as_ref().map(|(song, index)| (song, *index)), id)
+                .move_song(
+                    app,
+                    &all[from],
+                    from,
+                    anchor.as_ref().map(|(song, index)| (song, *index)),
+                    id,
+                )
                 .await;
             Some(json!({ "ok": true }))
         }
@@ -614,7 +726,10 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         }
         "mixesFrom" => {
             let value = ask["value"].as_i64().unwrap_or(-1);
-            app.settings.set(music_core::cache::MIXES_KEY, music_core::settings::Value::Integer(value.into()));
+            app.settings.set(
+                music_core::cache::MIXES_KEY,
+                music_core::settings::Value::Integer(value.into()),
+            );
             crate::daily_mixes::DailyMixes::load(app, app.scope.mix_scope());
             Some(json!({ "ok": true }))
         }
@@ -637,7 +752,9 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         "getRelease" => {
             let id = ask["id"].as_str().unwrap_or("");
             let item = app.radar.items().into_iter().find(|item| item.id == id);
-            let Some(item) = item else { return Some(failed("No such release")); };
+            let Some(item) = item else {
+                return Some(failed("No such release"));
+            };
             if crate::discovery::ReleaseRadar::request(&app.radar, app, &item).await {
                 Some(done(&format!("Requested {}", item.title)))
             } else {
@@ -655,13 +772,17 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
                 }
                 return Some(done("Removed the cover"));
             }
-            let Some(path) = text(ask) else { return Some(failed("Couldn't read that file")); };
+            let Some(path) = text(ask) else {
+                return Some(failed("Couldn't read that file"));
+            };
             let path = if let Some(rest) = path.strip_prefix("~/") {
                 format!("{}/{}", std::env::var("HOME").unwrap_or_default(), rest)
             } else {
                 path.to_string()
             };
-            let Ok(data) = std::fs::read(&path) else { return Some(failed("Couldn't read that file")); };
+            let Ok(data) = std::fs::read(&path) else {
+                return Some(failed("Couldn't read that file"));
+            };
             if image::load_from_memory(&data).is_err() {
                 return Some(failed("That isn't an image"));
             }
@@ -689,7 +810,9 @@ fn start_radio(app: &Arc<App>, name: &str, songs: Vec<Song>, station: Option<Sta
 fn filter_route(head: &str, filter: Option<&str>) -> String {
     match filter {
         Some(filter) if !filter.is_empty() => {
-            let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("filter", filter).finish();
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("filter", filter)
+                .finish();
             format!("{head}?{query}")
         }
         _ => head.to_string(),

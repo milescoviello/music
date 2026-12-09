@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{RemotePeer, DEFAULT_PORT};
+use super::{DEFAULT_PORT, RemotePeer};
 
 /// A computer this device knows of: seen on the network, paired, or both.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,7 +34,15 @@ pub struct Computer {
 
 impl Computer {
     pub fn new(id: &str, name: &str) -> Self {
-        Self { id: id.into(), name: name.into(), host: None, port: None, token: None, via_account: None, addresses: None }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            host: None,
+            port: None,
+            token: None,
+            via_account: None,
+            addresses: None,
+        }
     }
 
     pub fn is_paired(&self) -> bool {
@@ -122,7 +130,11 @@ impl Players {
             .ok()
             .and_then(|data| serde_json::from_slice::<Vec<Computer>>(&data).ok())
             .unwrap_or_default();
-        Self { path: path.to_path_buf(), computers, ..Self::default() }
+        Self {
+            path: path.to_path_buf(),
+            computers,
+            ..Self::default()
+        }
     }
 
     /// Only paired computers and this account's are kept; the rest are found again by
@@ -241,8 +253,11 @@ impl Players {
             }
             self.refused.remove(&device.id);
         }
-        self.linked_through_server =
-            devices.iter().filter(|d| d.online && self.allows(&d.id)).map(|d| d.id.clone()).collect();
+        self.linked_through_server = devices
+            .iter()
+            .filter(|d| d.online && self.allows(&d.id))
+            .map(|d| d.id.clone())
+            .collect();
         if changed {
             self.save();
         }
@@ -299,7 +314,10 @@ impl Players {
 
     /// As the handoff asks them.
     pub fn paired_peers(&self, me: &str, account_token: Option<&str>) -> Vec<RemotePeer> {
-        self.paired(me, account_token.is_some()).iter().filter_map(|c| c.as_peer(account_token)).collect()
+        self.paired(me, account_token.is_some())
+            .iter()
+            .filter_map(|c| c.as_peer(account_token))
+            .collect()
     }
 
     /// An address answered for `id`: tried first from now on, and an answer to the
@@ -363,7 +381,13 @@ mod tests {
     use super::*;
 
     fn peer(id: &str) -> RemotePeer {
-        RemotePeer { id: id.into(), name: format!("Desk {id}"), port: 47823, addresses: vec!["100.64.0.9".into()], token: "t".into() }
+        RemotePeer {
+            id: id.into(),
+            name: format!("Desk {id}"),
+            port: 47823,
+            addresses: vec!["100.64.0.9".into()],
+            token: "t".into(),
+        }
     }
 
     #[test]
@@ -380,7 +404,12 @@ mod tests {
         let mut players = Players::load(&path);
         assert_eq!(players.computers.len(), 2);
         assert!(players.computers.iter().all(Computer::is_paired));
-        players.found(&[Sighting { id: "C".into(), name: "Desk C".into(), host: Some("192.0.2.6".into()), port: Some(47823) }]);
+        players.found(&[Sighting {
+            id: "C".into(),
+            name: "Desk C".into(),
+            host: Some("192.0.2.6".into()),
+            port: Some(47823),
+        }]);
         players.save();
         let back = Players::load(&path);
         assert_eq!(back.computers.len(), 2, "a sighting is not kept");
@@ -392,7 +421,12 @@ mod tests {
     #[test]
     fn the_account_reaches_its_own_devices_without_pairing() {
         let mut players = Players::default();
-        players.found(&[Sighting { id: "C".into(), name: "Desk C".into(), host: Some("192.0.2.6".into()), port: Some(47823) }]);
+        players.found(&[Sighting {
+            id: "C".into(),
+            name: "Desk C".into(),
+            host: Some("192.0.2.6".into()),
+            port: Some(47823),
+        }]);
         assert!(players.paired("me", false).is_empty());
         let peers = players.paired_peers("me", Some("acct-1"));
         assert_eq!(peers.len(), 1);
@@ -405,10 +439,23 @@ mod tests {
 
     #[test]
     fn a_test_copy_sees_only_its_own_peers() {
-        let mut players = Players { only: Some(["T".to_string()].into_iter().collect()), ..Players::default() };
+        let mut players = Players {
+            only: Some(["T".to_string()].into_iter().collect()),
+            ..Players::default()
+        };
         players.found(&[
-            Sighting { id: "REAL".into(), name: "Real".into(), host: Some("192.0.2.9".into()), port: Some(47823) },
-            Sighting { id: "T".into(), name: "Test".into(), host: Some("192.0.2.9".into()), port: Some(47862) },
+            Sighting {
+                id: "REAL".into(),
+                name: "Real".into(),
+                host: Some("192.0.2.9".into()),
+                port: Some(47823),
+            },
+            Sighting {
+                id: "T".into(),
+                name: "Test".into(),
+                host: Some("192.0.2.9".into()),
+                port: Some(47862),
+            },
         ]);
         players.met(&peer("REAL2"), Some("192.0.2.10"));
         let ids: Vec<&str> = players.computers.iter().map(|c| c.id.as_str()).collect();
@@ -422,7 +469,10 @@ mod tests {
         players.met(&peer("D"), Some("192.0.2.8"));
         let computer = &players.computers[0];
         assert_eq!(computer.host.as_deref(), Some("192.0.2.8"));
-        assert_eq!(computer.candidates(), vec!["http://192.0.2.8:47823", "http://100.64.0.9:47823"]);
+        assert_eq!(
+            computer.candidates(),
+            vec!["http://192.0.2.8:47823", "http://100.64.0.9:47823"]
+        );
         assert_eq!(players.paired_peers("me", None).len(), 1);
         assert!(players.paired_peers("D", None).is_empty(), "never this one");
     }

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use music_core::grab::{AddMusicItem, GrabRequest, Library};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::app::App;
 
@@ -50,7 +50,10 @@ impl Route {
     pub fn of(parts: &[&str], query: &[(&str, &str)]) -> Route {
         Route {
             parts: parts.iter().map(|part| part.to_string()).collect(),
-            query: query.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect(),
+            query: query
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect(),
         }
     }
 
@@ -177,7 +180,13 @@ fn empty(page: Value, text: &str) -> Value {
 }
 
 fn joined(parts: &[Option<&str>]) -> String {
-    parts.iter().flatten().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join(" · ")
+    parts
+        .iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 fn capitalized(text: &str) -> String {
@@ -224,12 +233,26 @@ fn ask_actions(item: AddMusicItem) -> Vec<Value> {
     if item.asks_for_library() {
         actions = Library::ALL
             .iter()
-            .map(|library| action(&format!("Get It into {}", library.label()), "grabAsk", json!({ "item": id, "library": library.as_str() })))
+            .map(|library| {
+                action(
+                    &format!("Get It into {}", library.label()),
+                    "grabAsk",
+                    json!({ "item": id, "library": library.as_str() }),
+                )
+            })
             .collect();
     }
-    actions.push(action("Choose the Copy\u{2026}", "grabAsk", json!({ "item": id, "choose": true })));
+    actions.push(action(
+        "Choose the Copy\u{2026}",
+        "grabAsk",
+        json!({ "item": id, "choose": true }),
+    ));
     if matches!(item, AddMusicItem::Song { .. }) {
-        actions.push(action("Also Get Its Album", "grabAsk", json!({ "item": id, "albumToo": true })));
+        actions.push(action(
+            "Also Get Its Album",
+            "grabAsk",
+            json!({ "item": id, "albumToo": true }),
+        ));
     }
     actions
 }
@@ -250,7 +273,11 @@ async fn get(app: &Arc<App>, route: &Route) -> Value {
             } else {
                 AddMusicItem::Lossless(song.clone())
             };
-            page["title"] = json!(if by_album.is_some() { "Get the Full Album" } else { "Get It Lossless" });
+            page["title"] = json!(if by_album.is_some() {
+                "Get the Full Album"
+            } else {
+                "Get It Lossless"
+            });
             page["subtitle"] = json!(format!("{} · {}", item.title(), item.artist()));
             page["art"] = json!(song.cover_art);
             page["actions"] = json!(ask_actions(item));
@@ -266,7 +293,13 @@ async fn get(app: &Arc<App>, route: &Route) -> Value {
         }
     }
     let query = route.query("q").unwrap_or("");
-    page["actions"] = json!([action_asked("Search", "open", json!({ "route": "get" }), "text", "Songs and albums to get")]);
+    page["actions"] = json!([action_asked(
+        "Search",
+        "open",
+        json!({ "route": "get" }),
+        "text",
+        "Songs and albums to get"
+    )]);
     if query.is_empty() {
         return empty(page, "Search for a song or an album that isn't in your library.");
     }
@@ -363,7 +396,13 @@ pub async fn requests(app: &Arc<App>) -> Value {
     app.grab.refresh(app).await;
     let mut page = page("requests", "Requests");
     page["actions"] = json!([
-        action_asked("Get Music", "open", json!({ "route": "get" }), "text", "Songs and albums to get"),
+        action_asked(
+            "Get Music",
+            "open",
+            json!({ "route": "get" }),
+            "text",
+            "Songs and albums to get"
+        ),
         action("Soulseek", "open", json!({ "route": "soulseek" })),
     ]);
     if !app.grab.is_available() {
@@ -390,7 +429,13 @@ pub async fn request(app: &Arc<App>, id: &str) -> Value {
     }
     page["actions"] = json!([
         action("Try Again", "grabRetry", json!({ "request": id })),
-        action_confirmed("Cancel Request", "grabCancel", json!({ "request": id }), "Cancel this request?", true),
+        action_confirmed(
+            "Cancel Request",
+            "grabCancel",
+            json!({ "request": id }),
+            "Cancel this request?",
+            true
+        ),
     ]);
     let mut sections: Vec<Value> = Vec::new();
     for target in &request.targets {
@@ -494,14 +539,24 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
         "grabAsk" => {
             let id = ask["item"].as_str()?;
             let item = items().lock().unwrap().get(id)?.clone();
-            let library = ask["library"].as_str().and_then(Library::from_raw).unwrap_or(Library::Music);
+            let library = ask["library"]
+                .as_str()
+                .and_then(Library::from_raw)
+                .unwrap_or(Library::Music);
             let choose = ask["choose"].as_bool().unwrap_or(false);
             let album_too = ask["albumToo"].as_bool().unwrap_or(false);
             match app.grab.ask(app, &item.ask(library, choose, album_too)).await {
-                Ok(request) => Some(done_open(&format!("Asked for {}", item.title()), &Route::new(&format!("request/{}", request.id)).text())),
+                Ok(request) => Some(done_open(
+                    &format!("Asked for {}", item.title()),
+                    &Route::new(&format!("request/{}", request.id)).text(),
+                )),
                 Err(error) => {
                     let message = error.to_string();
-                    let message = if message.is_empty() { "Couldn't ask for it".to_string() } else { message };
+                    let message = if message.is_empty() {
+                        "Couldn't ask for it".to_string()
+                    } else {
+                        message
+                    };
                     Some(failed(&message))
                 }
             }

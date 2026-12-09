@@ -14,7 +14,9 @@ async fn fake_server(status: u16, body: &'static str) -> (Url, std::sync::Arc<st
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { break };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             let mut buf = vec![0u8; 16384];
             let mut took = 0usize;
@@ -69,7 +71,10 @@ async fn settle(seen: &std::sync::Arc<std::sync::Mutex<Vec<String>>>, count: usi
 }
 
 fn client(base: Url) -> SonicClient {
-    SonicClient::new(Configuration { base_url: base, token: None })
+    SonicClient::new(Configuration {
+        base_url: base,
+        token: None,
+    })
 }
 
 const CATALOG: &str = r#"{"songs":[{"title":"Low Tide","artist":"Glass Harbor","artists":["Glass Harbor"],
@@ -100,7 +105,10 @@ async fn the_catalog_answers_a_search() {
     assert_eq!(results.albums.len(), 1);
     assert_eq!(results.albums[0].id(), "MPREb_9");
     let request = seen.lock().unwrap().first().cloned().unwrap();
-    assert!(request.starts_with("GET /v1/catalog/search?limit=12&q=glass%20harbor"), "{request}");
+    assert!(
+        request.starts_with("GET /v1/catalog/search?limit=12&q=glass%20harbor"),
+        "{request}"
+    );
 }
 
 #[tokio::test]
@@ -126,7 +134,11 @@ async fn health_says_whether_requests_can_be_made() {
 
 #[tokio::test]
 async fn the_list_holds_the_requests_and_one_request_lists_its_copies() {
-    let (base, _) = fake_server(200, r#"{"items":[{"id":"a1","library":"music","choose":false,"state":"searching","targets":[]}]}"#).await;
+    let (base, _) = fake_server(
+        200,
+        r#"{"items":[{"id":"a1","library":"music","choose":false,"state":"searching","targets":[]}]}"#,
+    )
+    .await;
     let requests = client(base).grab_requests().await.unwrap();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].state, music_core::grab::GrabState::Searching);

@@ -18,7 +18,11 @@ use crate::models::recording_key;
 pub fn missing(songs: &[Song], entries: &[Song]) -> Vec<Song> {
     let mut ids: HashSet<String> = entries.iter().map(|s| s.id.clone()).collect();
     let mut recordings: HashSet<String> = entries.iter().map(recording_key).collect();
-    songs.iter().filter(|s| ids.insert(s.id.clone()) && recordings.insert(recording_key(s))).cloned().collect()
+    songs
+        .iter()
+        .filter(|s| ids.insert(s.id.clone()) && recordings.insert(recording_key(s)))
+        .cloned()
+        .collect()
 }
 
 /// How many of the songs a playlist has already, for the picker.
@@ -31,7 +35,10 @@ impl Membership {
     pub fn of(songs: &[Song], entries: &[Song]) -> Membership {
         let asked = missing(songs, &[]);
         let total = asked.len();
-        Membership { present: total - missing(&asked, entries).len(), total }
+        Membership {
+            present: total - missing(&asked, entries).len(),
+            total,
+        }
     }
 
     pub fn has_all(&self) -> bool {
@@ -64,7 +71,13 @@ pub enum Sort {
 }
 
 impl Sort {
-    pub const ALL: [Sort; 5] = [Sort::Custom, Sort::Name, Sort::RecentlyChanged, Sort::MostSongs, Sort::Longest];
+    pub const ALL: [Sort; 5] = [
+        Sort::Custom,
+        Sort::Name,
+        Sort::RecentlyChanged,
+        Sort::MostSongs,
+        Sort::Longest,
+    ];
 
     pub fn raw(self) -> &'static str {
         match self {
@@ -119,7 +132,10 @@ pub struct Arranged {
 
 impl App {
     pub fn playlist_sort(&self) -> Sort {
-        self.settings.string(SORT).and_then(|s| Sort::from_raw(&s)).unwrap_or(Sort::Name)
+        self.settings
+            .string(SORT)
+            .and_then(|s| Sort::from_raw(&s))
+            .unwrap_or(Sort::Name)
     }
 
     pub fn set_playlist_sort(&self, sort: Sort) {
@@ -148,7 +164,12 @@ impl App {
     }
 
     pub fn arranged(&self, playlists: &[Playlist]) -> Arranged {
-        arrange(playlists, &self.pinned_playlists(), &self.settings.strings(CUSTOM).unwrap_or_default(), self.playlist_sort())
+        arrange(
+            playlists,
+            &self.pinned_playlists(),
+            &self.settings.strings(CUSTOM).unwrap_or_default(),
+            self.playlist_sort(),
+        )
     }
 
     pub fn move_pinned(&self, from: usize, to: usize, shown: &[Playlist]) {
@@ -180,8 +201,17 @@ impl App {
         if picker.is_empty() {
             return base;
         }
-        let place: HashMap<&str, usize> = picker.iter().enumerate().rev().map(|(i, id)| (id.as_str(), i)).collect();
-        let mut known: Vec<Playlist> = base.iter().filter(|p| place.contains_key(p.id.as_str())).cloned().collect();
+        let place: HashMap<&str, usize> = picker
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let mut known: Vec<Playlist> = base
+            .iter()
+            .filter(|p| place.contains_key(p.id.as_str()))
+            .cloned()
+            .collect();
         known.sort_by_key(|p| place[p.id.as_str()]);
         known.extend(base.into_iter().filter(|p| !place.contains_key(p.id.as_str())));
         known
@@ -190,28 +220,66 @@ impl App {
 
 pub fn arrange(playlists: &[Playlist], pinned: &[String], custom: &[String], sort: Sort) -> Arranged {
     let by_id: HashMap<&str, &Playlist> = playlists.iter().rev().map(|p| (p.id.as_str(), p)).collect();
-    let pinned_shown: Vec<Playlist> = pinned.iter().filter_map(|id| by_id.get(id.as_str()).map(|p| (*p).clone())).collect();
+    let pinned_shown: Vec<Playlist> = pinned
+        .iter()
+        .filter_map(|id| by_id.get(id.as_str()).map(|p| (*p).clone()))
+        .collect();
     let pinned_ids: HashSet<&str> = pinned_shown.iter().map(|p| p.id.as_str()).collect();
-    let rest: Vec<Playlist> = playlists.iter().filter(|p| !pinned_ids.contains(p.id.as_str())).cloned().collect();
+    let rest: Vec<Playlist> = playlists
+        .iter()
+        .filter(|p| !pinned_ids.contains(p.id.as_str()))
+        .cloned()
+        .collect();
     let rest = ordered(rest, custom, sort);
-    Arranged { pinned: pinned_shown, rest }
+    Arranged {
+        pinned: pinned_shown,
+        rest,
+    }
 }
 
 fn ordered(mut playlists: Vec<Playlist>, custom: &[String], sort: Sort) -> Vec<Playlist> {
     match sort {
         Sort::Name => playlists.sort_by(by_name),
         Sort::Custom => {
-            let place: HashMap<&str, usize> = custom.iter().enumerate().rev().map(|(i, id)| (id.as_str(), i)).collect();
-            let mut known: Vec<Playlist> = playlists.iter().filter(|p| place.contains_key(p.id.as_str())).cloned().collect();
+            let place: HashMap<&str, usize> = custom
+                .iter()
+                .enumerate()
+                .rev()
+                .map(|(i, id)| (id.as_str(), i))
+                .collect();
+            let mut known: Vec<Playlist> = playlists
+                .iter()
+                .filter(|p| place.contains_key(p.id.as_str()))
+                .cloned()
+                .collect();
             known.sort_by_key(|p| place[p.id.as_str()]);
-            let mut new: Vec<Playlist> = playlists.into_iter().filter(|p| !place.contains_key(p.id.as_str())).collect();
+            let mut new: Vec<Playlist> = playlists
+                .into_iter()
+                .filter(|p| !place.contains_key(p.id.as_str()))
+                .collect();
             new.sort_by(by_name);
             known.extend(new);
             return known;
         }
-        Sort::RecentlyChanged => playlists.sort_by(|a, b| b.changed.as_deref().unwrap_or("").cmp(a.changed.as_deref().unwrap_or("")).then_with(|| by_name(a, b))),
-        Sort::MostSongs => playlists.sort_by(|a, b| b.song_count.unwrap_or(0).cmp(&a.song_count.unwrap_or(0)).then_with(|| by_name(a, b))),
-        Sort::Longest => playlists.sort_by(|a, b| b.duration.unwrap_or(0).cmp(&a.duration.unwrap_or(0)).then_with(|| by_name(a, b))),
+        Sort::RecentlyChanged => playlists.sort_by(|a, b| {
+            b.changed
+                .as_deref()
+                .unwrap_or("")
+                .cmp(a.changed.as_deref().unwrap_or(""))
+                .then_with(|| by_name(a, b))
+        }),
+        Sort::MostSongs => playlists.sort_by(|a, b| {
+            b.song_count
+                .unwrap_or(0)
+                .cmp(&a.song_count.unwrap_or(0))
+                .then_with(|| by_name(a, b))
+        }),
+        Sort::Longest => playlists.sort_by(|a, b| {
+            b.duration
+                .unwrap_or(0)
+                .cmp(&a.duration.unwrap_or(0))
+                .then_with(|| by_name(a, b))
+        }),
     }
     playlists
 }
@@ -252,14 +320,22 @@ impl App {
     /// and only the songs on this device when it didn't.
     pub async fn playlist_songs_to_play(self: &Arc<Self>, id: &str) -> Vec<Song> {
         let (detail, saved) = self.playlist(id).await;
-        let Some(songs) = detail.and_then(|d| d.entry) else { return Vec::new() };
+        let Some(songs) = detail.and_then(|d| d.entry) else {
+            return Vec::new();
+        };
         if saved { self.playable_here(songs) } else { songs }
     }
 
     /// The songs with a copy on this device, downloaded or cached, in their order; all of
     /// them when none is here, so a tap still starts something and says why it can't play.
     pub fn playable_here(&self, songs: Vec<Song>) -> Vec<Song> {
-        let here: Vec<Song> = songs.iter().filter(|s| self.downloads_center.local_path(self, s).is_some() || self.stream_cache.any_file(&s.id).is_some()).cloned().collect();
+        let here: Vec<Song> = songs
+            .iter()
+            .filter(|s| {
+                self.downloads_center.local_path(self, s).is_some() || self.stream_cache.any_file(&s.id).is_some()
+            })
+            .cloned()
+            .collect();
         if here.is_empty() { songs } else { here }
     }
 }
@@ -302,7 +378,10 @@ impl PlaylistStore {
     }
 
     pub fn writable(&self) -> Vec<Playlist> {
-        self.playlists().into_iter().filter(|p| p.readonly != Some(true)).collect()
+        self.playlists()
+            .into_iter()
+            .filter(|p| p.readonly != Some(true))
+            .collect()
     }
 
     pub fn is_loading(&self) -> bool {
@@ -352,7 +431,12 @@ impl PlaylistStore {
         if self.is_loading() {
             return;
         }
-        if self.loaded_at.lock().unwrap().is_some_and(|at| at.elapsed().as_secs() < seconds) {
+        if self
+            .loaded_at
+            .lock()
+            .unwrap()
+            .is_some_and(|at| at.elapsed().as_secs() < seconds)
+        {
             return;
         }
         self.load(app).await;
@@ -439,8 +523,16 @@ impl PlaylistStore {
                 Outcome::AlreadyThere if songs.len() == 1 => format!("Already in “{}”", playlist.name),
                 Outcome::AlreadyThere => format!("All {} songs are already in “{}”", songs.len(), playlist.name),
                 Outcome::Added(count, skipped) => {
-                    let text = if count == 1 { format!("Added to “{}”", playlist.name) } else { format!("Added {count} songs to “{}”", playlist.name) };
-                    if skipped == 0 { text } else { format!("{text} · {skipped} already there") }
+                    let text = if count == 1 {
+                        format!("Added to “{}”", playlist.name)
+                    } else {
+                        format!("Added {count} songs to “{}”", playlist.name)
+                    };
+                    if skipped == 0 {
+                        text
+                    } else {
+                        format!("{text} · {skipped} already there")
+                    }
                 }
                 Outcome::Failed => format!("Could not add to “{}”", playlist.name),
                 Outcome::Queued => format!("Adding to “{}” once the server answers", playlist.name),
@@ -470,14 +562,25 @@ impl PlaylistStore {
         if !failed.is_empty() {
             parts.push(format!("Could not add to {}", naming(&failed)));
         }
-        self.say(app, if parts.is_empty() { "Already in all of them".into() } else { parts.join(" · ") });
+        self.say(
+            app,
+            if parts.is_empty() {
+                "Already in all of them".into()
+            } else {
+                parts.join(" · ")
+            },
+        );
         if !added.is_empty() {
             self.load(app).await;
         }
     }
 
     fn nearest(id: &str, index: usize, ids: &[String]) -> Option<usize> {
-        ids.iter().enumerate().filter(|(_, x)| *x == id).map(|(i, _)| i).min_by_key(|i| (*i as i64 - index as i64).abs())
+        ids.iter()
+            .enumerate()
+            .filter(|(_, x)| *x == id)
+            .map(|(i, _)| i)
+            .min_by_key(|i| (*i as i64 - index as i64).abs())
     }
 
     /// Takes the song shown at `index` off the playlist (the copy nearest there, when it is
@@ -496,7 +599,9 @@ impl PlaylistStore {
                 return false;
             }
         };
-        let Some(position) = Self::nearest(&song.id, index, &ids) else { return true };
+        let Some(position) = Self::nearest(&song.id, index, &ids) else {
+            return true;
+        };
         match client.remove_from_playlist(playlist_id, &[position as i64]).await {
             Ok(()) => {
                 // And its download: the song leaves it, deleted unless something else has it.
@@ -529,12 +634,23 @@ impl PlaylistStore {
 
     /// Moves the song shown at `index` to before `anchor` (or to the end), through
     /// Navidrome's own API: Subsonic can only replace a playlist whole.
-    pub async fn move_song(&self, app: &Arc<App>, song: &Song, index: usize, anchor: Option<(&Song, usize)>, playlist_id: &str) {
+    pub async fn move_song(
+        &self,
+        app: &Arc<App>,
+        song: &Song,
+        index: usize,
+        anchor: Option<(&Song, usize)>,
+        playlist_id: &str,
+    ) {
         let _one = self.editing.lock().await;
         let client = api(app);
-        let Ok(detail) = client.playlist_detail(playlist_id).await else { return };
+        let Ok(detail) = client.playlist_detail(playlist_id).await else {
+            return;
+        };
         let ids: Vec<String> = detail.entry.unwrap_or_default().into_iter().map(|s| s.id).collect();
-        let Some(position) = Self::nearest(&song.id, index, &ids) else { return };
+        let Some(position) = Self::nearest(&song.id, index, &ids) else {
+            return;
+        };
         let target = match anchor {
             Some((a, i)) => match Self::nearest(&a.id, i, &ids) {
                 Some(t) => t,
@@ -545,7 +661,11 @@ impl PlaylistStore {
         if target == position || target == position + 1 {
             return;
         }
-        match app.native.move_playlist_track(playlist_id, position + 1, target + 1).await {
+        match app
+            .native
+            .move_playlist_track(playlist_id, position + 1, target + 1)
+            .await
+        {
             // The downloaded copy's order follows.
             Ok(_) => crate::playlist_sync::PlaylistSync::sync_soon(app, 3),
             Err(e) => app.log("playlist", &format!("reorder failed: {}", e.message())),
@@ -584,12 +704,24 @@ mod tests {
 
     #[test]
     fn pinned_first_then_the_order_chosen() {
-        let all = vec![p("a", "Zed", 1), p("b", "alpha", 9), p("c", "Mid 10", 3), p("d", "Mid 2", 3)];
+        let all = vec![
+            p("a", "Zed", 1),
+            p("b", "alpha", 9),
+            p("c", "Mid 10", 3),
+            p("d", "Mid 2", 3),
+        ];
         let by_name = arrange(&all, &["c".into()], &[], Sort::Name);
         assert_eq!(by_name.pinned.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["c"]);
-        assert_eq!(by_name.rest.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["b", "d", "a"]);
+        assert_eq!(
+            by_name.rest.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(),
+            ["b", "d", "a"]
+        );
         let custom = arrange(&all, &[], &["a".into(), "b".into()], Sort::Custom);
-        assert_eq!(custom.rest.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["a", "b", "d", "c"], "new ones by name, numbers by value");
+        assert_eq!(
+            custom.rest.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(),
+            ["a", "b", "d", "c"],
+            "new ones by name, numbers by value"
+        );
         let most = arrange(&all, &[], &[], Sort::MostSongs);
         assert_eq!(most.rest[0].id, "b");
         assert_eq!(moved(&["a".into(), "b".into(), "c".into()], 0, 2), ["b", "a", "c"]);

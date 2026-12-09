@@ -39,7 +39,17 @@ pub struct RatedItem {
 
 impl RatedItem {
     pub fn item(&self) -> Item {
-        Item { about: self.about, id: self.id.clone(), title: self.title.clone(), artist: self.artist.clone(), album: self.album.clone(), album_id: self.album_id.clone(), artist_id: self.artist_id.clone(), cover_art: self.cover_art.clone(), duration: self.duration }
+        Item {
+            about: self.about,
+            id: self.id.clone(),
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            album: self.album.clone(),
+            album_id: self.album_id.clone(),
+            artist_id: self.artist_id.clone(),
+            cover_art: self.cover_art.clone(),
+            duration: self.duration,
+        }
     }
 }
 
@@ -90,7 +100,10 @@ pub struct OpinionStore {
 impl Default for OpinionStore {
     fn default() -> Self {
         OpinionStore {
-            state: Mutex::new(State { listened_from: (usize::MAX, usize::MAX), ..Default::default() }),
+            state: Mutex::new(State {
+                listened_from: (usize::MAX, usize::MAX),
+                ..Default::default()
+            }),
             built: RwLock::new(Arc::new(Built::default())),
             generation: AtomicU64::new(0),
             loaded: AtomicBool::new(false),
@@ -120,7 +133,10 @@ impl OpinionStore {
     /// Reads the saved log, at launch; what was made meanwhile is kept.
     pub fn start(app: &Arc<App>) {
         let me = &app.opinions;
-        if let Some(saved) = std::fs::read(path(app)).ok().and_then(|d| serde_json::from_slice::<Saved>(&d).ok()) {
+        if let Some(saved) = std::fs::read(path(app))
+            .ok()
+            .and_then(|d| serde_json::from_slice::<Saved>(&d).ok())
+        {
             let mut s = me.state.lock().unwrap();
             let known: HashSet<String> = saved.events.iter().map(|e| e.id.clone()).collect();
             let meanwhile: Vec<Event> = s.events.drain(..).filter(|e| !known.contains(&e.id)).collect();
@@ -167,7 +183,12 @@ impl OpinionStore {
         let ranking = Ranking::new(&ledger.picks, &anchors, &s.listening);
         let heard = s.heard.clone();
         drop(s);
-        *self.built.write().unwrap() = Arc::new(Built { ledger, ranking, stars, heard });
+        *self.built.write().unwrap() = Arc::new(Built {
+            ledger,
+            ranking,
+            stars,
+            heard,
+        });
         self.generation.fetch_add(1, Ordering::SeqCst);
         app.emit(AppEvent::Opinions);
     }
@@ -198,13 +219,20 @@ impl OpinionStore {
 
     pub fn summary(&self) -> Summary {
         let b = self.built();
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
         opinions::summary(&b.ledger, &b.ranking, &b.stars, &b.heard, now, 25)
     }
 
     pub fn ranked(&self) -> Vec<(Item, opinions::Entry)> {
         let b = self.built();
-        b.ranking.order.iter().filter_map(|s| Some((b.ledger.items.get(s)?.clone(), b.ranking.entry(s)?.clone()))).collect()
+        b.ranking
+            .order
+            .iter()
+            .filter_map(|s| Some((b.ledger.items.get(s)?.clone(), b.ranking.entry(s)?.clone())))
+            .collect()
     }
 
     /// A score out of ten, or none; the stars follow on the server.
@@ -215,7 +243,9 @@ impl OpinionStore {
             About::Song => crate::user_state::UserStateStore::set_song_rating(app, &item.as_song(), stars, -1),
             About::Album | About::Artist => crate::user_state::UserStateStore::set_rating_id(app, &item.id, stars, -1),
         }
-        let line = value.map(|v| format!("scored {} ({stars} stars)", opinions::text(v))).unwrap_or_else(|| "score taken back".into());
+        let line = value
+            .map(|v| format!("scored {} ({stars} stars)", opinions::text(v)))
+            .unwrap_or_else(|| "score taken back".into());
         app.log("opinions", &format!("{} {}: {line}", item.about.raw(), item.id));
     }
 
@@ -225,7 +255,19 @@ impl OpinionStore {
             return;
         }
         Self::record(app, Event::note(text, item));
-        app.log("opinions", &format!("{} {}: note {}", item.about.raw(), item.id, if text.is_empty() { "taken back".into() } else { format!("of {} characters", text.chars().count()) }));
+        app.log(
+            "opinions",
+            &format!(
+                "{} {}: note {}",
+                item.about.raw(),
+                item.id,
+                if text.is_empty() {
+                    "taken back".into()
+                } else {
+                    format!("of {} characters", text.chars().count())
+                }
+            ),
+        );
     }
 
     pub fn pick(app: &Arc<App>, a: &Item, b: &Item, result: Outcome, from: Source) -> String {
@@ -255,7 +297,13 @@ impl OpinionStore {
         match source {
             Source::Close => {
                 let b = self.built();
-                let mut items: Vec<Item> = b.ledger.items.values().filter(|i| i.about == About::Song).cloned().collect();
+                let mut items: Vec<Item> = b
+                    .ledger
+                    .items
+                    .values()
+                    .filter(|i| i.about == About::Song)
+                    .cloned()
+                    .collect();
                 items.extend(b.stars.values().map(|x| x.1.clone()).filter(|i| i.about == About::Song));
                 items.extend(b.heard.values().cloned());
                 items
@@ -288,7 +336,13 @@ impl OpinionStore {
             }
             let saved = {
                 let s = app.opinions.state.lock().unwrap();
-                Saved { events: s.events.clone(), unsent: s.unsent.iter().cloned().collect(), seq: s.seq, rated: s.rated.clone(), rated_at: s.rated_at }
+                Saved {
+                    events: s.events.clone(),
+                    unsent: s.unsent.iter().cloned().collect(),
+                    seq: s.seq,
+                    rated: s.rated.clone(),
+                    rated_at: s.rated_at,
+                }
             };
             if let Ok(data) = serde_json::to_vec(&saved) {
                 let p = path(&app);
@@ -338,10 +392,23 @@ impl OpinionStore {
                     device: &'a str,
                     events: &'a [Event],
                 }
-                match client.post("v1/opinions", &Batch { device: &device, events: chunk }, std::time::Duration::from_secs(30)).await {
+                match client
+                    .post(
+                        "v1/opinions",
+                        &Batch {
+                            device: &device,
+                            events: chunk,
+                        },
+                        std::time::Duration::from_secs(30),
+                    )
+                    .await
+                {
                     Ok((_, status)) if (200..300).contains(&status) => {}
                     Ok((_, status)) => {
-                        app.log("opinions", &format!("could not send {}: the service replied {status}", outgoing.len()));
+                        app.log(
+                            "opinions",
+                            &format!("could not send {}: the service replied {status}", outgoing.len()),
+                        );
                         sent = false;
                         break;
                     }
@@ -369,11 +436,22 @@ impl OpinionStore {
                 events: Vec<serde_json::Value>,
                 seq: i64,
             }
-            match client.get_if_present::<Page>("v1/opinions", &[("device".into(), device.clone()), ("since".into(), since.to_string())], std::time::Duration::from_secs(30)).await {
+            match client
+                .get_if_present::<Page>(
+                    "v1/opinions",
+                    &[("device".into(), device.clone()), ("since".into(), since.to_string())],
+                    std::time::Duration::from_secs(30),
+                )
+                .await
+            {
                 Ok(Some(page)) => {
                     let advanced = page.seq > since;
                     let empty = page.events.is_empty();
-                    incoming.extend(page.events.into_iter().filter_map(|v| serde_json::from_value::<Event>(v).ok()));
+                    incoming.extend(
+                        page.events
+                            .into_iter()
+                            .filter_map(|v| serde_json::from_value::<Event>(v).ok()),
+                    );
                     me.state.lock().unwrap().seq = page.seq;
                     if empty || !advanced {
                         break;
@@ -389,9 +467,17 @@ impl OpinionStore {
         let fresh: Vec<Event> = {
             let s = me.state.lock().unwrap();
             let known: HashSet<&str> = s.events.iter().map(|e| e.id.as_str()).collect();
-            incoming.into_iter().filter(|e| !known.contains(e.id.as_str())).collect()
+            incoming
+                .into_iter()
+                .filter(|e| !known.contains(e.id.as_str()))
+                .collect()
         };
-        let stale = me.state.lock().unwrap().rated_at.is_none_or(|at| SwiftDate::now().0 - at.0 > 1800.0);
+        let stale = me
+            .state
+            .lock()
+            .unwrap()
+            .rated_at
+            .is_none_or(|at| SwiftDate::now().0 - at.0 > 1800.0);
         let mut read_stars = false;
         if read_rated || stale {
             #[derive(Deserialize)]
@@ -399,10 +485,24 @@ impl OpinionStore {
                 items: Vec<serde_json::Value>,
             }
             let user = app.username().unwrap_or_default();
-            match client.get_if_present::<Rated>("v1/opinions/rated", &[("user".into(), user)], std::time::Duration::from_secs(30)).await {
+            match client
+                .get_if_present::<Rated>(
+                    "v1/opinions/rated",
+                    &[("user".into(), user)],
+                    std::time::Duration::from_secs(30),
+                )
+                .await
+            {
                 Ok(list) => {
                     let mut s = me.state.lock().unwrap();
-                    s.rated = list.map(|l| l.items.into_iter().filter_map(|v| serde_json::from_value::<RatedItem>(v).ok()).collect()).unwrap_or_default();
+                    s.rated = list
+                        .map(|l| {
+                            l.items
+                                .into_iter()
+                                .filter_map(|v| serde_json::from_value::<RatedItem>(v).ok())
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     s.rated_at = Some(SwiftDate::now());
                     read_stars = true;
                 }
@@ -436,19 +536,27 @@ impl OpinionStore {
         let plays_count = app.history.count();
         {
             let s = self.state.lock().unwrap();
-            if s.listened_from == (plays_count, skips.len()) && s.listened_at.is_some_and(|at| at.elapsed().as_secs() < 900) {
+            if s.listened_from == (plays_count, skips.len())
+                && s.listened_at.is_some_and(|at| at.elapsed().as_secs() < 900)
+            {
                 return;
             }
         }
         let history = app.history.clone();
         let (heard, items) = tokio::task::spawn_blocking(move || {
             history.wait_loaded();
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
             let cutoff = now - 365.0 * 86_400.0;
             let mut heard: HashMap<Subject, Listening> = HashMap::new();
             let mut latest: HashMap<Subject, crate::history::Play> = HashMap::new();
             for play in history.plays().iter().filter(|p| p.unix() > cutoff) {
-                let subject = Subject { about: About::Song, key: crate::mix::identity(&play.title, Some(&play.artist)) };
+                let subject = Subject {
+                    about: About::Song,
+                    key: crate::mix::identity(&play.title, Some(&play.artist)),
+                };
                 heard.entry(subject.clone()).or_default().plays += opinions::listening_weight(play.unix(), now);
                 if !play.song_id.is_empty() && latest.get(&subject).is_none_or(|l| play.unix() > l.unix()) {
                     latest.insert(subject, play.clone());
@@ -459,7 +567,10 @@ impl OpinionStore {
                 if at <= cutoff {
                     continue;
                 }
-                let subject = Subject { about: About::Song, key: crate::mix::identity(&skip.title, Some(&skip.artist)) };
+                let subject = Subject {
+                    about: About::Song,
+                    key: crate::mix::identity(&skip.title, Some(&skip.artist)),
+                };
                 heard.entry(subject).or_default().skips += opinions::listening_weight(at, now);
             }
             let mut items = HashMap::new();

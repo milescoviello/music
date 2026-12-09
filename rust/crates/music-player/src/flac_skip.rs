@@ -29,7 +29,12 @@ pub struct FlacPictureSkip<S> {
 
 impl<S: Read + Seek> FlacPictureSkip<S> {
     pub fn new(inner: S) -> Self {
-        FlacPictureSkip { inner, position: 0, next_header: Some(4), checked_magic: false }
+        FlacPictureSkip {
+            inner,
+            position: 0,
+            next_header: Some(4),
+            checked_magic: false,
+        }
     }
 
     pub fn into_inner(self) -> S {
@@ -42,7 +47,10 @@ impl<S: Read + Seek> FlacPictureSkip<S> {
         while got < 4 {
             let n = self.inner.read(&mut header[got..])?;
             if n == 0 {
-                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "end inside a FLAC block header"));
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "end inside a FLAC block header",
+                ));
             }
             got += n;
         }

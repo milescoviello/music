@@ -22,7 +22,12 @@ pub struct PageOptions {
 
 impl Default for PageOptions {
     fn default() -> Self {
-        PageOptions { scrolls: true, clamp: Some(1600), heading: true, tag: None }
+        PageOptions {
+            scrolls: true,
+            clamp: Some(1600),
+            heading: true,
+            tag: None,
+        }
     }
 }
 
@@ -77,7 +82,11 @@ pub fn make(title: &str, content: &impl IsA<gtk::Widget>, options: PageOptions) 
             small.set_opacity(if a.value() > 48.0 { 1.0 } else { 0.0 });
         });
     }
-    Page { page, header: bar, scroller }
+    Page {
+        page,
+        header: bar,
+        scroller,
+    }
 }
 
 /// A spinner until something loads, then what was built from it -- or the offline page.
@@ -103,7 +112,11 @@ impl Loader {
     }
 
     pub fn offline() -> gtk::Widget {
-        status("network-offline-symbolic", "Couldn't Load", Some("The server didn't answer. Downloaded music still plays."))
+        status(
+            "network-offline-symbolic",
+            "Couldn't Load",
+            Some("The server didn't answer. Downloaded music still plays."),
+        )
     }
 }
 

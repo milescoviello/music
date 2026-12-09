@@ -16,11 +16,11 @@
 
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_vendor = "apple")]
+pub mod apple;
 pub mod null;
 #[cfg(target_os = "linux")]
 pub mod pulse;
-#[cfg(target_vendor = "apple")]
-pub mod apple;
 
 /// Fills `frames` interleaved stereo frames.
 pub type RenderFn = Box<dyn FnMut(&mut [f32], usize) + Send>;
@@ -95,7 +95,12 @@ pub struct ManualBackend {
 
 impl ManualBackend {
     pub fn new(rate: u32) -> Self {
-        ManualBackend { rate, render: Mutex::new(None), playing: Mutex::new(false), flushes: Mutex::new(0) }
+        ManualBackend {
+            rate,
+            render: Mutex::new(None),
+            playing: Mutex::new(false),
+            flushes: Mutex::new(0),
+        }
     }
 
     pub fn is_playing(&self) -> bool {

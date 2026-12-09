@@ -21,9 +21,9 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::app::App;
+use crate::remote::SharedSession;
 use crate::remote::events;
 use crate::remote::http::ControlServer;
-use crate::remote::SharedSession;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -132,8 +132,10 @@ enum Opened {
 
 impl ServerLink {
     pub fn new(app: Arc<App>, server: Arc<ControlServer>, version: String) -> Arc<Self> {
-        let stored: Option<Stored> =
-            app.keychain.read(KEYCHAIN_ACCOUNT).and_then(|data| serde_json::from_slice(&data).ok());
+        let stored: Option<Stored> = app
+            .keychain
+            .read(KEYCHAIN_ACCOUNT)
+            .and_then(|data| serde_json::from_slice(&data).ok());
         let requests = reqwest::Client::builder()
             .timeout(Duration::from_secs(12))
             .build()
@@ -142,7 +144,11 @@ impl ServerLink {
         Arc::new(Self {
             app,
             server,
-            inner: Mutex::new(Inner { stored, key_scopes, ..Inner::default() }),
+            inner: Mutex::new(Inner {
+                stored,
+                key_scopes,
+                ..Inner::default()
+            }),
             version,
             port: Mutex::new(None),
             on_change: Mutex::new(None),
@@ -259,7 +265,10 @@ impl ServerLink {
             };
             let device = self.device_id();
             let current = self.inner.lock().unwrap().stored.clone();
-            if current.as_ref().is_none_or(|s| s.user != username || s.device != device) {
+            if current
+                .as_ref()
+                .is_none_or(|s| s.user != username || s.device != device)
+            {
                 self.set_status(Status::Linking);
                 match self.sign_in(&username, &password, &device).await {
                     SignIn::Linked => {}
@@ -334,7 +343,11 @@ impl ServerLink {
         }
         let data = response.bytes().await.unwrap_or_default();
         let answer: Option<serde_json::Value> = serde_json::from_slice(&data).ok();
-        let key = answer.as_ref().and_then(|a| a.get("key")).and_then(|k| k.as_str()).map(str::to_string);
+        let key = answer
+            .as_ref()
+            .and_then(|a| a.get("key"))
+            .and_then(|k| k.as_str())
+            .map(str::to_string);
         let (200, Some(key)) = (code, key) else {
             return SignIn::Failed(error_of(&data).unwrap_or_else(|| format!("The server said {code}")));
         };
@@ -343,20 +356,30 @@ impl ServerLink {
             .and_then(|a| a.get("scopes"))
             .and_then(|s| serde_json::from_value(s.clone()).ok())
             .unwrap_or_default();
-        let stored = Stored { key, scopes: scopes.clone(), user: username.to_string(), device: device.to_string() };
-        self.app.keychain.write(KEYCHAIN_ACCOUNT, serde_json::to_vec(&stored).ok().as_deref());
+        let stored = Stored {
+            key,
+            scopes: scopes.clone(),
+            user: username.to_string(),
+            device: device.to_string(),
+        };
+        self.app
+            .keychain
+            .write(KEYCHAIN_ACCOUNT, serde_json::to_vec(&stored).ok().as_deref());
         {
             let mut inner = self.inner.lock().unwrap();
             inner.stored = Some(stored);
             inner.key_scopes = scopes.clone();
         }
         self.changed();
-        self.app.log("link", &format!("signed in to the server: {}", scopes.join(", ")));
+        self.app
+            .log("link", &format!("signed in to the server: {}", scopes.join(", ")));
         SignIn::Linked
     }
 
     async fn follow(self: &Arc<Self>, base: &Url, key: &str, device: &str) -> Opened {
-        let Some(mut url) = join(base, "v2/link") else { return Opened::Failed("Bad server address".into()) };
+        let Some(mut url) = join(base, "v2/link") else {
+            return Opened::Failed("Bad server address".into());
+        };
         {
             let mut query = url.query_pairs_mut();
             query.append_pair("device", device);
@@ -370,8 +393,12 @@ impl ServerLink {
         }
         let started = Instant::now();
         // No overall timeout: the stream stays open. Silence past forty seconds is the end.
-        let streaming = reqwest::Client::builder().connect_timeout(Duration::from_secs(12)).build();
-        let Ok(streaming) = streaming else { return Opened::Failed("The link dropped".into()) };
+        let streaming = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(12))
+            .build();
+        let Ok(streaming) = streaming else {
+            return Opened::Failed("The link dropped".into());
+        };
         let request = streaming.get(url).bearer_auth(key).send();
         let mut response = match tokio::time::timeout(SILENCE, request).await {
             Ok(Ok(response)) => response,
@@ -428,14 +455,18 @@ impl ServerLink {
                 }
             }
             "linked" | "devices" => {
-                let Ok(object) = serde_json::from_str::<serde_json::Value>(&event.data) else { return };
+                let Ok(object) = serde_json::from_str::<serde_json::Value>(&event.data) else {
+                    return;
+                };
                 if let Some(raw) = object.get("session").filter(|v| !v.is_null()) {
                     if let Ok(session) = serde_json::from_value::<SharedSession>(raw.clone()) {
                         self.take(session);
                     }
                 }
                 let Some(list) = object.get("devices") else { return };
-                let Ok(decoded) = serde_json::from_value::<Vec<LinkDevice>>(list.clone()) else { return };
+                let Ok(decoded) = serde_json::from_value::<Vec<LinkDevice>>(list.clone()) else {
+                    return;
+                };
                 let me = self.device_id();
                 // Each is one of this account's, for Play On and the handoff.
                 self.server.state.lock().unwrap().players.server_listed(&decoded, &me);
@@ -451,8 +482,12 @@ impl ServerLink {
                 }
             }
             "rpc" => {
-                let Ok(rpc) = serde_json::from_str::<serde_json::Value>(&event.data) else { return };
-                let Some(rid) = rpc.get("rid").and_then(|r| r.as_str()).map(str::to_string) else { return };
+                let Ok(rpc) = serde_json::from_str::<serde_json::Value>(&event.data) else {
+                    return;
+                };
+                let Some(rid) = rpc.get("rid").and_then(|r| r.as_str()).map(str::to_string) else {
+                    return;
+                };
                 let answer = match rpc.get("op").and_then(|o| o.as_str()) {
                     Some("command") => {
                         let command = rpc.get("command").and_then(|c| serde_json::to_vec(c).ok());
@@ -462,7 +497,10 @@ impl ServerLink {
                             .unwrap_or((500, None))
                     }
                     Some("http") => {
-                        let body = rpc.get("body").filter(|b| !b.is_null()).and_then(|b| serde_json::to_vec(b).ok());
+                        let body = rpc
+                            .get("body")
+                            .filter(|b| !b.is_null())
+                            .and_then(|b| serde_json::to_vec(b).ok());
                         let method = rpc.get("method").and_then(|m| m.as_str()).unwrap_or("GET").to_string();
                         let path = rpc.get("path").and_then(|p| p.as_str()).unwrap_or("").to_string();
                         let server = self.server.clone();
@@ -484,7 +522,8 @@ impl ServerLink {
         }
         let mut inner = self.inner.lock().unwrap();
         if let Some(current) = &inner.session {
-            if (current.version.counter, &current.version.device) >= (session.version.counter, &session.version.device) {
+            if (current.version.counter, &current.version.device) >= (session.version.counter, &session.version.device)
+            {
                 return;
             }
         }
@@ -492,7 +531,11 @@ impl ServerLink {
     }
 
     fn reply(&self, rid: &str, answer: (u16, Option<Vec<u8>>), base: &Url, key: &str) {
-        let mut text = format!("{{\"rid\":{},\"status\":{}", serde_json::to_string(rid).unwrap_or_default(), answer.0);
+        let mut text = format!(
+            "{{\"rid\":{},\"status\":{}",
+            serde_json::to_string(rid).unwrap_or_default(),
+            answer.0
+        );
         if let Some(body) = answer.1.filter(|b| !b.is_empty()) {
             text.push_str(",\"body\":");
             text.push_str(&String::from_utf8_lossy(&body));
@@ -540,13 +583,23 @@ impl ServerLink {
             let mut inner = self.inner.lock().unwrap();
             inner.flushing = false;
             let frames = std::mem::take(&mut inner.outbox);
-            (frames, inner.last_base.clone(), inner.stored.as_ref().map(|s| s.key.clone()))
+            (
+                frames,
+                inner.last_base.clone(),
+                inner.stored.as_ref().map(|s| s.key.clone()),
+            )
         };
-        let (false, Some(base), Some(key)) = (frames.is_empty(), base, key) else { return };
+        let (false, Some(base), Some(key)) = (frames.is_empty(), base, key) else {
+            return;
+        };
         // Each frame's data is JSON text already, sent as a string, as the server keeps it.
-        let body: Vec<serde_json::Value> =
-            frames.iter().map(|(name, data)| serde_json::json!({ "name": name, "data": data })).collect();
-        let Some(mut url) = join(&base, "v2/link/frames") else { return };
+        let body: Vec<serde_json::Value> = frames
+            .iter()
+            .map(|(name, data)| serde_json::json!({ "name": name, "data": data }))
+            .collect();
+        let Some(mut url) = join(&base, "v2/link/frames") else {
+            return;
+        };
         url.query_pairs_mut().append_pair("device", &self.device_id());
         let _ = self.requests.post(url).bearer_auth(key).json(&body).send().await;
     }
@@ -557,7 +610,9 @@ impl ServerLink {
         let data = self.call(reqwest::Method::GET, "v2/keys", None).await?;
         let object: serde_json::Value =
             serde_json::from_slice(&data).map_err(|_| Failure("The server's answer made no sense".into()))?;
-        let items = object.get("items").ok_or_else(|| Failure("The server's answer made no sense".into()))?;
+        let items = object
+            .get("items")
+            .ok_or_else(|| Failure("The server's answer made no sense".into()))?;
         serde_json::from_value(items.clone()).map_err(|_| Failure("The server's answer made no sense".into()))
     }
 
@@ -565,7 +620,8 @@ impl ServerLink {
     pub async fn make_key(&self, name: &str, scopes: &[String]) -> Result<(ApiKey, String), Failure> {
         let body = serde_json::json!({ "name": name, "scopes": scopes });
         let data = self.call(reqwest::Method::POST, "v2/keys", Some(body)).await?;
-        let key: ApiKey = serde_json::from_slice(&data).map_err(|_| Failure("The server's answer made no sense".into()))?;
+        let key: ApiKey =
+            serde_json::from_slice(&data).map_err(|_| Failure("The server's answer made no sense".into()))?;
         let token = serde_json::from_slice::<serde_json::Value>(&data)
             .ok()
             .and_then(|o| o.get("key").and_then(|k| k.as_str()).map(str::to_string))
@@ -574,10 +630,17 @@ impl ServerLink {
     }
 
     pub async fn revoke_key(&self, id: &str) -> Result<(), Failure> {
-        self.call(reqwest::Method::DELETE, &format!("v2/keys/{id}"), None).await.map(|_| ())
+        self.call(reqwest::Method::DELETE, &format!("v2/keys/{id}"), None)
+            .await
+            .map(|_| ())
     }
 
-    async fn call(&self, method: reqwest::Method, path: &str, body: Option<serde_json::Value>) -> Result<Vec<u8>, Failure> {
+    async fn call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<Vec<u8>, Failure> {
         let (Some(base), Some(key)) = (self.base(), self.key()) else {
             return Err(Failure("Not linked to the server yet".into()));
         };
@@ -586,11 +649,16 @@ impl ServerLink {
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response = request.send().await.map_err(|_| Failure("The server isn't answering".into()))?;
+        let response = request
+            .send()
+            .await
+            .map_err(|_| Failure("The server isn't answering".into()))?;
         let code = response.status().as_u16();
         let data = response.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
         if !(200..300).contains(&code) {
-            return Err(Failure(error_of(&data).unwrap_or_else(|| format!("The server said {code}"))));
+            return Err(Failure(
+                error_of(&data).unwrap_or_else(|| format!("The server said {code}")),
+            ));
         }
         Ok(data)
     }
@@ -605,7 +673,11 @@ fn join(base: &Url, path: &str) -> Option<Url> {
 }
 
 fn error_of(data: &[u8]) -> Option<String> {
-    serde_json::from_slice::<serde_json::Value>(data).ok()?.get("error")?.as_str().map(str::to_string)
+    serde_json::from_slice::<serde_json::Value>(data)
+        .ok()?
+        .get("error")?
+        .as_str()
+        .map(str::to_string)
 }
 
 #[cfg(test)]
@@ -616,8 +688,14 @@ mod tests {
     fn paths_join_under_the_base_whatever_it_ends_with() {
         let plain = Url::parse("http://192.0.2.5:8650").unwrap();
         let slashed = Url::parse("http://192.0.2.5:8650/sonic/").unwrap();
-        assert_eq!(join(&plain, "v2/link").unwrap().as_str(), "http://192.0.2.5:8650/v2/link");
-        assert_eq!(join(&slashed, "v2/keys/abc").unwrap().as_str(), "http://192.0.2.5:8650/sonic/v2/keys/abc");
+        assert_eq!(
+            join(&plain, "v2/link").unwrap().as_str(),
+            "http://192.0.2.5:8650/v2/link"
+        );
+        assert_eq!(
+            join(&slashed, "v2/keys/abc").unwrap().as_str(),
+            "http://192.0.2.5:8650/sonic/v2/keys/abc"
+        );
     }
 
     #[test]

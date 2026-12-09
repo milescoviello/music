@@ -55,7 +55,13 @@ impl UserStateStore {
     }
 
     pub fn rating_of(&self, id: &str, server: Option<i64>) -> i64 {
-        self.rating_overrides.lock().unwrap().get(id).copied().or(server).unwrap_or(0)
+        self.rating_overrides
+            .lock()
+            .unwrap()
+            .get(id)
+            .copied()
+            .or(server)
+            .unwrap_or(0)
     }
 
     pub fn song_rating(&self, song: &Song) -> i64 {
@@ -64,16 +70,26 @@ impl UserStateStore {
 
     pub fn toggle_star_id(app: &Arc<App>, id: &str, kind: StarKind, currently: bool) {
         let wanted = !currently;
-        app.user_state.star_overrides.lock().unwrap().insert(id.to_string(), wanted);
+        app.user_state
+            .star_overrides
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), wanted);
         app.emit(Event::UserState);
         let (app, id) = (app.clone(), id.to_string());
         let runtime = app.runtime.handle().clone();
         runtime.spawn(async move {
             let client = api(&app);
-            let result = if wanted { client.star(&id, kind).await } else { client.unstar(&id, kind).await };
+            let result = if wanted {
+                client.star(&id, kind).await
+            } else {
+                client.unstar(&id, kind).await
+            };
             match result {
                 Ok(()) => {
-                    app.user_state.stars_delivered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    app.user_state
+                        .stars_delivered
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     app.outbox.discard(&id, &[Kind::Star, Kind::Unstar]);
                     app.emit(Event::UserState);
                 }
@@ -124,7 +140,11 @@ impl UserStateStore {
 
     pub fn set_rating_id(app: &Arc<App>, id: &str, rating: i64, current: i64) {
         let wanted = if rating == current { 0 } else { rating };
-        app.user_state.rating_overrides.lock().unwrap().insert(id.to_string(), wanted);
+        app.user_state
+            .rating_overrides
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), wanted);
         app.emit(Event::UserState);
         let (app, id) = (app.clone(), id.to_string());
         let runtime = app.runtime.handle().clone();
@@ -139,6 +159,16 @@ impl UserStateStore {
 
 /// The same recording elsewhere in the library (the other folder's copy).
 pub async fn other_copies(client: &SubsonicClient, song: &Song) -> Vec<Song> {
-    let Ok(found) = client.search_in(&song.title, 0, 0, 50, &music_core::cache::LibraryScope::All).await else { return Vec::new() };
-    found.song.unwrap_or_default().into_iter().filter(|s| s.id != song.id && is_same_recording(s, song)).collect()
+    let Ok(found) = client
+        .search_in(&song.title, 0, 0, 50, &music_core::cache::LibraryScope::All)
+        .await
+    else {
+        return Vec::new();
+    };
+    found
+        .song
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| s.id != song.id && is_same_recording(s, song))
+        .collect()
 }

@@ -25,7 +25,9 @@ struct Waiting {
 
 impl FetchRetry {
     pub fn new() -> Self {
-        Self { waiting: HashMap::new() }
+        Self {
+            waiting: HashMap::new(),
+        }
     }
 
     /// Seconds to wait after this many failures in a row: 30, 60, 120 … capped at 600.
@@ -43,7 +45,13 @@ impl FetchRetry {
     pub fn failed(&mut self, song_id: &str, now: SystemTime) -> Duration {
         let failures = self.waiting.get(song_id).map(|w| w.failures).unwrap_or(0) + 1;
         let delay = Self::delay(failures);
-        self.waiting.insert(song_id.to_string(), Waiting { failures, not_before: now + delay });
+        self.waiting.insert(
+            song_id.to_string(),
+            Waiting {
+                failures,
+                not_before: now + delay,
+            },
+        );
         delay
     }
 
@@ -98,7 +106,9 @@ impl RequestLane {
     }
 
     pub fn new(limit: usize) -> Self {
-        Self { semaphore: tokio::sync::Semaphore::new(limit.max(1)) }
+        Self {
+            semaphore: tokio::sync::Semaphore::new(limit.max(1)),
+        }
     }
 
     /// Runs `work` once one of the lane's places is free.

@@ -12,7 +12,7 @@ use music_core::models::Song;
 use music_player::output::PlayerEvent;
 use serde::Serialize;
 
-use crate::controller::{Job as ControllerJob, PlaybackController, PlayTrouble};
+use crate::controller::{Job as ControllerJob, PlayTrouble, PlaybackController};
 use crate::models::RepeatMode;
 
 /// Something to run on the engine thread.
@@ -121,10 +121,22 @@ impl QueueView {
     pub fn of(p: &PlaybackController, limit: usize) -> QueueView {
         let q = p.queue();
         let end = q.position.min(q.order.len());
-        let earlier = (end.saturating_sub(limit)..end).rev().filter_map(|i| q.tracks.get(q.order[i]).map(|s| (i, s.clone()))).collect();
+        let earlier = (end.saturating_sub(limit)..end)
+            .rev()
+            .filter_map(|i| q.tracks.get(q.order[i]).map(|s| (i, s.clone())))
+            .collect();
         let start = q.position + 1;
-        let up_next = (start..q.order.len().min(start + limit)).filter_map(|i| q.tracks.get(q.order[i]).map(|s| (i, s.clone()))).collect();
-        QueueView { position: q.position, count: q.order.len(), earlier, up_next, source: q.source_description.clone(), base_count: q.base_count }
+        let up_next = (start..q.order.len().min(start + limit))
+            .filter_map(|i| q.tracks.get(q.order[i]).map(|s| (i, s.clone())))
+            .collect();
+        QueueView {
+            position: q.position,
+            count: q.order.len(),
+            earlier,
+            up_next,
+            source: q.source_description.clone(),
+            base_count: q.base_count,
+        }
     }
 }
 
@@ -179,7 +191,11 @@ pub fn start(
     let (jobs_tx, jobs_rx) = unbounded::<Job>();
     let listeners: Arc<Mutex<Vec<Listener>>> = Arc::new(Mutex::new(Vec::new()));
     let latest = Arc::new(Mutex::new(PlaybackSnapshot::default()));
-    let handle = EngineHandle { jobs: jobs_tx, listeners: listeners.clone(), latest: latest.clone() };
+    let handle = EngineHandle {
+        jobs: jobs_tx,
+        listeners: listeners.clone(),
+        latest: latest.clone(),
+    };
     std::thread::Builder::new()
         .name("Music engine".into())
         .spawn(move || {

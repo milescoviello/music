@@ -10,8 +10,8 @@ use md5::Md5;
 use md5::digest::Digest;
 use url::Url;
 
-use crate::models::{PayloadKeyed, decode_payload};
 use crate::models::test_copy;
+use crate::models::{PayloadKeyed, decode_payload};
 use crate::server_route::ServerRoute;
 
 /// Auth parameters and URL building. Port of `SubsonicAuth`.
@@ -63,7 +63,13 @@ impl SubsonicAuth {
         }
         items
             .into_iter()
-            .map(|(key, value)| format!("{}={}", percent_encode(&key), percent_encode(&value.unwrap_or_default())))
+            .map(|(key, value)| {
+                format!(
+                    "{}={}",
+                    percent_encode(&key),
+                    percent_encode(&value.unwrap_or_default())
+                )
+            })
             .collect::<Vec<_>>()
             .join("&")
     }
@@ -115,7 +121,10 @@ fn uuid_v4() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     // Not cryptographic randomness for keys -- a salt only -- but mix the clock and an
     // address so consecutive salts differ.
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     let seed = nanos ^ (std::process::id() as u128) << 64;
     // xorshift64* a few times to fill 128 bits.
     let mut state = seed as u64 | 1;
@@ -147,11 +156,27 @@ impl SubsonicSigner {
     pub fn new(credentials: &Credentials) -> Self {
         let salt = SubsonicAuth::make_salt();
         let token = SubsonicAuth::token(&credentials.password, &salt);
-        Self { base_url: credentials.base_url.clone(), username: credentials.username.clone(), salt, token }
+        Self {
+            base_url: credentials.base_url.clone(),
+            username: credentials.username.clone(),
+            salt,
+            token,
+        }
     }
 
     pub fn url(&self, endpoint: &str, query: &[(String, Option<String>)]) -> Option<Url> {
-        SubsonicAuth::build_url(&self.base_url, endpoint, &self.username, &self.token, &self.salt, query, &[], None, true, CLIENT_NAME)
+        SubsonicAuth::build_url(
+            &self.base_url,
+            endpoint,
+            &self.username,
+            &self.token,
+            &self.salt,
+            query,
+            &[],
+            None,
+            true,
+            CLIENT_NAME,
+        )
     }
 }
 
@@ -183,7 +208,10 @@ impl ClientError {
     pub fn message(&self) -> String {
         match self {
             ClientError::NotConfigured => "No server configured.".into(),
-            ClientError::Server(m) | ClientError::Rejected(m) | ClientError::Transport(m) | ClientError::Unanswered(m) => m.clone(),
+            ClientError::Server(m)
+            | ClientError::Rejected(m)
+            | ClientError::Transport(m)
+            | ClientError::Unanswered(m) => m.clone(),
         }
     }
 
@@ -279,12 +307,26 @@ pub fn record_if_slow(endpoint: &str, bytes: usize, started: std::time::Instant)
     if elapsed <= SLOW_REQUEST {
         return;
     }
-    let size = if bytes >= 1_000_000 { format!("{} MB", bytes / 1_000_000) } else { format!("{} KB", (bytes / 1000).max(1)) };
-    crate::diagnostics::record_shared(endpoint, &format!("slow: answered after {}, {size}", crate::diagnostics::duration(elapsed)));
+    let size = if bytes >= 1_000_000 {
+        format!("{} MB", bytes / 1_000_000)
+    } else {
+        format!("{} KB", (bytes / 1000).max(1))
+    };
+    crate::diagnostics::record_shared(
+        endpoint,
+        &format!("slow: answered after {}, {size}", crate::diagnostics::duration(elapsed)),
+    );
 }
 
 fn record_failure(endpoint: &str, error: &ClientError, started: std::time::Instant) {
-    crate::diagnostics::record_shared(endpoint, &format!("{} after {}", error.message(), crate::diagnostics::duration(started.elapsed().as_secs_f64())));
+    crate::diagnostics::record_shared(
+        endpoint,
+        &format!(
+            "{} after {}",
+            error.message(),
+            crate::diagnostics::duration(started.elapsed().as_secs_f64())
+        ),
+    );
 }
 
 impl SubsonicClient {
@@ -305,7 +347,12 @@ impl SubsonicClient {
             .timeout(std::time::Duration::from_secs(8))
             .build()
             .expect("reqwest client");
-        Self { http, credentials: None, route, hooks: Arc::new(Hooks::default()) }
+        Self {
+            http,
+            credentials: None,
+            route,
+            hooks: Arc::new(Hooks::default()),
+        }
     }
 
     pub fn set_on_answer(&self, hook: impl Fn(std::time::Instant) + Send + Sync + 'static) {
@@ -365,7 +412,12 @@ impl SubsonicClient {
         self.credentials.as_ref().map(SubsonicSigner::new)
     }
 
-    fn data_url(&self, endpoint: &str, query: &[(String, Option<String>)], repeated: &[(String, String)]) -> Result<Url, ClientError> {
+    fn data_url(
+        &self,
+        endpoint: &str,
+        query: &[(String, Option<String>)],
+        repeated: &[(String, String)],
+    ) -> Result<Url, ClientError> {
         let credentials = self.credentials.as_ref().ok_or(ClientError::NotConfigured)?;
         let salt = SubsonicAuth::make_salt();
         let token = SubsonicAuth::token(&credentials.password, &salt);
@@ -386,7 +438,13 @@ impl SubsonicClient {
 
     /// Same parameters, moved into a form body: a 292-track playlist's save is ~7 KB of
     /// repeated `id=` parameters, and a URL that long is not something to rely on.
-    async fn post(&self, endpoint: &str, query: &[(String, Option<String>)], repeated: &[(String, String)], client: &str) -> Result<serde_json::Value, ClientError> {
+    async fn post(
+        &self,
+        endpoint: &str,
+        query: &[(String, Option<String>)],
+        repeated: &[(String, String)],
+        client: &str,
+    ) -> Result<serde_json::Value, ClientError> {
         let credentials = self.credentials.as_ref().ok_or(ClientError::NotConfigured)?;
         if write_blocked(endpoint) {
             return Ok(serde_json::json!({"subsonic-response": {"status": "ok"}}));
@@ -398,11 +456,25 @@ impl SubsonicClient {
             Some(route) => route.resolve(&credentials.base_url),
             None => credentials.base_url.clone(),
         };
-        let url = base.join(&format!("rest/{endpoint}")).map_err(|_| ClientError::NotConfigured)?;
-        self.send(endpoint, self.http.post(url).header("Content-Type", "application/x-www-form-urlencoded").body(body)).await
+        let url = base
+            .join(&format!("rest/{endpoint}"))
+            .map_err(|_| ClientError::NotConfigured)?;
+        self.send(
+            endpoint,
+            self.http
+                .post(url)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .body(body),
+        )
+        .await
     }
 
-    async fn fetch(&self, endpoint: &str, query: &[(String, Option<String>)], repeated: &[(String, String)]) -> Result<serde_json::Value, ClientError> {
+    async fn fetch(
+        &self,
+        endpoint: &str,
+        query: &[(String, Option<String>)],
+        repeated: &[(String, String)],
+    ) -> Result<serde_json::Value, ClientError> {
         // The one road to the server for data: a test copy never writes, whoever asks.
         if write_blocked(endpoint) {
             return Err(ClientError::Server("A test copy does not write to the server.".into()));
@@ -413,7 +485,12 @@ impl SubsonicClient {
 
     /// A decoded payload: the envelope's error kept apart, the payload reached through
     /// its key.
-    async fn get<T: PayloadKeyed>(&self, endpoint: &str, query: &[(String, Option<String>)], repeated: &[(String, String)]) -> Result<T, ClientError> {
+    async fn get<T: PayloadKeyed>(
+        &self,
+        endpoint: &str,
+        query: &[(String, Option<String>)],
+        repeated: &[(String, String)],
+    ) -> Result<T, ClientError> {
         if write_blocked(endpoint) {
             // A test copy: the write is skipped, and the caller sees an empty answer
             // rather than a refusal. The payload key stands in as "nothing".
@@ -428,7 +505,11 @@ impl SubsonicClient {
             .get("subsonic-response")
             .ok_or_else(|| ClientError::Server("Unexpected response from server.".into()))?;
         if let Some(error) = response.get("error") {
-            let message = error.get("message").and_then(|m| m.as_str()).unwrap_or("refused").to_string();
+            let message = error
+                .get("message")
+                .and_then(|m| m.as_str())
+                .unwrap_or("refused")
+                .to_string();
             return Err(ClientError::Rejected(message));
         }
         decode_payload::<T>(response).map_err(|e| {
@@ -443,14 +524,23 @@ impl SubsonicClient {
             .get("subsonic-response")
             .ok_or_else(|| ClientError::Server("Unexpected response from server.".into()))?;
         if let Some(error) = response.get("error") {
-            let message = error.get("message").and_then(|m| m.as_str()).unwrap_or("refused").to_string();
+            let message = error
+                .get("message")
+                .and_then(|m| m.as_str())
+                .unwrap_or("refused")
+                .to_string();
             return Err(ClientError::Rejected(message));
         }
         Ok(response.get("status").and_then(|s| s.as_str()).map(String::from))
     }
 
     /// For endpoints whose only meaningful answer is success or failure.
-    async fn perform(&self, endpoint: &str, query: &[(String, Option<String>)], repeated: &[(String, String)]) -> Result<(), ClientError> {
+    async fn perform(
+        &self,
+        endpoint: &str,
+        query: &[(String, Option<String>)],
+        repeated: &[(String, String)],
+    ) -> Result<(), ClientError> {
         if write_blocked(endpoint) {
             return Ok(());
         }
@@ -490,25 +580,46 @@ impl SubsonicClient {
     /// is in use: a Subsonic answer, not just any, since on a stranger's network the
     /// address set up can belong to something else.
     pub async fn answers_at(&self, host: &str, timeout: std::time::Duration) -> bool {
-        let Some(credentials) = &self.credentials else { return false };
+        let Some(credentials) = &self.credentials else {
+            return false;
+        };
         let salt = SubsonicAuth::make_salt();
         let token = SubsonicAuth::token(&credentials.password, &salt);
         // A URL that names its host on purpose: unrouted.
         let base = Url::parse(&format!("http://{host}")).ok();
         let Some(base) = base else { return false };
-        let Some(url) = SubsonicAuth::build_url(&base, "ping.view", &credentials.username, &token, &salt, &[], &[], None, false, CLIENT_NAME) else {
+        let Some(url) = SubsonicAuth::build_url(
+            &base,
+            "ping.view",
+            &credentials.username,
+            &token,
+            &salt,
+            &[],
+            &[],
+            None,
+            false,
+            CLIENT_NAME,
+        ) else {
             return false;
         };
         let client = reqwest::Client::builder().timeout(timeout).build().ok();
         let Some(client) = client else { return false };
-        let Ok(answer) = client.get(url).send().await else { return false };
+        let Ok(answer) = client.get(url).send().await else {
+            return false;
+        };
         let Ok(text) = answer.text().await else { return false };
         text.chars().take(200).collect::<String>().contains("subsonic-response")
     }
 
     // MARK: - Reads (the app's calls, in Swift's order)
 
-    pub async fn albums(&self, sort: &str, size: i64, offset: i64, genre: Option<&str>) -> Result<Vec<crate::models::Album>, ClientError> {
+    pub async fn albums(
+        &self,
+        sort: &str,
+        size: i64,
+        offset: i64,
+        genre: Option<&str>,
+    ) -> Result<Vec<crate::models::Album>, ClientError> {
         let type_ = if genre.is_some() { "byGenre" } else { sort };
         let result = self
             .get::<crate::models::AlbumList2>(
@@ -526,7 +637,8 @@ impl SubsonicClient {
     }
 
     pub async fn album_detail(&self, id: &str) -> Result<crate::models::AlbumDetail, ClientError> {
-        self.get("getAlbum.view", &[("id".into(), Some(id.to_string()))], &[]).await
+        self.get("getAlbum.view", &[("id".into(), Some(id.to_string()))], &[])
+            .await
     }
 
     fn scoped(query: &mut Vec<(String, Option<String>)>, scope: &crate::cache::LibraryScope) {
@@ -534,22 +646,51 @@ impl SubsonicClient {
     }
 
     pub async fn music_folders(&self) -> Result<Vec<crate::models::MusicFolder>, ClientError> {
-        Ok(self.get::<crate::models::MusicFolders>("getMusicFolders.view", &[], &[]).await?.music_folder.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::MusicFolders>("getMusicFolders.view", &[], &[])
+            .await?
+            .music_folder
+            .unwrap_or_default())
     }
 
     /// `getAlbumList2` with the music folder in view.
-    pub async fn albums_in(&self, sort: &str, size: i64, offset: i64, scope: &crate::cache::LibraryScope, genre: Option<&str>) -> Result<Vec<crate::models::Album>, ClientError> {
+    pub async fn albums_in(
+        &self,
+        sort: &str,
+        size: i64,
+        offset: i64,
+        scope: &crate::cache::LibraryScope,
+        genre: Option<&str>,
+    ) -> Result<Vec<crate::models::Album>, ClientError> {
         let mut query: Vec<(String, Option<String>)> = vec![
             ("genre".into(), genre.map(String::from)),
             ("offset".into(), Some(offset.to_string())),
             ("size".into(), Some(size.to_string())),
-            ("type".into(), Some(if genre.is_some() { "byGenre".into() } else { sort.to_string() })),
+            (
+                "type".into(),
+                Some(if genre.is_some() {
+                    "byGenre".into()
+                } else {
+                    sort.to_string()
+                }),
+            ),
         ];
         Self::scoped(&mut query, scope);
-        Ok(self.get::<crate::models::AlbumList2>("getAlbumList2.view", &query, &[]).await?.album.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::AlbumList2>("getAlbumList2.view", &query, &[])
+            .await?
+            .album
+            .unwrap_or_default())
     }
 
-    pub async fn albums_by_year(&self, from: i64, to: i64, size: i64, offset: i64, scope: &crate::cache::LibraryScope) -> Result<Vec<crate::models::Album>, ClientError> {
+    pub async fn albums_by_year(
+        &self,
+        from: i64,
+        to: i64,
+        size: i64,
+        offset: i64,
+        scope: &crate::cache::LibraryScope,
+    ) -> Result<Vec<crate::models::Album>, ClientError> {
         let mut query: Vec<(String, Option<String>)> = vec![
             ("fromYear".into(), Some(from.to_string())),
             ("offset".into(), Some(offset.to_string())),
@@ -558,27 +699,47 @@ impl SubsonicClient {
             ("type".into(), Some("byYear".into())),
         ];
         Self::scoped(&mut query, scope);
-        Ok(self.get::<crate::models::AlbumList2>("getAlbumList2.view", &query, &[]).await?.album.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::AlbumList2>("getAlbumList2.view", &query, &[])
+            .await?
+            .album
+            .unwrap_or_default())
     }
 
-    pub async fn artists(&self, scope: &crate::cache::LibraryScope) -> Result<Vec<crate::models::ArtistIndex>, ClientError> {
+    pub async fn artists(
+        &self,
+        scope: &crate::cache::LibraryScope,
+    ) -> Result<Vec<crate::models::ArtistIndex>, ClientError> {
         let mut query = Vec::new();
         Self::scoped(&mut query, scope);
-        Ok(self.get::<crate::models::ArtistsRoot>("getArtists.view", &query, &[]).await?.index.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::ArtistsRoot>("getArtists.view", &query, &[])
+            .await?
+            .index
+            .unwrap_or_default())
     }
 
-    pub async fn folder_indexes(&self, scope: &crate::cache::LibraryScope) -> Result<Vec<crate::models::ArtistIndex>, ClientError> {
+    pub async fn folder_indexes(
+        &self,
+        scope: &crate::cache::LibraryScope,
+    ) -> Result<Vec<crate::models::ArtistIndex>, ClientError> {
         let mut query = Vec::new();
         Self::scoped(&mut query, scope);
-        Ok(self.get::<crate::models::FolderIndexes>("getIndexes.view", &query, &[]).await?.index.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::FolderIndexes>("getIndexes.view", &query, &[])
+            .await?
+            .index
+            .unwrap_or_default())
     }
 
     pub async fn music_directory(&self, id: &str) -> Result<crate::models::MusicDirectory, ClientError> {
-        self.get("getMusicDirectory.view", &[("id".into(), Some(id.to_string()))], &[]).await
+        self.get("getMusicDirectory.view", &[("id".into(), Some(id.to_string()))], &[])
+            .await
     }
 
     pub async fn artist_detail(&self, id: &str) -> Result<crate::models::ArtistDetail, ClientError> {
-        self.get("getArtist.view", &[("id".into(), Some(id.to_string()))], &[]).await
+        self.get("getArtist.view", &[("id".into(), Some(id.to_string()))], &[])
+            .await
     }
 
     /// Every song of an artist, album by album in release order (albums fetched together).
@@ -587,36 +748,65 @@ impl SubsonicClient {
         let mut albums = detail.albums().to_vec();
         albums.sort_by_key(|a| a.year.unwrap_or(0));
         let details = futures_util::future::join_all(albums.iter().map(|a| self.album_detail(&a.id))).await;
-        Ok(details.into_iter().flat_map(|d| d.map(|d| d.songs().to_vec()).unwrap_or_default()).collect())
+        Ok(details
+            .into_iter()
+            .flat_map(|d| d.map(|d| d.songs().to_vec()).unwrap_or_default())
+            .collect())
     }
 
     pub async fn top_songs(&self, artist: &str, count: i64) -> Result<Vec<crate::models::Song>, ClientError> {
-        let query = vec![("artist".into(), Some(artist.to_string())), ("count".into(), Some(count.to_string()))];
-        Ok(self.get::<crate::models::TopSongs>("getTopSongs.view", &query, &[]).await?.song.unwrap_or_default())
+        let query = vec![
+            ("artist".into(), Some(artist.to_string())),
+            ("count".into(), Some(count.to_string())),
+        ];
+        Ok(self
+            .get::<crate::models::TopSongs>("getTopSongs.view", &query, &[])
+            .await?
+            .song
+            .unwrap_or_default())
     }
 
     pub async fn playlists(&self) -> Result<Vec<crate::models::Playlist>, ClientError> {
-        Ok(self.get::<crate::models::Playlists>("getPlaylists.view", &[], &[]).await?.playlist.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::Playlists>("getPlaylists.view", &[], &[])
+            .await?
+            .playlist
+            .unwrap_or_default())
     }
 
     pub async fn playlist_detail(&self, id: &str) -> Result<crate::models::PlaylistDetail, ClientError> {
-        self.get("getPlaylist.view", &[("id".into(), Some(id.to_string()))], &[]).await
+        self.get("getPlaylist.view", &[("id".into(), Some(id.to_string()))], &[])
+            .await
     }
 
     pub async fn genres(&self, scope: &crate::cache::LibraryScope) -> Result<Vec<crate::models::Genre>, ClientError> {
         let mut query = Vec::new();
         Self::scoped(&mut query, scope);
-        Ok(self.get::<crate::models::Genres>("getGenres.view", &query, &[]).await?.genre.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::Genres>("getGenres.view", &query, &[])
+            .await?
+            .genre
+            .unwrap_or_default())
     }
 
-    pub async fn songs_by_genre(&self, genre: &str, count: i64, offset: i64, scope: &crate::cache::LibraryScope) -> Result<Vec<crate::models::Song>, ClientError> {
+    pub async fn songs_by_genre(
+        &self,
+        genre: &str,
+        count: i64,
+        offset: i64,
+        scope: &crate::cache::LibraryScope,
+    ) -> Result<Vec<crate::models::Song>, ClientError> {
         let mut query: Vec<(String, Option<String>)> = vec![
             ("count".into(), Some(count.to_string())),
             ("genre".into(), Some(genre.to_string())),
             ("offset".into(), Some(offset.to_string())),
         ];
         Self::scoped(&mut query, scope);
-        Ok(self.get::<crate::models::SongsByGenre>("getSongsByGenre.view", &query, &[]).await?.song.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::SongsByGenre>("getSongsByGenre.view", &query, &[])
+            .await?
+            .song
+            .unwrap_or_default())
     }
 
     pub async fn starred(&self, scope: &crate::cache::LibraryScope) -> Result<crate::models::Starred2, ClientError> {
@@ -625,7 +815,14 @@ impl SubsonicClient {
         self.get("getStarred2.view", &query, &[]).await
     }
 
-    pub async fn random_songs(&self, size: i64, genre: Option<&str>, from_year: Option<i64>, to_year: Option<i64>, scope: &crate::cache::LibraryScope) -> Result<Vec<crate::models::Song>, ClientError> {
+    pub async fn random_songs(
+        &self,
+        size: i64,
+        genre: Option<&str>,
+        from_year: Option<i64>,
+        to_year: Option<i64>,
+        scope: &crate::cache::LibraryScope,
+    ) -> Result<Vec<crate::models::Song>, ClientError> {
         let mut query: Vec<(String, Option<String>)> = vec![
             ("fromYear".into(), from_year.map(|y| y.to_string())),
             ("genre".into(), genre.map(String::from)),
@@ -633,20 +830,36 @@ impl SubsonicClient {
             ("toYear".into(), to_year.map(|y| y.to_string())),
         ];
         Self::scoped(&mut query, scope);
-        Ok(self.get::<crate::models::RandomSongs>("getRandomSongs.view", &query, &[]).await?.song.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::RandomSongs>("getRandomSongs.view", &query, &[])
+            .await?
+            .song
+            .unwrap_or_default())
     }
 
     pub async fn artist_info(&self, id: &str, similar_count: i64) -> Result<crate::models::ArtistInfo, ClientError> {
-        let query = vec![("count".into(), Some(similar_count.to_string())), ("id".into(), Some(id.to_string()))];
+        let query = vec![
+            ("count".into(), Some(similar_count.to_string())),
+            ("id".into(), Some(id.to_string())),
+        ];
         self.get("getArtistInfo2.view", &query, &[]).await
     }
 
     pub async fn album_info(&self, id: &str) -> Result<crate::models::AlbumInfo, ClientError> {
-        self.get("getAlbumInfo2.view", &[("id".into(), Some(id.to_string()))], &[]).await
+        self.get("getAlbumInfo2.view", &[("id".into(), Some(id.to_string()))], &[])
+            .await
     }
 
     pub async fn lyrics(&self, song_id: &str) -> Result<Vec<crate::models::StructuredLyrics>, ClientError> {
-        Ok(self.get::<crate::models::LyricsList>("getLyricsBySongId.view", &[("id".into(), Some(song_id.to_string()))], &[]).await?.structured_lyrics.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::LyricsList>(
+                "getLyricsBySongId.view",
+                &[("id".into(), Some(song_id.to_string()))],
+                &[],
+            )
+            .await?
+            .structured_lyrics
+            .unwrap_or_default())
     }
 
     /// A seed with no id (imported history, a video) is not asked about: the server refuses it.
@@ -654,8 +867,15 @@ impl SubsonicClient {
         if id.is_empty() {
             return Ok(Vec::new());
         }
-        let query = vec![("count".into(), Some(count.to_string())), ("id".into(), Some(id.to_string()))];
-        Ok(self.get::<crate::models::SimilarSongs>("getSimilarSongs2.view", &query, &[]).await?.song.unwrap_or_default())
+        let query = vec![
+            ("count".into(), Some(count.to_string())),
+            ("id".into(), Some(id.to_string())),
+        ];
+        Ok(self
+            .get::<crate::models::SimilarSongs>("getSimilarSongs2.view", &query, &[])
+            .await?
+            .song
+            .unwrap_or_default())
     }
 
     pub async fn search(&self, query: &str) -> Result<crate::models::SearchResult3, ClientError> {
@@ -663,12 +883,30 @@ impl SubsonicClient {
     }
 
     /// `search3` with Swift's counts and the library to look in.
-    pub async fn search_in(&self, query: &str, artist_count: i64, album_count: i64, song_count: i64, scope: &crate::cache::LibraryScope) -> Result<crate::models::SearchResult3, ClientError> {
-        self.search_page(query, artist_count, album_count, song_count, 0, 0, 0, scope).await
+    pub async fn search_in(
+        &self,
+        query: &str,
+        artist_count: i64,
+        album_count: i64,
+        song_count: i64,
+        scope: &crate::cache::LibraryScope,
+    ) -> Result<crate::models::SearchResult3, ClientError> {
+        self.search_page(query, artist_count, album_count, song_count, 0, 0, 0, scope)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn search_page(&self, query: &str, artist_count: i64, album_count: i64, song_count: i64, artist_offset: i64, album_offset: i64, song_offset: i64, scope: &crate::cache::LibraryScope) -> Result<crate::models::SearchResult3, ClientError> {
+    pub async fn search_page(
+        &self,
+        query: &str,
+        artist_count: i64,
+        album_count: i64,
+        song_count: i64,
+        artist_offset: i64,
+        album_offset: i64,
+        song_offset: i64,
+        scope: &crate::cache::LibraryScope,
+    ) -> Result<crate::models::SearchResult3, ClientError> {
         let mut q: Vec<(String, Option<String>)> = vec![
             ("albumCount".into(), Some(album_count.to_string())),
             ("albumOffset".into(), Some(album_offset.to_string())),
@@ -684,7 +922,9 @@ impl SubsonicClient {
 
     /// One song by id, for the cases where an id is all there is.
     pub async fn song(&self, id: &str) -> Result<crate::models::Song, ClientError> {
-        let fetched = self.get::<FetchedSong>("getSong.view", &[("id".into(), Some(id.to_string()))], &[]).await?;
+        let fetched = self
+            .get::<FetchedSong>("getSong.view", &[("id".into(), Some(id.to_string()))], &[])
+            .await?;
         Ok(fetched.song)
     }
 
@@ -706,11 +946,17 @@ impl SubsonicClient {
     }
 
     pub async fn star(&self, id: &str, kind: StarKind) -> Result<(), ClientError> {
-        self.perform("star.view", &[(kind.parameter().to_string(), Some(id.to_string()))], &[]).await
+        self.perform(
+            "star.view",
+            &[(kind.parameter().to_string(), Some(id.to_string()))],
+            &[],
+        )
+        .await
     }
 
     pub async fn unstar(&self, id: &str, kind: StarKind) -> Result<(), ClientError> {
-        self.perform_unstar(&[(kind.parameter().to_string(), Some(id.to_string()))]).await
+        self.perform_unstar(&[(kind.parameter().to_string(), Some(id.to_string()))])
+            .await
     }
 
     async fn perform_unstar(&self, query: &[(String, Option<String>)]) -> Result<(), ClientError> {
@@ -720,7 +966,10 @@ impl SubsonicClient {
     pub async fn set_rating(&self, id: &str, rating: i64) -> Result<(), ClientError> {
         self.perform(
             "setRating.view",
-            &[("id".into(), Some(id.to_string())), ("rating".into(), Some(rating.to_string()))],
+            &[
+                ("id".into(), Some(id.to_string())),
+                ("rating".into(), Some(rating.to_string())),
+            ],
             &[],
         )
         .await
@@ -729,9 +978,19 @@ impl SubsonicClient {
     // MARK: - Playlists (read-write)
 
     /// Returns the created playlist, so the caller can navigate straight to it.
-    pub async fn create_playlist(&self, name: &str, song_ids: &[String]) -> Result<crate::models::Playlist, ClientError> {
+    pub async fn create_playlist(
+        &self,
+        name: &str,
+        song_ids: &[String],
+    ) -> Result<crate::models::Playlist, ClientError> {
         let repeated: Vec<(String, String)> = song_ids.iter().map(|id| ("songId".to_string(), id.clone())).collect();
-        let created = self.get::<CreatedPlaylist>("createPlaylist.view", &[("name".into(), Some(name.to_string()))], &repeated).await?;
+        let created = self
+            .get::<CreatedPlaylist>(
+                "createPlaylist.view",
+                &[("name".into(), Some(name.to_string()))],
+                &repeated,
+            )
+            .await?;
         Ok(created.playlist)
     }
 
@@ -741,8 +1000,16 @@ impl SubsonicClient {
         if song_ids.is_empty() {
             return Ok(());
         }
-        let repeated: Vec<(String, String)> = song_ids.iter().map(|song| ("songIdToAdd".to_string(), song.clone())).collect();
-        self.perform("updatePlaylist.view", &[("playlistId".into(), Some(id.to_string()))], &repeated).await
+        let repeated: Vec<(String, String)> = song_ids
+            .iter()
+            .map(|song| ("songIdToAdd".to_string(), song.clone()))
+            .collect();
+        self.perform(
+            "updatePlaylist.view",
+            &[("playlistId".into(), Some(id.to_string()))],
+            &repeated,
+        )
+        .await
     }
 
     /// Indices are positions in the playlist as the server currently has it, so they
@@ -751,8 +1018,16 @@ impl SubsonicClient {
         if indices.is_empty() {
             return Ok(());
         }
-        let repeated: Vec<(String, String)> = indices.iter().map(|i| ("songIndexToRemove".to_string(), i.to_string())).collect();
-        self.perform("updatePlaylist.view", &[("playlistId".into(), Some(id.to_string()))], &repeated).await
+        let repeated: Vec<(String, String)> = indices
+            .iter()
+            .map(|i| ("songIndexToRemove".to_string(), i.to_string()))
+            .collect();
+        self.perform(
+            "updatePlaylist.view",
+            &[("playlistId".into(), Some(id.to_string()))],
+            &repeated,
+        )
+        .await
     }
 
     pub async fn rename_playlist(&self, id: &str, name: &str, comment: Option<&str>) -> Result<(), ClientError> {
@@ -769,7 +1044,8 @@ impl SubsonicClient {
     }
 
     pub async fn delete_playlist(&self, id: &str) -> Result<(), ClientError> {
-        self.perform("deletePlaylist.view", &[("id".into(), Some(id.to_string()))], &[]).await
+        self.perform("deletePlaylist.view", &[("id".into(), Some(id.to_string()))], &[])
+            .await
     }
 
     // MARK: - Play queue (cross-device)
@@ -782,7 +1058,13 @@ impl SubsonicClient {
     /// `position` is milliseconds into the current track. `client` is what the server
     /// records as `changedBy`: each device's own name, so the phone and the desktop can
     /// tell each other's saves from their own.
-    pub async fn save_queue(&self, song_ids: &[String], current_id: Option<&str>, position_milliseconds: i64, client: &str) -> Result<(), ClientError> {
+    pub async fn save_queue(
+        &self,
+        song_ids: &[String],
+        current_id: Option<&str>,
+        position_milliseconds: i64,
+        client: &str,
+    ) -> Result<(), ClientError> {
         if song_ids.is_empty() {
             return Ok(());
         }
@@ -805,10 +1087,19 @@ impl SubsonicClient {
     // MARK: - Resume positions
 
     pub async fn bookmarks(&self) -> Result<Vec<crate::models::Bookmark>, ClientError> {
-        Ok(self.get::<crate::models::BookmarkList>("getBookmarks.view", &[], &[]).await?.bookmark.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::BookmarkList>("getBookmarks.view", &[], &[])
+            .await?
+            .bookmark
+            .unwrap_or_default())
     }
 
-    pub async fn create_bookmark(&self, id: &str, position_milliseconds: i64, comment: Option<&str>) -> Result<(), ClientError> {
+    pub async fn create_bookmark(
+        &self,
+        id: &str,
+        position_milliseconds: i64,
+        comment: Option<&str>,
+    ) -> Result<(), ClientError> {
         self.perform(
             "createBookmark.view",
             &[
@@ -822,13 +1113,18 @@ impl SubsonicClient {
     }
 
     pub async fn delete_bookmark(&self, id: &str) -> Result<(), ClientError> {
-        self.perform("deleteBookmark.view", &[("id".into(), Some(id.to_string()))], &[]).await
+        self.perform("deleteBookmark.view", &[("id".into(), Some(id.to_string()))], &[])
+            .await
     }
 
     // MARK: - Now playing elsewhere
 
     pub async fn now_playing(&self) -> Result<Vec<crate::models::NowPlayingEntry>, ClientError> {
-        Ok(self.get::<crate::models::NowPlayingList>("getNowPlaying.view", &[], &[]).await?.entry.unwrap_or_default())
+        Ok(self
+            .get::<crate::models::NowPlayingList>("getNowPlaying.view", &[], &[])
+            .await?
+            .entry
+            .unwrap_or_default())
     }
 
     // MARK: - Library scan
@@ -905,7 +1201,17 @@ mod tests {
     #[test]
     fn a_plus_in_a_query_stays_a_plus() {
         // A bare "+" in a query is a space to the service.
-        let items = SubsonicAuth::query_items("u", "t", "s", &[("q".into(), Some("salt + cedar".into())), ("limit".into(), Some("5".into()))], &[], CLIENT_NAME);
+        let items = SubsonicAuth::query_items(
+            "u",
+            "t",
+            "s",
+            &[
+                ("q".into(), Some("salt + cedar".into())),
+                ("limit".into(), Some("5".into())),
+            ],
+            &[],
+            CLIENT_NAME,
+        );
         assert!(items.contains("q=salt%20%2B%20cedar"), "{items}");
     }
 

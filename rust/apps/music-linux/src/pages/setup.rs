@@ -25,10 +25,18 @@ pub fn make(env: &Env) -> gtk::Widget {
     let settings = &env.app.settings;
     let address = adw::EntryRow::new();
     address.set_title("Server address");
-    address.set_text(&settings.string(music_core::keychain::LAST_SERVER_KEY).unwrap_or_default());
+    address.set_text(
+        &settings
+            .string(music_core::keychain::LAST_SERVER_KEY)
+            .unwrap_or_default(),
+    );
     let username = adw::EntryRow::new();
     username.set_title("Username");
-    username.set_text(&settings.string(music_core::keychain::LAST_USERNAME_KEY).unwrap_or_default());
+    username.set_text(
+        &settings
+            .string(music_core::keychain::LAST_USERNAME_KEY)
+            .unwrap_or_default(),
+    );
     let password = adw::PasswordEntryRow::new();
     password.set_title("Password");
 
@@ -71,8 +79,16 @@ pub fn make(env: &Env) -> gtk::Widget {
 
     // Signing in: the address as typed, checked against the server.
     let submit = {
-        let (env, address, username, password, error, spinner, connect, refresh) =
-            (env.clone(), address.clone(), username.clone(), password.clone(), error.clone(), spinner.clone(), connect.clone(), refresh.clone());
+        let (env, address, username, password, error, spinner, connect, refresh) = (
+            env.clone(),
+            address.clone(),
+            username.clone(),
+            password.clone(),
+            error.clone(),
+            spinner.clone(),
+            connect.clone(),
+            refresh.clone(),
+        );
         move || {
             if !connect.is_sensitive() {
                 return;
@@ -85,7 +101,11 @@ pub fn make(env: &Env) -> gtk::Widget {
             error.set_visible(false);
             connect.set_sensitive(false);
             spinner.set_visible(true);
-            let (s, u, p) = (url.to_string(), username.text().to_string(), password.text().to_string());
+            let (s, u, p) = (
+                url.to_string(),
+                username.text().to_string(),
+                password.text().to_string(),
+            );
             let app = env.app.clone();
             let (error, spinner, refresh, env_load) = (error.clone(), spinner.clone(), refresh.clone(), env.clone());
             let env_then = env.clone();
@@ -146,7 +166,8 @@ pub fn make(env: &Env) -> gtk::Widget {
 
     // Typing goes straight into the first field still empty.
     {
-        let (address_rx, address_cap, username, password) = (address.clone(), address.clone(), username.clone(), password.clone());
+        let (address_rx, address_cap, username, password) =
+            (address.clone(), address.clone(), username.clone(), password.clone());
         address_rx.connect_map(move |_| {
             if address_cap.text().trim().is_empty() {
                 address_cap.grab_focus();

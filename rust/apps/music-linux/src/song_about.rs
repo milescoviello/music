@@ -39,43 +39,56 @@ pub fn present(env: &Env, song: &Song) {
     let app = env.app.clone();
     let id = song.id.clone();
     let (env, song, l) = (env.clone(), song.clone(), loader.clone());
-    env.clone().load(async move { about::song(&app, &id, false).await }, move |answer| {
-        let content: gtk::Widget = match answer {
-            AboutAnswer::Unreachable => Loader::offline(),
-            AboutAnswer::Unknown => status("dialog-question-symbolic", "The server doesn't know this song", Some("Songs on this computer alone have no background yet.")),
-            AboutAnswer::About(about) if about.is_empty() => {
-                if about.unavailable {
-                    status("network-offline-symbolic", "Couldn't reach Genius or Wikipedia", Some("The server tries again within the hour."))
-                } else {
-                    let b = gtk::Box::new(gtk::Orientation::Vertical, 12);
-                    let s = status("system-search-symbolic", "Nothing written about this song yet", Some("Neither Genius nor Wikipedia has a page for it."));
-                    s.set_vexpand(true);
-                    b.append(&s);
-                    let flag = flag_row(&env, &about, AboutKind::Song, &song.title, song.artist.as_deref());
-                    for m in 0..4 {
-                        match m {
-                            0 => flag.set_margin_top(18),
-                            1 => flag.set_margin_bottom(18),
-                            2 => flag.set_margin_start(18),
-                            _ => flag.set_margin_end(18),
+    env.clone()
+        .load(async move { about::song(&app, &id, false).await }, move |answer| {
+            let content: gtk::Widget = match answer {
+                AboutAnswer::Unreachable => Loader::offline(),
+                AboutAnswer::Unknown => status(
+                    "dialog-question-symbolic",
+                    "The server doesn't know this song",
+                    Some("Songs on this computer alone have no background yet."),
+                ),
+                AboutAnswer::About(about) if about.is_empty() => {
+                    if about.unavailable {
+                        status(
+                            "network-offline-symbolic",
+                            "Couldn't reach Genius or Wikipedia",
+                            Some("The server tries again within the hour."),
+                        )
+                    } else {
+                        let b = gtk::Box::new(gtk::Orientation::Vertical, 12);
+                        let s = status(
+                            "system-search-symbolic",
+                            "Nothing written about this song yet",
+                            Some("Neither Genius nor Wikipedia has a page for it."),
+                        );
+                        s.set_vexpand(true);
+                        b.append(&s);
+                        let flag = flag_row(&env, &about, AboutKind::Song, &song.title, song.artist.as_deref());
+                        for m in 0..4 {
+                            match m {
+                                0 => flag.set_margin_top(18),
+                                1 => flag.set_margin_bottom(18),
+                                2 => flag.set_margin_start(18),
+                                _ => flag.set_margin_end(18),
+                            }
                         }
+                        b.append(&flag);
+                        b.upcast()
                     }
-                    b.append(&flag);
-                    b.upcast()
                 }
-            }
-            AboutAnswer::About(about) => {
-                let clamp = adw::Clamp::new();
-                clamp.set_maximum_size(600);
-                clamp.set_child(Some(&page(&env, &song, &about)));
-                let s = gtk::ScrolledWindow::new();
-                s.set_child(Some(&clamp));
-                s.set_vexpand(true);
-                s.upcast()
-            }
-        };
-        l.show(&content);
-    });
+                AboutAnswer::About(about) => {
+                    let clamp = adw::Clamp::new();
+                    clamp.set_maximum_size(600);
+                    clamp.set_child(Some(&page(&env, &song, &about)));
+                    let s = gtk::ScrolledWindow::new();
+                    s.set_child(Some(&clamp));
+                    s.set_vexpand(true);
+                    s.upcast()
+                }
+            };
+            l.show(&content);
+        });
 }
 
 fn page(env: &Env, song: &Song, about: &SongAbout) -> gtk::Box {
@@ -84,7 +97,12 @@ fn page(env: &Env, song: &Song, about: &SongAbout) -> gtk::Box {
     b.set_margin_bottom(18);
     b.set_margin_start(18);
     b.set_margin_end(18);
-    let byline = [song.artist.clone(), song.album.clone()].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    let byline = [song.artist.clone(), song.album.clone()]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
     let top = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let title = label(&song.title, &["title-2"]);
     title.set_selectable(true);
@@ -97,7 +115,11 @@ fn page(env: &Env, song: &Song, about: &SongAbout) -> gtk::Box {
     }
     b.append(&top);
     if let Some(summary) = &about.summary {
-        let credit = if summary.is_reading_of_lyrics() { "Claude's reading of the lyrics: nothing has been written about this song." } else { "Written by Claude from the sources below." };
+        let credit = if summary.is_reading_of_lyrics() {
+            "Claude's reading of the lyrics: nothing has been written about this song."
+        } else {
+            "Written by Claude from the sources below."
+        };
         b.append(&summary_card("What it's about", &summary.text, credit));
     }
     if let Some(background) = background(&about.sections) {
@@ -126,7 +148,13 @@ fn page(env: &Env, song: &Song, about: &SongAbout) -> gtk::Box {
     if let Some(links) = links(&about.links) {
         b.append(&links);
     }
-    b.append(&flag_row(env, about, AboutKind::Song, &song.title, song.artist.as_deref()));
+    b.append(&flag_row(
+        env,
+        about,
+        AboutKind::Song,
+        &song.title,
+        song.artist.as_deref(),
+    ));
     b
 }
 
@@ -157,7 +185,10 @@ pub fn background(quoted: &[Section]) -> Option<gtk::Widget> {
     sections.append(&heading("Background"));
     for section in quoted {
         let one = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        one.append(&label(&format!("{} · {}", section.source, section.heading), &["caption-heading", "dim"]));
+        one.append(&label(
+            &format!("{} · {}", section.source, section.heading),
+            &["caption-heading", "dim"],
+        ));
         let text = label(&section.text, &[]);
         text.set_selectable(true);
         one.append(&text);
@@ -168,7 +199,10 @@ pub fn background(quoted: &[Section]) -> Option<gtk::Widget> {
 
 /// The pages themselves, as buttons that open them.
 pub fn links(all: &[about::Link]) -> Option<gtk::Widget> {
-    let links: Vec<(&str, &str)> = all.iter().filter_map(|l| l.url.as_deref().map(|u| (l.name.as_str(), u))).collect();
+    let links: Vec<(&str, &str)> = all
+        .iter()
+        .filter_map(|l| l.url.as_deref().map(|u| (l.name.as_str(), u)))
+        .collect();
     if links.is_empty() {
         return None;
     }
@@ -201,7 +235,15 @@ pub fn flag_row(env: &Env, about: &SongAbout, kind: AboutKind, title: &str, arti
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 6);
     outer.append(&content);
     outer.append(&failed);
-    let state = Rc::new((env.clone(), about.clone(), kind, title.to_string(), artist.map(str::to_string), content, failed));
+    let state = Rc::new((
+        env.clone(),
+        about.clone(),
+        kind,
+        title.to_string(),
+        artist.map(str::to_string),
+        content,
+        failed,
+    ));
     fill_flag(state);
     outer
 }
@@ -209,15 +251,23 @@ pub fn flag_row(env: &Env, about: &SongAbout, kind: AboutKind, title: &str, arti
 type FlagState = Rc<(Env, SongAbout, AboutKind, String, Option<String>, gtk::Box, gtk::Label)>;
 
 fn send_flag(state: FlagState, note: String, clear: bool) {
-    let (env, about, kind, title, artist, _, failed) = (&state.0, &state.1, state.2, &state.3, &state.4, &state.5, &state.6);
+    let (env, about, kind, title, artist, _, failed) =
+        (&state.0, &state.1, state.2, &state.3, &state.4, &state.5, &state.6);
     failed.set_visible(false);
     let app = env.app.clone();
     let (about, title, artist) = (about.clone(), title.clone(), artist.clone());
     let s = state.clone();
-    env.load(async move { app.about_flags.send(&app, &about, kind, &title, artist.as_deref(), &note, clear).await }, move |sent| {
-        s.6.set_visible(!sent);
-        fill_flag(s.clone());
-    });
+    env.load(
+        async move {
+            app.about_flags
+                .send(&app, &about, kind, &title, artist.as_deref(), &note, clear)
+                .await
+        },
+        move |sent| {
+            s.6.set_visible(!sent);
+            fill_flag(s.clone());
+        },
+    );
 }
 
 fn fill_flag(state: FlagState) {
@@ -256,7 +306,10 @@ fn fill_flag(state: FlagState) {
                 crate::dialogs::alert(
                     "Flag for a fix",
                     Some("Claude rewrites flagged summaries from their sources."),
-                    &[("cancel", "Cancel", adw::ResponseAppearance::Default), ("flag", "Flag", adw::ResponseAppearance::Suggested)],
+                    &[
+                        ("cancel", "Cancel", adw::ResponseAppearance::Default),
+                        ("flag", "Flag", adw::ResponseAppearance::Suggested),
+                    ],
                     Some("flag"),
                     Some(entry.upcast_ref()),
                     move |r| {
@@ -268,7 +321,10 @@ fn fill_flag(state: FlagState) {
                 entry.grab_focus();
             });
             content.append(&ask);
-            let note = label("Wrong, thin or off? Flag it and Claude rewrites it from its sources.", &["caption", "dim"]);
+            let note = label(
+                "Wrong, thin or off? Flag it and Claude rewrites it from its sources.",
+                &["caption", "dim"],
+            );
             note.set_halign(gtk::Align::Start);
             content.append(&note);
         }

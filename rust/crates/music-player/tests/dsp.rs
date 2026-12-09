@@ -7,7 +7,7 @@
 use approx::assert_abs_diff_eq;
 use music_core::models::ReplayGain;
 use music_player::dsp::{
-    self, Biquad, DspChain, DspStore, DspParameters, FREQUENCIES, LoudnessRamp, MomentaryLoudness,
+    self, Biquad, DspChain, DspParameters, DspStore, FREQUENCIES, LoudnessRamp, MomentaryLoudness,
 };
 
 fn none() -> ReplayGain {
@@ -23,10 +23,7 @@ fn none() -> ReplayGain {
 fn sine(frequency: f64, amplitude: f32, seconds: f64, sample_rate: f64) -> Vec<f32> {
     let count = (seconds * sample_rate) as usize;
     (0..count)
-        .map(|index| {
-            amplitude
-                * ((2.0 * std::f64::consts::PI * frequency * index as f64 / sample_rate).sin() as f32)
-        })
+        .map(|index| amplitude * ((2.0 * std::f64::consts::PI * frequency * index as f64 / sample_rate).sin() as f32))
         .collect()
 }
 
@@ -75,7 +72,10 @@ fn leveling_uses_album_gain_plus_preamp() {
 
 #[test]
 fn leveling_falls_back_to_track_gain_for_an_unanalysed_album() {
-    let gain = ReplayGain { track_gain: Some(-9.0), ..none() };
+    let gain = ReplayGain {
+        track_gain: Some(-9.0),
+        ..none()
+    };
     assert_eq!(dsp::leveling_gain(Some(&gain), true, 0.0, true), Some(-9.0));
 }
 
@@ -83,7 +83,10 @@ fn leveling_falls_back_to_track_gain_for_an_unanalysed_album() {
 fn nothing_is_applied_without_gain_data_or_when_off() {
     assert_eq!(dsp::leveling_gain(None, true, 4.0, true), None);
     assert_eq!(dsp::leveling_gain(Some(&none()), true, 4.0, true), None);
-    let gain = ReplayGain { album_gain: Some(-7.0), ..none() };
+    let gain = ReplayGain {
+        album_gain: Some(-7.0),
+        ..none()
+    };
     assert_eq!(dsp::leveling_gain(Some(&gain), false, 4.0, true), None);
 }
 
@@ -96,17 +99,17 @@ fn without_the_limiter_the_gain_cannot_clip_the_tracks_own_peak() {
         ..none()
     };
     let applied = dsp::leveling_gain(Some(&gain), true, 4.0, false).unwrap_or(0.0);
-    assert!(
-        (applied - 2.0).abs() < 0.001,
-        "expected ~2, got {applied}"
-    );
+    assert!((applied - 2.0).abs() < 0.001, "expected ~2, got {applied}");
     // With the limiter there to catch the peaks, the full gain goes through.
     assert_eq!(dsp::leveling_gain(Some(&gain), true, 4.0, true), Some(6.0));
 }
 
 #[test]
 fn loudness_is_recovered_from_the_gain() {
-    let gain = ReplayGain { track_gain: Some(-8.0), ..none() };
+    let gain = ReplayGain {
+        track_gain: Some(-8.0),
+        ..none()
+    };
     assert_eq!(dsp::leveling_loudness(Some(&gain)), Some(-10.0));
 }
 
@@ -161,7 +164,13 @@ fn the_track_gain_is_applied() {
         p.preamp = 0.0;
         p.limiter = false;
     });
-    let mut chain = DspChain::new(Some(ReplayGain { album_gain: Some(-6.0), ..none() }), settings);
+    let mut chain = DspChain::new(
+        Some(ReplayGain {
+            album_gain: Some(-6.0),
+            ..none()
+        }),
+        settings,
+    );
     chain.prepare(48_000.0, 1);
 
     let output = run_default(&mut chain, &sine_at(440.0, 0.8, 0.2));
@@ -198,11 +207,21 @@ fn the_limiter_never_lets_a_sample_out_above_its_ceiling() {
         p.preamp = 0.0;
     });
     // +12 dB on a signal already at 0.9 would be 3.6x full scale without it.
-    let mut chain = DspChain::new(Some(ReplayGain { album_gain: Some(12.0), ..none() }), settings);
+    let mut chain = DspChain::new(
+        Some(ReplayGain {
+            album_gain: Some(12.0),
+            ..none()
+        }),
+        settings,
+    );
     chain.prepare(48_000.0, 1);
 
     let output = run_default(&mut chain, &sine_at(100.0, 0.9, 0.5));
-    assert!(peak(&output) <= dsp::chain::LIMITER_CEILING + 0.0001, "peak {}", peak(&output));
+    assert!(
+        peak(&output) <= dsp::chain::LIMITER_CEILING + 0.0001,
+        "peak {}",
+        peak(&output)
+    );
 }
 
 #[test]
@@ -212,7 +231,13 @@ fn a_settings_change_is_picked_up_mid_stream_and_ramped_not_stepped() {
         p.preamp = 0.0;
         p.limiter = false;
     });
-    let mut chain = DspChain::new(Some(ReplayGain { album_gain: Some(0.0), ..none() }), settings.clone());
+    let mut chain = DspChain::new(
+        Some(ReplayGain {
+            album_gain: Some(0.0),
+            ..none()
+        }),
+        settings.clone(),
+    );
     chain.prepare(48_000.0, 1);
 
     let input = vec![0.5f32; 512];
@@ -239,9 +264,18 @@ fn a_settings_change_is_picked_up_mid_stream_and_ramped_not_stepped() {
 fn a_full_scale_sine_measures_about_minus_three_lufs() {
     // BS.1770's own calibration point: a 0 dBFS 997 Hz sine in one channel reads -3.01.
     let levels = dsp::momentary(&[&sine_at(997.0, 1.0, 2.0)], 48_000.0);
-    let settled: Vec<f32> = levels.iter().skip(5).take(levels.len().saturating_sub(10)).copied().collect();
+    let settled: Vec<f32> = levels
+        .iter()
+        .skip(5)
+        .take(levels.len().saturating_sub(10))
+        .copied()
+        .collect();
     assert!(!settled.is_empty());
-    assert!(settled.iter().all(|l| (l - -3.01).abs() < 0.3), "levels: {:?}", &settled[..settled.len().min(5)]);
+    assert!(
+        settled.iter().all(|l| (l - -3.01).abs() < 0.3),
+        "levels: {:?}",
+        &settled[..settled.len().min(5)]
+    );
 }
 
 #[test]
@@ -309,12 +343,7 @@ fn overlap_is_the_outros_tail_plus_the_intros_build() {
     let outro = LoudnessRamp::new((0..150).map(|i| if i < 40 { -30.0 } else { -8.0 }).collect());
     let intro = LoudnessRamp::new((0..150).map(|i| if i < 20 { -30.0 } else { -8.0 }).collect());
 
-    let overlap = dsp::sweet_fades_overlap(
-        Some(&outro),
-        Some(-10.0),
-        Some(&intro),
-        Some(-10.0),
-    );
+    let overlap = dsp::sweet_fades_overlap(Some(&outro), Some(-10.0), Some(&intro), Some(-10.0));
     assert_abs_diff_eq!(overlap.unwrap_or(0.0), 6.0, epsilon = 0.001);
 }
 
@@ -328,12 +357,7 @@ fn two_abrupt_tracks_are_left_gapless() {
 #[test]
 fn the_overlap_is_capped_at_fifteen_seconds() {
     let ambient = LoudnessRamp::new((0..150).map(|i| if i < 140 { -40.0 } else { -8.0 }).collect());
-    let overlap = dsp::sweet_fades_overlap(
-        Some(&ambient),
-        Some(-10.0),
-        Some(&ambient),
-        Some(-10.0),
-    );
+    let overlap = dsp::sweet_fades_overlap(Some(&ambient), Some(-10.0), Some(&ambient), Some(-10.0));
     assert_eq!(overlap, Some(dsp::sweet_fades::MAXIMUM_OVERLAP));
 }
 
@@ -387,7 +411,6 @@ fn song(id: &str, album: Option<&str>, disc: Option<i64>, track: Option<i64>) ->
     }
 }
 
-
 #[test]
 fn album_order_is_gapless_and_anything_else_fades() {
     let one = song("1", Some("A"), Some(1), Some(1));
@@ -428,9 +451,11 @@ fn a_five_band_curve_carries_over_to_ten() {
 
 #[test]
 fn a_flat_curve_stays_flat_and_garbage_becomes_flat() {
-    assert!(dsp::resample(&[0.0; 5], &[60.0, 250.0, 1_000.0, 4_000.0, 12_000.0])
-        .iter()
-        .all(|g| *g == 0.0));
+    assert!(
+        dsp::resample(&[0.0; 5], &[60.0, 250.0, 1_000.0, 4_000.0, 12_000.0])
+            .iter()
+            .all(|g| *g == 0.0)
+    );
     assert!(dsp::resample(&[1.0, 2.0], &[60.0]).iter().all(|g| *g == 0.0));
 }
 

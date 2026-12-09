@@ -202,7 +202,11 @@ impl Center {
 
     /// Swift's `clear`: nothing published, and both said so -- once something had been.
     pub fn clear(&mut self) -> Vec<Change> {
-        let changes = if self.started { vec![Change::Metadata, Change::PlaybackStatus] } else { Vec::new() };
+        let changes = if self.started {
+            vec![Change::Metadata, Change::PlaybackStatus]
+        } else {
+            Vec::new()
+        };
         *self = Center::default();
         changes
     }
@@ -256,21 +260,43 @@ impl Center {
             }
         }
         if let Some(song) = &self.song {
-            entries.insert("xesam:title".into(), zbus::as_variant::to_owned_variant(&song.title).expect("a string"));
+            entries.insert(
+                "xesam:title".into(),
+                zbus::as_variant::to_owned_variant(&song.title).expect("a string"),
+            );
             if let Some(artist) = &song.artist {
                 let artists = vec![artist.clone()];
-                entries.insert("xesam:artist".into(), zbus::as_variant::to_owned_variant(&artists).expect("strings"));
+                entries.insert(
+                    "xesam:artist".into(),
+                    zbus::as_variant::to_owned_variant(&artists).expect("strings"),
+                );
             }
             if let Some(album) = &song.album {
-                entries.insert("xesam:album".into(), zbus::as_variant::to_owned_variant(album).expect("a string"));
+                entries.insert(
+                    "xesam:album".into(),
+                    zbus::as_variant::to_owned_variant(album).expect("a string"),
+                );
             }
             if let Some(track) = song.track {
-                entries.insert("xesam:trackNumber".into(), zbus::as_variant::to_owned_variant(&(track as i32)).expect("a number"));
+                entries.insert(
+                    "xesam:trackNumber".into(),
+                    zbus::as_variant::to_owned_variant(&(track as i32)).expect("a number"),
+                );
             }
-            let length = if self.duration > 0.0 { self.duration } else { song.duration.unwrap_or(0) as f64 };
-            entries.insert("mpris:length".into(), zbus::as_variant::to_owned_variant(&((length * 1_000_000.0) as i64)).expect("a number"));
+            let length = if self.duration > 0.0 {
+                self.duration
+            } else {
+                song.duration.unwrap_or(0) as f64
+            };
+            entries.insert(
+                "mpris:length".into(),
+                zbus::as_variant::to_owned_variant(&((length * 1_000_000.0) as i64)).expect("a number"),
+            );
             if let Some(art) = &self.art_url {
-                entries.insert("mpris:artUrl".into(), zbus::as_variant::to_owned_variant(art).expect("a string"));
+                entries.insert(
+                    "mpris:artUrl".into(),
+                    zbus::as_variant::to_owned_variant(art).expect("a string"),
+                );
             }
         }
         Metadata::from(entries)
@@ -416,15 +442,29 @@ impl Mpris {
         });
         let center = Arc::new(Mutex::new(Center::default()));
         let root = Root { raise, quit };
-        let player = Player { center: center.clone(), engine, set_volume, feed: tx.clone() };
+        let player = Player {
+            center: center.clone(),
+            engine,
+            set_volume,
+            feed: tx.clone(),
+        };
         let artwork_dir = paths.caches.join("NowPlaying");
-        let mut publisher = Publisher { center: center.clone(), rx, artwork_dir };
+        let mut publisher = Publisher {
+            center: center.clone(),
+            rx,
+            artwork_dir,
+        };
         runtime.spawn(async move {
             let builder = match &bus {
                 Some(address) => zbus::connection::Builder::address(address.as_str()),
                 None => zbus::connection::Builder::session(),
             };
-            let built = builder.name(BUS_NAME).serve_at(OBJECT_PATH, root).serve_at(OBJECT_PATH, player).build().await;
+            let built = builder
+                .name(BUS_NAME)
+                .serve_at(OBJECT_PATH, root)
+                .serve_at(OBJECT_PATH, player)
+                .build()
+                .await;
             match built {
                 Ok(connection) => publisher.run(&connection).await,
                 Err(error) => {
@@ -523,7 +563,9 @@ impl Publisher {
         if std::fs::write(&file, bytes).is_err() {
             return false;
         }
-        let Ok(url) = url::Url::from_file_path(&file) else { return false };
+        let Ok(url) = url::Url::from_file_path(&file) else {
+            return false;
+        };
         let mut center = self.center.lock().unwrap();
         center.set_artwork(song_id.as_deref(), url.to_string())
     }
@@ -554,9 +596,13 @@ async fn emit(connection: &zbus::Connection, center: &Mutex<Center>, changes: &[
                 emit_one(connection, "CanGoPrevious", &previous).await;
             }
             Change::Seeked(seconds) => {
-                let Ok(emitter) = zbus::object_server::SignalEmitter::new(connection, OBJECT_PATH) else { continue };
+                let Ok(emitter) = zbus::object_server::SignalEmitter::new(connection, OBJECT_PATH) else {
+                    continue;
+                };
                 let microseconds = (*seconds * 1_000_000.0) as i64;
-                let _ = emitter.emit("org.mpris.MediaPlayer2.Player", "Seeked", &microseconds).await;
+                let _ = emitter
+                    .emit("org.mpris.MediaPlayer2.Player", "Seeked", &microseconds)
+                    .await;
             }
             Change::Volume(level) => emit_one(connection, "Volume", level).await,
             Change::Shuffle(value) => emit_one(connection, "Shuffle", value).await,
@@ -567,7 +613,9 @@ async fn emit(connection: &zbus::Connection, center: &Mutex<Center>, changes: &[
 
 /// One property, as one `PropertiesChanged` carrying its new value.
 async fn emit_one<T: zbus::Type + serde::Serialize>(connection: &zbus::Connection, name: &'static str, value: &T) {
-    let Ok(emitter) = zbus::object_server::SignalEmitter::new(connection, OBJECT_PATH) else { return };
+    let Ok(emitter) = zbus::object_server::SignalEmitter::new(connection, OBJECT_PATH) else {
+        return;
+    };
     let mut changed = HashMap::new();
     changed.insert(name, zbus::as_variant::Serialize(value));
     let _ = emitter
@@ -654,7 +702,10 @@ impl Player {
     /// and must not change it either. (Swift: `set`'s default case.)
     #[zbus(property)]
     async fn set_rate(&mut self, value: f64) {
-        music_player::log::record("controls", &format!("Rate set from the desktop's media controls: {value}"));
+        music_player::log::record(
+            "controls",
+            &format!("Rate set from the desktop's media controls: {value}"),
+        );
     }
     #[zbus(property(emits_changed_signal = "false"))]
     async fn metadata(&self) -> Metadata {
@@ -893,8 +944,14 @@ mod tests {
 
     #[test]
     fn the_track_path_is_the_id_with_the_strangers_replaced() {
-        assert_eq!(Center::track_path(Some("abc-123_XY")), "/com/milescoviello/Music/track/tabc_123_XY");
-        assert_eq!(Center::track_path(Some("a/b c")), "/com/milescoviello/Music/track/ta_b_c");
+        assert_eq!(
+            Center::track_path(Some("abc-123_XY")),
+            "/com/milescoviello/Music/track/tabc_123_XY"
+        );
+        assert_eq!(
+            Center::track_path(Some("a/b c")),
+            "/com/milescoviello/Music/track/ta_b_c"
+        );
         assert_eq!(Center::track_path(None), "/org/mpris/MediaPlayer2/TrackList/NoTrack");
     }
 

@@ -63,7 +63,8 @@ pub fn shared() -> Option<Arc<ControlServer>> {
 /// The account's own token (`AccountTrust`): every app signed in to the same account is one
 /// of its owner's devices and needs no pairing.
 pub fn account_token(app: &App) -> Option<String> {
-    app.sign_in_secret().map(|(user, password)| music_engine::remote::server::account_token(&password, &user))
+    app.sign_in_secret()
+        .map(|(user, password)| music_engine::remote::server::account_token(&password, &user))
 }
 
 impl Remote {
@@ -88,7 +89,11 @@ impl Remote {
     }
 
     pub fn forget(&self, device: &Device) {
-        self.server.state.lock().unwrap().forget(device, &self.server.devices_path);
+        self.server
+            .state
+            .lock()
+            .unwrap()
+            .forget(device, &self.server.devices_path);
     }
 
     pub fn cancel_pairing(&self) {
@@ -129,9 +134,10 @@ impl Remote {
             return;
         }
         let handle = self.app.runtime.handle().clone();
-        let Some((port, stop)) =
-            handle.block_on(music_engine::remote::http::listen_until(self.server.clone(), preferred_port()))
-        else {
+        let Some((port, stop)) = handle.block_on(music_engine::remote::http::listen_until(
+            self.server.clone(),
+            preferred_port(),
+        )) else {
             music_player::log::record("remote", "could not listen for phones");
             return;
         };
@@ -170,7 +176,14 @@ impl Remote {
         let id = self.server.id.clone();
         listening.advert = Some(self.app.runtime.spawn(async move {
             let service = music_engine::remote::SERVICE_TYPE;
-            match music_engine::remote::avahi::publish(&name, service, port, music_engine::remote::avahi::txt_records(&id)).await {
+            match music_engine::remote::avahi::publish(
+                &name,
+                service,
+                port,
+                music_engine::remote::avahi::txt_records(&id),
+            )
+            .await
+            {
                 Ok(_advertisement) => std::future::pending::<()>().await,
                 Err(error) => music_player::log::record("remote", &format!("Avahi: {error}")),
             }
@@ -248,22 +261,23 @@ pub fn start(
     let browse_id = id.clone();
     let browse_server = server.clone();
     app.runtime.spawn(async move {
-        if let Err(error) = music_engine::remote::browse::browse(music_engine::remote::SERVICE_TYPE, &browse_id, move |sightings| {
-            let count = sightings.len();
-            let seen: Vec<music_engine::remote::players::Sighting> = sightings
-                .iter()
-                .map(|s| music_engine::remote::players::Sighting {
-                    id: s.id.clone(),
-                    name: s.name.clone(),
-                    host: Some(s.host.clone()),
-                    port: Some(s.port),
-                })
-                .collect();
-            browse_server.state.lock().unwrap().players.found(&seen);
-            *browser_set.lock().unwrap() = sightings;
-            music_player::log::record("remote", &format!("Play On sees {count} computers"));
-        })
-        .await
+        if let Err(error) =
+            music_engine::remote::browse::browse(music_engine::remote::SERVICE_TYPE, &browse_id, move |sightings| {
+                let count = sightings.len();
+                let seen: Vec<music_engine::remote::players::Sighting> = sightings
+                    .iter()
+                    .map(|s| music_engine::remote::players::Sighting {
+                        id: s.id.clone(),
+                        name: s.name.clone(),
+                        host: Some(s.host.clone()),
+                        port: Some(s.port),
+                    })
+                    .collect();
+                browse_server.state.lock().unwrap().players.found(&seen);
+                *browser_set.lock().unwrap() = sightings;
+                music_player::log::record("remote", &format!("Play On sees {count} computers"));
+            })
+            .await
         {
             music_player::log::record("remote", &format!("Play On: {error}"));
         }
@@ -300,7 +314,10 @@ pub fn start(
 /// `MUSIC_REMOTE_PORT` when set (a test copy beside the real app), else 47823 as always
 /// (PORT.md rule 6).
 pub fn preferred_port() -> u16 {
-    std::env::var("MUSIC_REMOTE_PORT").ok().and_then(|p| p.trim().parse().ok()).unwrap_or(music_engine::remote::DEFAULT_PORT)
+    std::env::var("MUSIC_REMOTE_PORT")
+        .ok()
+        .and_then(|p| p.trim().parse().ok())
+        .unwrap_or(music_engine::remote::DEFAULT_PORT)
 }
 
 /// The addresses a phone may reach this one on: the private and link-local ones, never

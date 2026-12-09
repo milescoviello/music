@@ -52,11 +52,25 @@ impl GuestDJService {
     pub fn new(settings: &Settings) -> GuestDJService {
         let state = State {
             dj: settings.string(keys::DJ).as_deref().and_then(GuestDJ::from_raw),
-            generated: settings.strings(keys::GENERATED).unwrap_or_default().into_iter().collect(),
-            processed: settings.strings(keys::PROCESSED).unwrap_or_default().into_iter().collect(),
+            generated: settings
+                .strings(keys::GENERATED)
+                .unwrap_or_default()
+                .into_iter()
+                .collect(),
+            processed: settings
+                .strings(keys::PROCESSED)
+                .unwrap_or_default()
+                .into_iter()
+                .collect(),
             ..Default::default()
         };
-        GuestDJService { settings: settings.clone(), state: Mutex::new(state), processing: AtomicBool::new(false), debounce: AtomicU64::new(0), artist_songs: Mutex::new(HashMap::new()) }
+        GuestDJService {
+            settings: settings.clone(),
+            state: Mutex::new(state),
+            processing: AtomicBool::new(false),
+            debounce: AtomicU64::new(0),
+            artist_songs: Mutex::new(HashMap::new()),
+        }
     }
 
     pub fn dj(&self) -> Option<GuestDJ> {
@@ -146,7 +160,12 @@ impl GuestDJService {
             let queue = e.playback.queue();
             let current = queue.current()?.clone();
             let point = guest_dj::insertion_point(dj, queue, &generated, &processed)?;
-            Some(Moment { current, next: queue.upcoming(1).into_iter().next(), point, tracks: queue.tracks.clone() })
+            Some(Moment {
+                current,
+                next: queue.upcoming(1).into_iter().next(),
+                point,
+                tracks: queue.tracks.clone(),
+            })
         })
         .await
         .flatten()
@@ -177,7 +196,8 @@ impl GuestDJService {
                     let queue = e.playback.queue();
                     let same = state.dj == Some(dj)
                         && queue.current().map(|s| s.id.as_str()) == Some(moment.current.id.as_str())
-                        && guest_dj::insertion_point(dj, queue, &state.generated, &state.processed) == Some(moment.point);
+                        && guest_dj::insertion_point(dj, queue, &state.generated, &state.processed)
+                            == Some(moment.point);
                     if !same {
                         return None;
                     }
@@ -225,12 +245,21 @@ impl GuestDJService {
                     }
                 }
                 let similar = client.similar_songs(&current.id, 20).await.unwrap_or_default();
-                let others: Vec<Song> = similar.into_iter().filter(|s| s.primary_artist_id() != current.primary_artist_id()).collect();
+                let others: Vec<Song> = similar
+                    .into_iter()
+                    .filter(|s| s.primary_artist_id() != current.primary_artist_id())
+                    .collect();
                 filter(&others).into_iter().take(1).collect()
             }
             GuestDJ::Twofer => {
-                let Some(artist) = current.primary_artist_id() else { return Vec::new() };
-                let mut theirs: Vec<Song> = Self::songs_by_artist(app, artist).await.into_iter().filter(|s| s.id != current.id).collect();
+                let Some(artist) = current.primary_artist_id() else {
+                    return Vec::new();
+                };
+                let mut theirs: Vec<Song> = Self::songs_by_artist(app, artist)
+                    .await
+                    .into_iter()
+                    .filter(|s| s.id != current.id)
+                    .collect();
                 theirs.shuffle(&mut rand::rng());
                 filter(&theirs).into_iter().take(1).collect()
             }
@@ -243,11 +272,15 @@ impl GuestDJService {
                     if !steps.is_empty() {
                         let mut shuffled = steps.clone();
                         shuffled.shuffle(&mut rand::rng());
-                        let chosen: HashSet<String> = shuffled.into_iter().take(dj.insert_count()).map(|s| s.id).collect();
+                        let chosen: HashSet<String> =
+                            shuffled.into_iter().take(dj.insert_count()).map(|s| s.id).collect();
                         return steps.into_iter().filter(|s| chosen.contains(&s.id)).collect();
                     }
                 }
-                let (from, to) = tokio::join!(client.similar_songs(&current.id, 20), client.similar_songs(&next.id, 20));
+                let (from, to) = tokio::join!(
+                    client.similar_songs(&current.id, 20),
+                    client.similar_songs(&next.id, 20)
+                );
                 let outgoing = filter(&from.unwrap_or_default());
                 let incoming = filter(&to.unwrap_or_default());
                 guest_dj::bridge(&outgoing, &incoming, dj.insert_count())
@@ -255,7 +288,9 @@ impl GuestDJService {
             GuestDJ::Freeze | GuestDJ::Contempo | GuestDJ::Groupie => {
                 let drawn = me.state.lock().unwrap().pool_drawn;
                 if !drawn {
-                    let Some(pool) = Self::draw_pool(app, dj, current).await else { return Vec::new() };
+                    let Some(pool) = Self::draw_pool(app, dj, current).await else {
+                        return Vec::new();
+                    };
                     let pool = filter(&pool);
                     let mut state = me.state.lock().unwrap();
                     state.pool = pool;
@@ -277,18 +312,36 @@ impl GuestDJService {
         let scope = app.library_scope();
         match dj {
             GuestDJ::Freeze => {
-                if let Some(sonic) = app.sonic.radio(app, std::slice::from_ref(&seed.id), &[], dj.pool_size(), false).await {
+                if let Some(sonic) = app
+                    .sonic
+                    .radio(app, std::slice::from_ref(&seed.id), &[], dj.pool_size(), false)
+                    .await
+                {
                     return Some(sonic);
                 }
-                Some(client.similar_songs(&seed.id, dj.pool_size() as i64).await.unwrap_or_default())
+                Some(
+                    client
+                        .similar_songs(&seed.id, dj.pool_size() as i64)
+                        .await
+                        .unwrap_or_default(),
+                )
             }
             GuestDJ::Contempo => {
                 let year = seed.year.filter(|y| *y > 0)?;
-                Some(client.random_songs(dj.pool_size() as i64, None, Some(year - 2), Some(year + 2), &scope).await.unwrap_or_default())
+                Some(
+                    client
+                        .random_songs(dj.pool_size() as i64, None, Some(year - 2), Some(year + 2), &scope)
+                        .await
+                        .unwrap_or_default(),
+                )
             }
             GuestDJ::Groupie => {
                 let artist = seed.primary_artist_id()?;
-                let mut songs: Vec<Song> = Self::songs_by_artist(app, artist).await.into_iter().filter(|s| s.id != seed.id).collect();
+                let mut songs: Vec<Song> = Self::songs_by_artist(app, artist)
+                    .await
+                    .into_iter()
+                    .filter(|s| s.id != seed.id)
+                    .collect();
                 songs.shuffle(&mut rand::rng());
                 songs.truncate(dj.pool_size());
                 Some(songs)
@@ -303,7 +356,11 @@ impl GuestDJService {
         }
         let client = app.client.read().unwrap().clone_for_tasks();
         let fetched = client.artist_songs(id).await.unwrap_or_default();
-        app.guest_dj.artist_songs.lock().unwrap().insert(id.to_string(), fetched.clone());
+        app.guest_dj
+            .artist_songs
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), fetched.clone());
         fetched
     }
 }

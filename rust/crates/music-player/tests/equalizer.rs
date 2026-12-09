@@ -4,11 +4,17 @@ use music_player::import;
 use music_player::profiles::{Entry, EqualizerCurve, OutputDevice, Profiles};
 
 fn cans() -> OutputDevice {
-    OutputDevice { id: "bt-1".into(), name: "Studio Cans".into() }
+    OutputDevice {
+        id: "bt-1".into(),
+        name: "Studio Cans".into(),
+    }
 }
 
 fn bassy() -> OutputDevice {
-    OutputDevice { id: "bt-2".into(), name: "Bass Cans".into() }
+    OutputDevice {
+        id: "bt-2".into(),
+        name: "Bass Cans".into(),
+    }
 }
 
 fn punch() -> EqualizerCurve {
@@ -42,7 +48,10 @@ fn what_is_set_while_an_output_plays_is_its_own() {
     let _ = profiles.switching(None, &EqualizerCurve::off(), &cans());
     profiles.remember(&punch(), &cans());
     let _ = profiles.switching(Some(&cans()), &punch(), &bassy());
-    assert_eq!(profiles.switching(Some(&bassy()), &EqualizerCurve::off(), &cans()).0, punch());
+    assert_eq!(
+        profiles.switching(Some(&bassy()), &EqualizerCurve::off(), &cans()).0,
+        punch()
+    );
     let entries = profiles.all();
     let names: Vec<String> = entries.iter().map(|entry| entry.name.clone()).collect();
     assert_eq!(names, ["Bass Cans", "Studio Cans"]);
@@ -164,11 +173,17 @@ fn entries_are_listed_by_name() {
     let curve = EqualizerCurve::off();
     profiles.remember(
         &curve,
-        &OutputDevice { id: "a".into(), name: "zeta".into() },
+        &OutputDevice {
+            id: "a".into(),
+            name: "zeta".into(),
+        },
     );
     profiles.remember(
         &curve,
-        &OutputDevice { id: "b".into(), name: "Alpha".into() },
+        &OutputDevice {
+            id: "b".into(),
+            name: "Alpha".into(),
+        },
     );
     let entries = profiles.all();
     let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();

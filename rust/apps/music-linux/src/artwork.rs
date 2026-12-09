@@ -61,7 +61,12 @@ fn safe(id: &str) -> String {
 
 fn http() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| reqwest::Client::builder().pool_max_idle_per_host(4).build().expect("an HTTP client"))
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .pool_max_idle_per_host(4)
+            .build()
+            .expect("an HTTP client")
+    })
 }
 
 pub fn cached(id: &str, size: Size) -> Option<gdk::Texture> {
@@ -122,7 +127,12 @@ pub fn load(env: &Env, id: &str, size: Size, then: impl FnOnce(Option<gdk::Textu
         return;
     }
     let kept: PathBuf = env.app.paths.artwork.join(format!("{}@{}.jpg", safe(id), size as i32));
-    let cache: PathBuf = env.app.paths.caches.join("Artwork").join(format!("{}@{}", safe(id), size as i32));
+    let cache: PathBuf = env
+        .app
+        .paths
+        .caches
+        .join("Artwork")
+        .join(format!("{}@{}", safe(id), size as i32));
     let remote = env.app.cover_url(id, size as u32);
     let id = id.to_string();
     env.load(
@@ -158,7 +168,12 @@ pub fn load_url(env: &Env, url: &str, then: impl FnOnce(Option<gdk::Texture>) + 
 
 /// "Mira Vale Quartet" -> "MV"
 pub fn monogram(text: &str) -> String {
-    text.split(' ').filter(|w| !w.is_empty()).take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase()
+    text.split(' ')
+        .filter(|w| !w.is_empty())
+        .take(2)
+        .filter_map(|w| w.chars().next())
+        .collect::<String>()
+        .to_uppercase()
 }
 
 /// A cover of `side` pixels, its placeholder (the monogram of `fallback`, or a note) under it
@@ -229,7 +244,15 @@ impl ArtworkView {
             root.set_halign(gtk::Align::Center);
             root.set_valign(gtk::Align::Center);
         }
-        ArtworkView { root, image, picture, monogram, icon, points, token: Rc::new(std::cell::Cell::new(0)) }
+        ArtworkView {
+            root,
+            image,
+            picture,
+            monogram,
+            icon,
+            points,
+            token: Rc::new(std::cell::Cell::new(0)),
+        }
     }
 
     fn set(&self, texture: Option<&gdk::Texture>) {
@@ -249,7 +272,11 @@ impl ArtworkView {
         if letters.is_empty() {
             self.monogram.set_markup("");
         } else {
-            self.monogram.set_markup(&format!("<span size=\"{}\">{}</span>", self.points * 1024, gtk::glib::markup_escape_text(&letters)));
+            self.monogram.set_markup(&format!(
+                "<span size=\"{}\">{}</span>",
+                self.points * 1024,
+                gtk::glib::markup_escape_text(&letters)
+            ));
         }
         self.icon.set_visible(letters.is_empty());
     }
@@ -269,7 +296,12 @@ impl ArtworkView {
     /// sends with its own token: the bytes decoded off the main thread and drawn.
     /// Nothing kept, as Swift's `showRemote` keeps nothing: every visit asks again.
     /// (Swift: `ArtworkView.showRemote`.)
-    pub fn show_remote(&self, env: &Env, fallback: &str, work: impl std::future::Future<Output = Option<Vec<u8>>> + Send + 'static) {
+    pub fn show_remote(
+        &self,
+        env: &Env,
+        fallback: &str,
+        work: impl std::future::Future<Output = Option<Vec<u8>>> + Send + 'static,
+    ) {
         let token = self.token.get() + 1;
         self.token.set(token);
         self.set_fallback(fallback);

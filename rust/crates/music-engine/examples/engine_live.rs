@@ -26,7 +26,12 @@ fn main() {
     println!("{} songs fetched", songs.len());
     let context: Arc<dyn AppContext> = Arc::new(EngineContext(app.clone()));
     for s in &songs {
-        println!("  {}: download {}, cached {}", s.id, context.download_path(s).is_some(), context.any_cached_file(&s.id).is_some());
+        println!(
+            "  {}: download {}, cached {}",
+            s.id,
+            context.download_path(s).is_some(),
+            context.any_cached_file(&s.id).is_some()
+        );
     }
     let backend = music_player::backend::system();
     let (events_tx, events_rx) = std::sync::mpsc::channel();
@@ -41,20 +46,34 @@ fn main() {
     let policy = PlaybackPolicy::new(context.clone());
     let output = QueueOutput::new(backend, policy.clone(), events_tx);
     let store = PlaybackQueueStore::new(std::env::temp_dir().join("engine-live-queue"), None);
-    let handle = runtime::start(bridge_rx, move |jobs| Engine::new(PlaybackController::new(Box::new(output), context, policy, store, jobs)));
+    let handle = runtime::start(bridge_rx, move |jobs| {
+        Engine::new(PlaybackController::new(Box::new(output), context, policy, store, jobs))
+    });
     let started = Instant::now();
     let list = songs.clone();
     handle.send(move |e| e.playback.play_songs(list, 0, "Live check", false, 0.0, None));
     let mut last = String::new();
-    let seconds: u64 = std::env::var("PLAY_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(14);
+    let seconds: u64 = std::env::var("PLAY_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(14);
     while started.elapsed() < Duration::from_secs(seconds) {
         let s = handle.snapshot();
-        let line = format!("{} playing={} buffering={} at {:.1}/{:.0}", s.current.as_ref().map(|c| c.id.as_str()).unwrap_or("-"), s.is_playing, s.is_buffering, s.elapsed, s.duration);
+        let line = format!(
+            "{} playing={} buffering={} at {:.1}/{:.0}",
+            s.current.as_ref().map(|c| c.id.as_str()).unwrap_or("-"),
+            s.is_playing,
+            s.is_buffering,
+            s.elapsed,
+            s.duration
+        );
         if line != last {
             println!("{:>5.2}s  {line}", started.elapsed().as_secs_f64());
             last = line;
         }
-        if started.elapsed() > Duration::from_secs(6) && s.current.as_ref().map(|c| c.id.clone()) == ids.first().cloned() {
+        if started.elapsed() > Duration::from_secs(6)
+            && s.current.as_ref().map(|c| c.id.clone()) == ids.first().cloned()
+        {
             handle.send(|e| e.playback.next());
         }
         std::thread::sleep(Duration::from_millis(50));

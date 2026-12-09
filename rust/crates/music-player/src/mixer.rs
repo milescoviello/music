@@ -67,7 +67,14 @@ pub struct Voice {
 
 impl Voice {
     pub fn new(sources: Vec<Arc<TrackSource>>) -> Self {
-        Voice { sources, gain: 1.0, tempo: 1.0, ease_after: None, ramp: None, ease: None }
+        Voice {
+            sources,
+            gain: 1.0,
+            tempo: 1.0,
+            ease_after: None,
+            ramp: None,
+            ease: None,
+        }
     }
 
     /// Faded all the way out, or with nothing left to play.
@@ -76,7 +83,13 @@ impl Voice {
     }
 
     pub fn fade(&mut self, to: f32, frames: usize, curve: Curve) {
-        self.ramp = Some(Ramp { from: self.gain, to, length: frames.max(1), done: 0, curve });
+        self.ramp = Some(Ramp {
+            from: self.gain,
+            to,
+            length: frames.max(1),
+            done: 0,
+            curve,
+        });
     }
 
     /// Advances the tempo ease by a buffer and returns the tempo to play it at.
@@ -96,13 +109,25 @@ impl Voice {
             let done = (done + frames).min(length);
             let fraction = done as f64 / length as f64;
             self.tempo = from + (1.0 - from) * fraction;
-            self.ease = if done >= length { None } else { Some((from, done, length)) };
+            self.ease = if done >= length {
+                None
+            } else {
+                Some((from, done, length))
+            };
         }
         self.tempo
     }
 
     /// Adds this voice's buffer into the mix at its gain, ramping where a fade is running.
-    fn mix(&mut self, left: &[f32], right: &[f32], produced: usize, count: usize, mix_left: &mut [f32], mix_right: &mut [f32]) {
+    fn mix(
+        &mut self,
+        left: &[f32],
+        right: &[f32],
+        produced: usize,
+        count: usize,
+        mix_left: &mut [f32],
+        mix_right: &mut [f32],
+    ) {
         let Some(mut ramp) = self.ramp else {
             if self.gain > 0.0 {
                 for i in 0..produced {
@@ -162,7 +187,11 @@ pub struct Reading {
 
 impl Default for Timeline {
     fn default() -> Self {
-        Timeline { markers: vec![Marker::default(); 1024], count: 0, head: 0 }
+        Timeline {
+            markers: vec![Marker::default(); 1024],
+            count: 0,
+            head: 0,
+        }
     }
 }
 
@@ -177,7 +206,13 @@ impl Timeline {
             }
         }
         let len = self.markers.len();
-        self.markers[self.head] = Marker { frame, song_id: source.map(|s| s.song.id.clone()), serial, position, step };
+        self.markers[self.head] = Marker {
+            frame,
+            song_id: source.map(|s| s.song.id.clone()),
+            serial,
+            position,
+            step,
+        };
         self.head = (self.head + 1) % len;
         self.count = (self.count + 1).min(len);
     }
@@ -267,7 +302,12 @@ impl MixerState {
 
     fn ensure_capacity(&mut self, frames: usize) {
         if frames > self.mix_left.len() {
-            for b in [&mut self.voice_left, &mut self.voice_right, &mut self.mix_left, &mut self.mix_right] {
+            for b in [
+                &mut self.voice_left,
+                &mut self.voice_right,
+                &mut self.mix_left,
+                &mut self.mix_right,
+            ] {
                 b.resize(frames, 0.0);
             }
         }
@@ -314,13 +354,15 @@ impl MixerState {
                     self.active = Some(incoming);
                     self.plan = None;
                 } else {
-                    self.timeline.append(self.written_frames + (offset + count) as i64, None, 0.0, 0.0);
+                    self.timeline
+                        .append(self.written_frames + (offset + count) as i64, None, 0.0, 0.0);
                 }
             } else {
                 self.active = Some(active);
             }
         } else {
-            self.timeline.append(self.written_frames + offset as i64, None, 0.0, 0.0);
+            self.timeline
+                .append(self.written_frames + offset as i64, None, 0.0, 0.0);
         }
         let mut fading = std::mem::take(&mut self.fading);
         for voice in fading.iter_mut() {
@@ -342,7 +384,9 @@ impl MixerState {
         let mut produced = 0;
         let mut stalled = false;
         while produced < count {
-            let Some(source) = voice.sources.first().cloned() else { break };
+            let Some(source) = voice.sources.first().cloned() else {
+                break;
+            };
             if is_current {
                 self.timeline.append(
                     self.written_frames + (offset + produced) as i64,
@@ -377,7 +421,12 @@ impl MixerState {
             self.is_stalled = stalled;
             if stalled {
                 if let Some(source) = voice.sources.first() {
-                    self.timeline.append(self.written_frames + (offset + produced) as i64, Some(source), source.position(), 0.0);
+                    self.timeline.append(
+                        self.written_frames + (offset + produced) as i64,
+                        Some(source),
+                        source.position(),
+                        0.0,
+                    );
                 }
             }
             if produced > 0 {
@@ -390,7 +439,10 @@ impl MixerState {
             }
         }
         let (vl, vr) = (&self.voice_left[..count], &self.voice_right[..count]);
-        let (ml, mr) = (&mut self.mix_left[offset..offset + count], &mut self.mix_right[offset..offset + count]);
+        let (ml, mr) = (
+            &mut self.mix_left[offset..offset + count],
+            &mut self.mix_right[offset..offset + count],
+        );
         voice.mix(vl, vr, produced, count, ml, mr);
     }
 
@@ -420,15 +472,21 @@ impl MixerState {
 
     /// Starts the planned fade if the active voice has reached it. True when it did.
     fn begin_fade_if_due(&mut self) -> bool {
-        let (Some(plan), Some(active)) = (self.plan.clone(), self.active.as_ref()) else { return false };
+        let (Some(plan), Some(active)) = (self.plan.clone(), self.active.as_ref()) else {
+            return false;
+        };
         if self.incoming.is_none() {
             return false;
         }
-        let Some(source) = active.sources.first().cloned() else { return false };
+        let Some(source) = active.sources.first().cloned() else {
+            return false;
+        };
         if source.serial != plan.outgoing_serial {
             return false;
         }
-        let Some(trigger) = Self::trigger(&plan, &source) else { return false };
+        let Some(trigger) = Self::trigger(&plan, &source) else {
+            return false;
+        };
         if source.position() < trigger - 0.5 / self.rate as f64 {
             return false;
         }
@@ -447,7 +505,10 @@ impl MixerState {
         let seconds = if let Some(beats) = &plan.beats {
             let s = (beats.overlap() / self.speed).max(MINIMUM_OVERLAP);
             incoming.tempo = beats.rate;
-            incoming.ease_after = Some(((s * self.rate as f64) as i64, (beats.ease_out / self.speed * self.rate as f64) as usize));
+            incoming.ease_after = Some((
+                (s * self.rate as f64) as i64,
+                (beats.ease_out / self.speed * self.rate as f64) as usize,
+            ));
             s
         } else {
             (source.duration() - source.position()).max(MINIMUM_OVERLAP)
