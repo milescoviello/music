@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from sonic.search_meanings import SearchMeanings, languages_of, pieces
@@ -15,6 +16,8 @@ DICTIONARIES = {
         {"word": "愛する", "senses": [{"glosses": ["to love"]}],
          "forms": [{"form": "あいして", "tags": ["te-form"]}, {"form": "aisuru", "tags": ["romanization"]}]},
         {"word": "町", "senses": [{"glosses": ["town"]}], "forms": [{"form": "machi", "tags": ["romanization"]}]},
+        {"word": "恋", "senses": [{"glosses": ["love"]}], "forms": [{"form": "koi", "tags": ["romanization"]}]},
+        {"word": "鯉", "senses": [{"glosses": ["koi, a carp"]}], "forms": [{"form": "koi", "tags": ["romanization"]}]},
         {"word": "機械", "senses": [{"glosses": ["machine"]}], "forms": [{"form": "kikai", "tags": ["romanization"]}]},
         {"word": "始める", "senses": [{"glosses": ["to begin"]}],
          "forms": [{"form": "始めました", "tags": ["polite", "past"]}, {"form": "hajimeru", "tags": ["romanization"]}]},
@@ -55,6 +58,7 @@ class SearchMeaningsTest(unittest.TestCase):
             ("s8", "Soyokazenominato", "Test Band", "Second Album", "al3", "ar2"),
             ("s9", "Liebeslied", "Testband", "Lieder", "al6", "ar5"),
             ("s10", "Machine Heart", "Test Band", "Second Album", "al3", "ar2"),
+            ("s12", "Koi", "Test Band", "Second Album", "al3", "ar2"),
         ])
         db.executemany("insert into album values (?, ?)", [("al1", "Tidewater"), ("al2", "First Album"),
                                                            ("al3", "Second Album"), ("al4", "Песни"),
@@ -65,7 +69,7 @@ class SearchMeaningsTest(unittest.TestCase):
         db.close()
         translations = self.root / "song-translations"
         translations.mkdir()
-        for song, language in (("s3", "ja"), ("s5", "es"), ("s6", "ja"), ("s7", "ja"), ("s8", "ja"), ("s9", "de"), ("s10", "ja")):
+        for song, language in (("s3", "ja"), ("s5", "es"), ("s6", "ja"), ("s7", "ja"), ("s8", "ja"), ("s9", "de"), ("s10", "ja"), ("s12", "ja")):
             (translations / f"{song}.json").write_text(json.dumps({"language": language}))
         self.streamed = []
         self.now = 1_000_000.0
@@ -104,11 +108,14 @@ class SearchMeaningsTest(unittest.TestCase):
         self.assertTrue({"breeze", "harbour"} <= set(found["s8"][0].split()), "soyokaze + no + minato")
         self.assertTrue({"love", "song"} <= set(found["s9"][0].split()), "Liebes + Lied")
 
+    @mock.patch("sonic.search_meanings.ENGLISH_AT_LEAST", 1)
     def test_an_english_word_in_a_title_sung_in_another_language_is_not_split(self):
         meanings = self.meanings()
         meanings.look_up()
-        found = meanings.answer()
+        meanings.look_up()
+        found = meanings.by_id()
         self.assertNotIn("town", found.get("s10", [""])[0].split(), "machine is English, not machi + ne")
+        self.assertIn("love", found["s12"][0].split(), "koi is English too, and still looked up whole")
 
     def test_pointers_and_names_mean_nothing(self):
         meanings = self.meanings()
