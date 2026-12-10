@@ -92,6 +92,7 @@ func logicPackage() -> Package {
                     "OpinionClient.swift",
                     "GrabItems.swift",
                     "SlskdMonitor.swift",
+                    "PlayerDetails.swift",
                 ]
             ),
             .testTarget(

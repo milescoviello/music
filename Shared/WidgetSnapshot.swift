@@ -37,10 +37,14 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var duration: Double?
     var rate: Double?
     var anchor: Date?
-    /// The Linux player's codec line: "FLAC · 24/96", the song's stars, its heart.
+    /// The player's codec line: "FLAC · 24/96", the song's score out of 10 as the app says
+    /// it ("8.7") and whether it is the listener's own rather than a guess, its heart, and
+    /// the rest ("Downloaded · 12 plays · 3 of 40").
     var quality: String?
-    var rating: Int?
+    var score: String?
+    var scoreIsYours: Bool?
     var isFavourite: Bool?
+    var details: String?
     var upNext: [Line]?
     /// The playing song's three cover colours (0...255 a channel) and its accent (0...1),
     /// as the app draws them behind its pages (`CoverColours`).
