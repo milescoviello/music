@@ -93,10 +93,12 @@ take as many columns as fit. The Linux app is GTK 4 and libadwaita, in Rust.
 GitHub Actions builds it (`.github/workflows/ios.yml`) on a self-hosted macOS runner with
 Xcode 27.3, which is what lets the app fill the iPhone Duo's inner screen and gives Siri the
 app's actions as tools. Each build first compiles the Rust core for the phone and the
-simulator (`tools/ios-core/build.sh`, which also regenerates the Swift bridge), then runs
-the logic and app tests and builds the app.
-Each push to `main` publishes an ad-hoc signed `.ipa`, which is re-signed on the phone:
-through a Feather source, or with [xtool](https://github.com/xtool-org/xtool):
+simulator (`tools/ios-core/build.sh`, which also regenerates the Swift bridge, writing only
+what changed), builds the app, then runs the logic and app tests. Every branch pushed here
+is built and tested; a branch merged into `main` as it was is the same code, so its build
+is not made again. Each push to `main` publishes an ad-hoc signed `.ipa` as soon as it is
+built, before the tests finish (a failure marks the release), and it is re-signed on the
+phone: through a Feather source, or with [xtool](https://github.com/xtool-org/xtool):
 
 ```sh
 gh release download latest -p Music.ipa -D dist --clobber

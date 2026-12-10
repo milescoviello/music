@@ -10,19 +10,31 @@ name: Build iOS app
 # iPhone Duo's 7.6" inner screen. Xcode 27 itself is Apple silicon only, so `xb27` on the
 # runner drives Xcode 26.5's xcodebuild with Xcode 27.3's SDKs and the Swift 6.4.4
 # toolchain.
-# Safe on a public repo because nothing here runs for pull requests: only pushes to
-# main/development and manual runs (and the repo requires approval for outside
-# contributors' workflows on top of that). Never add a pull_request trigger to a job
-# that runs on this runner.
+# Safe on a public repo because nothing here runs for pull requests: only pushes to this
+# repository's own branches, which only its collaborators can make (a fork's pushes run in
+# the fork, which cannot reach this runner), and manual runs. Never add a pull_request
+# trigger to a job that runs on this runner.
 
 on:
     workflow_dispatch:
+    # Every branch, so a change is built and tested before it is merged, and once merged as
+    # it was it goes to the phone without being built again (`find`). Not for changes the
+    # phone app is not built from.
     push:
-        branches: [main, development]
+        branches: ["**"]
+        paths-ignore:
+            - "server/**"
+            - "Linux/**"
+            - "rust/apps/music-linux/**"
+            - "tools/linux-release/**"
+            - "docs/**"
+            - "**/*.md"
 
-# Read-only by default: only `release` writes, and only after every test has passed.
+# Read-only by default: only `release` and `verdict` write. `actions: read` is for finding
+# an earlier run's build.
 permissions:
     contents: read
+    actions: read
 
 # A newer push supersedes a build still going: only the newest is published, so an
 # older run finishing last can't put an older build on the phone.
@@ -31,9 +43,47 @@ concurrency:
     cancel-in-progress: true
 
 # One runner, so the jobs take turns: the phone build goes first and the rest wait for it.
-# The build is an artifact at once, to try straight away; it reaches the `latest` release
-# the phone installs from only through `release`, after the tests.
+# From main the build goes to the `latest` release the phone installs from as soon as it is
+# made (`release`), and the tests run after it; a failure marks the release (`verdict`).
 jobs:
+    # Whether this exact code was built already. A branch merged as it was (a rebase merge of
+    # a branch up to date with main) is the same tree under new commits: its build goes to
+    # the phone as it is, and the tests it ran on the branch are not run again. Not a build
+    # whose run was cancelled or failed. On a hosted runner, so it never waits for the VM.
+    find:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        outputs:
+            artifact: ${{ steps.find.outputs.artifact }}
+            run: ${{ steps.find.outputs.run }}
+            number: ${{ steps.find.outputs.number }}
+            commit: ${{ steps.find.outputs.commit }}
+
+        steps:
+            - name: Look for a build of this tree
+              id: find
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" -q .commit.tree.sha)
+                  artifact="Music-ipa-$tree"
+                  echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+                  earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact&per_page=30" \
+                    -q "[.artifacts[] | select((.expired | not) and .workflow_run.id != $GITHUB_RUN_ID) | .workflow_run.id] | first // empty")
+                  state=""
+                  [ -n "$earlier" ] && state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$earlier" -q '"\(.status) \(.conclusion)"')
+                  case "$state" in
+                    "completed success" | "in_progress "* | "queued "*)
+                      gh api "repos/$GITHUB_REPOSITORY/actions/runs/$earlier" \
+                        -q '"number=\(.run_number)\ncommit=\(.head_sha[0:7])"' >> "$GITHUB_OUTPUT"
+                      echo "run=$earlier" >> "$GITHUB_OUTPUT"
+                      echo "Built already in run $earlier ($state): that build goes out as it is." ;;
+                    *)
+                      echo "number=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+                      echo "commit=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+                      echo "Not built yet${state:+ (run $earlier: $state)}: building it here." ;;
+                  esac
+
     # Pure logic, `swift test`, no simulator, so it does not depend on Xcode project state.
     # `app-tests` covers what needs iOS frameworks.
     test:
@@ -43,6 +93,8 @@ jobs:
 
         steps:
             - uses: actions/checkout@v5
+              with:
+                  clean: false
 
             - name: Test the pure logic
               run: swift test --disable-sandbox
@@ -58,6 +110,8 @@ jobs:
 
         steps:
             - uses: actions/checkout@v5
+              with:
+                  clean: false
 
             - name: Test mcli
               run: CARGO_TARGET_DIR="$HOME/src/build/cli-target" ~/.cargo/bin/cargo test --release --manifest-path cli/Cargo.toml
@@ -73,6 +127,8 @@ jobs:
 
         steps:
             - uses: actions/checkout@v5
+              with:
+                  clean: false
 
             # The Rust core the app links (tools/ios-core): the simulator's library for this
             # Intel VM's iPhone 17 Pro, x86_64 alone (an arm64 Mac's simulator would need
@@ -122,11 +178,20 @@ jobs:
     # The phone build, on the VM with the iOS 27 SDK (see the top of this file). Music only:
     # the watch app is no longer built (11-28).
     build:
+        needs: find
+        if: needs.find.outputs.run == ''
         runs-on: [self-hosted, music-vm]
         timeout-minutes: 70
 
         steps:
+            # Not cleaned, here and in every job on the VM: the Rust core's Swift bindings
+            # and library stay from the last run, and `tools/ios-core/build.sh` rewrites them
+            # only where they changed. Deleted and written again, they were new files to
+            # Xcode, and the simulator tests compiled every Swift file again (14 of their 25
+            # minutes, 12-10). Tracked files are still checked out as the commit has them.
             - uses: actions/checkout@v5
+              with:
+                  clean: false
 
             # The Rust core (tools/ios-core): the phone's library in release, what ships, and
             # the bindings read from that same library, so the two cannot disagree.
@@ -197,27 +262,32 @@ jobs:
 
             - uses: actions/upload-artifact@v4
               with:
-                  name: Music-ipa
+                  name: ${{ needs.find.outputs.artifact }}
                   path: ${{ runner.temp }}/Music.ipa
                   if-no-files-found: error
 
-    # The tested build to the rolling `latest` prerelease the phone's install source reads:
-    # only from main, only once the build and every test job have passed. On a hosted
-    # runner, since it needs only the artifact. A release asset has a stable URL, and the
-    # artifact API has gone down mid-install before.
+    # The build to the rolling `latest` prerelease the phone's install source reads: only from
+    # main, as soon as it is made (or found already made), without waiting for the tests. On a
+    # hosted runner, since it needs only the artifact. A release asset has a stable URL, and
+    # the artifact API has gone down mid-install before.
     release:
-        needs: [build, test, cli, app-tests]
-        if: github.ref == 'refs/heads/main'
+        needs: [find, build]
+        if: >-
+            !cancelled() && github.ref == 'refs/heads/main' && needs.find.result == 'success'
+            && (needs.build.result == 'success' || needs.find.outputs.run != '')
         runs-on: ubuntu-latest
         timeout-minutes: 15
         permissions:
             contents: write
+            actions: read
 
         steps:
             - uses: actions/download-artifact@v4
               with:
-                  name: Music-ipa
+                  name: ${{ needs.find.outputs.artifact }}
                   path: ${{ runner.temp }}
+                  run-id: ${{ needs.find.outputs.run || github.run_id }}
+                  github-token: ${{ github.token }}
 
             - name: Publish to the rolling 'latest' release
               env:
@@ -227,7 +297,7 @@ jobs:
                   # block scalar has to stay indented, and an unindented
                   # continuation line silently invalidates the whole workflow.
                   printf 'Ad-hoc signed. Install with `xtool install Music.ipa`.\n\nBuild %s · commit %s\n' \
-                    "${{ github.run_number }}" "${GITHUB_SHA:0:7}" > "$RUNNER_TEMP/notes.md"
+                    "${{ needs.find.outputs.number }}" "${{ needs.find.outputs.commit }}" > "$RUNNER_TEMP/notes.md"
                   gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
 
                   # Retried: the asset upload endpoint returns 503 during GitHub
@@ -249,3 +319,30 @@ jobs:
                   done
                   echo "could not publish the release; the artifact is still attached to this run"
                   exit 1
+
+    # A build is on the phone before its tests have finished: when they fail, the release
+    # says so, if this build is still the one there. A branch's run marks it too, for a
+    # build that went out from main as it was (`find`).
+    verdict:
+        needs: [find, test, cli, app-tests]
+        if: failure()
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: write
+
+        steps:
+            - name: Mark the release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  NUMBER: ${{ needs.find.outputs.number }}
+              run: |
+                  body=$(gh release view latest --repo "$GITHUB_REPOSITORY" --json body -q .body)
+                  case "$body" in
+                    *"Build $NUMBER ·"*) ;;
+                    *) echo "The release is another build; nothing to mark."; exit 0 ;;
+                  esac
+                  printf '**Tests failed** in %s/%s/actions/runs/%s\n\n%s\n' \
+                    "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$body" > "$RUNNER_TEMP/notes.md"
+                  gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Latest build (tests failed)" \
+                    --notes-file "$RUNNER_TEMP/notes.md"

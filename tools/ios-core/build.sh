@@ -29,6 +29,11 @@ TARGET_DIR=${CARGO_TARGET_DIR:-$REPO/rust/target}
 FLAG=""
 [ "$PROFILE" = release ] && FLAG="--release"
 
+# $1 copied to $2 only when they differ: a file written again with the same bytes is a new
+# file to Xcode, which then compiles every Swift file of the app again.
+put() {
+    cmp -s "$1" "$2" || cp "$1" "$2"
+}
 build_target() {
     local target=$1
     echo "== music-ffi for $target ($PROFILE)"
@@ -47,7 +52,8 @@ case " $TARGETS " in
         lipo -create \
             "$TARGET_DIR/aarch64-apple-ios-sim/$PROFILE/libmusic_ffi.a" \
             "$TARGET_DIR/x86_64-apple-ios/$PROFILE/libmusic_ffi.a" \
-            -output "$REPO/rust/ios/libs/sim/libmusic_ffi.a"
+            -output "$TARGET_DIR/libmusic_ffi-sim.a"
+        put "$TARGET_DIR/libmusic_ffi-sim.a" "$REPO/rust/ios/libs/sim/libmusic_ffi.a"
         ;;
 esac
 case " $TARGETS " in
@@ -55,31 +61,41 @@ case " $TARGETS " in
         # The Intel build VM's simulator only: one architecture, half the build.
         BINDGEN_EXTRA_CLANG_ARGS="--target=x86_64-apple-ios-simulator" build_target x86_64-apple-ios
         mkdir -p "$REPO/rust/ios/libs/sim"
-        cp "$TARGET_DIR/x86_64-apple-ios/$PROFILE/libmusic_ffi.a" "$REPO/rust/ios/libs/sim/libmusic_ffi.a"
+        put "$TARGET_DIR/x86_64-apple-ios/$PROFILE/libmusic_ffi.a" "$REPO/rust/ios/libs/sim/libmusic_ffi.a"
         ;;
 esac
 case " $TARGETS " in
     *" device "*)
         build_target aarch64-apple-ios
         mkdir -p "$REPO/rust/ios/libs/aarch64-apple-ios"
-        cp "$TARGET_DIR/aarch64-apple-ios/$PROFILE/libmusic_ffi.a" "$REPO/rust/ios/libs/aarch64-apple-ios/"
+        put "$TARGET_DIR/aarch64-apple-ios/$PROFILE/libmusic_ffi.a" "$REPO/rust/ios/libs/aarch64-apple-ios/libmusic_ffi.a"
         ;;
 esac
 
 # The bindings come from the library just built: the same exports, whatever it was built
-# for, so the core is never compiled a second time for the build machine. Regenerated
-# every time, so they can never fall out of step with the library (a mismatch is a
-# checksum failure when the app starts). The generator is its own small crate.
+# for, so the core is never compiled a second time for the build machine. Generated every
+# time, so they can never fall out of step with the library (a mismatch is a checksum
+# failure when the app starts), and put in place only where they changed. The generator is
+# its own small crate.
 case " $TARGETS " in
     *" device "*) LIBRARY="$TARGET_DIR/aarch64-apple-ios/$PROFILE/libmusic_ffi.a" ;;
     *) LIBRARY="$TARGET_DIR/x86_64-apple-ios/$PROFILE/libmusic_ffi.a" ;;
 esac
 [ -f "$LIBRARY" ] || { echo "no library to read the bindings from: $LIBRARY" >&2; exit 1; }
 echo "== bindings from $LIBRARY"
-mkdir -p "$REPO/App/Generated"
+fresh=$(mktemp -d)
+trap 'rm -rf "$fresh"' EXIT
 CARGO_PROFILE_RELEASE_DEBUG=0 "$CARGO" run --release -p uniffi-bindgen -- generate \
     --library "$LIBRARY" \
     --language swift \
-    --out-dir "$REPO/App/Generated/MusicFFI"
+    --out-dir "$fresh"
+out="$REPO/App/Generated/MusicFFI"
+mkdir -p "$out"
+for file in "$fresh"/*; do
+    put "$file" "$out/${file##*/}"
+done
+for file in "$out"/*; do
+    [ -e "$fresh/${file##*/}" ] || rm -f "$file"
+done
 
 echo "done: rust/ios/libs/ and App/Generated/MusicFFI/"
