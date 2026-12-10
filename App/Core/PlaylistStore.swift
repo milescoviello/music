@@ -101,18 +101,24 @@ final class PlaylistStore {
 
     @discardableResult
     func create(name: String, songs: [Song] = []) async -> Playlist? {
+        await create(name: name, songIDs: songs.map(\.id))
+    }
+
+    /// The same, from the songs' ids alone: what Siri hands over.
+    @discardableResult
+    func create(name: String, songIDs: [String]) async -> Playlist? {
         guard let client, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
 
         let created = try? await client.createPlaylist(
             name: name.trimmingCharacters(in: .whitespaces),
-            songIDs: songs.map(\.id)
+            songIDs: songIDs
         )
         await load()
 
         if created != nil {
-            lastMessage = songs.isEmpty
+            lastMessage = songIDs.isEmpty
                 ? "Created “\(name)”"
-                : "Created “\(name)” with \(songs.count) \(songs.count == 1 ? "song" : "songs")"
+                : "Created “\(name)” with \(songIDs.count) \(songIDs.count == 1 ? "song" : "songs")"
         } else {
             lastMessage = "Could not create the playlist"
         }

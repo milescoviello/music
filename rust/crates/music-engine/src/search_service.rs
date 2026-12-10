@@ -124,6 +124,13 @@ impl SearchService {
         }
     }
 
+    /// The library's whole listing as it is kept on disk (`Listing`, JSON), for the phone to
+    /// put in Spotlight; fetched first when it is missing or old, so None until then.
+    pub fn listing_json(app: &Arc<App>) -> Option<String> {
+        Self::prepare(app);
+        std::fs::read_to_string(listing_file(app)).ok()
+    }
+
     /// The library searched on this device, or None until its listing has been fetched.
     pub fn search_library(&self, query: &str) -> Option<Found> {
         let library = self.library.lock().unwrap();

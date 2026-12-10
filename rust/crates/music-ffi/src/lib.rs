@@ -214,6 +214,15 @@ pub fn search_library_json(query: String) -> Option<String> {
     .ok()
 }
 
+/// The library's whole listing, as JSON: `{"songs": [..], "albums": [..], "artists": [..],
+/// "built_at": ..}`, lean Subsonic objects. Nil until it has been fetched, which this starts
+/// when it is missing or old.
+#[uniffi::export]
+pub fn library_listing_json() -> Option<String> {
+    let app = app_slot().lock().unwrap().clone()?;
+    music_engine::search_service::SearchService::listing_json(&app)
+}
+
 fn app_slot() -> &'static Mutex<Option<Arc<App>>> {
     static SLOT: OnceLock<Mutex<Option<Arc<App>>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)

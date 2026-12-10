@@ -45,13 +45,15 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
   library you have heard, and a Wrapped-style story of the year with a card to share. History from Spotify (its
   data export), YouTube and YouTube Music (Google Takeout) or Apple Music (Apple's data
   export) can be imported into the same log through `server/sonic`, and counts everywhere.
-- **Siri and Shortcuts** on the phone, without opening the app: play a playlist, artist or
-  album (now, next or later in the queue, here or on another device), the mixes,
+- **Siri and Shortcuts** on the phone, without opening the app: play a song, playlist,
+  artist or album (now, next or later in the queue, here or on another device), the mixes,
   favourites; act on the song playing (love, a score out of 10, skip, pause, radio, add to
   a playlist); a sleep timer; ask what's playing, your top artists and songs and how much
-  you've listened; get an album or song from Soulseek. On iOS 27.3 they are Siri AI tools,
-  asked for in any words (during Apple's preview, in a build signed with a development
-  profile); otherwise App Shortcuts ("... in Sonic").
+  you've listened; the most played songs between two dates, and a new playlist of them; get
+  an album or song from Soulseek. On iOS 27.3 they are Siri AI tools, asked for in any words
+  (during Apple's preview, in a build signed with a development profile); otherwise App
+  Shortcuts ("... in Sonic"). The whole library is in Spotlight, where Siri finds music by
+  name or by description.
 - **Your devices together** (see below): press play on any of them to carry on from the
   other, play on another from any of them, with or without the home server.
 - **Music videos**, YouTube Music's way: a Song | Video switch in the player plays the

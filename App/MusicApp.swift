@@ -114,7 +114,10 @@ struct MusicApp: App {
                 }
                 // Siri's names for playlists, artists and albums, as soon as there are any.
                 .onChange(of: appState.phase == .ready) { _, ready in
-                    if ready { MusicShortcuts.refreshNamesIfStale(force: true) }
+                    if ready {
+                        MusicShortcuts.refreshNamesIfStale(force: true)
+                        SpotlightLibrary.refreshIfChanged()
+                    }
                 }
                 // How big the library is, for Siri (`SiriPlayMedia.tellSiri`).
                 .onChange(of: appState.sonic.status?.tracks) { _, tracks in
@@ -125,6 +128,7 @@ struct MusicApp: App {
                 // And again when a playlist is made, renamed or deleted.
                 .onChange(of: appState.playlistStore.playlists.map(\.name)) { _, _ in
                     MusicShortcuts.refreshNamesIfStale(force: true)
+                    SpotlightLibrary.refreshIfChanged()
                 }
                 // Today's mixes, for the Made for You widget, whenever they change.
                 .task(id: appState.mixes.mixes.map(\.id)) {
@@ -153,6 +157,8 @@ struct MusicApp: App {
                         appState.cameBack()
                         // Siri's names for playlists, artists and albums, read again.
                         MusicShortcuts.refreshNamesIfStale()
+                        // The library in Spotlight, for Siri, when a name in it changed.
+                        SpotlightLibrary.refreshIfChanged()
                         SiriPlayMedia.askForSiriIfNeeded()
                         appState.handoff?.setActive(true)
                         appState.grab.setInFront(true)
