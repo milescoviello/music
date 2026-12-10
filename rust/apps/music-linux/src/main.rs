@@ -75,7 +75,7 @@ fn main() -> glib::ExitCode {
         // display opens one for the window.
         unsafe { gtk::set_initialized() };
     }
-    glib::set_application_name("Music");
+    glib::set_application_name("Sonic");
     glib::set_prgname(Some(APPLICATION_ID));
     gtk::Window::set_default_icon_name(APPLICATION_ID);
 
@@ -183,7 +183,7 @@ thread_local! {
     static PENDING: RefCell<Option<QuickCommand>> = const { RefCell::new(None) };
 }
 
-/// `music --action=play-heavy-rotation` and the others in `QuickPlay` (with `--mix=N` for
+/// `sonic --action=play-heavy-rotation` and the others in `QuickPlay` (with `--mix=N` for
 /// Made for You), `--play-playlist=NAME`, `--play-artist=NAME`, `--play-album=NAME` (each
 /// with `--shuffle`), and for the song playing `--love`, `--song-radio` and
 /// `--add-to-playlist=NAME`: the launcher's right-click menu and the desktop's shortcuts. A

@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Music
+Name=Sonic
 GenericName=Music Player
 Comment=Play your Navidrome library
-Exec=music
+Exec=sonic
 Icon=com.milescoviello.Music
 Terminal=false
 Categories=AudioVideo;Audio;Player;
@@ -15,24 +15,24 @@ Actions=heavy-rotation;made-for-you;most-played;shuffle-library;favourites;resum
 
 [Desktop Action heavy-rotation]
 Name=Play Heavy Rotation
-Exec=music --action=play-heavy-rotation
+Exec=sonic --action=play-heavy-rotation
 
 [Desktop Action made-for-you]
 Name=Play Made for You
-Exec=music --action=play-made-for-you
+Exec=sonic --action=play-made-for-you
 
 [Desktop Action most-played]
 Name=Shuffle Most Played
-Exec=music --action=shuffle-most-played
+Exec=sonic --action=shuffle-most-played
 
 [Desktop Action shuffle-library]
 Name=Shuffle Library
-Exec=music --action=shuffle-library
+Exec=sonic --action=shuffle-library
 
 [Desktop Action favourites]
 Name=Play Favourites
-Exec=music --action=play-favourites
+Exec=sonic --action=play-favourites
 
 [Desktop Action resume]
 Name=Resume
-Exec=music --action=resume
+Exec=sonic --action=resume

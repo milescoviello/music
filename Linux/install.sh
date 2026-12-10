@@ -1,16 +1,18 @@
 #!/bin/sh
-# Builds Music for Linux and installs it for this user: the `music` command, its
-# launcher entry and its icon. PREFIX moves it (default ~/.local).
+# Builds Sonic for Linux and installs it for this user: the `sonic` command, its
+# launcher entry and its icon. PREFIX moves it (default ~/.local). `music` and
+# `music-update`, its names before, stay as links to them: older builds update and
+# reopen themselves by those names.
 #
 #   Linux/install.sh               build in release and install
 #   Linux/install.sh --update      pull the latest, rebuild, reinstall, restart the app
-#   Linux/install.sh --prebuilt    install the ready-made `music` beside this folder (from
+#   Linux/install.sh --prebuilt    install the ready-made `sonic` beside this folder (from
 #                                  a release: Linux/get.sh), with no Rust and no building;
 #                                  a running app keeps going until it is reopened
 #   Linux/install.sh --uninstall   remove what it installed (settings and downloads stay)
 #
 # CARGO_BUILD_FLAGS is passed to `cargo build` (say, `--jobs 2` on a small machine).
-# Installing also adds `music-update`, which runs --update with the same settings.
+# Installing also adds `sonic-update`, which runs --update with the same settings.
 #
 # Nothing here touches what the app keeps: settings in ~/.config/music.plist, the
 # sign-in, the queue, library cache and downloads under
@@ -24,7 +26,8 @@ SIZES="64 128 256 512"
 CONFIG="$PREFIX/share/$ID/install.conf"
 
 uninstall() {
-    rm -f "$PREFIX/bin/music" "$PREFIX/bin/music-update" "$PREFIX/share/applications/$ID.desktop" "$CONFIG"
+    rm -f "$PREFIX/bin/sonic" "$PREFIX/bin/sonic-update" "$PREFIX/bin/music" "$PREFIX/bin/music-update"
+    rm -f "$PREFIX/share/applications/$ID.desktop" "$CONFIG"
     rm -rf "$PREFIX/share/$ID/fonts"
     for size in $SIZES; do rm -f "$PREFIX/share/icons/hicolor/${size}x$size/apps/$ID.png"; done
     refresh
@@ -45,12 +48,12 @@ case "${1:-}" in
     --update) update=1 ;;
     --prebuilt) prebuilt=1 ;;
     "") ;;
-    *) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 0 ;;
 esac
 
 if [ -n "$prebuilt" ]; then
-    [ -x "$ROOT/music" ] || { echo "No ready-made music beside Linux/: get it with Linux/get.sh." >&2; exit 1; }
-    binary="$ROOT/music"
+    [ -x "$ROOT/sonic" ] || { echo "No ready-made sonic beside Linux/: get it with Linux/get.sh." >&2; exit 1; }
+    binary="$ROOT/sonic"
 else
 # What the build links against, by pkg-config name, with the package that provides it
 # on Fedora / Debian and Ubuntu / Arch. FFmpeg's bindings are generated at build time,
@@ -91,7 +94,7 @@ fi
 # The app is the Rust workspace's `music-linux`; the lock file pins every dependency.
 # shellcheck disable=SC2086
 cargo build --release --locked -p music-linux --manifest-path "$ROOT/rust/Cargo.toml" ${CARGO_BUILD_FLAGS:-}
-binary="$ROOT/rust/target/release/music"
+binary="$ROOT/rust/target/release/sonic"
 fi
 cd "$ROOT"
 
@@ -99,22 +102,23 @@ cd "$ROOT"
 # and comes back where it was. Not for a ready-made one: the running app keeps its own
 # copy of the old binary until it is reopened, from its Settings or by hand.
 running=""
-if [ -z "$prebuilt" ] && pgrep -x music >/dev/null 2>&1; then
+if [ -z "$prebuilt" ] && pgrep -x 'sonic|music' >/dev/null 2>&1; then
     running=1
-    pkill -TERM -x music || true
+    pkill -TERM -x 'sonic|music' || true
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-        pgrep -x music >/dev/null 2>&1 || break
+        pgrep -x 'sonic|music' >/dev/null 2>&1 || break
         sleep 0.5
     done
 fi
 
 # Written beside, then moved into place, so nothing ever sees half a binary.
-install -Dm755 "$binary" "$PREFIX/bin/music.new"
-mv -f "$PREFIX/bin/music.new" "$PREFIX/bin/music"
+install -Dm755 "$binary" "$PREFIX/bin/sonic.new"
+mv -f "$PREFIX/bin/sonic.new" "$PREFIX/bin/sonic"
+ln -sfn sonic "$PREFIX/bin/music"
 # The launcher entry names the binary by path: ~/.local/bin is not on every session's PATH.
 # Its right-click actions too, which run the same binary with --action.
 mkdir -p "$PREFIX/share/applications"
-sed "s|^Exec=music|Exec=$PREFIX/bin/music|" "Linux/Resources/$ID.desktop" > "$PREFIX/share/applications/$ID.desktop"
+sed "s|^Exec=sonic|Exec=$PREFIX/bin/sonic|" "Linux/Resources/$ID.desktop" > "$PREFIX/share/applications/$ID.desktop"
 for size in $SIZES; do
     install -Dm644 "Linux/Resources/icons/hicolor/${size}x$size/apps/$ID.png" "$PREFIX/share/icons/hicolor/${size}x$size/apps/$ID.png"
 done
@@ -134,34 +138,35 @@ else
 fi
 
 if [ -n "$prebuilt" ]; then
-    # `music-update` fetches the newest ready-made build and installs it the same way.
-    install -Dm755 "$ROOT/Linux/get.sh" "$PREFIX/bin/music-update"
+    # `sonic-update` fetches the newest ready-made build and installs it the same way.
+    install -Dm755 "$ROOT/Linux/get.sh" "$PREFIX/bin/sonic-update"
     rm -f "$CONFIG"
 else
-    # `music-update` remembers where the source is and how this machine builds it.
+    # `sonic-update` remembers where the source is and how this machine builds it.
     mkdir -p "$(dirname "$CONFIG")"
     {
         printf "ROOT='%s'\n" "$ROOT"
         printf "CARGO_BUILD_FLAGS='%s'\n" "${CARGO_BUILD_FLAGS:-}"
         printf "LD_LIBRARY_PATH='%s'\n" "${LD_LIBRARY_PATH:-}"
     } > "$CONFIG"
-    cat > "$PREFIX/bin/music-update" <<EOF
+    cat > "$PREFIX/bin/sonic-update" <<EOF
 #!/bin/sh
-# Pulls the latest Music, rebuilds and reinstalls it, and restarts it if it was open.
+# Pulls the latest Sonic, rebuilds and reinstalls it, and restarts it if it was open.
 set -a
 . "$CONFIG"
 set +a
 exec "\$ROOT/Linux/install.sh" --update
 EOF
-    chmod 755 "$PREFIX/bin/music-update"
+    chmod 755 "$PREFIX/bin/sonic-update"
 fi
+ln -sfn sonic-update "$PREFIX/bin/music-update"
 
 if [ -n "$running" ]; then
-    setsid "$PREFIX/bin/music" >/dev/null 2>&1 < /dev/null &
-    echo "Updated and restarted $PREFIX/bin/music."
-elif [ -n "$prebuilt" ] && pgrep -x music >/dev/null 2>&1; then
-    echo "Installed. Music is open: reopen it to use the new build."
+    setsid "$PREFIX/bin/sonic" >/dev/null 2>&1 < /dev/null &
+    echo "Updated and restarted $PREFIX/bin/sonic."
+elif [ -n "$prebuilt" ] && pgrep -x 'sonic|music' >/dev/null 2>&1; then
+    echo "Installed. Sonic is open: reopen it to use the new build."
 else
-    echo "Installed $PREFIX/bin/music. Start it from the app launcher (Music), or run: $PREFIX/bin/music"
+    echo "Installed $PREFIX/bin/sonic. Start it from the app launcher (Sonic), or run: $PREFIX/bin/sonic"
 fi
-echo "To update later: music-update"
+echo "To update later: sonic-update"

@@ -1,4 +1,4 @@
-# Music
+# Sonic
 
 A music player for a self-hosted [Navidrome](https://www.navidrome.org/) server: an
 iPhone app and a Linux desktop app that share one core, and an optional service that
@@ -145,9 +145,9 @@ libadwaita 1.8 or newer, FFmpeg and PulseAudio. Then:
 Linux/install.sh
 ```
 
-That builds in release and installs `~/.local/bin/music`, a launcher entry
+That builds in release and installs `~/.local/bin/sonic`, a launcher entry
 and the icon; `PREFIX` installs elsewhere, and `--uninstall` takes it out
-again. `music-update` (or `Linux/install.sh --update`) pulls the latest,
+again. `sonic-update` (or `Linux/install.sh --update`) pulls the latest,
 rebuilds, and restarts the app if it is open; it quits it gracefully first, so
 the queue, settings and downloads carry over, and it backs the settings up to
 `~/.config/music.plist.bak` before it starts. If a package is missing, the script
@@ -156,8 +156,9 @@ Settings > Updates installs a newer ready-made build with one press.
 
 Settings live in `~/.config/music.plist`, and the library cache, downloads
 and queue in `~/.local/share/com.milescoviello.Music`. The launcher entry's
-right-click menu (and `music --action=play-heavy-rotation`, `--play-playlist=NAME`,
-`--love` and the rest in `music --help`) starts music without opening anything first.
+right-click menu (and `sonic --action=play-heavy-rotation`, `--play-playlist=NAME`,
+`--love` and the rest in `sonic --help`) starts music without opening anything first.
+`music` and `music-update`, the app's names before it was Sonic, stay as links.
 
 ## Rust
 
@@ -180,7 +181,7 @@ redrawn that did not change.
 ```sh
 cd rust
 cargo build --release -p music-linux
-target/release/music
+target/release/sonic
 ```
 
 `cargo test` runs the logic tests. Started with `MUSIC_TEST_COPY=1`, a copy of the app never

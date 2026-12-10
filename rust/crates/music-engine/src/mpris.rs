@@ -31,7 +31,7 @@ pub const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 pub const BUS_NAME: &str = "org.mpris.MediaPlayer2.Music";
 /// The `.desktop` file's id, published as `DesktopEntry`.
 pub const DESKTOP_ENTRY: &str = "com.milescoviello.Music";
-pub const IDENTITY: &str = "Music";
+pub const IDENTITY: &str = "Sonic";
 /// Swift's `PlaybackController.speedRange`.
 pub const SPEED_MIN: f64 = 0.5;
 pub const SPEED_MAX: f64 = 2.0;

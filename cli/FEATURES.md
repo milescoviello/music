@@ -13,7 +13,7 @@ it was opened from (`esc` back); every row has its menu on `m`, every page its a
 
 ## Start, sign-in, the engine
 - [x] One engine for the window and the terminal, both at once on one queue (checked with the window open)
-- [x] `mcli` starts `music --headless` when none runs; `mcli doctor`
+- [x] `mcli` starts `sonic --headless` when none runs; `mcli doctor`
 - [x] Quit: `q` leaves the music playing, `Q` (or `mcli quit`) ends a headless engine
 - [ ] Sign in, sign out (`mcli signin`, `signout`): not run, it needs the account's password
 - [ ] Offline: saved copies and downloads when the server doesn't answer: not run, the test server stays up
