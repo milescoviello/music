@@ -153,6 +153,7 @@ and padded out looks like, which no decoder reports. Run at night at the lowest 
 |---|---|
 | `GET /v1/library/duplicates` | albums in both libraries, copies weakest first: `{items: [{name, artist, alike, copies: [{albumId, library, format, tracks, plays, size, folder, …}]}]}` (`duplicates.py`). Read-only. |
 | `GET /v1/shows` | concerts coming up near `SONIC_SHOWS_PLACE` (latitude,longitude; none by default) within `SONIC_SHOWS_RADIUS` miles by the radar's artists, from Ticketmaster's Discovery API, kept a day (`shows.py`). 404 without `SONIC_TICKETMASTER_KEY` and a place, which goes in `.env` beside `compose.yaml`, never in git. |
+| `GET /v1/search/aliases` | what the library's names in other languages mean in English, by the id of the song, album or artist, for the apps' search: from Wiktionary's dictionaries (kaikki.org, CC BY-SA), no model. A name is looked up in the language its script is written in, or its song's lyrics are kept in; each language's dictionary is streamed only when there are new words, at most once a day, and only the words found are kept (`data/meanings/`) (`search_meanings.py`). |
 
 ### Scores, picks and notes
 

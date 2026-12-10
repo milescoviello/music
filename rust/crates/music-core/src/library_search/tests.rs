@@ -27,6 +27,10 @@ fn song(id: &str, title: &str, artist: &str, album: &str) -> Song {
 }
 
 fn index(songs: Vec<Song>, plays: &[(&str, u32)]) -> LibrarySearch {
+    index_meaning(songs, plays, &Meanings::new())
+}
+
+fn index_meaning(songs: Vec<Song>, plays: &[(&str, u32)], meanings: &Meanings) -> LibrarySearch {
     let mut artists: Vec<Artist> = Vec::new();
     for s in &songs {
         let name = s.artist.clone().unwrap_or_default();
@@ -45,7 +49,7 @@ fn index(songs: Vec<Song>, plays: &[(&str, u32)]) -> LibrarySearch {
         built_at: SwiftDate(0.0),
     };
     let counts = Counts(plays.iter().map(|(k, v)| (k.to_string(), *v)).collect());
-    LibrarySearch::new(listing, &counts)
+    LibrarySearch::new(listing, meanings, &counts)
 }
 
 fn titles(found: &Found) -> Vec<String> {
@@ -185,4 +189,68 @@ fn a_title_in_another_script_typed_as_it_sounds_however_spelt() {
             "{typed}"
         );
     }
+}
+
+fn meanings() -> Meanings {
+    let mut m = Meanings::new();
+    m.insert("7".into(), vec!["breeze harbour port".into()]);
+    m.insert("6".into(), vec!["starry garden".into()]);
+    m.insert("8".into(), vec!["monster mysterious figure".into()]);
+    m
+}
+
+fn with_meanings() -> LibrarySearch {
+    let mut songs = library();
+    songs.push(song("8", "Yokai", "Test Band", "First Album"));
+    songs.push(song("10", "Harbour Lights", "Glass Harbor", "Tidewater"));
+    index_meaning(songs, &[], &meanings())
+}
+
+#[test]
+fn a_title_in_another_language_is_found_by_what_it_means() {
+    let search = with_meanings();
+    assert_eq!(titles(&search.search("monster"))[0], "Yokai");
+    assert_eq!(titles(&search.search("monsters"))[0], "Yokai", "an ending is no matter");
+    assert_eq!(titles(&search.search("starry garden"))[0], "Звёздный сад");
+}
+
+#[test]
+fn a_loose_translation_is_found_with_a_word_said_another_way() {
+    let search = with_meanings();
+    assert_eq!(
+        titles(&search.search("the breeze of the harbour"))[0],
+        "そよかぜの港",
+        "small words may be left out"
+    );
+    assert_eq!(
+        titles(&search.search("breeze in a quiet harbour"))[0],
+        "そよかぜの港",
+        "one word in three may miss"
+    );
+}
+
+#[test]
+fn a_title_that_says_the_word_comes_before_one_that_means_it() {
+    let search = with_meanings();
+    assert_eq!(titles(&search.search("harbour"))[0], "Harbour Lights");
+    assert!(titles(&search.search("harbour")).contains(&"そよかぜの港".to_string()));
+}
+
+#[test]
+fn english_endings_come_off_and_longer_words_find_their_start() {
+    assert_eq!(stem("loving"), "lov");
+    assert_eq!(stem("cigarettes"), "cigarette");
+    assert_eq!(stem("started"), "start");
+    assert_eq!(stem("class"), "class");
+    assert_eq!(stem("eyes"), "eye");
+    assert_eq!(stem("this"), "this");
+    assert_eq!(stem("loneliness"), "lonely");
+    assert_eq!(stem("tropical"), "tropic");
+    let search = with_meanings();
+    assert_eq!(
+        titles(&search.search("monstrous")).first().map(String::as_str),
+        None,
+        "not a word made from it"
+    );
+    assert_eq!(titles(&search.search("mysteriously"))[0], "Yokai");
 }

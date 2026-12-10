@@ -15,7 +15,8 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
   favourites and folders, with a Home of recently played, recently added and
   forgotten favourites.
 - **Search over the whole library, on the device**: a letter or two wrong, the start of a
-  word, words run together, a name in another script typed as it sounds; ranked by how
+  word, words run together, a name in another script typed as it sounds or by what it means
+  in English (from Wiktionary's dictionaries, every common language alike); ranked by how
   much each was played. Plus search by a line of lyrics.
 - **Up Next**: Play Next, Add to Up Next and Add to Queue, swipe to remove and drag to
   reorder. **Autoplay** carries on when the queue runs out, and there are stations and

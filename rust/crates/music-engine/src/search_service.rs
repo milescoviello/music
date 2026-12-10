@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use music_core::download_catalog::SwiftDate;
-use music_core::library_search::{Found, LibrarySearch, Listing, Plays};
+use music_core::library_search::{Found, LibrarySearch, Listing, Meanings, Plays};
 use music_core::models::{Album, SearchResult3, Song};
 use music_core::search::{SearchRanking, TopResult, adding};
 use music_core::subsonic::SubsonicClient;
@@ -72,6 +72,18 @@ fn listing_file(app: &App) -> std::path::PathBuf {
     app.paths.metadata.join("search-library.json")
 }
 
+/// What the names in other languages mean, as the sonic service last said (`Meanings`).
+fn meanings_file(app: &App) -> std::path::PathBuf {
+    app.paths.metadata.join("search-meanings.json")
+}
+
+fn kept_meanings(app: &App) -> Meanings {
+    std::fs::read(meanings_file(app))
+        .ok()
+        .and_then(|d| serde_json::from_slice(&d).ok())
+        .unwrap_or_default()
+}
+
 /// Every play the history holds, and the server's counts where they say more.
 struct AllTime;
 
@@ -107,7 +119,7 @@ impl SearchService {
             .ok()
             .and_then(|d| serde_json::from_slice::<Listing>(&d).ok())
         {
-            let index = LibrarySearch::new(listing, &AllTime);
+            let index = LibrarySearch::new(listing, &kept_meanings(app), &AllTime);
             self.library.lock().unwrap().get_or_insert((index, SwiftDate::now()));
         }
     }
@@ -179,7 +191,8 @@ impl SearchService {
                     let count = names.len();
                     save(&listing_file(&app), &listing);
                     let songs = listing.songs.len();
-                    let index = tokio::task::spawn_blocking(move || LibrarySearch::new(listing, &AllTime))
+                    let meanings = fetch_meanings(&app).await;
+                    let index = tokio::task::spawn_blocking(move || LibrarySearch::new(listing, &meanings, &AllTime))
                         .await
                         .ok();
                     if let Some(index) = index {
@@ -358,6 +371,30 @@ fn downloaded(app: &App, query: &str) -> Outcome {
         lyrics: Vec::new(),
         is_offline: true,
         top: None,
+    }
+}
+
+/// What the names in other languages mean, from the sonic service, kept for the next launch;
+/// what was kept before when the service does not answer, said in the log.
+async fn fetch_meanings(app: &Arc<App>) -> Meanings {
+    match app.sonic.client(app).search_meanings().await {
+        Ok(Some(meanings)) => {
+            if let Ok(data) = serde_json::to_vec(&meanings) {
+                let path = meanings_file(app);
+                let temporary = path.with_extension("json.new");
+                let _ = std::fs::write(&temporary, data).and_then(|_| std::fs::rename(&temporary, &path));
+            }
+            app.log(
+                "search",
+                &format!("meanings of {} names in other languages", meanings.len()),
+            );
+            meanings
+        }
+        Ok(None) => kept_meanings(app),
+        Err(e) => {
+            app.log("search", &format!("meanings not fetched, the kept ones used: {e}"));
+            kept_meanings(app)
+        }
     }
 }
 

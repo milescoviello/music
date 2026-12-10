@@ -29,6 +29,7 @@ from .flags import AboutFlags
 from .record_about import RecordAbout
 from .words import Readings, Translations
 from .radar import Radar
+from .search_meanings import SearchMeanings
 from .shows import Shows
 from .wordsync import WordTimings
 from .store import Store
@@ -62,6 +63,9 @@ class Service:
         self.lyrics = LyricIndex([])
         self.readings = Readings()
         self.translations = Translations(config.data_dir, config.ollama, config.translate_model)
+        # What the library's names in other languages mean, from dictionaries, for the apps' search.
+        self.search_meanings = SearchMeanings(config.data_dir, config.navidrome_db)
+        threading.Thread(target=self.search_meanings.run_forever, name="search-meanings", daemon=True).start()
         self.videos = Videos(config.data_dir)
         self.standing = Standing(config.data_dir, config.navidrome_db)
         self.twins = Twins(config.data_dir, config.navidrome_db, self.standing)

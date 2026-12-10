@@ -1,7 +1,7 @@
 //! Search over the whole library on this device: every song, album and artist from the
 //! server's listing, matched word by word however it was typed -- the start of a word, a
-//! letter or two wrong, words run together, a name in another script by its sound -- and
-//! ranked by how well it matched and how much it was played.
+//! letter or two wrong, words run together, a name in another script by its sound or by what
+//! it means in English -- and ranked by how well it matched and how much it was played.
 //!
 //! The server's `search3` matches each word against the start of a word in a name, exactly,
 //! in its own order: a misspelt word finds nothing, a name in another script is never found
@@ -17,7 +17,7 @@ use crate::download_catalog::SwiftDate;
 use crate::models::{Album, Artist, SearchResult3, Song};
 use crate::search::TopResult;
 use text::{Typed, is_written_without_spaces, word_match};
-pub use text::{fold, latin, skeleton};
+pub use text::{fold, latin, skeleton, stem};
 
 /// The server's whole listing, as kept on disk between launches.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -27,6 +27,25 @@ pub struct Listing {
     pub artists: Vec<Artist>,
     pub built_at: SwiftDate,
 }
+
+/// What names in other languages mean in English, by the id of the song, album or artist
+/// they name: the server's words from its dictionaries (`/v1/search/aliases`).
+pub type Meanings = HashMap<String, Vec<String>>;
+
+/// How much a word found in a name's meaning counts, against 1 for its own name: a title that
+/// says the word comes before one that means it.
+const MEANING: f32 = 0.75;
+/// What a name that means every word of the query gains: above a title that only starts with
+/// the letters typed ("Warning" for "war"), below one that says the words.
+const MEANS_IT_ALL: f32 = 0.8;
+
+/// English words a query may hold that a meaning leaves out: one missing is no miss.
+const OPTIONAL: &[&str] = &[
+    "a", "an", "the", "of", "in", "into", "to", "on", "at", "by", "for", "from", "with", "and", "or", "is", "are",
+    "be", "am", "was", "were", "it", "its", "this", "that", "my", "your", "his", "her", "our", "their", "me", "you",
+    "i", "im", "we", "they", "so", "but", "not", "no", "what", "when", "have", "has", "had", "will", "would", "can",
+    "do", "does", "did", "s", "t", "m", "d", "ll", "re", "ve",
+];
 
 /// How often each was played, for the ranking.
 pub trait Plays {
@@ -62,6 +81,9 @@ impl Words {
 
 /// One name of an item, in the forms it is compared in.
 struct Name {
+    /// A meaning (`Meanings`), whose words are matched as typed or by their start only: a word
+    /// a letter off is another word, not a slip.
+    meaning: bool,
     /// Its words folded (`fold`), in Latin letters (`latin`) and simplified (`skeleton`).
     words: Vec<u32>,
     /// The whole name folded, in Latin letters and simplified, for the name typed whole.
@@ -73,7 +95,7 @@ struct Name {
 }
 
 impl Name {
-    fn new(text: &str, words: &mut Words) -> Name {
+    fn new(text: &str, meaning: bool, words: &mut Words) -> Name {
         let whole = fold(text);
         let latin_whole = latin(&whole);
         let mut ids = Vec::new();
@@ -94,6 +116,7 @@ impl Name {
             skeletons.push(s);
         }
         Name {
+            meaning,
             words: ids,
             joined: whole.replace(' ', ""),
             skeleton_whole: skeletons.join(" "),
@@ -107,6 +130,8 @@ impl Name {
 struct Field {
     names: Vec<u32>,
     weight: f32,
+    /// What the item's name means (`Meanings`), not a name of it.
+    meaning: bool,
 }
 
 struct Entry {
@@ -144,23 +169,43 @@ struct Builder {
 }
 
 impl Builder {
-    fn name(&mut self, text: &str) -> u32 {
-        if let Some(id) = self.ids.get(text) {
+    fn name(&mut self, text: &str, meaning: bool) -> u32 {
+        let key = format!("{}{text}", if meaning { "\u{1}" } else { "" });
+        if let Some(id) = self.ids.get(&key) {
             return *id;
         }
         let id = self.names.len() as u32;
-        self.names.push(Name::new(text, &mut self.words));
-        self.ids.insert(text.to_string(), id);
+        self.names.push(Name::new(text, meaning, &mut self.words));
+        self.ids.insert(key, id);
         id
     }
 
     fn field(&mut self, text: Option<&str>, weight: f32) -> Field {
         let names = text
             .filter(|t| !t.trim().is_empty())
-            .map(|t| self.name(t))
+            .map(|t| self.name(t, false))
             .into_iter()
             .collect();
-        Field { names, weight }
+        Field {
+            names,
+            weight,
+            meaning: false,
+        }
+    }
+
+    fn meaning(&mut self, item: &str, meanings: &Meanings) -> Field {
+        let names = meanings
+            .get(item)
+            .into_iter()
+            .flatten()
+            .filter(|m| !m.trim().is_empty())
+            .map(|m| self.name(m, true))
+            .collect();
+        Field {
+            names,
+            weight: MEANING,
+            meaning: true,
+        }
     }
 }
 
@@ -173,7 +218,7 @@ fn key(name: &str, artist: Option<&str>) -> String {
 }
 
 impl LibrarySearch {
-    pub fn new(listing: Listing, plays: &dyn Plays) -> LibrarySearch {
+    pub fn new(listing: Listing, meanings: &Meanings, plays: &dyn Plays) -> LibrarySearch {
         let mut b = Builder {
             words: Words::default(),
             names: Vec::new(),
@@ -188,6 +233,7 @@ impl LibrarySearch {
                     others: vec![
                         b.field(song.artist.as_deref(), 0.8),
                         b.field(song.album.as_deref(), 0.6),
+                        b.meaning(&song.id, meanings),
                     ],
                     length: words_in(&song.title),
                     plays: plays.song(&song),
@@ -202,7 +248,7 @@ impl LibrarySearch {
             .map(|album| {
                 let entry = Entry {
                     primary: b.field(Some(&album.name), 1.0),
-                    others: vec![b.field(album.artist.as_deref(), 0.8)],
+                    others: vec![b.field(album.artist.as_deref(), 0.8), b.meaning(&album.id, meanings)],
                     length: words_in(&album.name),
                     plays: plays.album(&album),
                     key: key(&album.name, album.artist.as_deref()),
@@ -216,7 +262,7 @@ impl LibrarySearch {
             .map(|artist| {
                 let entry = Entry {
                     primary: b.field(Some(&artist.name), 1.0),
-                    others: Vec::new(),
+                    others: vec![b.meaning(&artist.id, meanings)],
                     length: words_in(&artist.name),
                     plays: plays.artist(&artist.name),
                     key: fold(&artist.name),
@@ -284,6 +330,8 @@ impl LibrarySearch {
 struct QueryWord {
     folded: String,
     forms: Vec<Typed>,
+    /// A small English word a name may well not hold (`OPTIONAL`).
+    optional: bool,
 }
 
 struct Query {
@@ -301,7 +349,7 @@ impl Query {
             .split(' ')
             .filter(|w| !w.is_empty())
             .map(|w| {
-                let mut forms = vec![w.to_string()];
+                let mut forms = vec![w.to_string(), stem(w)];
                 let spelt = latin(w);
                 // A word in a script without spaces may be several in Latin letters: it is
                 // looked for in the folded names instead (`is_written_without_spaces`).
@@ -314,10 +362,18 @@ impl Query {
                 QueryWord {
                     folded: w.to_string(),
                     forms: forms.into_iter().filter(|f| !f.is_empty()).map(Typed::new).collect(),
+                    optional: OPTIONAL.contains(&w),
                 }
             })
             .collect();
         let skeleton_whole = latin_whole.split(' ').map(skeleton).collect::<Vec<_>>().join(" ");
+        let mut words: Vec<QueryWord> = words;
+        // A query of nothing but small words ("the who") means each of them.
+        if words.iter().all(|w| w.optional) {
+            for word in &mut words {
+                word.optional = false;
+            }
+        }
         Query {
             whole,
             latin_whole,
@@ -331,6 +387,9 @@ impl Query {
 /// name, before the items that share them are scored.
 struct Matches {
     words: Vec<Vec<f32>>,
+    optional: Vec<bool>,
+    /// Letters in each query word: a short one may be the start of a word still being typed.
+    lengths: Vec<usize>,
     whole: Vec<f32>,
 }
 
@@ -345,9 +404,17 @@ impl Matches {
                     .text
                     .iter()
                     .zip(&index.words.lengths)
-                    .map(|(w, length)| word.forms.iter().map(|f| word_match(f, w, *length)).fold(0.0, f32::max))
+                    .map(|(w, length)| best_form(word, w, *length, true))
+                    .collect();
+                let strict: Vec<f32> = index
+                    .words
+                    .text
+                    .iter()
+                    .zip(&index.words.lengths)
+                    .map(|(w, length)| best_form(word, w, *length, false))
                     .collect();
                 let without_spaces = word.folded.chars().any(is_written_without_spaces);
+                let typed_out = word.folded.chars().count() >= 4;
                 // Words run together, in any form typed: "nightowl" for "Night Owl", and kana
                 // typed for a title filed in Latin letters, which spell out as one word.
                 let run_together: Vec<&str> = word
@@ -360,6 +427,12 @@ impl Matches {
                     .names
                     .iter()
                     .map(|n| {
+                        // A meaning is matched by words typed out: the first letters of one still
+                        // being typed are the name's to match, not every meaning that starts so.
+                        if n.meaning {
+                            let found = n.words.iter().map(|w| strict[*w as usize]).fold(0.0, f32::max);
+                            return if found >= 0.99 || typed_out { found } else { 0.0 };
+                        }
                         let mut found = n.words.iter().map(|w| by_word[*w as usize]).fold(0.0, f32::max);
                         if found < 0.95 && without_spaces && n.whole.contains(&word.folded) {
                             found = 0.95;
@@ -394,7 +467,12 @@ impl Matches {
                 }
             })
             .collect();
-        Matches { words, whole }
+        Matches {
+            words,
+            optional: query.words.iter().map(|w| w.optional).collect(),
+            lengths: query.words.iter().map(|w| w.folded.chars().count()).collect(),
+            whole,
+        }
     }
 
     fn field(&self, word: usize, field: &Field) -> f32 {
@@ -405,6 +483,14 @@ impl Matches {
             .fold(0.0, f32::max)
             * field.weight
     }
+}
+
+/// The best any form of a query word does against a word of the library.
+fn best_form(word: &QueryWord, against: &str, length: usize, slips: bool) -> f32 {
+    word.forms
+        .iter()
+        .map(|f| word_match(f, against, length, slips))
+        .fold(0.0, f32::max)
 }
 
 /// The items that match every word, best first, one of each recording or album.
@@ -427,23 +513,55 @@ fn best<T: Clone>(items: &[(T, Entry)], matches: &Matches, limit: usize) -> Vec<
         .collect()
 }
 
-/// How well an item matches, or None when a word of the query is found nowhere in it.
+/// How well an item matches, or None when too few words of the query are found in it: every
+/// word, but for the small ones (`OPTIONAL`), which count when found and are no miss when not,
+/// and in a query of three other words or more one in three, as a translation typed from
+/// memory says it its own way.
 fn score(entry: &Entry, matches: &Matches) -> Option<f32> {
     let mut total = 0.0;
     let mut in_primary = 0;
+    let mut wanted = 0;
+    let mut content = 0;
+    let mut missed = 0;
+    let mut meant = 0;
     for word in 0..matches.words.len() {
         let primary = matches.field(word, &entry.primary);
+        let (other, in_meaning) = entry
+            .others
+            .iter()
+            .map(|f| (matches.field(word, f), f.meaning))
+            .fold((0.0, false), |best, next| if next.0 > best.0 { next } else { best });
+        let found = primary.max(other);
+        if matches.optional[word] && found == 0.0 {
+            continue;
+        }
         if primary > 0.0 {
             in_primary += 1;
         }
-        let other = entry.others.iter().map(|f| matches.field(word, f)).fold(0.0, f32::max);
-        let found = primary.max(other);
-        if found == 0.0 {
-            return None;
+        wanted += 1;
+        if !matches.optional[word] {
+            content += 1;
+            if found == 0.0 {
+                missed += 1;
+            }
+        }
+        // Meant whole: the meaning holds the word as typed, or, typed out to five letters or
+        // more, the word without its ending ("loving", "love"), not the start of a word.
+        let strength = other / MEANING;
+        if in_meaning && other > primary && (strength >= 0.99 || (strength >= 0.84 && matches.lengths[word] >= 5)) {
+            meant += 1;
         }
         total += found;
     }
-    let mut score = total / matches.words.len() as f32;
+    let allowed = if content >= 3 { content / 3 } else { 0 };
+    if wanted == 0 || missed > allowed {
+        return None;
+    }
+    let found = (wanted - missed) as f32 / wanted as f32;
+    let mut score = total / wanted as f32 * found;
+    if meant == content && in_primary == 0 {
+        score += MEANS_IT_ALL;
+    }
     score += entry
         .primary
         .names
