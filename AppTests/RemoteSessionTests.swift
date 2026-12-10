@@ -21,8 +21,9 @@ final class RemoteSessionTests: XCTestCase {
         song.artist = "Test Artist"
         session.send(.playSongs([song], from: 0, source: "Album"))
         // Two failed tries 0.7 s apart are enough, but the host app's launch can hold the main
-        // actor for several seconds on a slow simulator.
-        await fulfillment(of: [handedBack], timeout: 30)
+        // actor for most of a minute on a busy build machine (over 30 s, seen 12-09). The test
+        // ends as soon as the play is handed back; the limit only says when to give up.
+        await fulfillment(of: [handedBack], timeout: 120)
         XCTAssertEqual(undelivered?.action, .playSongs)
         session.stop()
     }
