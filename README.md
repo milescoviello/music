@@ -45,11 +45,13 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
   library you have heard, and a Wrapped-style story of the year with a card to share. History from Spotify (its
   data export), YouTube and YouTube Music (Google Takeout) or Apple Music (Apple's data
   export) can be imported into the same log through `server/sonic`, and counts everywhere.
-- **Siri and Shortcuts** on the phone ("... in Navidrome", since "in Music" is heard as
-  Apple Music): play a playlist, artist or album, the mixes, favourites; act on the song
-  playing (love, rate, skip, pause, radio, add to a playlist); ask what's playing, your top
-  artists and songs and how much you've listened; and in Shortcuts, play on any of your
-  devices, control one, and get an album or song from Soulseek.
+- **Siri and Shortcuts** on the phone, without opening the app: play a playlist, artist or
+  album (now, next or later in the queue, here or on another device), the mixes,
+  favourites; act on the song playing (love, a score out of 10, skip, pause, radio, add to
+  a playlist); a sleep timer; ask what's playing, your top artists and songs and how much
+  you've listened; get an album or song from Soulseek. On iOS 27.3 they are Siri AI tools,
+  asked for in any words (during Apple's preview, in a build signed with a development
+  profile); otherwise App Shortcuts ("... in Sonic").
 - **Your devices together** (see below): press play on any of them to carry on from the
   other, play on another from any of them, with or without the home server.
 - **Music videos**, YouTube Music's way: a Song | Video switch in the player plays the
@@ -89,9 +91,10 @@ take as many columns as fit. The Linux app is GTK 4 and libadwaita, in Rust.
 ## Building the iPhone app
 
 GitHub Actions builds it (`.github/workflows/ios.yml`) on a self-hosted macOS runner with
-Xcode 27.2, which is what lets the app fill the iPhone Duo's inner screen. Each build first
-compiles the Rust core for the phone and the simulator (`tools/ios-core/build.sh`, which
-also regenerates the Swift bridge), then runs the logic and app tests and builds the app.
+Xcode 27.3, which is what lets the app fill the iPhone Duo's inner screen and gives Siri the
+app's actions as tools. Each build first compiles the Rust core for the phone and the
+simulator (`tools/ios-core/build.sh`, which also regenerates the Swift bridge), then runs
+the logic and app tests and builds the app.
 Each push to `main` publishes an ad-hoc signed `.ipa`, which is re-signed on the phone:
 through a Feather source, or with [xtool](https://github.com/xtool-org/xtool):
 
