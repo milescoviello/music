@@ -83,6 +83,47 @@ pub fn skeleton(word: &str) -> String {
     out
 }
 
+/// An English word without its ending: "loving" as "lov", "cigarettes" as "cigarette",
+/// "started" as "start", found by its start in "love", "cigarette" and "start". Words of other
+/// languages and short words are themselves.
+pub fn stem(word: &str) -> String {
+    if !word.is_ascii() || word.len() < 4 {
+        return word.to_string();
+    }
+    // Four letters: only a plural ("eyes", "cats"), not "this" or "bus".
+    if word.len() == 4 {
+        return match word.strip_suffix('s') {
+            Some(rest) if !rest.ends_with(['s', 'i', 'u']) => rest.to_string(),
+            _ => word.to_string(),
+        };
+    }
+    for (ending, replacement) in [
+        ("iness", "y"),
+        ("ness", ""),
+        ("ies", "y"),
+        ("ied", "y"),
+        ("ing", ""),
+        ("ful", ""),
+        ("ed", ""),
+        ("ers", ""),
+        ("er", ""),
+        ("es", ""),
+        ("al", ""),
+        ("s", ""),
+        ("ly", ""),
+    ] {
+        let sibilant = |rest: &str| ["s", "x", "z", "ch", "sh"].iter().any(|e| rest.ends_with(e));
+        if let Some(rest) = word.strip_suffix(ending)
+            && rest.len() >= 3
+            && !(ending == "s" && rest.ends_with('s'))
+            && (ending != "es" || sibilant(rest))
+        {
+            return format!("{rest}{replacement}");
+        }
+    }
+    word.to_string()
+}
+
 /// Scripts whose words are not set apart by spaces: a word typed in one is looked for
 /// anywhere in a name.
 pub fn is_written_without_spaces(c: char) -> bool {
@@ -109,9 +150,9 @@ impl Typed {
     }
 }
 
-/// 1 for the word itself, less for its start, less again for a word a letter or two off
-/// (one up to seven letters, two from eight).
-pub fn word_match(typed: &Typed, word: &str, word_length: usize) -> f32 {
+/// 1 for the word itself, less for its start, or a longer word made from it, and with `slips`,
+/// less again for a word a letter or two off (one up to seven letters, two from eight).
+pub fn word_match(typed: &Typed, word: &str, word_length: usize, slips: bool) -> f32 {
     if typed.letters.is_empty() {
         return 0.0;
     }
@@ -122,7 +163,11 @@ pub fn word_match(typed: &Typed, word: &str, word_length: usize) -> f32 {
         return 0.85;
     }
     let length = typed.letters.len();
-    if length < 4 || word_length > LONGEST {
+    // A longer word made from it: "legendary" for "legend", "loneliness" for "lonely".
+    if word_length >= 5 && length > word_length && typed.text.starts_with(word) {
+        return 0.6;
+    }
+    if !slips || length < 4 || word_length > LONGEST {
         return 0.0;
     }
     let mut buffer = ['\0'; LONGEST];

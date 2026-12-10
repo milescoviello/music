@@ -111,6 +111,7 @@ def make_handler(service):
         (re.compile(r"^/v1/opinions/rated$"), lambda match, q: service.rated(_text(q, "user"))),
         (re.compile(r"^/v1/radar$"), lambda match, q: service.radar.answer()),
         (re.compile(r"^/v1/shows$"), lambda match, q: service.shows.answer()),
+        (re.compile(r"^/v1/search/aliases$"), lambda match, q: service.search_meanings.answer()),
         (re.compile(r"^/v1/library/duplicates$"), lambda match, q: service.duplicate_albums()),
         (re.compile(r"^/v1/lyrics/([^/]+)/words$"), lambda match, q: service.words(match[1])),
         (re.compile(r"^/v1/tracks/([^/]+)/about$"),

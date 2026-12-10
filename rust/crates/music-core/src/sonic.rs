@@ -376,6 +376,13 @@ impl SonicClient {
         self.get("v1/status", &[], std::time::Duration::from_secs(10)).await
     }
 
+    /// What the library's names in other languages mean in English, by the id of the song,
+    /// album or artist: for the search on the device. Nil from a service without them.
+    pub async fn search_meanings(&self) -> Result<Option<std::collections::HashMap<String, Vec<String>>>, SonicError> {
+        self.get_if_present("v1/search/aliases", &[], std::time::Duration::from_secs(60))
+            .await
+    }
+
     /// New releases by the artists actually played, that the library does not have.
     pub async fn radar(&self) -> Result<Radar, SonicError> {
         self.get("v1/radar", &[], std::time::Duration::from_secs(10)).await
