@@ -572,6 +572,8 @@ final class GuestDJService {
     @ObservationIgnored private var pool: [Song] = []
     @ObservationIgnored private var poolDrawn = false
     @ObservationIgnored private var isProcessing = false
+    /// The last picks put in, and the track they went in after, until the queue shows them.
+    @ObservationIgnored private var pending: (picks: Set<String>, after: String)?
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var artistSongs: [String: [Song]] = [:]
     @ObservationIgnored private weak var appState: AppState?
@@ -621,6 +623,7 @@ final class GuestDJService {
         processed = []
         pool = []
         poolDrawn = false
+        pending = nil
         save()
     }
 
@@ -632,8 +635,13 @@ final class GuestDJService {
     private func process() async {
         guard let dj, let appState, !isProcessing else { return }
         let player = appState.player
-        guard let current = player.queue.current,
-              let point = GuestDJRules.insertionPoint(for: dj, in: player.queue, generated: generated, processed: processed)
+        guard let current = player.queue.current else { return }
+        if let pending {
+            // Once the track has changed, those picks are behind or ahead as they are.
+            guard pending.after != current.id || !GuestDJRules.awaitingPicks(pending.picks, in: player.queue) else { return }
+            self.pending = nil
+        }
+        guard let point = GuestDJRules.insertionPoint(for: dj, in: player.queue, generated: generated, processed: processed)
         else { return }
 
         isProcessing = true
@@ -650,6 +658,7 @@ final class GuestDJService {
         processed.insert(current.id)
         if !picks.isEmpty {
             generated.formUnion(picks.map(\.id))
+            pending = (Set(picks.map(\.id)), current.id)
             player.insertPicks(picks, afterOrderIndex: point)
         }
         // A pool DJ that has played its whole pool is done, and steps aside.

@@ -246,6 +246,13 @@ struct GuestDJTests {
         #expect(GuestDJRules.insertionPoint(for: .groupie, in: queue(["a"]), generated: [], processed: []) == 0)
     }
 
+    @Test func theDJWaitsForItsPicksBeforeDecidingAgain() {
+        // Put in after "a", but the queue read back has not caught up: no second pair.
+        #expect(GuestDJRules.awaitingPicks(["g1", "g2"], in: queue(["a", "b"])))
+        #expect(!GuestDJRules.awaitingPicks(["g1", "g2"], in: queue(["a", "g1", "g2", "b"])))
+        #expect(!GuestDJRules.awaitingPicks([], in: queue(["a"])))
+    }
+
     @Test func aBridgeRunsFromOneTrackTowardsTheOther() {
         let outgoing = [song("o1"), song("both"), song("o2")]
         let incoming = [song("i1"), song("both")]

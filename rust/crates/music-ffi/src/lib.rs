@@ -834,6 +834,10 @@ impl music_engine::app::PlayHooks for PhonePlays {
         true
     }
 
+    fn has_guest_dj(&self) -> bool {
+        true
+    }
+
     fn autoplay_songs(&self) -> Vec<music_core::models::Song> {
         songs_of(&self.0.autoplay_songs())
     }

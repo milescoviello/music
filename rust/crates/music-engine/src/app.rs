@@ -137,6 +137,11 @@ pub trait PlayHooks: Send + Sync {
     fn autoplay_songs(&self) -> Vec<Song> {
         Vec::new()
     }
+    /// Whether the app runs its own Guest DJ (the phone's, which its menu drives): the
+    /// engine's own then never acts, and leaves the DJ's saved settings to it.
+    fn has_guest_dj(&self) -> bool {
+        false
+    }
 }
 
 /// Whether this engine runs the app's background syncs itself: Taste sync, opinions, the
@@ -1410,7 +1415,7 @@ impl AppContext for EngineContext {
     }
 
     fn queue_replaced(&self) {
-        self.0.guest_dj.queue_replaced();
+        crate::guest_dj_service::GuestDJService::queue_replaced(&self.0);
     }
 
     fn track_did_finish(&self, next: Option<&Song>) -> bool {

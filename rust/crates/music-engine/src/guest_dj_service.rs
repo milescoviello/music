@@ -109,9 +109,23 @@ impl GuestDJService {
         Self::queue_changed(app);
     }
 
+    /// Whether this engine's DJ acts at all: not where the app runs its own
+    /// ([`crate::app::PlayHooks::has_guest_dj`]). Both on the phone took turns putting two
+    /// picks before the other's, each seeing the other's as not its own, until both pools
+    /// ran out; and the engine's went on after the phone's menu turned the DJ off.
+    pub fn runs_here(app: &App) -> bool {
+        !app.play_hooks
+            .read()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|h| h.has_guest_dj())
+    }
+
     /// A new queue: the DJ stays, its memory of the old one goes.
-    pub fn queue_replaced(&self) {
-        self.reset();
+    pub fn queue_replaced(app: &App) {
+        if Self::runs_here(app) {
+            app.guest_dj.reset();
+        }
     }
 
     fn reset(&self) {
@@ -135,7 +149,7 @@ impl GuestDJService {
     /// From any thread, on every queue change: the DJ looks a fifth of a second later, so a
     /// run of edits is one look.
     pub fn queue_changed(app: &Arc<App>) {
-        if app.guest_dj.dj().is_none() {
+        if app.guest_dj.dj().is_none() || !Self::runs_here(app) {
             return;
         }
         let ticket = app.guest_dj.debounce.fetch_add(1, Ordering::SeqCst) + 1;
