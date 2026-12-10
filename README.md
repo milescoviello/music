@@ -124,8 +124,13 @@ app's own folder, in a file only you can read, not in KWallet or GNOME Keyring.
 Its look is its own. The colours of the song playing, or of the album or artist
 open, drift slowly behind the whole window, under a frosted sidebar and player
 bar, in Inter, which ships with the app (SIL Open Font License,
-`Linux/Resources/fonts`). Back and Forward go through every page opened, across
-the sections, from the header bar, the mouse's side buttons or Alt+Left and Right.
+`Linux/Resources/fonts`). One compact sidebar is the way around, as in Plexamp:
+the library picker on top, then Search, Home, Downloads and Settings, the library
+(artists, albums, compilations, soundtracks, tracks, favourites), playlists with the
+pinned ones under them, browsing (genres, moods, record labels, live, singles and EPs,
+stations, folders) and listening (top tracks, albums and artists, stats, ratings,
+ranking). Back and Forward go through every page opened, across the sections, from
+the header bar, the mouse's side buttons or Alt+Left and Right.
 
 The ready-made build needs GTK 4.20 or newer, libadwaita, FFmpeg 8 and PulseAudio:
 

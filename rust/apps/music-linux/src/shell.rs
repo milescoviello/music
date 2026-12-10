@@ -1,5 +1,5 @@
-//! The window: the sidebar of sections and pinned playlists, the pages beside it, the player
-//! bar under both. (Swift: `Shell`, `Navigation`.)
+//! The window: the sidebar (`sidebar`), the pages beside it, the player bar under both.
+//! (Swift: `Shell`, `Navigation`.)
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -14,56 +14,7 @@ use music_engine::app::Phase;
 use crate::env::{Destination, Env};
 use crate::page::Page;
 use crate::pages;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Section {
-    Home,
-    Library,
-    Search,
-    Downloads,
-    Settings,
-}
-
-impl Section {
-    pub const ALL: [Section; 5] = [
-        Section::Home,
-        Section::Library,
-        Section::Search,
-        Section::Downloads,
-        Section::Settings,
-    ];
-    pub const LISTED: [Section; 4] = [Section::Home, Section::Search, Section::Library, Section::Downloads];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Section::Home => "Home",
-            Section::Library => "Library",
-            Section::Search => "Search",
-            Section::Downloads => "Downloads",
-            Section::Settings => "Settings",
-        }
-    }
-
-    pub fn icon(self) -> &'static str {
-        match self {
-            Section::Home => "go-home-symbolic",
-            Section::Library => "folder-music-symbolic",
-            Section::Search => "system-search-symbolic",
-            Section::Downloads => "folder-download-symbolic",
-            Section::Settings => "emblem-system-symbolic",
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Section::Home => "home",
-            Section::Library => "library",
-            Section::Search => "search",
-            Section::Downloads => "downloads",
-            Section::Settings => "settings",
-        }
-    }
-}
+use crate::sidebar::{self, Section};
 
 #[derive(Clone)]
 struct Entry {
@@ -82,6 +33,7 @@ pub struct Navigation {
     pub collapsed: Cell<bool>,
     history_buttons: RefCell<Vec<(gtk::Button, gtk::Button)>>,
     on_section: RefCell<Vec<Box<dyn Fn(Section)>>>,
+    make_root: RefCell<Option<Box<dyn Fn(Section) -> Page>>>,
     show_content: RefCell<Option<Box<dyn Fn(bool)>>>,
     scrollers: RefCell<HashMap<String, gtk::ScrolledWindow>>,
 }
@@ -103,6 +55,7 @@ impl Navigation {
             collapsed: Cell::new(false),
             history_buttons: RefCell::new(Vec::new()),
             on_section: RefCell::new(Vec::new()),
+            make_root: RefCell::new(None),
             show_content: RefCell::new(None),
             scrollers: RefCell::new(HashMap::new()),
         })
@@ -130,10 +83,10 @@ impl Navigation {
     fn add_root(self: &Rc<Self>, section: Section, page: Page) {
         let entry = Entry {
             page: page.page.clone(),
-            name: section.name().into(),
+            name: section.name(),
             section,
         };
-        self.view.add_named(&page.page, Some(section.name()));
+        self.view.add_named(&page.page, Some(&entry.name));
         if let Some(s) = page.scroller {
             self.scrollers.borrow_mut().insert(entry.name.clone(), s);
         }
@@ -153,7 +106,24 @@ impl Navigation {
         self.go(entry);
     }
 
+    /// Runs `f` with the section of every page shown.
+    pub fn on_section(&self, f: impl Fn(Section) + 'static) {
+        self.on_section.borrow_mut().push(Box::new(f));
+    }
+
+    fn make_root(self: &Rc<Self>, section: Section) {
+        if self.roots.borrow().contains_key(&section) {
+            return;
+        }
+        let page = match self.make_root.borrow().as_ref() {
+            Some(make) => make(section),
+            None => return,
+        };
+        self.add_root(section, page);
+    }
+
     pub fn open(self: &Rc<Self>, section: Section) {
+        self.make_root(section);
         let Some(root) = self.roots.borrow().get(&section).cloned() else {
             return;
         };
@@ -459,14 +429,10 @@ impl Shell {
                 n.go_back();
             }
         });
-        let nav = Rc::downgrade(&navigation);
-        self.env.set_nav_buttons(move |header| {
-            if let Some(n) = nav.upgrade() {
-                n.add_buttons(header);
-            }
-        });
-        for section in Section::ALL {
-            navigation.add_root(section, pages::root(section, &self.env));
+        let env = self.env.clone();
+        *navigation.make_root.borrow_mut() = Some(Box::new(move |section| pages::root(section, &env)));
+        for section in Section::FIRST {
+            navigation.make_root(section);
         }
         let nav = Rc::downgrade(&navigation);
         let env = self.env.clone();
@@ -479,15 +445,15 @@ impl Shell {
                 n.push(pages::make(&destination, &env));
             }
         });
-        let sidebar = self.make_sidebar(&navigation);
+        let sidebar = sidebar::make(&self.env, &self.window, &navigation);
         let content = adw::NavigationPage::new(&navigation.view, "Music");
         content.set_tag(Some("content"));
         let split = adw::NavigationSplitView::new();
         split.set_sidebar(Some(&sidebar));
         split.set_content(Some(&content));
-        split.set_min_sidebar_width(200.0);
-        split.set_max_sidebar_width(280.0);
-        split.set_sidebar_width_fraction(0.22);
+        split.set_min_sidebar_width(190.0);
+        split.set_max_sidebar_width(240.0);
+        split.set_sidebar_width_fraction(0.2);
         *self.split.borrow_mut() = Some(split.clone());
         let split_for_nav = split.clone();
         *navigation.show_content.borrow_mut() = Some(Box::new(move |shows| split_for_nav.set_show_content(shows)));
@@ -512,185 +478,8 @@ impl Shell {
         navigation.open(Section::Home);
         layer.upcast()
     }
-
-    fn make_sidebar(self: &Rc<Self>, navigation: &Rc<Navigation>) -> adw::NavigationPage {
-        let list = gtk::ListBox::new();
-        list.set_selection_mode(gtk::SelectionMode::Single);
-        list.add_css_class("navigation-sidebar");
-        for section in Section::LISTED {
-            list.append(&sidebar_row(section, &self.env));
-        }
-        let nav = Rc::downgrade(navigation);
-        list.connect_row_activated(move |_, row| {
-            if let Some(n) = nav.upgrade() {
-                let section = Section::LISTED[row.index().max(0) as usize];
-                n.open(section);
-            }
-        });
-        let settings = gtk::ListBox::new();
-        settings.set_selection_mode(gtk::SelectionMode::Single);
-        settings.add_css_class("navigation-sidebar");
-        settings.append(&sidebar_row(Section::Settings, &self.env));
-        let nav = Rc::downgrade(navigation);
-        settings.connect_row_activated(move |_, _| {
-            if let Some(n) = nav.upgrade() {
-                n.open(Section::Settings);
-            }
-        });
-        let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        body.append(&list);
-        body.append(&self.pinned_list());
-        let header = adw::HeaderBar::new();
-        header.set_title_widget(Some(&adw::WindowTitle::new("Music", "")));
-        let menu = gio::Menu::new();
-        let section = gio::Menu::new();
-        section.append(Some("Settings"), Some("win.open-settings"));
-        menu.append_section(None, &section);
-        let account = gio::Menu::new();
-        account.append(Some("Sign Out"), Some("win.sign-out"));
-        menu.append_section(None, &account);
-        let quit = gio::Menu::new();
-        quit.append(Some("Quit"), Some("app.quit"));
-        menu.append_section(None, &quit);
-        let menu_button = gtk::MenuButton::new();
-        menu_button.set_icon_name("open-menu-symbolic");
-        menu_button.add_css_class("flat");
-        menu_button.set_menu_model(Some(&menu));
-        header.pack_end(&menu_button);
-        self.install_window_actions(navigation);
-        let scroller = gtk::ScrolledWindow::new();
-        scroller.set_child(Some(&body));
-        scroller.set_vexpand(true);
-        let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        column.append(&scroller);
-        settings.set_margin_bottom(6);
-        column.append(&settings);
-        let page = adw::ToolbarView::new();
-        page.add_top_bar(&header);
-        page.set_content(Some(&column));
-        page.add_css_class("sidebar-pane");
-        let (l, s) = (list.clone(), settings.clone());
-        navigation.on_section.borrow_mut().push(Box::new(move |section| {
-            l.unselect_all();
-            s.unselect_all();
-            if let Some(i) = Section::LISTED.iter().position(|x| *x == section) {
-                if let Some(row) = l.row_at_index(i as i32) {
-                    l.select_row(Some(&row));
-                }
-            } else if section == Section::Settings
-                && let Some(row) = s.row_at_index(0)
-            {
-                s.select_row(Some(&row));
-            }
-        }));
-        let sidebar = adw::NavigationPage::new(&page, "Music");
-        sidebar.set_tag(Some("sidebar"));
-        sidebar
-    }
-
-    fn install_window_actions(self: &Rc<Self>, navigation: &Rc<Navigation>) {
-        let open_settings = gio::SimpleAction::new("open-settings", None);
-        let nav = Rc::downgrade(navigation);
-        open_settings.connect_activate(move |_, _| {
-            if let Some(n) = nav.upgrade() {
-                n.open(Section::Settings);
-            }
-        });
-        self.window.add_action(&open_settings);
-        let sign_out = gio::SimpleAction::new("sign-out", None);
-        let app = self.env.app.clone();
-        sign_out.connect_activate(move |_, _| app.sign_out());
-        self.window.add_action(&sign_out);
-    }
-
-    fn pinned_list(&self) -> gtk::Widget {
-        let heading = gtk::Label::new(Some("Pinned"));
-        heading.add_css_class("sidebar-heading");
-        heading.set_xalign(0.0);
-        heading.set_margin_top(18);
-        heading.set_margin_bottom(4);
-        heading.set_margin_start(18);
-        heading.set_margin_end(12);
-        let list = gtk::ListBox::new();
-        list.set_selection_mode(gtk::SelectionMode::None);
-        list.add_css_class("navigation-sidebar");
-        list.add_css_class("pinned-list");
-        let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        column.append(&heading);
-        column.append(&list);
-        let shown: Rc<RefCell<Vec<music_core::models::Playlist>>> = Rc::new(RefCell::new(Vec::new()));
-        let env = self.env.clone();
-        let for_activate = shown.clone();
-        list.connect_row_activated(move |_, row| {
-            if let Some(p) = for_activate.borrow().get(row.index().max(0) as usize) {
-                env.open(Destination::playlist(p));
-            }
-        });
-        let env = self.env.clone();
-        crate::reactive::watch2(
-            &column,
-            &self.env.pinned,
-            &self.env.playlists,
-            move |column, pinned, playlists| {
-                while let Some(child) = list.first_child() {
-                    list.remove(&child);
-                }
-                let found: Vec<_> = pinned
-                    .iter()
-                    .filter_map(|id| playlists.iter().find(|p| &p.id == id).cloned())
-                    .collect();
-                column.set_visible(!found.is_empty());
-                for playlist in &found {
-                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-                    let artwork = crate::artwork::ArtworkView::new(Some(32), crate::artwork::Shape::Thumb);
-                    artwork.show_playlist(
-                        &env,
-                        playlist.cover_art.as_deref(),
-                        &playlist.id,
-                        crate::artwork::Size::Thumb,
-                        &playlist.name,
-                    );
-                    row.append(&artwork.root);
-                    let name = gtk::Label::new(Some(&playlist.name));
-                    name.set_hexpand(true);
-                    name.set_xalign(0.0);
-                    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                    row.append(&name);
-                    row.set_margin_start(6);
-                    row.set_margin_end(6);
-                    row.set_margin_top(2);
-                    row.set_margin_bottom(2);
-                    list.append(&row);
-                }
-                *shown.borrow_mut() = found;
-            },
-        );
-        column.upcast()
-    }
 }
 
-fn sidebar_row(section: Section, _env: &Env) -> gtk::Widget {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    row.append(&gtk::Image::from_icon_name(section.icon()));
-    let label = gtk::Label::new(Some(section.title()));
-    label.set_hexpand(true);
-    label.set_xalign(0.0);
-    row.append(&label);
-    row.set_margin_start(6);
-    row.set_margin_end(6);
-    row.set_margin_top(6);
-    row.set_margin_bottom(6);
-    if section == Section::Downloads {
-        let badge = gtk::Label::new(None);
-        badge.add_css_class("badge");
-        badge.set_valign(gtk::Align::Center);
-        badge.set_visible(false);
-        row.append(&badge);
-    }
-    row.upcast()
-}
-
-use gtk4::gio;
 use gtk4::glib;
 
 /// The player over the window, Plexamp's way: the bar along the bottom while browsing, and

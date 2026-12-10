@@ -4,7 +4,7 @@ use gtk4 as gtk;
 
 use crate::env::{Destination, Env};
 use crate::page::{self, Page, PageOptions};
-use crate::shell::Section;
+use crate::sidebar::Section;
 
 pub mod album;
 pub mod artist;
@@ -27,12 +27,32 @@ pub mod your_ratings;
 
 /// A section's first page.
 pub fn root(section: Section, env: &Env) -> Page {
+    use stats::ChartKind;
     match section {
-        Section::Home => home::make(env),
-        Section::Library => library::hub(env),
         Section::Search => search::make(env),
+        Section::Home => home::make(env),
         Section::Downloads => downloads::make(env),
         Section::Settings => settings::root(env),
+        Section::Artists => library::artist_list(env),
+        Section::Albums => library::album_list(env, "alphabeticalByName", None, None),
+        Section::Compilations => library::facet_page(env, "compilations"),
+        Section::Soundtracks => library::facet_page(env, "soundtracks"),
+        Section::Tracks => library::tracks_page(env),
+        Section::Favourites => library::favorites(env),
+        Section::Playlists => library::playlist_list(env),
+        Section::Genres => library::genre_list(env),
+        Section::Moods => library::facet_page(env, "moods"),
+        Section::Labels => library::facet_page(env, "labels"),
+        Section::Live => library::facet_page(env, "live"),
+        Section::Singles => library::facet_page(env, "singles"),
+        Section::Stations => mixes::stations_page(env),
+        Section::Folders => library::folder_page(env, None),
+        Section::TopTracks => stats::charts_page(env, ChartKind::Tracks),
+        Section::TopAlbums => stats::charts_page(env, ChartKind::Albums),
+        Section::TopArtists => stats::charts_page(env, ChartKind::Artists),
+        Section::Stats => stats::stats_page(env),
+        Section::Ratings => your_ratings::page(env),
+        Section::Rank => rank::compare_page(env, opinions::RankScope::from_raw("all")),
     }
 }
 
@@ -79,7 +99,6 @@ pub fn make(destination: &Destination, env: &Env) -> Page {
         Destination::Rank(scope) => {
             return rank::compare_page(env, opinions::RankScope::from_raw(scope));
         }
-        Destination::Stats => return stats::stats_page(env),
         Destination::Listening(subject) => return stats::listening_page(env, (**subject).clone()),
         Destination::ListeningDay(at) => {
             return stats::day_page(
@@ -111,7 +130,6 @@ pub fn make(destination: &Destination, env: &Env) -> Page {
         Destination::Genre(name) => return library::genre_page(env, name),
         Destination::Favorites => return library::favorites(env),
         Destination::Folder(folder) => return library::folder_page(env, folder.clone()),
-        Destination::LibraryFacet(facet) => return library::facet_page(env, facet),
         Destination::AlbumCollection { title, albums } => {
             return library::album_collection(env, title, albums);
         }

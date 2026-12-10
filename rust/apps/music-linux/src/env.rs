@@ -56,7 +56,6 @@ pub enum Destination {
     RemoteControl,
     ServerApi,
     Diagnostics,
-    Stats,
     Rank(String),
     /// Every score given and note left (`pages::your_ratings`).
     YourRatings,
@@ -69,8 +68,6 @@ pub enum Destination {
     DailyMixes,
     Stations,
     SonicAdventure(Box<Song>),
-    /// `LibraryFacet`'s raw value: compilations, soundtracks, live, singles, labels, moods.
-    LibraryFacet(String),
     AlbumCollection {
         title: String,
         albums: Vec<music_core::models::Album>,
@@ -160,7 +157,6 @@ pub struct EnvInner {
     /// than snapshots (words lighting up as they are sung).
     clock: std::cell::Cell<(f64, std::time::Instant, bool, f32)>,
     navigate: RefCell<Option<Box<dyn Fn(Destination)>>>,
-    nav_buttons: RefCell<Option<Box<dyn Fn(&libadwaita::HeaderBar)>>>,
     go_back: RefCell<Option<Box<dyn Fn()>>>,
     toast: RefCell<Option<Box<dyn Fn(&str)>>>,
     /// What the desktop's Raise does: open or raise the window. Set by the app.
@@ -496,7 +492,6 @@ impl Env {
             audio,
             clock: std::cell::Cell::new((0.0, std::time::Instant::now(), false, 1.0)),
             navigate: RefCell::new(None),
-            nav_buttons: RefCell::new(None),
             go_back: RefCell::new(None),
             toast: RefCell::new(None),
             desktop_raise,
@@ -676,17 +671,6 @@ impl Env {
 
     pub fn set_navigator(&self, navigate: impl Fn(Destination) + 'static) {
         *self.navigate.borrow_mut() = Some(Box::new(navigate));
-    }
-
-    /// Back and forward on a header the shell did not make (the Library's tabs).
-    pub fn set_nav_buttons(&self, add: impl Fn(&libadwaita::HeaderBar) + 'static) {
-        *self.nav_buttons.borrow_mut() = Some(Box::new(add));
-    }
-
-    pub fn add_nav_buttons(&self, header: &libadwaita::HeaderBar) {
-        if let Some(add) = self.nav_buttons.borrow().as_ref() {
-            add(header);
-        }
     }
 
     pub fn set_go_back(&self, back: impl Fn() + 'static) {

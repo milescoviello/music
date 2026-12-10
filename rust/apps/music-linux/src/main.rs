@@ -35,6 +35,7 @@ mod screen_awake;
 mod seek_bar;
 mod selection;
 mod shell;
+mod sidebar;
 mod similar_tracks;
 mod song_about;
 mod style;
