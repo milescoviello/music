@@ -218,6 +218,20 @@ headerbar { background: none; box-shadow: none; }
 .navigation-sidebar > row:hover { background-color: alpha(#ffffff, 0.06); }
 .navigation-sidebar > row:selected { background-color: alpha(#ffffff, 0.13); }
 .sidebar-heading { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: alpha(#ffffff, 0.55); }
+/* The sidebar compact, Plexamp's way: short rows, small type, quiet headings. */
+.sidebar-body { padding-bottom: 8px; }
+.sidebar-pane .navigation-sidebar { padding: 0; }
+.sidebar-pane .navigation-sidebar > row { min-height: 0; padding: 4px 8px; margin: 0 6px; border-radius: 7px; }
+.sidebar-pane .navigation-sidebar > row label { font-size: 13px; }
+.sidebar-pane .navigation-sidebar > row image { -gtk-icon-size: 15px; color: alpha(#ffffff, 0.7); }
+.sidebar-pane .navigation-sidebar > row:selected image { color: #ffffff; }
+.sidebar-pane .navigation-sidebar > row:selected label { font-weight: 600; }
+.sidebar-pane .sidebar-heading { font-size: 11.5px; font-weight: 600; letter-spacing: 0; color: alpha(#ffffff, 0.45); margin: 14px 16px 3px; }
+.pinned-list > row label { color: alpha(#ffffff, 0.8); }
+button.library-picker { padding: 2px 8px; margin-left: 2px; }
+.library-name { font-size: 15px; font-weight: 700; }
+.library-server { font-size: 11.5px; color: alpha(#ffffff, 0.55); }
+.library-chevron { -gtk-icon-size: 10px; color: alpha(#ffffff, 0.55); }
 .page-heading { font-size: 34px; font-weight: 800; letter-spacing: -0.8px; }
 .shelf-title { font-size: 1.4em; font-weight: 750; letter-spacing: -0.3px; }
 list.boxed-list { background-color: alpha(#ffffff, 0.06); box-shadow: inset 0 0 0 1px alpha(#ffffff, 0.06); border-radius: 14px; }
@@ -240,8 +254,6 @@ button.top-play { min-width: 48px; min-height: 48px; }
 .artist-hero { border-radius: 18px; background-color: alpha(#ffffff, 0.05); }
 .hero-scrim { background-image: linear-gradient(to bottom, transparent 45%, alpha(#000000, 0.6)); }
 .hero-name { font-size: 52px; font-weight: 800; letter-spacing: -1.2px; color: #ffffff; }
-.library-tabs button.library-tab { font-weight: 600; padding: 4px 12px; border-radius: 9999px; color: alpha(#ffffff, 0.7); }
-.library-tabs button.library-tab:checked { background-color: alpha(#ffffff, 0.14); color: #ffffff; }
 .hero-kind { font-size: 12px; font-weight: 700; letter-spacing: 0.8px; color: alpha(#ffffff, 0.65); }
 .hero-title { font-size: 40px; font-weight: 800; letter-spacing: -1px; }
 .hero-artist { font-size: 1.15em; font-weight: 650; color: var(--accent-color); padding: 0; }

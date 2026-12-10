@@ -19,6 +19,10 @@ const ICONS: &[(&str, &str)] = &[
         "M2.5 1h1v7H5v4H3.5v3h-1v-3H1V8h1.5ZM7.5 1h1v2H10v4H8.5v8h-1V7H6V3h1.5ZM12.5 1h1v5H15v4h-1.5v5h-1v-5H11V6h1.5Z",
     ),
     (
+        "music-chart-symbolic",
+        "M1.5 9h3v5.5h-3ZM6.5 5h3v9.5h-3ZM11.5 1.5h3v13h-3Z",
+    ),
+    (
         "music-tag-symbolic",
         "M1 2a1 1 0 0 1 1-1h5.6a1 1 0 0 1 .7.3l6.4 6.4a1 1 0 0 1 0 1.4l-5.6 5.6a1 1 0 0 1-1.4 0L1.3 8.3A1 1 0 0 1 1 7.6ZM4.5 3.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 1 0 0-2.6Z",
     ),
