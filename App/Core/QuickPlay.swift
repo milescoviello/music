@@ -170,17 +170,33 @@ extension AppState {
         return LibraryFacets.named(name, in: playlistStore.playlists, by: \.name)
     }
 
-    func play(_ target: Playlist, shuffled: Bool) async -> String {
+    /// The songs a playlist, an artist or an album plays, in order, and its name; or what to
+    /// say when there are none.
+    enum Songs {
+        case found([Song], name: String)
+        case missing(String)
+    }
+
+    func songs(of target: Playlist) async -> Songs {
         let (found, isSaved) = await playlist(target.id)
-        guard let detail = found else { return "I couldn't reach your library for \(target.name)." }
-        guard !detail.songs.isEmpty else { return "\(target.name) is empty." }
-        player.play(
-            songs: isSaved ? playableHere(detail.songs) : detail.songs,
-            startingAt: 0,
-            source: target.name,
-            shuffled: shuffled
-        )
-        return shuffled ? "Shuffling \(target.name)." : "Playing \(target.name)."
+        guard let detail = found else { return .missing("I couldn't reach your library for \(target.name).") }
+        guard !detail.songs.isEmpty else { return .missing("\(target.name) is empty.") }
+        return .found(isSaved ? playableHere(detail.songs) : detail.songs, name: target.name)
+    }
+
+    func play(_ target: Playlist, shuffled: Bool) async -> String {
+        start(await songs(of: target), shuffled: shuffled)
+    }
+
+    /// Plays `songs` from the top, or says why it can't.
+    private func start(_ songs: Songs, shuffled: Bool) -> String {
+        switch songs {
+        case let .missing(said):
+            return said
+        case let .found(list, name):
+            player.play(songs: list, startingAt: 0, source: name, shuffled: shuffled)
+            return shuffled ? "Shuffling \(name)." : "Playing \(name)."
+        }
     }
 
     // MARK: - Artists and albums, by name
@@ -198,8 +214,8 @@ extension AppState {
         return LibraryFacets.named(name, in: albums, by: \.name)
     }
 
-    /// The artist's songs in their page's order (`LibraryFacets.popular`), or shuffled.
-    func play(_ artist: Artist, shuffled: Bool) async -> String {
+    /// The artist's songs in their page's order (`LibraryFacets.popular`).
+    func songs(of artist: Artist) async -> Songs {
         let client = self.client
         let id = artist.id
         async let chart = try? client.topSongs(artist: artist.name, count: 50)
@@ -207,18 +223,24 @@ extension AppState {
             try await client.artistSongs(id: id)
         }
         let songs = LibraryFacets.popular(chart: await chart ?? [], catalogue: await catalogue ?? [])
-        guard !songs.isEmpty else { return "I couldn't reach your library for \(artist.name)." }
-        player.play(songs: songs, startingAt: 0, source: artist.name, shuffled: shuffled)
-        return shuffled ? "Shuffling \(artist.name)." : "Playing \(artist.name)."
+        guard !songs.isEmpty else { return .missing("I couldn't reach your library for \(artist.name).") }
+        return .found(songs, name: artist.name)
+    }
+
+    func play(_ artist: Artist, shuffled: Bool) async -> String {
+        start(await songs(of: artist), shuffled: shuffled)
+    }
+
+    func songs(of album: Album) async -> Songs {
+        guard let detail = try? await client.albumDetail(id: album.id) else {
+            return .missing("I couldn't reach your library for \(album.name).")
+        }
+        guard !detail.songs.isEmpty else { return .missing("\(album.name) is empty.") }
+        return .found(detail.songs, name: detail.name)
     }
 
     func play(_ album: Album, shuffled: Bool) async -> String {
-        guard let detail = try? await client.albumDetail(id: album.id) else {
-            return "I couldn't reach your library for \(album.name)."
-        }
-        guard !detail.songs.isEmpty else { return "\(album.name) is empty." }
-        player.play(songs: detail.songs, startingAt: 0, source: detail.name, shuffled: shuffled)
-        return shuffled ? "Shuffling \(detail.name)." : "Playing \(detail.name)."
+        start(await songs(of: album), shuffled: shuffled)
     }
 
     /// The most played albums and their artists, for Siri to know by name before it is

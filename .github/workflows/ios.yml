@@ -8,7 +8,7 @@ name: Build iOS app
 # phone's install source reads. The machine is an Intel Mac on macOS 27, and the phone
 # build uses the iOS 27 SDK: built with Xcode 26's, the app opens letterboxed on the
 # iPhone Duo's 7.6" inner screen. Xcode 27 itself is Apple silicon only, so `xb27` on the
-# runner drives Xcode 26.5's xcodebuild with Xcode 27.2's SDKs and the Swift 6.4.2
+# runner drives Xcode 26.5's xcodebuild with Xcode 27.3's SDKs and the Swift 6.4.4
 # toolchain.
 # Safe on a public repo because nothing here runs for pull requests: only pushes to
 # main/development and manual runs (and the repo requires approval for outside
@@ -99,8 +99,8 @@ jobs:
                   echo "SIMULATOR=$id" >> "$GITHUB_ENV"
                   xcrun simctl bootstatus "$id" -b
 
-            # Built the way the phone build is (~/src/build/xb27: the iOS 27.2 SDK, whose
-            # simulator SDK still has x86_64, with the Swift 6.4.2 toolchain), and run on the
+            # Built the way the phone build is (~/src/build/xb27: the iOS 27.3 SDK, whose
+            # simulator SDK still has x86_64, with the Swift 6.4.4 toolchain), and run on the
             # VM's iOS 26.5 simulator: the app uses iOS 27 API, which the iOS 26.5 SDK does
             # not have. The device is the one booted above, by id: by name the destination
             # means the newest runtime installed.
@@ -172,7 +172,7 @@ jobs:
                     -project Music.xcodeproj \
                     -target Music \
                     -configuration Release \
-                    -sdk iphoneos27.2 \
+                    -sdk iphoneos27.3 \
                     SYMROOT="$HOME/src/build/ci-build" \
                     OBJROOT="$HOME/src/build/ci-obj" \
                     DSTROOT="$RUNNER_TEMP/dst" \
