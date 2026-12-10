@@ -1261,6 +1261,45 @@ pub fn kept_matches<'a, S>(
     found
 }
 
+/// Lines of the lyrics kept with downloads, searched with no server: the first line of each
+/// song that holds every word typed. (Swift: `KeptLyricsSearch`.)
+pub mod kept_search {
+    use super::*;
+    use crate::models::Song;
+
+    /// At most `limit`, songs in the order given; nothing for under three letters typed.
+    pub fn matches<'a>(
+        query: &str,
+        songs: impl IntoIterator<Item = (&'a Song, &'a [StructuredLyrics])>,
+        limit: usize,
+        language: Option<&str>,
+    ) -> Vec<(Song, String)> {
+        let typed = word_timing::key(query);
+        let words: Vec<&str> = typed.split(' ').filter(|w| !w.is_empty()).collect();
+        if words.is_empty() || words.concat().chars().count() < 3 {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        for (song, sets) in songs {
+            let Some(lines) = shown(sets, language).and_then(|s| s.line) else {
+                continue;
+            };
+            let matching = lines.iter().find(|line| {
+                let key = word_timing::key(&line.value);
+                let have: HashSet<&str> = key.split(' ').collect();
+                words.iter().all(|w| have.contains(w))
+            });
+            if let Some(line) = matching {
+                found.push((song.clone(), line.value.clone()));
+                if found.len() == limit {
+                    break;
+                }
+            }
+        }
+        found
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1270,6 +1309,50 @@ mod tests {
             start,
             value: value.into(),
         }
+    }
+
+    #[test]
+    fn kept_lyrics_are_found_by_every_word_of_a_line() {
+        let song = |id: &str| crate::models::Song {
+            id: id.into(),
+            title: format!("Song {id}"),
+            ..Default::default()
+        };
+        let lyrics = |lines: &[&str]| {
+            vec![StructuredLyrics {
+                display_artist: None,
+                display_title: None,
+                lang: None,
+                offset: None,
+                synced: false,
+                line: Some(lines.iter().map(|v| line(None, v)).collect()),
+            }]
+        };
+        let (a, b) = (song("a"), song("b"));
+        let (la, lb) = (
+            lyrics(&["Walking down the road", "Under a Paper Moon"]),
+            lyrics(&["Nothing here", "Another paper moon tonight"]),
+        );
+        let kept = [(&a, la.as_slice()), (&b, lb.as_slice())];
+        let found = kept_search::matches("paper moon", kept, 5, None);
+        let found: Vec<(&str, &str)> = found.iter().map(|(s, l)| (s.id.as_str(), l.as_str())).collect();
+        assert_eq!(
+            found,
+            [("a", "Under a Paper Moon"), ("b", "Another paper moon tonight")]
+        );
+        assert_eq!(
+            kept_search::matches("moon paper", kept, 1, None).len(),
+            1,
+            "the limit holds"
+        );
+        assert!(
+            kept_search::matches("road moon", kept, 5, None).is_empty(),
+            "every word, in one line"
+        );
+        assert!(
+            kept_search::matches("ab", kept, 5, None).is_empty(),
+            "too short to search"
+        );
     }
 
     #[test]
