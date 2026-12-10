@@ -244,7 +244,7 @@ pub struct Shell {
 impl Shell {
     pub fn new(application: &adw::Application, env: Env) -> Rc<Self> {
         let window = adw::ApplicationWindow::new(application);
-        window.set_title(Some("Music"));
+        window.set_title(Some("Sonic"));
         let root = adw::Bin::new();
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&root));
@@ -446,7 +446,7 @@ impl Shell {
             }
         });
         let sidebar = sidebar::make(&self.env, &self.window, &navigation);
-        let content = adw::NavigationPage::new(&navigation.view, "Music");
+        let content = adw::NavigationPage::new(&navigation.view, "Sonic");
         content.set_tag(Some("content"));
         let split = adw::NavigationSplitView::new();
         split.set_sidebar(Some(&sidebar));

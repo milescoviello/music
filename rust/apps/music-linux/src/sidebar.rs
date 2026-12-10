@@ -184,7 +184,7 @@ pub fn make(env: &Env, window: &adw::ApplicationWindow, navigation: &Rc<Navigati
     page.add_top_bar(&header);
     page.set_content(Some(&scroller));
     page.add_css_class("sidebar-pane");
-    let sidebar = adw::NavigationPage::new(&page, "Music");
+    let sidebar = adw::NavigationPage::new(&page, "Sonic");
     sidebar.set_tag(Some("sidebar"));
     sidebar
 }

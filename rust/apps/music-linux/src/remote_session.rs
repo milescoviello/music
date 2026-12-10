@@ -565,7 +565,7 @@ impl Remote {
                 self.app
                     .log("remote", &format!("{} didn't answer: not played to", computer.name));
                 self.set_problem(Some(format!(
-                    "{} isn't answering. Open Music there, then try again.",
+                    "{} isn't answering. Open Sonic there, then try again.",
                     computer.name
                 )));
             }

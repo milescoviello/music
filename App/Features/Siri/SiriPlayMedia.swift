@@ -56,7 +56,7 @@ final class SiriPlayMedia: NSObject, INPlayMediaIntentHandling {
     @MainActor
     static func find(_ query: Query) async -> Found? {
         guard let appState = await MusicIntentBridge.state() else { return nil }
-        if query.current { return Found(identifier: "resume", title: "Music", type: .music) }
+        if query.current { return Found(identifier: "resume", title: "Sonic", type: .music) }
         let name = (query.name ?? query.album ?? query.artist)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         // "Play some music": the library, shuffled.
         guard !name.isEmpty else { return Found(identifier: "library", title: "Your Library", type: .music) }

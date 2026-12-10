@@ -5,12 +5,12 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Music</string>
-	<!-- Siri needs a name it can tell apart. App Shortcut phrases are required to
-	     contain the app name, and this app is called "Music", which Siri resolves to
-	     Apple Music every time. These are alternates Siri accepts for *this* app; the
-	     home screen still says Music. iOS allows a maximum of three; a fourth is
-	     rejected by installd at install time, not by the build. -->
+	<string>Sonic</string>
+	<!-- Siri needs a name it can tell apart: App Shortcut phrases are required to
+	     contain the app name, and while this app was called "Music" Siri resolved it
+	     to Apple Music every time. These are alternates Siri also accepts for it.
+	     iOS allows a maximum of three; a fourth is rejected by installd at install
+	     time, not by the build. -->
 	<key>INAlternativeAppNames</key>
 	<array>
 		<dict>

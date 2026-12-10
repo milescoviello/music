@@ -924,7 +924,7 @@ fn doctor(out: &Out) -> Result<()> {
         None => checks.push((
             "engine".into(),
             false,
-            "not running: mcli starts `music --headless` when needed".into(),
+            "not running: mcli starts `sonic --headless` when needed".into(),
         )),
     }
     if out.json {

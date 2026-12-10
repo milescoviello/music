@@ -19,7 +19,7 @@ install target/x86_64-unknown-linux-musl/release/mcli ~/.local/bin/
 
 `mcli` finds the engine through `engine.json`
 (`$XDG_RUNTIME_DIR/com.milescoviello.Music/engine.json`, or `$MUSIC_APP_ENGINE`). With none
-running it starts `music --headless` (`$MUSIC_APP_BIN` to use another build). No key or setup
+running it starts `sonic --headless` (`$MUSIC_APP_BIN` to use another build). No key or setup
 of its own: it uses the app's sign-in.
 
 ## The full-screen app
@@ -68,7 +68,7 @@ Every page and action is a command too, and `--json` prints the engine's JSON fo
 ## Tests
 
 - `cargo test`: the terminal drawing, keys and text widths.
-- Against an engine test copy (`MUSIC_TEST_COPY=1 MUSIC_AUDIO=null music --headless`, in a
+- Against an engine test copy (`MUSIC_TEST_COPY=1 MUSIC_AUDIO=null sonic --headless`, in a
   container or its own runtime folder, never a desktop session):
   `MCLI=target/…/mcli python3 tests/e2e.py` (every workflow through `--json`),
   `sh tests/tui.sh` (the full-screen app typed into a pseudo-terminal),
@@ -76,6 +76,6 @@ Every page and action is a command too, and `--json` prints the engine's JSON fo
 
 ## Troubleshooting
 
-`mcli doctor` says what works. "couldn't start music --headless": no engine is up and the
+`mcli doctor` says what works. "couldn't start sonic --headless": no engine is up and the
 desktop app isn't installed where `mcli` looks; open the app, or set `MUSIC_APP_BIN`. An engine
 older than `/v1/local` answers 404 to its pages: update the desktop app.

@@ -46,7 +46,7 @@ curl -fsSL "$url.sha256" -o "$work/music.sha256"
 [ "$(cut -d' ' -f1 "$work/music.sha256")" = "$(sha256sum "$work/music.tar.gz" | cut -d' ' -f1)" ] \
     || { echo "The download is damaged; nothing was installed."; exit 1; }
 tar -xzf "$work/music.tar.gz" -C "$work"
-missing=$(ldd "$work/Music/music" 2>/dev/null | sed -n 's/^[[:space:]]*\([^ ]*\) => not found.*/\1/p' | tr '\n' ' ')
+missing=$(ldd "$work/Music/sonic" 2>/dev/null | sed -n 's/^[[:space:]]*\([^ ]*\) => not found.*/\1/p' | tr '\n' ' ')
 [ -z "$missing" ] || { echo "Missing libraries: $missing"; exit 1; }
 sh "$work/Music/Linux/install.sh" --prebuilt
 "#;
@@ -197,7 +197,7 @@ impl Updater {
                 .map(|u| format!("/home/{u}"))
                 .unwrap_or_else(|_| "/root".into())
         });
-        let binary = format!("{home}/.local/bin/music");
+        let binary = format!("{home}/.local/bin/sonic");
         let pid = std::process::id().to_string();
         let status = std::process::Command::new("/usr/bin/setsid")
             .arg("-f")

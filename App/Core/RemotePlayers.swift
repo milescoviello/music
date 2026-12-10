@@ -556,7 +556,7 @@ final class RemotePlayers {
             if reached != nil || refused.contains(computer.id) || RemoteControlServer.shared.accountToken == nil {
                 await beginPairing(computer)
             } else {
-                problem = "\(computer.name) isn't answering. Open Music there, then try again."
+                problem = "\(computer.name) isn't answering. Open Sonic there, then try again."
                 await Diagnostics.shared.record("remote", "\(computer.name) didn't answer: not played to")
             }
             return

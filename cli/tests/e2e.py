@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Every workflow of the desktop app, end to end through `mcli --json`, against an engine
-test copy (`music --headless` with MUSIC_TEST_COPY=1 and MUSIC_AUDIO=null). Standard
+test copy (`sonic --headless` with MUSIC_TEST_COPY=1 and MUSIC_AUDIO=null). Standard
 library only: run it where the engine's engine.json is (`MCLI=... python3 e2e.py`).
 
 What would change the music server is put back straight away: a favourite set and unset,

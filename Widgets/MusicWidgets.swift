@@ -177,7 +177,7 @@ struct NowPlayingView: View {
         }
     }
 
-    private var titleText: String { snapshot?.title ?? (AppGroup.container == nil ? "Open Music" : "Nothing playing") }
+    private var titleText: String { snapshot?.title ?? (AppGroup.container == nil ? "Open Sonic" : "Nothing playing") }
 
     private var albumLine: String { snapshot?.album ?? "" }
 
@@ -530,7 +530,7 @@ struct MadeForYouView: View {
             Text("Made for You").font(.headline.weight(.bold)).foregroundStyle(.white)
             if mixes.isEmpty {
                 Spacer()
-                Text("Open Music to make today's mixes.").font(.caption).foregroundStyle(.white.opacity(0.6))
+                Text("Open Sonic to make today's mixes.").font(.caption).foregroundStyle(.white.opacity(0.6))
                 Spacer()
             } else {
                 let columns = family == .systemLarge ? 3 : 4

@@ -144,7 +144,7 @@ pub fn make(env: &Env) -> gtk::Widget {
         });
     }
 
-    let title = gtk::Label::new(Some("Music"));
+    let title = gtk::Label::new(Some("Sonic"));
     title.add_css_class("title-1");
     let description = crate::components::label("Sign in to your Navidrome server.", &["dim"]);
     let column = gtk::Box::new(gtk::Orientation::Vertical, 18);

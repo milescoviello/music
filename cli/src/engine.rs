@@ -62,7 +62,7 @@ impl Engine {
         alive(engine.pid).then_some(engine)
     }
 
-    /// The running engine, or a headless one started now (`music --headless`, or
+    /// The running engine, or a headless one started now (`sonic --headless`, or
     /// `$MUSIC_APP_BIN`), waited for up to twenty seconds.
     pub fn find_or_start() -> Result<Engine> {
         if let Some(engine) = Engine::running() {
@@ -71,7 +71,7 @@ impl Engine {
         let Some(file) = engine_file() else {
             return fail("no XDG_RUNTIME_DIR: can't tell where the engine would be");
         };
-        let binary = std::env::var("MUSIC_APP_BIN").unwrap_or_else(|_| "music".to_string());
+        let binary = std::env::var("MUSIC_APP_BIN").unwrap_or_else(|_| "sonic".to_string());
         let mut child = Command::new(&binary)
             .arg("--headless")
             .stdin(Stdio::null())
