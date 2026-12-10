@@ -9,19 +9,31 @@ struct PlaylistEntity: AppEntity {
     static let defaultQuery = PlaylistQuery()
 
     let id: String
-    let name: String
+    @Property(title: "Playlist Name")
+    var name: String
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(name)")
     }
+
+    init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
 }
 
-struct PlaylistQuery: EntityStringQuery {
+/// Every playlist, for Siri to choose from: its tools only find what a query lists in full.
+struct PlaylistQuery: EnumerableEntityQuery, EntityStringQuery {
     @MainActor
     private func playlists() async -> [Playlist] {
         guard let appState = await MusicIntentBridge.state() else { return [] }
         await appState.playlistStore.loadIfNeeded()
         return appState.playlistStore.playlists
+    }
+
+    @MainActor
+    func allEntities() async throws -> [PlaylistEntity] {
+        await playlists().map { PlaylistEntity(id: $0.id, name: $0.name) }
     }
 
     @MainActor

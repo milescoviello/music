@@ -10,21 +10,33 @@ struct DeviceEntity: AppEntity {
 
     /// "here", or the device's id (`RemoteControlServer.serverID`).
     let id: String
-    let name: String
+    @Property(title: "Device Name")
+    var name: String
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(name)")
     }
 
+    init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+
     static let here = DeviceEntity(id: "here", name: "This iPhone")
 }
 
-struct DeviceQuery: EntityStringQuery {
+/// Every device, for Siri to choose from: its tools only find what a query lists in full.
+struct DeviceQuery: EnumerableEntityQuery, EntityStringQuery {
     @MainActor
     private func devices() async -> [DeviceEntity] {
         guard let appState = await MusicIntentBridge.state() else { return [.here] }
         let others = appState.handoff?.players?.paired.map { DeviceEntity(id: $0.id, name: $0.name) } ?? []
         return [.here] + others
+    }
+
+    @MainActor
+    func allEntities() async throws -> [DeviceEntity] {
+        await devices()
     }
 
     @MainActor
@@ -44,13 +56,15 @@ struct DeviceQuery: EntityStringQuery {
     }
 }
 
-/// Plays a playlist, artist or album on any of the account's devices: the way Play On in the
-/// player does, so the device plays it and this iPhone shows it.
+/// Plays a song, playlist, artist or album on any of the account's devices: the way Play On in
+/// the player does, so the device plays it and this iPhone shows it.
 struct PlayOnDeviceIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Play on a Device"
-    static let description = IntentDescription("Plays a playlist, an artist or an album on this iPhone or one of your computers.")
+    static let description = IntentDescription(
+        "Plays a song, a playlist, an artist or an album on this iPhone or on one of your computers running Sonic."
+    )
 
-    @Parameter(title: "Music", description: "The playlist, artist or album in the library, by its name.")
+    @Parameter(title: "Music", description: "The song, playlist, artist or album in the library.")
     var item: LibraryItemEntity
 
     @Parameter(title: "Device", description: "Where to play: this iPhone, or a computer running Sonic, by its name.")

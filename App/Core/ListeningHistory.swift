@@ -348,6 +348,12 @@ final class ListeningHistory {
         rank(plays(in: window), name: \.title, artist: \.artist, limit: limit)
     }
 
+    /// Between any two moments, such as a month gone by (`MostPlayed`).
+    func mostPlayedSongs(from start: Date, to end: Date, limit: Int) -> [MostPlayed.Entry] {
+        let all = plays.map { MostPlayed.Play(songID: $0.songID, title: $0.title, artist: $0.artist, at: $0.at) }
+        return MostPlayed.songs(all, from: start, to: end, limit: limit)
+    }
+
     func topGenres(in window: Window, limit: Int = 6) -> [Ranked] {
         let scoped = plays(in: window).filter { ($0.genre?.isEmpty == false) }
         return rank(scoped, name: { $0.genre ?? "" }, limit: limit)

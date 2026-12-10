@@ -111,8 +111,10 @@ struct ShuffleMostPlayedIntent: AudioPlaybackIntent {
 
 /// Continues whatever was left in the queue. The most useful one in a car.
 struct ResumeMusicIntent: AudioPlaybackIntent {
-    static let title: LocalizedStringResource = "Resume Music"
-    static let description = IntentDescription("Carries on with the current queue.")
+    static let title: LocalizedStringResource = "Resume My Queue"
+    static let description = IntentDescription(
+        "Picks up the queue Sonic was playing, where it stopped, without choosing any new music."
+    )
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {

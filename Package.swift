@@ -56,6 +56,7 @@ func logicPackage() -> Package {
                     "ListeningShape.swift",
                     "ListeningInsights.swift",
                     "ListeningCalendar.swift",
+                    "MostPlayed.swift",
                     "SkipStats.swift",
                     "CoverPlaceholder.swift",
                     "LibraryScope.swift",

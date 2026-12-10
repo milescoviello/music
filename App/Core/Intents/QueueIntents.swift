@@ -25,10 +25,10 @@ enum QueuePlacementChoice: String, AppEnum {
 struct QueueLibraryItemIntent: AppIntent {
     static let title: LocalizedStringResource = "Add to the Queue"
     static let description = IntentDescription(
-        "Adds a playlist, an artist's songs or an album to the queue, to play next, after the songs already added, or at the end. What is playing goes on."
+        "Adds a song, a playlist, an artist's songs or an album to the queue, to play next, after the songs already added, or at the end. What is playing goes on."
     )
 
-    @Parameter(title: "Music", description: "The playlist, artist or album in the library, by its name.")
+    @Parameter(title: "Music", description: "The song, playlist, artist or album in the library.")
     var item: LibraryItemEntity
 
     @Parameter(
