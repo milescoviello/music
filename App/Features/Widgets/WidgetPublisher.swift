@@ -27,8 +27,10 @@ final class WidgetPublisher {
         next.anchor = .now
         if song == nil {
             next.quality = nil
-            next.rating = nil
+            next.score = nil
+            next.scoreIsYours = nil
             next.isFavourite = nil
+            next.details = nil
             next.upNext = nil
         } else if let song, song.title != snapshot.title || song.artist != snapshot.artist {
             next.quality = Self.quality(of: song)
@@ -70,15 +72,26 @@ final class WidgetPublisher {
         store(next, reloading: "MadeForYou")
     }
 
-    /// The rest of the Linux player's lines for the song playing: its stars, its heart and
-    /// what comes next. Written only when one of them changes.
-    func details(rating: Int, isFavourite: Bool, upNext: [Song]) {
+    /// The rest of the player's lines for the song playing (`WidgetDetails`).
+    struct Details: Equatable {
+        var score: Opinions.Score?
+        var isFavourite: Bool
+        var details: String
+        var upNext: [WidgetSnapshot.Line]
+    }
+
+    /// Written only when one of the details changes.
+    func details(_ details: Details) {
         guard AppGroup.container != nil, snapshot.title != nil else { return }
         var next = snapshot
-        next.rating = rating
-        next.isFavourite = isFavourite
-        next.upNext = upNext.prefix(4).map { WidgetSnapshot.Line(title: $0.title, artist: $0.artist) }
-        guard next.rating != snapshot.rating || next.isFavourite != snapshot.isFavourite || next.upNext != snapshot.upNext
+        next.score = details.score?.text
+        next.scoreIsYours = details.score.map { $0.basis == .yours }
+        next.isFavourite = details.isFavourite
+        next.details = details.details
+        next.upNext = details.upNext
+        guard next.score != snapshot.score || next.scoreIsYours != snapshot.scoreIsYours
+            || next.isFavourite != snapshot.isFavourite || next.details != snapshot.details
+            || next.upNext != snapshot.upNext
         else { return }
         store(next, reloading: "NowPlaying")
     }
@@ -181,5 +194,40 @@ final class WidgetPublisher {
             image.draw(in: CGRect(x: (side - drawn.width) / 2, y: (side - drawn.height) / 2,
                                   width: drawn.width, height: drawn.height))
         }
+    }
+}
+
+/// Hands the widget the playing song's score, its heart, the rest of the player's codec
+/// line and what comes next, whenever one of them changes. A view of its own so that what
+/// it reads -- the scores, the downloads, the play counts -- re-runs only it, not the tabs.
+struct WidgetDetails: View {
+    @Environment(AppState.self) private var appState
+    @Environment(DownloadCenter.self) private var downloads
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .task(id: current) {
+                guard let current else { return }
+                WidgetPublisher.shared.details(current)
+            }
+    }
+
+    private var current: WidgetPublisher.Details? {
+        guard let song = appState.player.currentSong else { return nil }
+        let queue = appState.player.queue
+        let rest = PlayerDetails.line(
+            downloaded: downloads.isDownloaded(song.id),
+            plays: appState.history.count(of: song),
+            position: queue.position,
+            queued: queue.order.count
+        )
+        return WidgetPublisher.Details(
+            score: appState.opinions.score(of: song),
+            isFavourite: appState.userState.isStarred(id: song.id, serverValue: song.isFavorite),
+            details: rest.joined(separator: " · "),
+            upNext: queue.upcoming(4).map { WidgetSnapshot.Line(title: $0.title, artist: $0.artist) }
+        )
     }
 }

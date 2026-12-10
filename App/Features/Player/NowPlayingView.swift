@@ -1184,11 +1184,12 @@ private struct PlayerDetailLine: View {
     }
 
     private func details(_ quality: [String]) -> String {
-        var rest = quality
-        if downloads.isDownloaded(song.id) { rest.append("Downloaded") }
-        let count = appState.history.count(of: song)
-        if count > 0 { rest.append("\(count) \(count == 1 ? "play" : "plays")") }
-        if player.queue.order.count > 1 { rest.append("\(player.queue.position + 1) of \(player.queue.order.count)") }
+        var rest = quality + PlayerDetails.line(
+            downloaded: downloads.isDownloaded(song.id),
+            plays: appState.history.count(of: song),
+            position: player.queue.position,
+            queued: player.queue.order.count
+        )
         if let dj = guestDJ.dj { rest.append("✦ \(dj.name)") }
         if player.speed != 1 { rest.append(String(format: "%.1f×", player.speed)) }
         if let label = sleepTimer.label { rest.append("☾ \(label)") }

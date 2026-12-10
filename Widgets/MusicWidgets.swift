@@ -261,26 +261,28 @@ struct NowPlayingView: View {
         }
     }
 
-    /// The Linux player's codec line: the format, the stars, the heart.
+    /// The player's codec line: the format, the score out of 10 (a filled star when it is
+    /// the listener's own), the heart, then downloaded, plays and where in the queue.
     private var codecLine: some View {
         HStack(spacing: 4) {
             if let quality = snapshot?.quality {
                 Text(quality)
             }
-            if hasSong {
-                let rating = snapshot?.rating ?? 0
-                HStack(spacing: 0) {
-                    ForEach(1...5, id: \.self) { value in
-                        Image(systemName: value <= rating ? "star.fill" : "star")
-                            .foregroundStyle(value <= rating ? accent : .white.opacity(0.4))
-                    }
+            if hasSong, let score = snapshot?.score {
+                let yours = snapshot?.scoreIsYours == true
+                HStack(spacing: 1) {
+                    Image(systemName: yours ? "star.fill" : "star").font(.system(size: 8))
+                    Text(score).monospacedDigit()
                 }
-                .font(.system(size: 8))
+                .foregroundStyle(yours ? accent : .white.opacity(0.6))
             }
             if snapshot?.isFavourite == true {
                 Image(systemName: "heart.fill")
                     .font(.system(size: 9))
                     .foregroundStyle(accent)
+            }
+            if hasSong, let details = snapshot?.details, !details.isEmpty {
+                Text(details)
             }
         }
         .font(.system(size: 10, weight: .medium))
