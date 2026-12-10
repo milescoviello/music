@@ -53,7 +53,11 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
   an album or song from Soulseek. On iOS 27.3 they are Siri AI tools, asked for in any words
   (during Apple's preview, in a build signed with a development profile); otherwise App
   Shortcuts ("... in Sonic"). The whole library is in Spotlight, where Siri finds music by
-  name or by description.
+  name or by description. Playing, shuffling and queueing music, loving it, adding it to a
+  playlist and starting a radio are also Siri's own music actions (iOS 27), which work in any
+  build, and `App/Skills.skillsbundle` tells Siri how to make a playlist from your listening,
+  what ratings and loves mean in Sonic, what to do about music that isn't in the library, and
+  how to play on your devices.
 - **Your devices together** (see below): press play on any of them to carry on from the
   other, play on another from any of them, with or without the home server.
 - **Music videos**, YouTube Music's way: a Song | Video switch in the player plays the

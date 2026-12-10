@@ -17,6 +17,7 @@
 		A1A0000000000000000001 /* App */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
+				A1A000000000000000002E /* Exceptions for "App" folder in "Music" target */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -39,6 +40,16 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A1A000000000000000002E /* Exceptions for "App" folder in "Music" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"Skills.skillsbundle/Skills/music-not-in-library/SKILL.md",
+				"Skills.skillsbundle/Skills/playing-on-devices/SKILL.md",
+				"Skills.skillsbundle/Skills/playlist-from-listening/SKILL.md",
+				"Skills.skillsbundle/Skills/ratings-and-loves/SKILL.md",
+			);
+			target = A1A0000000000000000006 /* Music */;
+		};
 		A1A000000000000000001E /* Exceptions for "Widgets" folder in "MusicWidgets" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -184,6 +195,7 @@
 				A1A0000000000000000008 /* Sources */,
 				A1A0000000000000000003 /* Frameworks */,
 				A1A0000000000000000009 /* Resources */,
+				A1A000000000000000002F /* Compile Siri Skills */,
 				A1A0000000000000000014 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
@@ -286,6 +298,31 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A1A000000000000000002F /* Compile Siri Skills */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/App/Skills.skillsbundle",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Metadata.appintents/extract.actionsdata",
+			);
+			name = "Compile Siri Skills";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Metadata.appintents/Skills.skillsc",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# The skills Siri reads (App/Skills.skillsbundle) into the app's App Intents metadata. Xcode 27.3 does this\n# itself for a bundle in Copy Bundle Resources; the build machine's Xcode 26.5 build system does not know the\n# type, so the bundle is left out of the target and compiled here, after the metadata it goes beside.\nset -eu\nmetadata=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Metadata.appintents\"\ntool=$(xcrun --find appintentsskillsprocessor) || { echo \"error: appintentsskillsprocessor not found: Siri skills need Xcode 27.3's toolchain\"; exit 1; }\n\"$tool\" --skillsbundle \"$SRCROOT/App/Skills.skillsbundle\" --output \"$metadata\" --metadata-file \"$metadata/extract.actionsdata\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A1A0000000000000000026 /* Sources */ = {
