@@ -62,6 +62,8 @@ NOT_WORDS = frozenset({"name", "character", "romanization", "syllable", "soft-re
 POINTERS = frozenset({"form-of", "alt-of", "romanization", "misspelling", "obsolete"})
 #: How long a downloaded dictionary is kept before it is fetched again, for Wiktionary's edits.
 REFRESH_AFTER = 30 * 24 * 3600.0
+#: Glosses a word must be in to be taken for English.
+ENGLISH_AT_LEAST = 20
 #: Words of a meaning sent: the first senses' first, enough to find it by and not a page.
 WORDS_PER_NAME = 120
 #: How long the answer is kept before the library is read again for new ids.
@@ -102,7 +104,8 @@ def languages_of(name: str) -> set[str]:
 
 def foreign(words: list[str], english: frozenset[str]) -> list[str]:
     """The words of a name that are not English: an English word in a title sung in another
-    language ("machine", "world") is itself, not a romanization to look up or split."""
+    language ("machine", "world") is not split into a romanization's pieces. It is still looked
+    up whole, as a romanization that is an English word too is one ("koi")."""
     return [w for w in words if not (w.isascii() and w in english)]
 
 
@@ -126,7 +129,7 @@ def phrases(name: str) -> list[str]:
 def pieces(name: str, english: frozenset[str] = frozenset()) -> set[str]:
     """What may be a word of a name: its words, folded and in Latin letters, and every piece of
     up to `LONGEST_PIECE` letters of the parts that may be words run together."""
-    found = set(foreign(words_of(name), english)) | set(foreign(latin(fold(name)).split(), english)) | set(phrases(name))
+    found = set(words_of(name)) | set(latin(fold(name)).split()) | set(phrases(name))
     for run in runs(name, english):
         for i in range(len(run)):
             for j in range(i + 1, min(len(run), i + LONGEST_PIECE) + 1):
@@ -271,16 +274,26 @@ class SearchMeanings:
         temporary.replace(path)
 
     def english(self) -> frozenset[str]:
-        """English words, as the dictionaries' glosses write them: what a word of a title is
-        when it is not a romanization."""
+        """English words: those the dictionaries' glosses use often. A romanization a gloss
+        mentions now and then ("yoru") is not one."""
         path = self.dir / "english.json"
-        return frozenset(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else frozenset()
+        if not path.exists():
+            return frozenset()
+        return frozenset(w for w, n in self._english_counts().items() if n >= ENGLISH_AT_LEAST)
 
-    def _keep_english(self, words: list[str]) -> None:
+    def _english_counts(self) -> dict[str, int]:
+        path = self.dir / "english.json"
+        if not path.exists():
+            return {}
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        # Kept as a list before counts were: a fresh count then.
+        return kept if isinstance(kept, dict) else {}
+
+    def _keep_english(self, counts: dict[str, int]) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
         path = self.dir / "english.json"
         temporary = path.with_suffix(".json.new")
-        temporary.write_text(json.dumps(words), encoding="utf-8")
+        temporary.write_text(json.dumps(counts), encoding="utf-8")
         temporary.replace(path)
 
     def _dictionary(self, language: str, kept: dict) -> Path:
@@ -301,11 +314,12 @@ class SearchMeanings:
     def look_up(self) -> int:
         """Looks up the library's words not yet looked up in each language's dictionary, keeping
         the glosses of those it holds. Returns how many words were looked up."""
-        english = set(self.english())
+        counts = self._english_counts()
+        english = frozenset(w for w, n in counts.items() if n >= ENGLISH_AT_LEAST)
         wanted: dict[str, set[str]] = {}
         for name, (_, languages) in self.names().items():
             for language in languages:
-                wanted.setdefault(language, set()).update(pieces(name, frozenset(english)))
+                wanted.setdefault(language, set()).update(pieces(name, english))
         asked = 0
         # The languages most of the library is in first: a first download takes hours.
         for language, words in sorted(wanted.items(), key=lambda item: (-len(item[1]), item[0])):
@@ -327,7 +341,9 @@ class SearchMeanings:
                         glosses = glosses_of(entry)
                         if not glosses:
                             continue
-                        english.update(w for w in gloss_words(glosses) if len(w) > 2)
+                        for w in gloss_words(glosses):
+                            if len(w) > 2:
+                                counts[w] = counts.get(w, 0) + 1
                         for key in entry_keys(entry) & new:
                             known = found.setdefault(key, [])
                             known += [g for g in glosses if g not in known][: GLOSSES_PER_KEY - len(known)]
@@ -336,7 +352,7 @@ class SearchMeanings:
                 continue
             kept["asked"] = sorted(set(kept["asked"]) | new)
             self._keep(language, kept)
-            self._keep_english(sorted(english))
+            self._keep_english(counts)
             asked += len(new)
             log.info("search meanings: %d %s words looked up in %.0f s, %d known", len(new), language,
                      self.clock() - started, len(found))
@@ -353,7 +369,7 @@ class SearchMeanings:
         glosses: list[str] = []
         for language in sorted(languages):
             known = found.get(language, {})
-            whole = phrases(name) + foreign(words_of(name), english) + foreign(latin(fold(name)).split(), english)
+            whole = phrases(name) + words_of(name) + latin(fold(name)).split()
             for word in whole:
                 glosses += known.get(word, [])
             for run in runs(name, english):
