@@ -167,7 +167,7 @@ extension AppState {
 
     func findPlaylist(named name: String) async -> Playlist? {
         await playlistStore.loadIfNeeded()
-        return LibraryFacets.named(name, in: playlistStore.playlists, by: \.name)
+        return LibraryFacets.named(name, in: playlistStore.shown, by: \.name)
     }
 
     /// The songs a playlist, an artist or an album plays, in order, and its name; or what to

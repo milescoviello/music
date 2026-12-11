@@ -65,6 +65,20 @@ struct LibraryFilterTests {
         #expect(filter.holds(PlayOrigin.playlist(id: "p1", name: "Playlist A", coverArt: nil)))
     }
 
+    @Test func aPlaylistIsHereWithOneOfItsSongsOrNone() {
+        func song(_ album: String, albumID: String, by artist: String) -> Song {
+            var song = Song(id: "s-\(albumID)", title: "Song A")
+            song.album = album
+            song.albumId = albumID
+            song.artist = artist
+            return song
+        }
+        let elsewhere = song("Elsewhere", albumID: "b9", by: "Test Artist")
+        #expect(filter.holdsPlaylist(of: [elsewhere, song("First Light", albumID: "b7", by: "Test Artist")]))
+        #expect(!filter.holdsPlaylist(of: [elsewhere]))
+        #expect(filter.holdsPlaylist(of: []))
+    }
+
     @Test func mostPlayedAddsUpCopiesAndShowsThisLibrarysOwn() {
         let server = [
             album("b1", "First Light", by: "Test Artist", artistID: "ar1", plays: 30),

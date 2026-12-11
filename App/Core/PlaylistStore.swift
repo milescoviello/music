@@ -34,8 +34,26 @@ final class PlaylistStore {
 
     var picking: Pick?
 
-    /// The playlists songs can be added to: not the smart ones, nor anyone else's.
+    /// The playlists songs can be added to: not the smart ones, nor anyone else's. Every
+    /// library's: adding to one is asked for by name.
     var writable: [Playlist] { playlists.filter { $0.readonly != true } }
+
+    /// The chosen library's playlists: the ones holding one of its songs, and empty ones
+    /// (`LibraryFilter.holdsPlaylist`). Every one while every library is chosen.
+    var shown: [Playlist] {
+        guard let held else { return playlists }
+        return playlists.filter { held.contains($0.id) }
+    }
+    /// Ids of the playlists `shown` keeps, worked out from their songs (`cut`); nil for every
+    /// library.
+    private(set) var held: Set<String>?
+    /// The chosen library's playlists are being worked out.
+    private(set) var isCutting = false
+    @ObservationIgnored private var cutGeneration = 0
+    @ObservationIgnored private var isAwaitingLibrary = false
+    /// Each playlist's answer for the chosen library, as of its change stamp and length: a
+    /// list loaded again (every minute on the Playlists screens) reads only what changed.
+    @ObservationIgnored private var heldAsOf: [String: (changed: String?, songs: Int?, holds: Bool)] = [:]
 
     private weak var client: SubsonicClient?
     private weak var appState: AppState?
@@ -67,6 +85,53 @@ final class PlaylistStore {
             playlists = Self.sorted(fetched)
         }
         isLoading = false
+        if !isAwaitingLibrary { await cut(to: appState.libraryFilter, afresh: false) }
+    }
+
+    /// Another library chosen, its albums not in yet: none of the playlists until `cut`.
+    func awaitLibrary() {
+        cutGeneration += 1
+        held = []
+        heldAsOf = [:]
+        isCutting = true
+        isAwaitingLibrary = true
+    }
+
+    /// Works out the chosen library's playlists from each playlist's songs, read through
+    /// the cache as a playlist page reads them. `afresh` for another library: nothing of the
+    /// last one's shows meanwhile. A later call wins over one still under way; false when
+    /// one did.
+    @discardableResult
+    func cut(to filter: LibraryFilter?, afresh: Bool) async -> Bool {
+        cutGeneration += 1
+        let generation = cutGeneration
+        isAwaitingLibrary = false
+        guard let filter, let appState else {
+            held = nil
+            isCutting = false
+            return true
+        }
+        if afresh {
+            held = []
+            heldAsOf = [:]
+        }
+        isCutting = true
+        var kept = Set<String>()
+        for playlist in playlists {
+            if let known = heldAsOf[playlist.id], known.changed == playlist.changed, known.songs == playlist.songCount {
+                if known.holds { kept.insert(playlist.id) }
+                continue
+            }
+            let songs = await appState.playlist(playlist.id).detail?.songs
+            guard generation == cutGeneration else { return false }
+            guard let songs else { continue }
+            let holds = filter.holdsPlaylist(of: songs)
+            heldAsOf[playlist.id] = (playlist.changed, playlist.songCount, holds)
+            if holds { kept.insert(playlist.id) }
+        }
+        held = kept
+        isCutting = false
+        return true
     }
 
     private static func sorted(_ playlists: [Playlist]) -> [Playlist] {

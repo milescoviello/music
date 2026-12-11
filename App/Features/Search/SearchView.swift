@@ -406,7 +406,7 @@ struct SearchView: View {
     private var matchingPlaylists: [Playlist] {
         let wanted = query.trimmingCharacters(in: .whitespaces)
         guard wanted.count >= 2 else { return [] }
-        return appState.playlistStore.playlists.filter { $0.name.localizedCaseInsensitiveContains(wanted) }
+        return appState.playlistStore.shown.filter { $0.name.localizedCaseInsensitiveContains(wanted) }
     }
 
     /// Plexamp's Top Result: bigger than the rows below, and a tap away from playing.

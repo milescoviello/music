@@ -22,13 +22,14 @@ struct PlaylistEntity: AppEntity {
     }
 }
 
-/// Every playlist, for Siri to choose from: its tools only find what a query lists in full.
+/// The chosen library's playlists, for Siri to choose from: its tools only find what a query
+/// lists in full. Every one for an id, which stays good whichever library is chosen.
 struct PlaylistQuery: EnumerableEntityQuery, EntityStringQuery {
     @MainActor
-    private func playlists() async -> [Playlist] {
+    private func playlists(all: Bool = false) async -> [Playlist] {
         guard let appState = await MusicIntentBridge.state() else { return [] }
         await appState.playlistStore.loadIfNeeded()
-        return appState.playlistStore.playlists
+        return all ? appState.playlistStore.playlists : appState.playlistStore.shown
     }
 
     @MainActor
@@ -51,7 +52,7 @@ struct PlaylistQuery: EnumerableEntityQuery, EntityStringQuery {
 
     @MainActor
     func entities(for identifiers: [String]) async throws -> [PlaylistEntity] {
-        await playlists()
+        await playlists(all: true)
             .filter { identifiers.contains($0.id) }
             .map { PlaylistEntity(id: $0.id, name: $0.name) }
     }

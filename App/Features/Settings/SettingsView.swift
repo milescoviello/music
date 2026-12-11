@@ -60,7 +60,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Library")
                     } footer: {
-                        Text("Applies to Home, Made for You, Albums, Artists, Genres, Search, Stats and Charts. Playlists always show every library.")
+                        Text("Applies to everything: Home, Made for You, Albums, Artists, Genres, Playlists, Search, Stats and Charts, Siri and Spotlight.")
                     }
                 }
 

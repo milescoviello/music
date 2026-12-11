@@ -48,6 +48,16 @@ struct LibraryFilter: Sendable {
         holdsAlbum(id: album.id, name: album.name, artistID: album.artistId, artist: album.artist)
     }
 
+    func holds(_ song: Song) -> Bool {
+        holdsAlbum(id: song.albumId, name: song.album ?? "", artistID: song.artistId, artist: song.artist)
+    }
+
+    /// A playlist with one of this library's songs on it, or with none at all: an empty one
+    /// is every library's, so a playlist just made is there to add to.
+    func holdsPlaylist(of songs: [Song]) -> Bool {
+        songs.isEmpty || songs.contains { holds($0) }
+    }
+
     func holds(_ play: ChartPlay) -> Bool {
         holdsAlbum(id: play.albumID, name: play.album, artistID: play.artistID, artist: play.artist)
     }

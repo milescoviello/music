@@ -20,17 +20,24 @@ enum AudioLookup {
         guard let json else { return ([], [], []) }
         do {
             let found = try JSONDecoder().decode(Found.self, from: Data(json.utf8))
-            return (found.song, found.album, found.artist)
+            // The phone's index is both libraries': cut to the chosen one.
+            guard let library = await MusicIntentBridge.state()?.libraryFilter else {
+                return (found.song, found.album, found.artist)
+            }
+            return (found.song.filter { library.holds($0) }, found.album.filter { library.holds($0) },
+                    found.artist.filter { library.holdsArtist(id: $0.id, name: $0.name) })
         } catch {
             MusicIntentBridge.log("the library on this phone answered unreadably: \(error)")
             return ([], [], [])
         }
     }
 
-    static func playlists() async -> [Playlist] {
+    /// The chosen library's playlists (`PlaylistStore.shown`), or every one, for looking one
+    /// up by id: an id Siri kept stays good whichever library is chosen.
+    static func playlists(all: Bool = false) async -> [Playlist] {
         guard let appState = await MusicIntentBridge.state() else { return [] }
         await appState.playlistStore.loadIfNeeded()
-        return appState.playlistStore.playlists
+        return all ? appState.playlistStore.playlists : appState.playlistStore.shown
     }
 
     static func playlists(named text: String) async -> [Playlist] {
@@ -124,7 +131,7 @@ struct AudioPlaylistQuery: EnumerableEntityQuery, EntityStringQuery {
 
     @MainActor
     func entities(for identifiers: [String]) async throws -> [AudioPlaylist] {
-        await AudioLookup.playlists().filter { identifiers.contains($0.id) }.map(AudioPlaylist.init)
+        await AudioLookup.playlists(all: true).filter { identifiers.contains($0.id) }.map(AudioPlaylist.init)
     }
 
     @MainActor
