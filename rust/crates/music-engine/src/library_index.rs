@@ -71,23 +71,29 @@ impl LibraryIndex {
     /// Until then none of its plays show rather than both libraries'.
     pub async fn follow(&self, app: &Arc<App>, scope: &LibraryScope) {
         if scope.folder_id().is_none() {
-            app.history.set_filter(None);
+            adopt(app, None);
             return;
         }
         let known = self.filters.lock().unwrap().get(&scope.cache_key()).cloned();
-        app.history.set_filter(Some(known.unwrap_or_default()));
+        match known {
+            Some(filter) => adopt(app, Some(filter)),
+            None => {
+                app.history.set_filter(Some(Arc::default()));
+                app.playlist_store.await_library(app);
+            }
+        }
         self.ensure_loaded(app, scope).await;
     }
 
     /// A library's albums, read or fetched: every one, copies included.
-    fn indexed(&self, app: &App, scope: &LibraryScope, albums: &[Album]) {
+    fn indexed(&self, app: &Arc<App>, scope: &LibraryScope, albums: &[Album]) {
         if scope.folder_id().is_none() {
             return;
         }
         let filter = Arc::new(LibraryFilter::new(albums));
         self.filters.lock().unwrap().insert(scope.cache_key(), filter.clone());
         if app.library_scope().cache_key() == scope.cache_key() {
-            app.history.set_filter(Some(filter));
+            adopt(app, Some(filter));
         }
     }
 
@@ -178,4 +184,20 @@ impl LibraryIndex {
     pub fn compilations(&self) -> Vec<Album> {
         music_core::facets::LibraryFacets::of_kind(music_core::models::ReleaseKind::Compilation, &self.albums())
     }
+}
+
+/// The play log, then the playlists, cut to `filter`; nothing when it is the one they are
+/// cut to already: Home follows the library on every load, and each cut reads every playlist.
+fn adopt(app: &Arc<App>, filter: Option<Arc<LibraryFilter>>) {
+    let unchanged = match (app.history.filter(), &filter) {
+        (None, None) => true,
+        (Some(now), Some(new)) => Arc::ptr_eq(&now, new),
+        _ => false,
+    };
+    if unchanged {
+        return;
+    }
+    app.history.set_filter(filter.clone());
+    let app = app.clone();
+    tokio::spawn(async move { app.playlist_store.cut(&app, filter, true).await });
 }

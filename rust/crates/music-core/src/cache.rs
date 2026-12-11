@@ -82,8 +82,6 @@ pub struct LibraryScopeStore {
 
 const SCOPE_KEY: &str = "libraryScopeFolderID";
 const FOLDERS_KEY: &str = "libraryFolders";
-/// The daily mixes' own library, chosen apart from the one being browsed; -1 for all.
-pub const MIXES_KEY: &str = "mixes.folderID";
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct StoredFolder {
@@ -163,36 +161,11 @@ impl LibraryScopeStore {
         }
     }
 
-    /// The library for a folder id as stored by a picker, where -1 means all of them.
-    /// An id the server no longer has means all, rather than an empty answer. Before
-    /// any folder list is known — a first launch, until the server answers — the id is
-    /// taken at its word, unnamed: reading it as all built a round of mixes from both
-    /// libraries only to throw them away a few seconds later.
-    pub fn scope_for_folder_id(&self, id: i64) -> LibraryScope {
-        if id == -1 {
-            return LibraryScope::All;
-        }
-        let folders = self.folders.lock().unwrap();
-        if folders.is_empty() {
-            return LibraryScope::Folder {
-                id,
-                name: String::new(),
-            };
-        }
-        match folders.iter().find(|f| f.id == id) {
-            Some(folder) => LibraryScope::Folder {
-                id: folder.id,
-                name: folder.name.clone(),
-            },
-            None => LibraryScope::All,
-        }
-    }
-
-    /// Where the daily mixes come from. One answer for every caller: the playback
-    /// controller used to grow a mix, and top up the shelf, from the *browsing* library,
-    /// and a top-up in another library starts the day's mixes over in that library.
+    /// Where the daily mixes come from: the chosen library, as everything else. One answer
+    /// for every caller: the playback controller grows a mix, and tops up the shelf, from the
+    /// same library the shelf was built from.
     pub fn mix_scope(&self) -> LibraryScope {
-        self.scope_for_folder_id(self.settings.int(MIXES_KEY).unwrap_or(-1))
+        self.scope()
     }
 
     /// A single-library server needs no control at all.
@@ -358,32 +331,12 @@ mod tests {
         );
         assert!(reopened.is_switchable());
 
-        // An id the server no longer has means all, rather than an empty answer.
-        assert_eq!(reopened.scope_for_folder_id(99), LibraryScope::All);
-        // Before any folder list is known, the id is taken at its word, unnamed:
-        // a store that never adopted.
-        let fresh = LibraryScopeStore::new(crate::settings::Settings::memory());
-        assert_eq!(
-            fresh.scope_for_folder_id(7),
-            LibraryScope::Folder {
-                id: 7,
-                name: String::new()
-            }
-        );
-        assert_eq!(fresh.scope_for_folder_id(-1), LibraryScope::All);
-        // The mixes' own library, -1 for all.
-        store.set(MIXES_KEY, 1i64);
         assert!(
             matches!(store.value(SCOPE_KEY), Some(crate::settings::Value::Integer(_))),
             "an integer, as Swift stores it"
         );
-        assert_eq!(
-            LibraryScopeStore::new(store.clone()).mix_scope(),
-            LibraryScope::Folder {
-                id: 1,
-                name: "Music".into()
-            }
-        );
+        // The mixes follow the chosen library.
+        assert_eq!(reopened.mix_scope(), reopened.scope());
     }
 
     #[test]
