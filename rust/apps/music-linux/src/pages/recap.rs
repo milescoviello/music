@@ -48,7 +48,7 @@ pub fn make(env: &Env, year: i32) -> Page {
                 app.skips.lock().unwrap().skips().iter().map(|s| s.at).collect();
             tokio::task::spawn_blocking(move || {
                 history.wait_loaded();
-                let plays = history.plays();
+                let plays = history.shown();
                 let years = music_engine::insights::AlbumYears::new(&albums);
                 let release = |p: &music_engine::history::Play| years.year_of(p).map(|y| y as i32);
                 recap::make(&plays, year, 20, &skips, Some(&release))
@@ -635,7 +635,7 @@ fn play_recap(env: &Env, year: i32) {
         async move {
             tokio::task::spawn_blocking(move || {
                 history.wait_loaded();
-                let plays = history.plays();
+                let plays = history.shown();
                 let recap = recap::make(&plays, year, 50, &[], None);
                 recap
                     .top_songs

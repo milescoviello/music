@@ -610,7 +610,7 @@ fn dir_size(path: &std::path::Path) -> i64 {
 }
 
 fn export_history(env: &Env) {
-    let plays = env.app.history.plays().clone();
+    let plays = env.app.history.shown();
     let escaped = |f: &str| format!("\"{}\"", f.replace('"', "\"\""));
     let mut csv = String::from("played_at,title,artist,album,genre,seconds");
     for p in &plays {

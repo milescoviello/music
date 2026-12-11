@@ -13,6 +13,7 @@ use music_core::search::SearchRanking;
 
 use crate::app::App;
 use crate::charts::{self, ChartMeasure, ChartPeriod, ChartSpan};
+use crate::library_filter::LibraryFilter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -262,7 +263,7 @@ impl HomeModel {
     /// This month's most played albums, from the listening history.
     pub fn month(app: &App) -> Vec<Album> {
         app.history.wait_loaded();
-        let plays = app.history.plays();
+        let plays = app.history.shown();
         charts::top_albums(&plays, &ChartPeriod::now(ChartSpan::Month), 12, ChartMeasure::Plays)
             .into_iter()
             .filter_map(|row| {
@@ -314,25 +315,43 @@ impl HomeModel {
                 async move { client.starred(&scope).await.map_err(|e| e.message()) }
             }
         };
+        // Forty, merged down to twelve: an album in both folders has its plays split between
+        // two rows. Both libraries' with one chosen too, for the plays of its copies, and the
+        // most the server gives, since its albums may be few among both libraries' top forty.
+        let frequent_size = if scope.folder_id().is_none() { 40 } else { 500 };
+        let frequent_fetch = {
+            let client = client.clone_for_tasks();
+            move || {
+                let client = client.clone_for_tasks();
+                async move {
+                    client
+                        .albums_in("frequent", frequent_size, 0, &LibraryScope::All, None)
+                        .await
+                        .map_err(|e| e.message())
+                }
+            }
+        };
         let native = app.native.clone();
         let (recent_key, newest_key, frequent_key, starred_key) = (
             CacheKey::shelf("recent", &key),
             CacheKey::shelf("newest", &key),
-            CacheKey::shelf("frequent-40", &key),
+            CacheKey::shelf(&format!("frequent-{frequent_size}"), &LibraryScope::All.cache_key()),
             CacheKey::starred(&key),
         );
-        let (played, added, frequent, starred, ordering) = tokio::join!(
+        let (played, added, frequent, starred, ordering, ()) = tokio::join!(
             app.cached::<Vec<Album>, _, _>(&recent_key, shelf("recent", 12)),
             app.cached::<Vec<Album>, _, _>(&newest_key, shelf("newest", 12)),
-            app.cached::<Vec<Album>, _, _>(&frequent_key, shelf("frequent", 40)),
+            app.cached::<Vec<Album>, _, _>(&frequent_key, frequent_fetch),
             app.cached::<Starred2, _, _>(&starred_key, starred_fetch),
             async move { native.forgotten_favourites(200).await.ok() },
+            // The play log and Most Played cut to the chosen library.
+            app.library_index.follow(app, scope),
         );
         note("shelves", &mut mark);
         let mut model = HomeModel {
             recently_played: SearchRanking::one_of_each_albums(&played.unwrap_or_default()),
             recently_added: SearchRanking::one_of_each_albums(&added.unwrap_or_default()),
-            most_played: charts::merging_copies(&frequent.unwrap_or_default())
+            most_played: LibraryFilter::most_played(&frequent.unwrap_or_default(), app.history.filter().as_deref())
                 .into_iter()
                 .take(12)
                 .collect(),
