@@ -11,7 +11,7 @@ struct MainTabView: View {
     private var navigator: Navigator { appState.navigator }
 
     private var pinnedPlaylists: [Playlist] {
-        appState.playlistArrangement.arranged(playlistStore.playlists).pinned
+        appState.playlistArrangement.arranged(playlistStore.shown).pinned
     }
 
     /// A YouTube result from search, full screen until it is closed or shrunk into the mini

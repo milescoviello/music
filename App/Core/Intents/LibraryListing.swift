@@ -31,6 +31,24 @@ struct LibraryListing: Decodable, Sendable {
     let albums: [ListedAlbum]
     let artists: [ListedArtist]
 
+    init(songs: [ListedSong], albums: [ListedAlbum], artists: [ListedArtist]) {
+        self.songs = songs
+        self.albums = albums
+        self.artists = artists
+    }
+
+    /// What the chosen library holds of it (`LibraryFilter`), or all of it.
+    func kept(by filter: LibraryFilter?) -> LibraryListing {
+        guard let filter else { return self }
+        return LibraryListing(
+            songs: songs.filter {
+                filter.holdsAlbum(id: $0.albumId, name: $0.album ?? "", artistID: $0.artistId, artist: $0.artist)
+            },
+            albums: albums.filter { filter.holdsAlbum(id: $0.id, name: $0.name, artistID: $0.artistId, artist: $0.artist) },
+            artists: artists.filter { filter.holdsArtist(id: $0.id, name: $0.name) }
+        )
+    }
+
     /// What changes when anything Spotlight shows changes: names and ids, not play counts.
     func digest(playlists: [Playlist]) -> String {
         var hash = SHA256()

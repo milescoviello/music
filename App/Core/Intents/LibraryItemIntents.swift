@@ -133,11 +133,11 @@ struct LibraryItemQuery: EntityStringQuery {
         guard let appState = await MusicIntentBridge.state() else { return [] }
         await appState.playlistStore.loadIfNeeded()
         let (artists, albums) = await appState.mostPlayedArtistsAndAlbums(limit: 40)
-        let names = appState.playlistStore.playlists.prefix(60).map { LibraryItemEntity($0) }
+        let names = appState.playlistStore.shown.prefix(60).map { LibraryItemEntity($0) }
             + artists.map { LibraryItemEntity($0) }
             + albums.map { LibraryItemEntity($0) }
         // iOS asks once for each shortcut that takes a name: one line, then a count.
-        let counted = "\(min(appState.playlistStore.playlists.count, 60)) playlists, \(artists.count) artists, \(albums.count) albums"
+        let counted = "\(min(appState.playlistStore.shown.count, 60)) playlists, \(artists.count) artists, \(albums.count) albums"
         RequestLog.shared.repeating("siri", key: "names \(counted)", "names for Siri: \(counted)")
         return names
     }
@@ -148,7 +148,7 @@ struct LibraryItemQuery: EntityStringQuery {
         guard let appState = await MusicIntentBridge.state() else { return [] }
         await appState.playlistStore.loadIfNeeded()
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        let playlists = appState.playlistStore.playlists.filter { $0.name.range(of: string, options: options) != nil }
+        let playlists = appState.playlistStore.shown.filter { $0.name.range(of: string, options: options) != nil }
         let found = try? await appState.client.search(
             query: string, artistCount: 5, albumCount: 10, songCount: 0, scope: appState.scope.scope
         )

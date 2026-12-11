@@ -4,15 +4,23 @@ import Foundation
 /// (`ListeningHistory.shown`), recent plays and the most played lists. Cut by what the
 /// library holds (`LibraryFilter`), from its album index (`LibraryIndex`).
 extension AppState {
-    /// At launch and on every switch. Until the chosen library's albums are in, the log
-    /// shows none of its plays rather than both libraries'.
+    /// What the chosen library holds; nil while every library is chosen.
+    var libraryFilter: LibraryFilter? { history.filter }
+
+    /// At launch and on every switch. Until the chosen library's albums are in, none of its
+    /// plays or playlists show rather than both libraries'.
     func followLibrary() async {
         let chosen = scope.scope
         guard chosen.folderID != nil else {
-            history.filter = nil
+            adopt(nil)
             return
         }
-        history.filter = libraryFilters[chosen.cacheKey] ?? LibraryFilter(albums: [])
+        if let known = libraryFilters[chosen.cacheKey] {
+            adopt(known)
+        } else {
+            history.filter = LibraryFilter(albums: [])
+            playlistStore.awaitLibrary()
+        }
         await libraryIndex.ensureLoaded(scope: chosen)
     }
 
@@ -21,6 +29,14 @@ extension AppState {
         guard indexed.folderID != nil else { return }
         let filter = LibraryFilter(albums: albums)
         libraryFilters[indexed.cacheKey] = filter
-        if scope.scope.cacheKey == indexed.cacheKey { history.filter = filter }
+        if scope.scope.cacheKey == indexed.cacheKey { adopt(filter) }
+    }
+
+    /// The play log, the playlists, then Spotlight, which holds both, cut to `filter`.
+    private func adopt(_ filter: LibraryFilter?) {
+        history.filter = filter
+        Task {
+            if await playlistStore.cut(to: filter, afresh: true) { SpotlightLibrary.refreshIfChanged() }
+        }
     }
 }

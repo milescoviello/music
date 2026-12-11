@@ -10,8 +10,8 @@ struct PlaylistListView: View {
     @State private var editing: Playlist?
     @State private var deleting: Playlist?
 
-    private var playlists: [Playlist] { store.playlists }
-    private var isLoading: Bool { store.isLoading }
+    private var playlists: [Playlist] { store.shown }
+    private var isLoading: Bool { store.isLoading || store.isCutting }
 
     private var arrangement: PlaylistArrangement { appState.playlistArrangement }
 
@@ -42,10 +42,8 @@ struct PlaylistListView: View {
                 } header: {
                     if !split.pinned.isEmpty { Text("Playlists") }
                 } footer: {
-                    if !playlists.isEmpty {
-                        // Stated once, quietly: the server has no folder parameter for
-                        // playlists, so the library switch cannot apply here.
-                        Text("Playlists are shown from every library.")
+                    if !playlists.isEmpty, store.held != nil {
+                        Text("Playlists with a song from this library, and empty ones.")
                     }
                 }
             }
