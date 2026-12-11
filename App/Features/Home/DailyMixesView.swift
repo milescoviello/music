@@ -8,13 +8,6 @@ struct DailyMixesView: View {
     @Environment(AppState.self) private var appState
     @Environment(LibraryScopeStore.self) private var scope
 
-    /// Shared with Home's shelf, so the choice is the same in both places.
-    @AppStorage(LibraryScopeStore.mixesKey) private var mixFolderID = -1
-
-    private var mixScope: LibraryScope {
-        scope.scope(forFolderID: mixFolderID)
-    }
-
     var body: some View {
         List {
             Group {
@@ -45,7 +38,7 @@ struct DailyMixesView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    .task { appState.mixes.loadMore(appState: appState, scope: mixScope) }
+                    .task { appState.mixes.loadMore(appState: appState, scope: scope.scope) }
                 }
             }
             .clearRow()
@@ -53,25 +46,6 @@ struct DailyMixesView: View {
         .listStyle(.plain)
         .playerClearance()
         .navigationTitle("Made for You")
-        .toolbar {
-            if scope.isSwitchable {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Library", selection: $mixFolderID) {
-                            Text("Both Libraries").tag(-1)
-                            ForEach(scope.folders) { folder in
-                                Text(folder.name).tag(folder.id)
-                            }
-                        }
-                    } label: {
-                        Label(
-                            mixFolderID == -1 ? "Both" : mixScope.shortName,
-                            systemImage: "square.stack.3d.up"
-                        )
-                    }
-                }
-            }
-        }
         .overlay {
             if appState.mixes.mixes.isEmpty, !appState.mixes.isBuilding {
                 ContentUnavailableView(
@@ -81,10 +55,10 @@ struct DailyMixesView: View {
                 )
             }
         }
-        // Keyed on the library itself, not the stored id: on a first launch the server's
-        // folder list arrives after this does, and the id alone never changed when it did.
-        .task(id: mixScope) {
-            appState.mixes.load(appState: appState, scope: mixScope)
+        // Keyed on the library itself: on a first launch the server's folder list arrives
+        // after this does, and names it.
+        .task(id: scope.scope) {
+            appState.mixes.load(appState: appState, scope: scope.scope)
         }
     }
 }

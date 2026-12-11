@@ -7,14 +7,17 @@ struct PlayLogKey: Hashable, Sendable {
     let first: UUID?
     let last: UUID?
     let day: Date
+    /// Which library's plays (`ListeningHistory.filterRevision`).
+    let library: Int
 
     @MainActor
     init(_ history: ListeningHistory) {
-        let plays = history.plays
+        let plays = history.shown
         count = plays.count
         first = plays.first?.id
         last = plays.last?.id
         day = Calendar.current.startOfDay(for: .now)
+        library = history.filterRevision
     }
 }
 
@@ -101,7 +104,7 @@ struct ListeningDetailView: View {
     private func work() async {
         let key = PlayLogKey(history)
         guard made?.key != key else { return }
-        let plays = history.plays
+        let plays = history.shown
         let subject = subject
         let focus = await Task.detached(priority: .userInitiated) {
             ListeningInsights.engineFocus(plays, subject)
@@ -391,7 +394,7 @@ struct ListeningDayView: View {
     private func work() async {
         let key = PlayLogKey(history)
         guard made?.key != key else { return }
-        let plays = history.plays
+        let plays = history.shown
         let date = date
         let day = await Task.detached(priority: .userInitiated) {
             ListeningInsights.engineDay(plays, date)
@@ -532,7 +535,7 @@ struct YourListeningRow: View {
     /// The figures for a page's row, off the main thread.
     @MainActor
     static func focus(of subject: ListeningSubject, in history: ListeningHistory) async -> ListeningInsights.Focus {
-        let plays = history.plays
+        let plays = history.shown
         return await Task.detached(priority: .utility) {
             ListeningInsights.engineFocus(plays, subject)
         }.value

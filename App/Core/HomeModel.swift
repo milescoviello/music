@@ -19,6 +19,9 @@ final class HomeModel {
     var moreInGenre: (name: String, albums: [Album])?
     var mostPlayedThisMonth: [Album] = []
     var hasLoaded = false
+    /// Both libraries' most played albums, as the server lists them: `mostPlayed` is cut
+    /// from them for the chosen library, and again when its albums come in (`cut`).
+    @ObservationIgnored private var frequent: [Album] = []
 
     /// Plexamp's "Most Played in October": whichever month the chart opens on.
     var monthTitle: String {
@@ -35,7 +38,7 @@ final class HomeModel {
         // moment Home is first drawn and being scrolled. Which, at launch, may be before
         // the log has been read.
         await appState.history.loaded()
-        let history = appState.history.plays
+        let history = appState.history.shown
         let month = ChartPeriod.current(.month)
         let monthRows = await Task.detached(priority: .userInitiated) {
             Charts.topAlbums(history.map { $0.chartPlay }, in: month, limit: 12)
@@ -47,6 +50,11 @@ final class HomeModel {
             album.coverArt = row.coverArt
             return album
         }
+    }
+
+    /// Most Played for the chosen library (`LibraryFilter.mostPlayed`), or both.
+    func cut(to filter: LibraryFilter?) {
+        mostPlayed = Array(LibraryFilter.mostPlayed(frequent, in: filter).prefix(12))
     }
 
     var isEmpty: Bool {
@@ -92,9 +100,12 @@ final class HomeModel {
             try await client.albums(type: .newest, size: 12, scope: scope)
         }
         // Forty, merged down to twelve: an album in both folders has its plays split
-        // between two rows, and only both together say where it belongs.
-        async let frequent: [Album]? = appState.cached(CacheKey.shelf("frequent-40", key)) {
-            try await client.albums(type: .frequent, size: 40, scope: scope)
+        // between two rows, and only both together say where it belongs. Both libraries'
+        // with one chosen too, for the plays of its copies, and the most the server gives,
+        // since its albums may be few among both libraries' top forty.
+        let frequentSize = scope.folderID == nil ? 40 : 500
+        async let frequent: [Album]? = appState.cached(CacheKey.shelf("frequent-\(frequentSize)", LibraryScope.all.cacheKey)) {
+            try await client.albums(type: .frequent, size: frequentSize)
         }
         async let starred: Starred2? = appState.cached(CacheKey.starred(key)) {
             try await client.starred(scope: scope)
@@ -115,7 +126,8 @@ final class HomeModel {
         // One of each: the two library folders hold many albums twice.
         recentlyPlayed = SearchRanking.oneOfEach(fetched.played ?? [])
         recentlyAdded = SearchRanking.oneOfEach(fetched.added ?? [])
-        mostPlayed = Array(Charts.mergingCopies(fetched.frequent ?? []).prefix(12))
+        self.frequent = fetched.frequent ?? []
+        cut(to: appState.history.filter)
         favoriteSongs = Array((fetched.starred?.songs ?? []).prefix(4))
         forgotten = fetched.forgotten
         hasLoaded = true

@@ -6,6 +6,7 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(AppState.self) private var appState
     @Environment(PlaylistStore.self) private var playlistStore
+    @Environment(LibraryScopeStore.self) private var scope
 
     private var navigator: Navigator { appState.navigator }
 
@@ -75,6 +76,8 @@ struct MainTabView: View {
         .task(id: appState.player.currentSong?.coverArt) {
             await CoverTint.shared.follow(appState.player.currentSong?.coverArt, artwork: appState.artwork)
         }
+        // The library switch, followed by the play log's screens, recent plays and the rest.
+        .task(id: scope.scope) { await appState.followLibrary() }
         .background { WidgetDetails() }
         // What the Now Playing widget offers when nothing is playing.
         .task(id: pinnedPlaylists.map { $0.id + $0.name }) {

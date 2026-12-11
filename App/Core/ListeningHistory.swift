@@ -42,7 +42,33 @@ final class ListeningHistory {
         }
     }
 
-    private(set) var plays: [Play] = []
+    /// The whole log: what is synced, repaired and counted.
+    private(set) var plays: [Play] = [] {
+        didSet { revision &+= 1 }
+    }
+    /// The chosen library (`AppState.followLibrary`); nil while every library is chosen.
+    var filter: LibraryFilter? {
+        didSet { filterRevision &+= 1 }
+    }
+    @ObservationIgnored private var revision = 0
+    /// Counts changes of `filter`, for what keeps figures worked out from `shown`.
+    private(set) var filterRevision = 0
+    @ObservationIgnored private var shownCache: (revision: Int, filter: Int, plays: [Play])?
+
+    /// The plays every screen and answer reads: the chosen library's, with its copies of the
+    /// other library's albums (`LibraryFilter`), or the whole log. Cut once per change.
+    var shown: [Play] {
+        let plays = plays
+        guard let filter else { return plays }
+        if let cached = shownCache, cached.revision == revision, cached.filter == filterRevision {
+            return cached.plays
+        }
+        let kept = plays.filter {
+            filter.holdsAlbum(id: $0.albumID, name: $0.album, artistID: $0.artistID, artist: $0.artist)
+        }
+        shownCache = (revision, filterRevision, kept)
+        return kept
+    }
     /// All-time plays by recording, album and artist (`PlayCounts`): what every count on
     /// screen reads, so a song's plays are its whole history, not the server's count for one
     /// copy. Kept up with each play; counted again, off the main thread, after a sync.
@@ -317,8 +343,8 @@ final class ListeningHistory {
     }
 
     func plays(in window: Window) -> [Play] {
-        guard let start = window.start else { return plays }
-        return plays.filter { $0.at >= start }
+        guard let start = window.start else { return shown }
+        return shown.filter { $0.at >= start }
     }
 
     struct Ranked: Identifiable, Sendable {
@@ -350,7 +376,7 @@ final class ListeningHistory {
 
     /// Between any two moments, such as a month gone by (`MostPlayed`).
     func mostPlayedSongs(from start: Date, to end: Date, limit: Int) -> [MostPlayed.Entry] {
-        let all = plays.map { MostPlayed.Play(songID: $0.songID, title: $0.title, artist: $0.artist, at: $0.at) }
+        let all = shown.map { MostPlayed.Play(songID: $0.songID, title: $0.title, artist: $0.artist, at: $0.at) }
         return MostPlayed.songs(all, from: start, to: end, limit: limit)
     }
 
@@ -410,6 +436,7 @@ final class ListeningHistory {
         func month(of date: Date) -> Date {
             calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date
         }
+        let plays = shown
         guard let first = plays.first?.at else { return [] }
         var buckets: [Date: Int] = [:]
         for play in plays {
@@ -430,7 +457,7 @@ final class ListeningHistory {
     /// Consecutive days ending today (or yesterday) with at least one play.
     var streak: Int {
         let calendar = Calendar.current
-        let days = Set(plays.map { calendar.startOfDay(for: $0.at) })
+        let days = Set(shown.map { calendar.startOfDay(for: $0.at) })
         guard !days.isEmpty else { return 0 }
 
         var cursor = calendar.startOfDay(for: .now)
@@ -493,7 +520,7 @@ extension ListeningHistory {
     }
 
     private func recapPlays() -> [Recap.Play] {
-        plays.map {
+        shown.map {
             Recap.Play(songID: $0.songID, title: $0.title, artist: $0.artist, album: $0.album, albumID: $0.albumID,
                        coverArt: $0.coverArt, genre: $0.genre, duration: $0.duration, at: $0.at, artistID: $0.artistID)
         }
@@ -512,7 +539,7 @@ extension ListeningHistory.Play: ListenedPlay {}
 extension ListeningHistory {
     /// Every year of the log, empty ones included. See `ListeningShape`.
     func years() -> [ListeningYear] {
-        ListeningShape.years(plays)
+        ListeningShape.years(shown)
     }
 
     func playsByWeekday(in window: Window) -> [Int] {
@@ -520,7 +547,7 @@ extension ListeningHistory {
     }
 
     func secondsByDay() -> [Date: Int] {
-        ListeningShape.secondsByDay(plays)
+        ListeningShape.secondsByDay(shown)
     }
 }
 

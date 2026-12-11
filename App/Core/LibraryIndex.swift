@@ -22,6 +22,8 @@ final class LibraryIndex {
     private(set) var attemptedScope: String?
     @ObservationIgnored private var loadedAt: Date?
     @ObservationIgnored private weak var appState: AppState?
+    /// The load under way, and which library's.
+    @ObservationIgnored private var loading: (key: String, task: Task<Void, Never>)?
 
     /// Long enough that browsing never waits, short enough that a new album shows up the
     /// same evening.
@@ -33,12 +35,28 @@ final class LibraryIndex {
     }
 
     /// Loads the index for a scope if it is not already fresh. Cheap to call from every
-    /// screen that needs it.
+    /// screen that needs it. A caller during a load waits for it, and one for another
+    /// library then loads that one: a load under way for the library switched away from
+    /// left the new one unloaded, and what follows the switch (`followLibrary`) waiting.
     func ensureLoaded(scope: LibraryScope) async {
-        guard let appState, !isLoading else { return }
         let key = CacheKey.albumList("all", scope.cacheKey)
+        while let loading {
+            await loading.task.value
+            if loading.key == key { return }
+        }
         if loadedScope == key, let loadedAt, Date.now.timeIntervalSince(loadedAt) < freshFor { return }
 
+        // Cleared by the load itself, so whoever waited on it finds it gone.
+        let task = Task {
+            await load(scope: scope, key: key)
+            loading = nil
+        }
+        loading = (key, task)
+        await task.value
+    }
+
+    private func load(scope: LibraryScope, key: String) async {
+        guard let appState else { return }
         isLoading = true
         defer {
             isLoading = false
@@ -52,6 +70,7 @@ final class LibraryIndex {
         if loadedScope != key, let stored = await appState.cache.load([Album].self, for: key) {
             albums = SearchRanking.oneOfEach(stored)
             loadedScope = key
+            appState.libraryIndexed(stored, scope: scope)
             let fetchedAt = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: fetchedKey))
             if Date.now.timeIntervalSince(fetchedAt) < freshFor {
                 loadedAt = fetchedAt
@@ -77,6 +96,7 @@ final class LibraryIndex {
         albums = SearchRanking.oneOfEach(fetched)
         loadedScope = key
         loadedAt = .now
+        appState.libraryIndexed(fetched, scope: scope)
         await appState.cache.store(fetched, for: key)
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: fetchedKey)
 

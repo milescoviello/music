@@ -47,8 +47,6 @@ enum LibraryScope: Hashable, Sendable {
 final class LibraryScopeStore {
     private static let defaultsKey = "libraryScopeFolderID"
     private static let foldersKey = "libraryFolders"
-    /// The daily mixes' own library, chosen apart from the one being browsed; -1 for all.
-    nonisolated static let mixesKey = "mixes.folderID"
 
     private(set) var folders: [MusicFolder] = []
 
@@ -101,24 +99,10 @@ final class LibraryScopeStore {
         return .folder(id: match.id, name: match.name)
     }
 
-    /// The library for a folder id as stored by a picker, where -1 means all of them. An
-    /// id the server no longer has means all, rather than an empty answer. Before any
-    /// folder list is known — a first launch, until the server answers — the id is taken
-    /// at its word, unnamed: reading it as all built a round of mixes from both libraries
-    /// only to throw them away a few seconds later.
-    func scope(forFolderID id: Int) -> LibraryScope {
-        guard id != -1 else { return .all }
-        guard !folders.isEmpty else { return .folder(id: id, name: "") }
-        guard let folder = folders.first(where: { $0.id == id }) else { return .all }
-        return .folder(id: folder.id, name: folder.name)
-    }
-
-    /// Where the daily mixes come from. One answer for every caller: the playback
-    /// controller used to grow a mix, and top up the shelf, from the *browsing* library,
-    /// and a top-up in another library starts the day's mixes over in that library.
-    var mixScope: LibraryScope {
-        scope(forFolderID: defaults.object(forKey: Self.mixesKey) as? Int ?? -1)
-    }
+    /// Where the daily mixes come from: the chosen library, as everything else (#63). One
+    /// answer for every caller: the playback controller grows a mix, and tops up the shelf,
+    /// from the same library the shelf was built from.
+    var mixScope: LibraryScope { scope }
 
     /// A single-library server needs no control at all.
     var isSwitchable: Bool { folders.count > 1 }

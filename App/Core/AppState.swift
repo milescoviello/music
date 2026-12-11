@@ -99,6 +99,8 @@ final class AppState {
     let guestDJ = GuestDJService()
     let stations = StationService()
     let libraryIndex = LibraryIndex()
+    /// What each library holds, once its albums were read (`followLibrary`).
+    @ObservationIgnored var libraryFilters: [String: LibraryFilter] = [:]
     let recentPlays = RecentPlaysStore()
     let sonic = SonicService()
     /// The player's Song | Video switch and YouTube in search, through the same service.

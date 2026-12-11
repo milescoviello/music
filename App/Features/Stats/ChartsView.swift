@@ -124,13 +124,15 @@ struct ChartsSections: View {
         let count: Int
         let first: UUID?
         let last: UUID?
+        /// Which library's plays (`ListeningHistory.filterRevision`).
+        let library: Int
     }
 
     private var rankKey: RankKey {
-        let plays = history.plays
+        let plays = history.shown
         return RankKey(
             kind: kind, period: shown, limit: limit, measure: measure,
-            count: plays.count, first: plays.first?.id, last: plays.last?.id
+            count: plays.count, first: plays.first?.id, last: plays.last?.id, library: history.filterRevision
         )
     }
 
@@ -145,7 +147,7 @@ struct ChartsSections: View {
     /// period arrows, and every server answer, rebuilt the chart from scratch.
     private func rank(_ key: RankKey) async {
         guard ranked?.key != key else { return }
-        let plays = history.plays
+        let plays = history.shown
         let rows = await Task.detached(priority: .userInitiated) { () -> [ChartRow] in
             let chart = plays.map { $0.chartPlay }
             switch key.kind {

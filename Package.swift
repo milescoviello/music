@@ -60,6 +60,7 @@ func logicPackage() -> Package {
                     "SkipStats.swift",
                     "CoverPlaceholder.swift",
                     "LibraryScope.swift",
+                    "LibraryFilter.swift",
                     "RecentPlays.swift",
                     "SonicClient.swift",
                     "SongAbout.swift",

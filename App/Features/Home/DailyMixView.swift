@@ -11,14 +11,8 @@ struct DailyMixView: View {
     let mixID: String
 
     @Environment(LibraryScopeStore.self) private var scope
-    /// The same setting the shelf uses, so an extension draws from the same libraries.
-    @AppStorage(LibraryScopeStore.mixesKey) private var mixFolderID = -1
 
     private var mix: DailyMixes.Mix? { appState.mixes.mix(id: mixID) }
-
-    private var mixScope: LibraryScope {
-        scope.scope(forFolderID: mixFolderID)
-    }
 
     var body: some View {
         Group {
@@ -41,7 +35,7 @@ struct DailyMixView: View {
                                 .task(id: mix.songs.count) {
                                     guard index == max(0, mix.songs.count - 10) else { return }
                                     appState.mixes.extend(
-                                        mixID: mixID, appState: appState, scope: mixScope
+                                        mixID: mixID, appState: appState, scope: scope.scope
                                     )
                                 }
                         }
@@ -58,7 +52,7 @@ struct DailyMixView: View {
                             }
                             .task {
                                 appState.mixes.extend(
-                                    mixID: mixID, appState: appState, scope: mixScope
+                                    mixID: mixID, appState: appState, scope: scope.scope
                                 )
                             }
                         }
