@@ -37,3 +37,24 @@ struct LibraryScopeMenu: View {
         }
     }
 }
+
+/// The main library switch, a row of its own at the top of Home: every screen follows it,
+/// the play log, the stats and the mixes included. Nothing when the server has one library.
+struct LibrarySwitch: View {
+    @Environment(LibraryScopeStore.self) private var store
+
+    var body: some View {
+        if store.isSwitchable {
+            Picker("Library", selection: Binding(
+                get: { store.scope },
+                set: { store.scope = $0 }
+            )) {
+                ForEach(store.options, id: \.self) { option in
+                    Text(option.shortName).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, Metrics.gutter)
+        }
+    }
+}

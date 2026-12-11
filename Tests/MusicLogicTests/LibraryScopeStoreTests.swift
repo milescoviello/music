@@ -13,15 +13,12 @@ struct LibraryScopeStoreTests {
         UserDefaults(suiteName: "test-\(UUID().uuidString)")!
     }
 
-    @Test func aChosenMixLibraryHoldsBeforeTheServerAnswers() {
-        let saved = defaults()
-        LibraryScopeStore(defaults: saved).adopt(folders: folders)
-        saved.set(2, forKey: LibraryScopeStore.mixesKey)
-
-        // The next launch, before any folder list has come back.
-        let relaunched = LibraryScopeStore(defaults: saved)
-        #expect(relaunched.mixScope == .folder(id: 2, name: "Music"))
-        #expect(relaunched.mixScope.cacheKey == "2")
+    @Test func theMixesFollowTheChosenLibrary() {
+        let store = LibraryScopeStore(defaults: defaults())
+        store.adopt(folders: folders)
+        #expect(store.mixScope == .all)
+        store.scope = .folder(id: 1, name: "My Music")
+        #expect(store.mixScope == .folder(id: 1, name: "My Music"))
     }
 
     @Test func theBrowsingLibraryIsRestoredAtLaunchToo() {
@@ -33,32 +30,14 @@ struct LibraryScopeStoreTests {
         #expect(LibraryScopeStore(defaults: saved).scope == .folder(id: 1, name: "My Music"))
     }
 
-    @Test func bothLibrariesIsMinusOneOrNothingStored() {
-        let saved = defaults()
-        let store = LibraryScopeStore(defaults: saved)
-        store.adopt(folders: folders)
-        #expect(store.mixScope == .all)
-        saved.set(-1, forKey: LibraryScopeStore.mixesKey)
-        #expect(store.mixScope == .all)
-    }
-
     @Test func aFolderTheServerNoLongerHasMeansAll() {
-        let store = LibraryScopeStore(defaults: defaults())
-        store.adopt(folders: folders)
-        #expect(store.scope(forFolderID: 9) == .all)
-        #expect(store.scope(forFolderID: 1) == .folder(id: 1, name: "My Music"))
-    }
-
-    @Test func aFirstLaunchTakesAChosenMixLibraryAtItsWord() {
         let saved = defaults()
-        saved.set(2, forKey: LibraryScopeStore.mixesKey)
-        let store = LibraryScopeStore(defaults: saved)
-        #expect(store.folders.isEmpty)
-        #expect(store.scope == .all)
-        #expect(store.mixScope.cacheKey == "2")
+        let first = LibraryScopeStore(defaults: saved)
+        first.adopt(folders: folders)
+        first.scope = .folder(id: 1, name: "My Music")
 
-        // Named once the server answers, and still the same library to the mixes.
-        store.adopt(folders: folders)
-        #expect(store.mixScope == .folder(id: 2, name: "Music"))
+        let relaunched = LibraryScopeStore(defaults: saved)
+        relaunched.adopt(folders: [MusicFolder(id: 2, name: "Music")])
+        #expect(relaunched.scope == .all)
     }
 }

@@ -27,6 +27,7 @@ extension View {
 struct JumpBackIn: View {
     @Environment(RecentPlaysStore.self) private var store
     @Environment(StationService.self) private var stations
+    @Environment(ListeningHistory.self) private var history
 
     private let columns = [
         GridItem(.flexible(), spacing: 8),
@@ -35,7 +36,7 @@ struct JumpBackIn: View {
 
     var body: some View {
         // An even number, so the grid has no hole at its end: three left one beside the third.
-        let recent = store.recent.origins
+        let recent = LibraryFilter.recent(store.recent.origins, in: history.filter)
         let shown = Array(recent.prefix(max(1, min(8, recent.count) / 2 * 2)))
         if !shown.isEmpty {
             VStack(alignment: .leading, spacing: Metrics.headerToContent) {

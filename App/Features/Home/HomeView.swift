@@ -6,8 +6,6 @@ struct HomeView: View {
 
     @State private var model = HomeModel()
     @State private var loaded: (generation: Int, at: Date)?
-    /// -1 means both libraries. Its own setting, not the browsing scope.
-    @AppStorage(LibraryScopeStore.mixesKey) private var mixFolderID = -1
     /// Plexamp's home editor: which shelves, in what order.
     @AppStorage("home.layout") private var layoutData: Data?
     @State private var isEditingLayout = false
@@ -18,6 +16,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Metrics.shelfSpacing) {
+                    LibrarySwitch()
                     // No server: what plays here, before everything else.
                     OnThisDeviceShelf()
                     if model.isEmpty, model.hasLoaded, !(appState.isServerUnreachable && !appState.downloads.catalog.entries.isEmpty) {
@@ -47,7 +46,7 @@ struct HomeView: View {
                             Color.clear
                                 .frame(height: 1)
                                 .task {
-                                    appState.mixes.loadMore(appState: appState, scope: mixScope)
+                                    appState.mixes.loadMore(appState: appState, scope: scope.scope)
                                 }
                         }
 
@@ -87,7 +86,6 @@ struct HomeView: View {
                     }
                     .accessibilityLabel("Shuffle library")
                 }
-                ToolbarItem(placement: .topBarTrailing) { LibraryScopeMenu() }
                 ToolbarItem(placement: .topBarTrailing) {
                     // Settings in one tap: behind a menu with Edit Home it took two. Edit
                     // Home is at the foot of the page, and a long press here.
@@ -120,12 +118,17 @@ struct HomeView: View {
             // Separate from the shelves above: this one is built from a dozen requests
             // and only once a day, so it must not hold up the rest of Home or be redone
             // by every pull-to-refresh.
-            // Keyed on the library itself, not the stored id: on a first launch the server's
-            // folder list arrives after Home does, and the id alone never changed when it did.
-            .task(id: mixScope) {
-                appState.mixes.load(appState: appState, scope: mixScope)
+            // Keyed on the library itself: on a first launch the server's folder list arrives
+            // after Home does, and names it.
+            .task(id: scope.scope) {
+                appState.mixes.load(appState: appState, scope: scope.scope)
             }
             .onChange(of: appState.history.relinked) {
+                Task { await model.loadMonth(appState: appState) }
+            }
+            // The chosen library's albums in: the month's chart and Most Played cut to them.
+            .onChange(of: appState.history.filterRevision) {
+                model.cut(to: appState.history.filter)
                 Task { await model.loadMonth(appState: appState) }
             }
         }
@@ -219,47 +222,13 @@ struct HomeView: View {
         }
     }
 
-    /// The one shelf here that could not exist without the app's own play log: the
-    /// server records how many times a track was played, never when.
-    /// The mixes have their own library choice, separate from the browsing scope in the
-    /// toolbar: "recommend from both libraries while I browse just one" is a reasonable
-    /// thing to want, and it is the mixes people care about scoping.
-    private var mixScope: LibraryScope {
-        scope.scope(forFolderID: mixFolderID)
-    }
-
-    @ViewBuilder
-    private var mixScopeMenu: some View {
-        if scope.isSwitchable {
-            Menu {
-                Picker("Library", selection: $mixFolderID) {
-                    Text("Both Libraries").tag(-1)
-                    ForEach(scope.folders) { folder in
-                        Text(folder.name).tag(folder.id)
-                    }
-                }
-            } label: {
-                // A chevron, as on the toolbar's library menu: a bare "Both" beside
-                // "See All" read as one phrase, "Both See All".
-                HStack(spacing: 3) {
-                    Text(mixFolderID == -1 ? "Both" : mixScope.shortName)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2)
-                }
-                .font(.subheadline)
-            }
-            .accessibilityLabel("Mixes from")
-            .accessibilityValue(mixFolderID == -1 ? "Both Libraries" : mixScope.shortName)
-        }
-    }
-
     @ViewBuilder
     private var mixShelf: some View {
         if appState.mixes.mixes.isEmpty, appState.mixes.isBuilding {
             // The first build is a dozen requests, and an absent shelf is
             // indistinguishable from a missing feature.
             VStack(alignment: .leading, spacing: Metrics.headerToContent) {
-                ShelfHeader(title: "Made for You", seeAll: .dailyMixes) { mixScopeMenu }
+                ShelfHeader(title: "Made for You", seeAll: .dailyMixes)
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Building today's mixes…")
@@ -270,7 +239,7 @@ struct HomeView: View {
             }
         } else if !appState.mixes.mixes.isEmpty {
             VStack(alignment: .leading, spacing: Metrics.headerToContent) {
-                ShelfHeader(title: "Made for You", seeAll: .dailyMixes) { mixScopeMenu }
+                ShelfHeader(title: "Made for You", seeAll: .dailyMixes)
 
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: Metrics.itemSpacing) {
@@ -299,7 +268,7 @@ struct HomeView: View {
                             ProgressView()
                                 .frame(width: 80, height: Metrics.cardWidth)
                                 .task {
-                                    appState.mixes.loadMore(appState: appState, scope: mixScope)
+                                    appState.mixes.loadMore(appState: appState, scope: scope.scope)
                                 }
                         }
                     }
@@ -456,15 +425,17 @@ struct HomeEditorView: View {
 struct RecentPlaysShelf: View {
     @Environment(RecentPlaysStore.self) private var store
     @Environment(StationService.self) private var stations
+    @Environment(ListeningHistory.self) private var history
 
     var body: some View {
-        if !store.recent.origins.isEmpty {
+        let origins = LibraryFilter.recent(store.recent.origins, in: history.filter)
+        if !origins.isEmpty {
             VStack(alignment: .leading, spacing: Metrics.headerToContent) {
                 ShelfHeader(title: "Recent Plays")
 
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: Metrics.itemSpacing) {
-                        ForEach(store.recent.origins) { origin in
+                        ForEach(origins) { origin in
                             item(origin)
                         }
                     }
