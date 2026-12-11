@@ -1615,10 +1615,16 @@ impl PlaybackController {
         }
         self.app.handoff_forward(&command);
         let was_current = index == self.queue.position;
+        // The last entry, playing: nothing comes after it, so the queue is done. Its position
+        // falls back to the entry before, which has already played and must not start again.
+        let was_last = index + 1 == self.queue.order.len();
         self.queue.remove_at_order_index(index);
         self.queue_did_change();
         if was_current {
-            let playing = self.is_playing;
+            let playing = self.is_playing && !was_last;
+            if was_last {
+                self.is_playing = false;
+            }
             self.rebuild_output(playing, 0.0);
         } else {
             self.refill_window();
