@@ -9,6 +9,7 @@ use music_core::models::Song;
 use music_engine::app::{App, EngineContext, PlayHooks};
 use music_engine::context::{AppContext, no_app};
 use music_engine::controller::{Job, PlayTrouble, PlaybackController, PlaybackPolicy, TroubleStep};
+use music_engine::guest_dj_service::GuestDJService;
 use music_engine::queue_store::PlaybackQueueStore;
 use music_player::output::{AudioOutput, PlayerEvent, Unopened};
 use music_player::sample_buffer::SampleBuffer;
@@ -457,6 +458,9 @@ impl PlayHooks for PhoneHooks {
     fn autoplay_songs(&self) -> Vec<Song> {
         self.autoplay.clone()
     }
+    fn has_guest_dj(&self) -> bool {
+        true
+    }
 }
 
 fn phone() -> (Arc<App>, Arc<Mutex<Vec<String>>>) {
@@ -506,6 +510,30 @@ fn a_track_played_to_its_end_is_counted_once_and_by_the_phone() {
         app.history.count(),
         before,
         "the phone keeps the history, not the engine"
+    );
+}
+
+#[test]
+fn the_engines_guest_dj_stays_out_of_the_phones() {
+    let settings = music_core::settings::Settings::memory();
+    settings.set("guestDJ.mode", "freeze");
+    settings.set_strings("guestDJ.generated", &["pick".to_string()]);
+    let dir = std::env::temp_dir().join(format!("controller-phone-dj-{}", uuid::Uuid::new_v4()));
+    let app = App::with(music_core::paths::Paths::new(Some(dir), None), settings.clone());
+    assert!(
+        GuestDJService::runs_here(&app),
+        "on its own (the desktop), the engine's DJ runs"
+    );
+    *app.play_hooks.write().unwrap() = Some(Box::new(PhoneHooks {
+        plays: Arc::new(Mutex::new(Vec::new())),
+        autoplay: Vec::new(),
+    }));
+    assert!(!GuestDJService::runs_here(&app), "beside the phone's DJ, it does not");
+    EngineContext(app).queue_replaced();
+    assert_eq!(
+        settings.strings("guestDJ.generated"),
+        Some(vec!["pick".to_string()]),
+        "the phone's DJ still knows its picks"
     );
 }
 

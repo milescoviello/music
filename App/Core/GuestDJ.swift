@@ -140,6 +140,14 @@ enum GuestDJRules {
         return queue.position
     }
 
+    /// Whether the picks put in last are not in the queue yet. The queue the DJ reads comes back
+    /// from the player a moment after an insert; deciding again before then saw the next two
+    /// as not its own and put in two more.
+    static func awaitingPicks(_ pending: Set<String>, in queue: PlaybackQueue) -> Bool {
+        guard !pending.isEmpty else { return false }
+        return !pending.isSubset(of: Set(queue.tracks.map(\.id)))
+    }
+
     /// Stretch's bridge from `current` to `next`: tracks related to both first, then
     /// alternately to one and the other, so the three move from where you are towards
     /// where you are going.
