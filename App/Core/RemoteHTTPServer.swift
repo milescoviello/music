@@ -86,39 +86,90 @@ final class HTTPServer: @unchecked Sendable {
         defer { lock.unlock() }
         guard listener < 0 else { return true }
         for candidate in [preferred, 0] {
-            let fd = Socket.stream()
-            guard fd >= 0 else { return false }
-            var yes: Int32 = 1
-            setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
-            var address = sockaddr_in()
-            #if !os(Linux)
-            address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-            #endif
-            address.sin_family = sa_family_t(AF_INET)
-            address.sin_port = candidate.bigEndian
-            address.sin_addr = in_addr(s_addr: 0)
-            let bound = withUnsafePointer(to: &address) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-                }
-            }
-            guard bound == 0, listen(fd, 16) == 0 else {
-                Socket.close(fd)
-                continue
-            }
-            var actual = sockaddr_in()
-            var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-            _ = withUnsafeMutablePointer(to: &actual) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
-            }
-            listener = fd
-            port = UInt16(bigEndian: actual.sin_port)
-            let thread = Thread { [self] in acceptLoop(fd) }
+            guard let bound = Self.listening(on: candidate) else { continue }
+            listener = bound.fd
+            port = bound.port
+            let thread = Thread { [self] in acceptLoop(bound.fd) }
             thread.name = "remote-accept"
             thread.start()
             return true
         }
         return false
+    }
+
+    /// A socket listening on `port` (any free one for 0), and the port it got.
+    private static func listening(on port: UInt16) -> (fd: Int32, port: UInt16)? {
+        let fd = Socket.stream()
+        guard fd >= 0 else { return nil }
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var address = sockaddr_in()
+        #if !os(Linux)
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        #endif
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr = in_addr(s_addr: 0)
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bound == 0, listen(fd, 16) == 0 else {
+            Socket.close(fd)
+            return nil
+        }
+        var actual = sockaddr_in()
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &actual) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
+        }
+        return (fd, UInt16(bigEndian: actual.sin_port))
+    }
+
+    /// What a failed `accept` means for the loop.
+    enum AcceptFailure: Equatable {
+        case retry
+        /// The listening socket is no good any more: a new one on the same port.
+        case reopen
+        case stop
+    }
+
+    /// `ECONNABORTED` is also what every `accept` answers once iOS has taken back the
+    /// listening socket of an app it suspended. Retried, that held a core from the moment
+    /// the app ran again in the background until iOS ended it for the processor time.
+    static func afterFailedAccept(errno code: Int32) -> AcceptFailure {
+        switch code {
+        case EINTR: return .retry
+        case ECONNABORTED: return .reopen
+        default: return .stop
+        }
+    }
+
+    /// A new listening socket on the same port in place of `old`, which the accept loop
+    /// goes on with; nil once the server has stopped or the port cannot be had again.
+    func reopen(replacing old: Int32) -> Int32? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard listener == old else { return nil }
+        Socket.close(old)
+        listener = -1
+        guard let bound = Self.listening(on: port) else {
+            port = 0
+            return nil
+        }
+        listener = bound.fd
+        return bound.fd
+    }
+
+    /// Closes `fd` if it is still the one listened on.
+    private func abandon(_ fd: Int32) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard listener == fd else { return }
+        Socket.close(fd)
+        listener = -1
+        port = 0
     }
 
     func stop() {
@@ -133,7 +184,11 @@ final class HTTPServer: @unchecked Sendable {
         port = 0
     }
 
-    private func acceptLoop(_ fd: Int32) {
+    private func acceptLoop(_ listening: Int32) {
+        var fd = listening
+        // Once per connection: a socket just opened that failed the same way would be the
+        // spin over again.
+        var reopened = false
         while true {
             var address = sockaddr_in()
             var length = socklen_t(MemoryLayout<sockaddr_in>.size)
@@ -145,10 +200,23 @@ final class HTTPServer: @unchecked Sendable {
             if client >= 0 {
                 _ = fcntl(client, F_SETFD, FD_CLOEXEC)
                 Socket.noSignal(client)
+                reopened = false
             }
             if client < 0 {
-                if errno == EINTR || errno == ECONNABORTED { continue }
-                return
+                switch Self.afterFailedAccept(errno: errno) {
+                case .retry: continue
+                case .reopen:
+                    guard !reopened, let fresh = reopen(replacing: fd) else {
+                        abandon(fd)
+                        Task { await Diagnostics.shared.record("remote", "the listening socket failed again: no longer listening") }
+                        return
+                    }
+                    Task { await Diagnostics.shared.record("remote", "the listening socket was gone: listening on a new one") }
+                    fd = fresh
+                    reopened = true
+                    continue
+                case .stop: return
+                }
             }
             let host = UInt32(bigEndian: address.sin_addr.s_addr)
             guard Self.isLocal(host) else {
