@@ -333,7 +333,7 @@ pub fn with_plays<T: Send + 'static>(
         async move {
             tokio::task::spawn_blocking(move || {
                 history.wait_loaded();
-                let plays = history.plays();
+                let plays = history.shown();
                 work(&plays)
             })
             .await

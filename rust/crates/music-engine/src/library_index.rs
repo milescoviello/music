@@ -5,6 +5,7 @@
 //! as fresh for six hours (the time it was fetched kept under `libraryIndex.fetchedAt.<key>`,
 //! seconds since 1970, as Swift kept it).
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use music_core::cache::{CacheKey, LibraryScope};
@@ -12,6 +13,7 @@ use music_core::models::Album;
 use music_core::search::SearchRanking;
 
 use crate::app::App;
+use crate::library_filter::LibraryFilter;
 
 const FRESH_FOR: f64 = 6.0 * 3600.0;
 const PAGE_SIZE: i64 = 500;
@@ -36,6 +38,8 @@ struct State {
 pub struct LibraryIndex {
     state: Mutex<State>,
     done: tokio::sync::Notify,
+    /// What each library holds, once its albums were read (`follow`).
+    filters: Mutex<HashMap<String, Arc<LibraryFilter>>>,
 }
 
 fn now() -> f64 {
@@ -59,6 +63,31 @@ impl LibraryIndex {
             Readiness::Unavailable
         } else {
             Readiness::Loading
+        }
+    }
+
+    /// Follows the chosen library (App/Core/LibraryFollow.swift): the play log's pages and
+    /// answers are cut to what it holds (`ListeningHistory::shown`) once its albums are in.
+    /// Until then none of its plays show rather than both libraries'.
+    pub async fn follow(&self, app: &Arc<App>, scope: &LibraryScope) {
+        if scope.folder_id().is_none() {
+            app.history.set_filter(None);
+            return;
+        }
+        let known = self.filters.lock().unwrap().get(&scope.cache_key()).cloned();
+        app.history.set_filter(Some(known.unwrap_or_default()));
+        self.ensure_loaded(app, scope).await;
+    }
+
+    /// A library's albums, read or fetched: every one, copies included.
+    fn indexed(&self, app: &App, scope: &LibraryScope, albums: &[Album]) {
+        if scope.folder_id().is_none() {
+            return;
+        }
+        let filter = Arc::new(LibraryFilter::new(albums));
+        self.filters.lock().unwrap().insert(scope.cache_key(), filter.clone());
+        if app.library_scope().cache_key() == scope.cache_key() {
+            app.history.set_filter(Some(filter));
         }
     }
 
@@ -103,11 +132,18 @@ impl LibraryIndex {
         let loaded_other = self.state.lock().unwrap().loaded_scope.as_deref() != Some(key);
         if loaded_other && let Some(stored) = app.cache.load::<Vec<Album>>(key) {
             let fetched_at = app.settings.double(&fetched_key).unwrap_or(0.0);
-            let mut state = self.state.lock().unwrap();
-            state.albums = Arc::new(SearchRanking::one_of_each_albums(&stored));
-            state.loaded_scope = Some(key.to_string());
-            if now() - fetched_at < FRESH_FOR {
-                state.loaded_at = Some(fetched_at);
+            let fresh = {
+                let mut state = self.state.lock().unwrap();
+                state.albums = Arc::new(SearchRanking::one_of_each_albums(&stored));
+                state.loaded_scope = Some(key.to_string());
+                let fresh = now() - fetched_at < FRESH_FOR;
+                if fresh {
+                    state.loaded_at = Some(fetched_at);
+                }
+                fresh
+            };
+            self.indexed(app, scope, &stored);
+            if fresh {
                 return;
             }
         }
@@ -134,6 +170,7 @@ impl LibraryIndex {
             state.loaded_scope = Some(key.to_string());
             state.loaded_at = Some(now());
         }
+        self.indexed(app, scope, &fetched);
         app.cache.store(&fetched, key);
         app.settings.set(&fetched_key, now());
     }

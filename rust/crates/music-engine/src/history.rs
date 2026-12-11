@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use music_core::download_catalog::{REFERENCE_OFFSET, SwiftDate};
 use music_core::models::Song;
 
+use crate::library_filter::LibraryFilter;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Play {
@@ -185,7 +187,12 @@ struct Saver {
 
 pub struct ListeningHistory {
     url: PathBuf,
+    /// The whole log: what is synced, repaired and counted.
     plays: RwLock<Vec<Play>>,
+    /// The chosen library (`App::follow_library`); None while every library is chosen.
+    filter: RwLock<Option<Arc<LibraryFilter>>>,
+    /// Bumped when `filter` changes, for what keeps figures worked out from `shown`.
+    pub filter_generation: AtomicU64,
     loaded: Mutex<bool>,
     loaded_signal: Condvar,
     /// Bumped when plays were relinked or revised: Home's month chart is built again.
@@ -204,6 +211,8 @@ impl ListeningHistory {
         let history = Arc::new(ListeningHistory {
             url: root.join("history.json"),
             plays: RwLock::new(Vec::new()),
+            filter: RwLock::new(None),
+            filter_generation: AtomicU64::new(0),
             loaded: Mutex::new(false),
             loaded_signal: Condvar::new(),
             relinked: AtomicU64::new(0),
@@ -294,6 +303,25 @@ impl ListeningHistory {
 
     pub fn plays(&self) -> std::sync::RwLockReadGuard<'_, Vec<Play>> {
         self.plays.read().unwrap()
+    }
+
+    pub fn set_filter(&self, filter: Option<Arc<LibraryFilter>>) {
+        *self.filter.write().unwrap() = filter;
+        self.filter_generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn filter(&self) -> Option<Arc<LibraryFilter>> {
+        self.filter.read().unwrap().clone()
+    }
+
+    /// The plays every page and answer reads: the chosen library's, with its copies of the
+    /// other library's albums (`LibraryFilter`), or the whole log.
+    pub fn shown(&self) -> Vec<Play> {
+        let plays = self.plays.read().unwrap();
+        match self.filter() {
+            None => plays.clone(),
+            Some(filter) => plays.iter().filter(|p| filter.holds_play(p)).cloned().collect(),
+        }
     }
 
     pub fn count(&self) -> usize {
@@ -440,12 +468,12 @@ impl ListeningHistory {
     // MARK: Questions
 
     pub fn plays_in(&self, window: Window) -> Vec<Play> {
-        let plays = self.plays.read().unwrap();
+        let plays = self.shown();
         match window.start() {
-            None => plays.clone(),
+            None => plays,
             Some(start) => {
                 let from = start.timestamp() as f64;
-                plays.iter().filter(|p| p.unix() >= from).cloned().collect()
+                plays.into_iter().filter(|p| p.unix() >= from).collect()
             }
         }
     }
@@ -536,7 +564,7 @@ impl ListeningHistory {
 
     /// Days in a row with a play, up to today (or yesterday).
     pub fn streak(&self) -> usize {
-        let plays = self.plays.read().unwrap();
+        let plays = self.shown();
         let days: HashSet<chrono::NaiveDate> = plays.iter().map(|p| p.local().date_naive()).collect();
         if days.is_empty() {
             return 0;
@@ -562,7 +590,7 @@ impl ListeningHistory {
 
     /// Plays per month from the first to now (empty months included).
     pub fn plays_by_month(&self) -> Vec<((i32, u32), usize)> {
-        let plays = self.plays.read().unwrap();
+        let plays = self.shown();
         let Some(first) = plays.first() else {
             return Vec::new();
         };
@@ -614,6 +642,34 @@ mod tests {
         let fresh = unseen(&theirs, &mine);
         assert_eq!(fresh.len(), 1, "within 90 s is the same play");
         assert_eq!(fresh[0].id, "3");
+    }
+
+    #[test]
+    fn its_questions_read_the_chosen_librarys_plays_and_the_log_keeps_every_one() {
+        let root = std::env::temp_dir().join(format!("history-filter-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let history = ListeningHistory::new(&root);
+        history.wait_loaded();
+        let mut here = play("1", "s1", 1_000_000.0);
+        here.album_id = Some("a1".into());
+        let mut there = play("2", "s2", 1_000_100.0);
+        there.album_id = Some("b9".into());
+        there.album = "Elsewhere".into();
+        history.merge(&[here, there]);
+
+        let library = music_core::models::Album {
+            id: "a1".into(),
+            name: "B".into(),
+            ..Default::default()
+        };
+        history.set_filter(Some(Arc::new(LibraryFilter::new(&[library]))));
+        assert_eq!(history.shown().iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["1"]);
+        assert_eq!(history.plays_in(Window::All).len(), 1);
+        assert_eq!(history.plays().len(), 2, "sync and repair still see every play");
+
+        history.set_filter(None);
+        assert_eq!(history.shown().len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub mod history;
 pub mod history_repair;
 pub mod home;
 pub mod insights;
+pub mod library_filter;
 pub mod library_index;
 pub mod local;
 pub mod local_art;

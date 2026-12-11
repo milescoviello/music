@@ -157,7 +157,7 @@ async fn loaded(app: &Arc<App>) -> Vec<Play> {
     let history = app.history.clone();
     tokio::task::spawn_blocking(move || {
         history.wait_loaded();
-        history.plays().clone()
+        history.shown()
     })
     .await
     .unwrap_or_default()
