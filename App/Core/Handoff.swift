@@ -58,6 +58,9 @@ final class Handoff {
     @ObservationIgnored private var silentSince: [String: Date] = [:]
     /// Play was pressed while a look was under way.
     @ObservationIgnored private var playWhenDone = false
+    /// The shared queue last taken by catching up (`catchUpFromSharedQueue`): the same one told
+    /// again is not taken twice before this device's own save says it has it.
+    @ObservationIgnored private var caughtUpTo: SharedSession.Version?
 
     /// When a paired device last answered, and last said it was playing: lately, a press of
     /// play asks before playing, to take the music over at the same second.
@@ -121,6 +124,7 @@ final class Handoff {
         configuration.waitsForConnectivity = false
         #endif
         streaming = configuration
+        ServerLink.shared.onSession = { [weak self] in self?.sharedQueueTold() }
     }
 
     // MARK: - Entry points
@@ -140,13 +144,17 @@ final class Handoff {
         // press of play with the desktop open, the second or two before the music. A look
         // has already brought its queue here, and the check after playing still catches it.
         let followedPlays = followedState?.state.isPlaying == true
-        if hasPeers, followedPlays || lastPlayingAt.map({ Date.now.timeIntervalSince($0) < 120 }) == true {
+        let sharedPlays = ServerLink.shared.isSessionCurrent && ServerLink.shared.session?.isPlaying == true
+        if hasPeers, followedPlays || sharedPlays || lastPlayingAt.map({ Date.now.timeIntervalSince($0) < 120 }) == true {
             run(play: true)
             return true
         }
         // Otherwise this device plays at once, and whether another has newer music is
         // looked at as it plays. Waiting first on a laptop that was off cost every press a
-        // second, and from the lock screen the music then did not start at all.
+        // second, and from the lock screen the music then did not start at all. The shared
+        // queue the home server last told is known here without asking anyone: newer, it is
+        // what plays, rather than this device's own and then a change to it a moment later.
+        catchUpFromSharedQueue()
         if hasPeers || serverIsStale(within: 60) {
             checkAfterPlaying(localSavedAt: app.player.lastSavedAt, list: app.player.queue.listID)
         }
@@ -206,6 +214,36 @@ final class Handoff {
               player.video == nil, app?.credentials != nil
         else { return }
         run(play: false)
+    }
+
+    /// The home server told this device the shared queue: as the link opens (the app coming
+    /// to the front) or as another device moves on. Idle here, a newer one is shown at once.
+    private func sharedQueueTold() {
+        guard isActive else { return }
+        catchUpFromSharedQueue()
+    }
+
+    /// The shared queue, here and paused, when it is newer than this device's own; true when
+    /// it was taken. A look under way decides after it, and finds this device's queue newest.
+    @discardableResult
+    private func catchUpFromSharedQueue() -> Bool {
+        guard let app, app.credentials != nil else { return false }
+        let player = app.player
+        let link = ServerLink.shared
+        guard !player.isPlaying, player.remote == nil, player.video == nil,
+              let session = link.session, session.version != caughtUpTo,
+              let shared = link.sessionQueue,
+              HandoffChoice.catchesUp(sharedSavedAt: shared.changedAt, sharedIsCurrent: link.isSessionCurrent,
+                                      localSavedAt: player.lastSavedAt)
+        else { return false }
+        caughtUpTo = session.version
+        let index = shared.currentID.flatMap { id in shared.songs.firstIndex { $0.id == id } } ?? 0
+        taken = nil
+        player.adopt(songs: shared.songs, index: index, positionSeconds: shared.positionSeconds,
+                     source: session.source.isEmpty ? shared.deviceName : session.source, uploading: false)
+        lastMove = (shared.deviceName, .now)
+        Task { await record("caught up with \(shared.deviceName)'s queue from the home server, at \(LogReport.clock(shared.positionSeconds))") }
+        return true
     }
 
     /// The phone's app coming to the front (true) or going to the background (false).

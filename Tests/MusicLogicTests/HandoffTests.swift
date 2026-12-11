@@ -171,4 +171,20 @@ struct RaceTests {
         #expect(answer == nil)
         #expect(Date.now.timeIntervalSince(started) < 30)
     }
+
+    @Test func aNewerSharedQueueToldOnTheLinkIsShownAtOnce() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        #expect(HandoffChoice.catchesUp(sharedSavedAt: t0.addingTimeInterval(30), sharedIsCurrent: true, localSavedAt: t0))
+        #expect(HandoffChoice.catchesUp(sharedSavedAt: t0, sharedIsCurrent: true, localSavedAt: nil))
+    }
+
+    @Test func anOlderOrStaleSharedQueueIsLeftForTheLook() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        // Older than this device's own, or within the clocks' second of it.
+        #expect(!HandoffChoice.catchesUp(sharedSavedAt: t0, sharedIsCurrent: true, localSavedAt: t0.addingTimeInterval(30)))
+        #expect(!HandoffChoice.catchesUp(sharedSavedAt: t0.addingTimeInterval(0.5), sharedIsCurrent: true, localSavedAt: t0))
+        // Kept from before this device slept: it may have moved on since.
+        #expect(!HandoffChoice.catchesUp(sharedSavedAt: t0.addingTimeInterval(30), sharedIsCurrent: false, localSavedAt: t0))
+        #expect(!HandoffChoice.catchesUp(sharedSavedAt: nil, sharedIsCurrent: true, localSavedAt: t0))
+    }
 }

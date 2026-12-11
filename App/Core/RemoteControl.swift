@@ -314,6 +314,16 @@ enum HandoffChoice: Equatable, Sendable {
             return .here
         }
     }
+
+    /// Whether the shared queue the home server just told of is shown here at once, before any
+    /// device or the server is asked: told on the link as it is now (not one kept from before
+    /// this device slept, which may have moved on), and saved after this device's own queue.
+    /// Showing this device's old queue until the others answered, then changing it, was the
+    /// jolt of every return to the app.
+    static func catchesUp(sharedSavedAt: Date?, sharedIsCurrent: Bool, localSavedAt: Date?) -> Bool {
+        guard sharedIsCurrent, let shared = sharedSavedAt else { return false }
+        return shared > (localSavedAt ?? .distantPast).addingTimeInterval(1)
+    }
 }
 
 /// Sent once at the start of the event stream.
