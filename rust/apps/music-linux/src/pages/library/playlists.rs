@@ -63,7 +63,7 @@ pub fn playlist_list(env: &Env) -> Page {
     let rest_heading = label("Playlists", &["heading"]);
     let list = boxed_list();
     let footer = label(
-        "Playlists are shown from every library. Drag one to move it.",
+        "Playlists with a song from the chosen library, and empty ones. Drag one to move it.",
         &["caption", "dim"],
     );
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -96,7 +96,7 @@ pub fn playlist_list(env: &Env) -> Page {
     );
     env.hub.watch(&body, move |_, _| {
         let app = &e.app;
-        let playlists = app.playlist_store.playlists();
+        let playlists = app.playlist_store.shown();
         let split = app.arranged(&playlists);
         while let Some(c) = pl.first_child() {
             pl.remove(&c);

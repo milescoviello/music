@@ -460,15 +460,6 @@ pub async fn perform(app: &Arc<App>, ask: &Value) -> Option<Value> {
             crate::daily_mixes::DailyMixes::extend(app, id, app.scope.mix_scope());
             Some(done("Adding more…"))
         }
-        "mixesFrom" => {
-            let value = ask["value"].as_i64().unwrap_or(-1);
-            app.settings.set(
-                music_core::cache::MIXES_KEY,
-                music_core::settings::Value::Integer(value.into()),
-            );
-            crate::daily_mixes::DailyMixes::load(app, app.scope.mix_scope());
-            Some(json!({ "ok": true }))
-        }
         "scope" => {
             let key = ask["value"].as_str().unwrap_or("");
             let option = app.scope.options().into_iter().find(|option| option.cache_key() == key);

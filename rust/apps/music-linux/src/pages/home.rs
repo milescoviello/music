@@ -189,7 +189,12 @@ fn rebuild(state: &Rc<State>) {
     let layout = HomeLayout::load(&env.app);
     let hubs = layout.visible();
     if hubs.contains(&HomeHub::RecentPlays) {
-        let origins = env.app.recent_plays.lock().unwrap().origins.clone();
+        let origins = env
+            .app
+            .recent_plays
+            .lock()
+            .unwrap()
+            .shown(env.app.history.filter().as_deref());
         if let Some(tiles) = jump_back_in(env, &origins) {
             shelves.append(&tiles);
         }
@@ -204,7 +209,6 @@ fn rebuild(state: &Rc<State>) {
 fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> {
     let app = &env.app;
     match hub {
-        // TODO(daily mixes): the shelf appears once that service is in.
         HomeHub::MadeForYou => crate::pages::mixes::shelf_widget(env),
         HomeHub::NewReleases => {
             env.app.radar.load(&env.app);
@@ -215,7 +219,7 @@ fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> 
             shows_near_you(env)
         }
         HomeHub::RecentPlays => {
-            let origins = app.recent_plays.lock().unwrap().origins.clone();
+            let origins = app.recent_plays.lock().unwrap().shown(app.history.filter().as_deref());
             if origins.is_empty() {
                 return None;
             }

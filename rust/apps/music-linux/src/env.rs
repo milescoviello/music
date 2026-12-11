@@ -358,7 +358,7 @@ impl Env {
                         events.push(more);
                     }
                     if events.contains(&Event::Playlists) {
-                        playlists.set(app.playlist_store.playlists());
+                        playlists.set(app.playlist_store.shown());
                         pinned.set(app.pinned_playlists());
                     }
                     hub.update(|h| {
@@ -591,7 +591,7 @@ impl Env {
         let playlists = self.playlists.clone();
         let a = app.clone();
         self.load(async move { a.playlist_store.load(&a).await }, move |_| {
-            playlists.set(app.playlist_store.playlists())
+            playlists.set(app.playlist_store.shown())
         });
     }
 

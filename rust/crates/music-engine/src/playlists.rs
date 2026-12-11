@@ -12,6 +12,8 @@ use music_core::subsonic::SubsonicClient;
 use crate::app::{App, Event};
 use crate::models::recording_key;
 
+mod library;
+
 // MARK: Membership
 
 /// The songs not already in `entries`, by id or by recording, each once.
@@ -350,7 +352,17 @@ pub struct PlaylistStore {
     /// The last thing to tell the user ("Added to …"), for a toast.
     pub last_message: Mutex<Option<String>>,
     editing: tokio::sync::Mutex<()>,
+    /// Ids of the playlists `shown` keeps, worked out from their songs (`cut`); None for
+    /// every library.
+    held: Mutex<Option<HashSet<String>>>,
+    /// Each playlist's answer for the chosen library, as of its change stamp and length: a
+    /// list loaded again reads only what changed.
+    held_as_of: Mutex<HeldAsOf>,
+    cut_generation: std::sync::atomic::AtomicU64,
+    awaiting_library: std::sync::atomic::AtomicBool,
 }
+
+type HeldAsOf = HashMap<String, (Option<String>, Option<i64>, bool)>;
 
 fn api(app: &App) -> SubsonicClient {
     let client = app.client.read().unwrap();
@@ -425,6 +437,9 @@ impl PlaylistStore {
         }
         self.loading.store(false, std::sync::atomic::Ordering::SeqCst);
         app.emit(Event::Playlists);
+        if !self.awaiting_library.load(std::sync::atomic::Ordering::SeqCst) {
+            self.cut(app, app.history.filter(), false).await;
+        }
     }
 
     pub async fn refresh_if_stale(&self, app: &Arc<App>, seconds: u64) {

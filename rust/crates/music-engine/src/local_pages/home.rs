@@ -152,10 +152,9 @@ pub(super) async fn home(app: &Arc<App>, refresh: bool) -> Value {
                     .recent_plays
                     .lock()
                     .unwrap()
-                    .origins
-                    .iter()
+                    .shown(app.history.filter().as_deref())
+                    .into_iter()
                     .take(8)
-                    .cloned()
                     .collect::<Vec<_>>();
                 if !origins.is_empty() {
                     sections.push(json!({

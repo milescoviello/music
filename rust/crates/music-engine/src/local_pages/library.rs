@@ -240,7 +240,7 @@ pub(super) async fn artists(app: &Arc<App>, filter: Option<&str>) -> Value {
 }
 
 pub(super) async fn playlists(app: &Arc<App>) -> Value {
-    let store = app.playlist_store.playlists();
+    let store = app.playlist_store.shown();
     let pinned: Vec<Playlist> = store
         .iter()
         .filter(|playlist| app.is_pinned(playlist))
@@ -263,7 +263,7 @@ pub(super) async fn playlists(app: &Arc<App>) -> Value {
     sections.push(json!({
         "title": if pinned.is_empty() { Value::Null } else { json!("Playlists") },
         "rows": rest.iter().map(|playlist| playlist_row(playlist, false)).collect::<Vec<_>>(),
-        "footer": "Playlists are shown from every library.",
+        "footer": "Playlists with a song from the chosen library, and empty ones.",
     }));
     page["sections"] = json!(sections);
     page["actions"] = json!([
