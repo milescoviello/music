@@ -65,6 +65,7 @@ func logicPackage() -> Package {
                     "SonicClient.swift",
                     "SongAbout.swift",
                     "HTTPFetch.swift",
+                    "RemoteHTTPServer.swift",
                     "LogReport.swift",
                     "Diagnostics.swift",
                     "BeatMatch.swift",
