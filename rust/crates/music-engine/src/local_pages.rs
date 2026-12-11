@@ -406,6 +406,7 @@ async fn album(app: &Arc<App>, id: &str) -> Value {
     if let Some(artist_id) = &detail.artist_id
         && let Ok(artist) = client.artist_detail(artist_id).await
     {
+        let artist = crate::station_service::artist_in_scope(app, artist, &app.library_scope()).await;
         let here = Album {
             id: id.to_string(),
             name: detail.name.clone(),
@@ -507,8 +508,17 @@ async fn artist(app: &Arc<App>, id: &str, all: bool) -> Value {
         })
         .await
         .unwrap_or_default();
+    // An artist in both libraries: their page as the library chosen holds it.
+    let scope = app.library_scope();
+    let catalogue = crate::station_service::keeping(app, catalogue, &scope).await;
+    let detail = crate::station_service::artist_in_scope(app, detail, &scope).await;
     local_play::remember(catalogue.clone(), &key);
-    let chart = client.top_songs(&detail.name, 50).await.unwrap_or_default();
+    let chart = crate::station_service::keeping(
+        app,
+        client.top_songs(&detail.name, 50).await.unwrap_or_default(),
+        &scope,
+    )
+    .await;
     let info = client.artist_info(id, 15).await.ok();
     let sonically = app.sonic.similar_artists(app, id, 10).await.unwrap_or_default();
     let albums = detail.album.unwrap_or_default();

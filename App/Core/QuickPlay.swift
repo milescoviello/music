@@ -222,7 +222,12 @@ extension AppState {
         async let catalogue: [Song]? = cached(CacheKey.artistSongs(id)) {
             try await client.artistSongs(id: id)
         }
-        let songs = LibraryFacets.popular(chart: await chart ?? [], catalogue: await catalogue ?? [])
+        // An artist in both libraries: only the library chosen's songs of theirs.
+        let scope = scope.scope
+        let songs = LibraryFacets.popular(
+            chart: await radio.keeping(await chart ?? [], in: scope),
+            catalogue: await radio.keeping(await catalogue ?? [], in: scope)
+        )
         guard !songs.isEmpty else { return .missing("I couldn't reach your library for \(artist.name).") }
         return .found(songs, name: artist.name)
     }

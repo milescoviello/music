@@ -78,7 +78,8 @@ async fn ensure(app: &Arc<App>, route: &Route) -> (String, Vec<Source>) {
             .map(|d| d.songs().to_vec())
             .unwrap_or_default()
     } else if let Some(artist) = route.query("artist") {
-        client.artist_songs(artist).await.unwrap_or_default()
+        let theirs = client.artist_songs(artist).await.unwrap_or_default();
+        crate::station_service::keeping(app, theirs, &app.library_scope()).await
     } else {
         Vec::new()
     };

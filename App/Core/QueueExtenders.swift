@@ -189,7 +189,9 @@ final class AutoplayService {
         if let artistID = last.primaryArtistID {
             async let detail = client.artistDetail(id: artistID)
             async let info = client.artistInfo(id: artistID, similarCount: 10)
-            artist = try? await detail
+            if let found = try? await detail {
+                artist = await appState.radio.keeping(found, in: appState.scope.scope)
+            }
             similar = (try? await info)?.similarArtists ?? []
         }
 
@@ -334,16 +336,18 @@ final class AutoplayService {
         case .similarAlbum:
             guard let appState else { return nil }
             // The sonically nearest album by someone else, when the analysis has it.
-            if let albumID = last.albumId, let album = await appState.sonic.similarAlbums(to: albumID, limit: 1)?.first {
+            if let albumID = last.albumId,
+               let near = await appState.sonic.similarAlbums(to: albumID, limit: 5),
+               let album = await appState.radio.keeping(near, in: appState.scope.scope).first {
                 return Option(
                     choice: choice, title: album.name, subtitle: "Similar Album · \(album.artist ?? "")",
                     coverArt: album.coverArt, plan: .album(id: album.id)
                 )
             }
             for candidate in similar.prefix(3) {
-                guard let detail = try? await appState.client.artistDetail(id: candidate.id),
-                      let album = (detail.album ?? []).max(by: { $0.allTimePlays < $1.allTimePlays })
-                else { continue }
+                guard let found = try? await appState.client.artistDetail(id: candidate.id) else { continue }
+                let detail = await appState.radio.keeping(found, in: appState.scope.scope)
+                guard let album = (detail.album ?? []).max(by: { $0.allTimePlays < $1.allTimePlays }) else { continue }
                 return Option(
                     choice: choice, title: album.name, subtitle: "Similar Album · \(detail.name)",
                     coverArt: album.coverArt, plan: .album(id: album.id)
@@ -487,7 +491,14 @@ final class AutoplayService {
         return added
     }
 
+    /// An option's songs, from the library chosen: most of the server's answers behind them
+    /// span every library.
     private func songs(for option: Option) async -> [Song] {
+        guard let appState else { return [] }
+        return await appState.radio.keeping(await songsAnywhere(for: option), in: appState.scope.scope)
+    }
+
+    private func songsAnywhere(for option: Option) async -> [Song] {
         guard let appState else { return [] }
         let client = appState.client
         let scope = appState.scope.scope
@@ -665,6 +676,10 @@ final class GuestDJService {
         let client = appState.client
         let queue = appState.player.queue.tracks
         let filter = { (songs: [Song]) in GuestDJRules.filter(songs, queue: queue, generated: self.generated) }
+        // Only songs in the library chosen: none of the answers below keeps to one.
+        let radio = appState.radio
+        let scope = appState.scope.scope
+        let scoped = { (songs: [Song]) async in await radio.keeping(songs, in: scope) }
 
         let sonic = appState.sonic
 
@@ -672,16 +687,16 @@ final class GuestDJService {
         case .gemini:
             // Plexamp's own query: the ten nearest by other artists within 0.175.
             if let twins = await sonic.similarSongs(to: current, limit: 10, excludingArtist: true, maxDistance: 0.175),
-               let twin = filter(twins).first {
+               let twin = filter(await scoped(twins)).first {
                 return [twin]
             }
-            let similar = (try? await client.similarSongs(toSongID: current.id, count: 20)) ?? []
+            let similar = await scoped((try? await client.similarSongs(toSongID: current.id, count: 20)) ?? [])
             let others = similar.filter { $0.primaryArtistID != current.primaryArtistID }
             return Array(filter(others).prefix(1))
 
         case .twofer:
             guard let artist = current.primaryArtistID else { return [] }
-            let theirs = await songs(byArtist: artist).filter { $0.id != current.id }
+            let theirs = await scoped(await songs(byArtist: artist)).filter { $0.id != current.id }
             return Array(filter(theirs.shuffled()).prefix(1))
 
         case .stretch:
@@ -689,7 +704,7 @@ final class GuestDJService {
             // Plexamp's: a short sonic adventure from this track to the next, three of its
             // steps at random, kept in order.
             if let path = await sonic.path(from: current, to: next, steps: 8) {
-                let steps = filter(path)
+                let steps = filter(await scoped(path))
                 if !steps.isEmpty {
                     let chosen = Set(steps.shuffled().prefix(dj.insertCount).map(\.id))
                     return steps.filter { chosen.contains($0.id) }
@@ -697,14 +712,14 @@ final class GuestDJService {
             }
             async let from = client.similarSongs(toSongID: current.id, count: 20)
             async let to = client.similarSongs(toSongID: next.id, count: 20)
-            let outgoing = filter((try? await from) ?? [])
-            let incoming = filter((try? await to) ?? [])
+            let outgoing = filter(await scoped((try? await from) ?? []))
+            let incoming = filter(await scoped((try? await to) ?? []))
             return GuestDJRules.bridge(fromRelated: outgoing, toRelated: incoming, count: dj.insertCount)
 
         case .freeze, .contempo, .groupie:
             if !poolDrawn {
                 guard let drawn = await drawPool(for: dj, seed: current) else { return [] }
-                pool = filter(drawn)
+                pool = filter(await scoped(drawn))
                 poolDrawn = true
             }
             pool = filter(pool)

@@ -361,6 +361,11 @@ struct ArtistDetailView: View {
         detail = await appState.cached(CacheKey.artist(artistID)) { [client = appState.client] in
             try await client.artistDetail(id: artistID)
         } ?? detail
+        // An artist in both libraries: the page as the library chosen holds it.
+        let scope = appState.scope.scope
+        if let shown = detail {
+            detail = await appState.radio.keeping(shown, in: scope)
+        }
 
         isGatheringDiscography = true
         defer { isGatheringDiscography = false }
@@ -377,7 +382,10 @@ struct ArtistDetailView: View {
             try await client.artistSongs(id: id)
         }
 
-        popular = LibraryFacets.popular(chart: await chart ?? [], catalogue: await catalogue ?? [])
+        popular = LibraryFacets.popular(
+            chart: await appState.radio.keeping(await chart ?? [], in: scope),
+            catalogue: await appState.radio.keeping(await catalogue ?? [], in: scope)
+        )
 
         // Biography, similar artists, and the albums this artist only guests on — the
         // last found by searching for the name and keeping the tracks that credit them on
@@ -390,6 +398,7 @@ struct ArtistDetailView: View {
         if case .about(let written) = await record { about = written }
         sonicallySimilar = await appState.sonic.similarArtists(to: id) ?? []
         let own = Set((detail?.album ?? []).map(\.id))
-        appearsOn = LibraryFacets.appearsOn(await found?.songs ?? [], artistID: id, excluding: own)
+        let guesting = await appState.radio.keeping(await found?.songs ?? [], in: scope)
+        appearsOn = LibraryFacets.appearsOn(guesting, artistID: id, excluding: own)
     }
 }

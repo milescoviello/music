@@ -45,7 +45,9 @@ final class StationService {
         // Stands down if something else is put on while the path is worked out, as `play`.
         let generation = appState.player.playGeneration
         // The real thing, when the sonic analysis has both ends.
-        if let path = await appState.sonic.path(from: start, to: end, steps: 12) {
+        let scope = appState.scope.scope
+        if let found = await appState.sonic.path(from: start, to: end, steps: 12) {
+            let path = await appState.radio.keeping(found, in: scope)
             guard appState.player.playGeneration == generation else { return }
             appState.player.play(
                 songs: [start] + path + [end],
@@ -61,7 +63,7 @@ final class StationService {
         let queue = [start, end]
         let from = GuestDJRules.filter((try? await outgoing) ?? [], queue: queue, generated: [])
         let to = GuestDJRules.filter((try? await incoming) ?? [], queue: queue, generated: [])
-        let path = GuestDJRules.bridge(fromRelated: from, toRelated: to, count: 10)
+        let path = await appState.radio.keeping(GuestDJRules.bridge(fromRelated: from, toRelated: to, count: 10), in: scope)
         guard appState.player.playGeneration == generation else { return }
         appState.player.play(
             songs: [start] + path + [end],
@@ -90,8 +92,15 @@ final class StationService {
 
     // MARK: - Batches
 
-    /// The next tracks for a station, none of them already in `queue`.
+    /// The next tracks for a station, none of them already in `queue`, from the library
+    /// chosen: the similar songs, the sonic service and an artist's songs behind most
+    /// stations span every library.
     private func batch(for station: Station, after queue: [Song]) async -> [Song] {
+        guard let appState else { return [] }
+        return await appState.radio.keeping(await batchAnywhere(for: station, after: queue), in: appState.scope.scope)
+    }
+
+    private func batchAnywhere(for station: Station, after queue: [Song]) async -> [Song] {
         guard let appState else { return [] }
         let client = appState.client
         let scope = appState.scope.scope

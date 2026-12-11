@@ -240,11 +240,11 @@ impl GuestDJService {
             GuestDJ::Gemini => {
                 // Plexamp's own query: the ten nearest by other artists within 0.175.
                 if let Some(twins) = app.sonic.similar_songs(app, current, 10, true, Some(0.175)).await
-                    && let Some(twin) = filter(&twins).into_iter().next()
+                    && let Some(twin) = filter(&scoped(app, twins).await).into_iter().next()
                 {
                     return vec![twin];
                 }
-                let similar = client.similar_songs(&current.id, 20).await.unwrap_or_default();
+                let similar = scoped(app, client.similar_songs(&current.id, 20).await.unwrap_or_default()).await;
                 let others: Vec<Song> = similar
                     .into_iter()
                     .filter(|s| s.primary_artist_id() != current.primary_artist_id())
@@ -255,7 +255,7 @@ impl GuestDJService {
                 let Some(artist) = current.primary_artist_id() else {
                     return Vec::new();
                 };
-                let mut theirs: Vec<Song> = Self::songs_by_artist(app, artist)
+                let mut theirs: Vec<Song> = scoped(app, Self::songs_by_artist(app, artist).await)
                     .await
                     .into_iter()
                     .filter(|s| s.id != current.id)
@@ -270,7 +270,7 @@ impl GuestDJService {
                 // Plexamp's: a short sonic adventure from this track to the next, three of
                 // its steps at random, kept in order.
                 if let Some(path) = app.sonic.path(app, current, next, 8).await {
-                    let steps = filter(&path);
+                    let steps = filter(&scoped(app, path).await);
                     if !steps.is_empty() {
                         let mut shuffled = steps.clone();
                         shuffled.shuffle(&mut rand::rng());
@@ -283,8 +283,8 @@ impl GuestDJService {
                     client.similar_songs(&current.id, 20),
                     client.similar_songs(&next.id, 20)
                 );
-                let outgoing = filter(&from.unwrap_or_default());
-                let incoming = filter(&to.unwrap_or_default());
+                let outgoing = filter(&scoped(app, from.unwrap_or_default()).await);
+                let incoming = filter(&scoped(app, to.unwrap_or_default()).await);
                 guest_dj::bridge(&outgoing, &incoming, dj.insert_count())
             }
             GuestDJ::Freeze | GuestDJ::Contempo | GuestDJ::Groupie => {
@@ -293,7 +293,7 @@ impl GuestDJService {
                     let Some(pool) = Self::draw_pool(app, dj, current).await else {
                         return Vec::new();
                     };
-                    let pool = filter(&pool);
+                    let pool = filter(&scoped(app, pool).await);
                     let mut state = me.state.lock().unwrap();
                     state.pool = pool;
                     state.pool_drawn = true;
@@ -365,4 +365,10 @@ impl GuestDJService {
             .insert(id.to_string(), fetched.clone());
         fetched
     }
+}
+
+/// Only the songs in the library chosen: the server's similar songs, the sonic service's
+/// answers and an artist's songs span every library.
+async fn scoped(app: &App, songs: Vec<Song>) -> Vec<Song> {
+    crate::station_service::keeping(app, songs, &app.library_scope()).await
 }

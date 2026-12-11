@@ -331,6 +331,25 @@ impl NavidromeClient {
         Ok(found)
     }
 
+    /// Which of the albums `ids` are in library `library_id`.
+    pub async fn album_ids_in_library(&self, ids: &[String], library_id: i64) -> Result<HashSet<String>, ClientError> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: String,
+        }
+        let unique: Vec<String> = ids.iter().cloned().collect::<HashSet<_>>().into_iter().collect();
+        let mut found = HashSet::new();
+        for chunk in unique.chunks(100) {
+            let mut query: Vec<(String, String)> = chunk.iter().map(|id| ("id".to_string(), id.clone())).collect();
+            query.push(("library_id".into(), library_id.to_string()));
+            query.push(("_start".into(), "0".into()));
+            query.push(("_end".into(), chunk.len().to_string()));
+            let (rows, _): (Vec<Row>, _) = self.request("api/album", &query).await?;
+            found.extend(rows.into_iter().map(|r| r.id));
+        }
+        Ok(found)
+    }
+
     /// Moves the track at `position` to just before `insert_before`, in place on the server.
     pub async fn move_playlist_track(
         &self,
