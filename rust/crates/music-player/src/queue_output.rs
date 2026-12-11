@@ -31,10 +31,8 @@ use crate::output::{AudioOutput, Fade, PlayerEvent, Policy};
 use crate::sample_buffer::SampleBuffer;
 use crate::source::TrackSource;
 
-/// How far ahead of needing it a stream's decoder is started.
-const START_LEAD: f64 = 45.0;
-/// Or once the playing track has been heard this long.
-const START_AFTER: f64 = 1.0;
+mod ahead;
+use ahead::{START_AFTER, starts_now};
 
 struct State {
     /// The current track and what follows, as the controller last described it.
@@ -53,6 +51,8 @@ struct State {
     ticking: bool,
     /// Pause asked at: the ticker runs on for two seconds while a fade finishes.
     stop_ticking_at: Option<std::time::Instant>,
+    /// When a song last became next, or the fade's incoming changed (`TAIL_SETTLE`).
+    tail_changed_at: Option<std::time::Instant>,
 }
 
 struct Core {
@@ -94,6 +94,7 @@ impl QueueOutput {
                 reused_waiting: false,
                 ticking: false,
                 stop_ticking_at: None,
+                tail_changed_at: None,
             }),
             alive: AtomicBool::new(true),
         });
@@ -360,6 +361,8 @@ impl Core {
         });
         if !applied {
             released = new_tail.into_iter().chain(new_incoming).collect();
+        } else if !new_tail.is_empty() || !new_incoming.is_empty() {
+            self.state.lock().unwrap().tail_changed_at = Some(std::time::Instant::now());
         }
         for source in released {
             source.cancel();
@@ -431,8 +434,9 @@ impl Core {
             0.0
         };
         let settled = current.is_ready() || position > START_AFTER;
+        let tail_age = self.state.lock().unwrap().tail_changed_at.map(|at| at.elapsed());
         if let Some(follower) = follower
-            && (follower.location.is_local || remaining < START_LEAD || settled)
+            && starts_now(follower.location.is_local, remaining, settled, tail_age)
         {
             follower.start();
         }
@@ -440,7 +444,7 @@ impl Core {
             let due = trigger
                 .map(|t| if t > 0.0 { t - position } else { remaining })
                 .unwrap_or(remaining);
-            if incoming.location.is_local || due < START_LEAD || settled {
+            if starts_now(incoming.location.is_local, due, settled, tail_age) {
                 incoming.start();
             }
         }
