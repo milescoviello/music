@@ -508,3 +508,24 @@ fn a_track_played_to_its_end_is_counted_once_and_by_the_phone() {
         "the phone keeps the history, not the engine"
     );
 }
+
+#[test]
+fn removing_the_last_song_while_it_plays_does_not_play_the_one_before_again() {
+    let mut rig = make();
+    rig.player.play_songs(songs(&["a", "b"]), 1, "test", false, 0.0, None);
+    let plays = rig.out().plays;
+    rig.player.remove_from_queue(1);
+    assert!(!rig.player.is_playing, "the queue is done");
+    assert_eq!(rig.out().plays, plays, "nothing starts");
+    assert_eq!(rig.current().as_deref(), Some("a"), "the queue holds what is left");
+}
+
+#[test]
+fn removing_the_song_playing_plays_the_next() {
+    let mut rig = make();
+    rig.player
+        .play_songs(songs(&["a", "b", "c"]), 1, "test", false, 0.0, None);
+    rig.player.remove_from_queue(1);
+    assert!(rig.player.is_playing);
+    assert_eq!(rig.current().as_deref(), Some("c"));
+}
