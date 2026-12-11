@@ -802,7 +802,9 @@ impl AutoplayService {
         let mut similar: Vec<Artist> = Vec::new();
         if let Some(artist_id) = last.primary_artist_id() {
             let (detail, info) = tokio::join!(client.artist_detail(artist_id), client.artist_info(artist_id, 10));
-            artist = detail.ok();
+            if let Ok(detail) = detail {
+                artist = Some(crate::station_service::artist_in_scope(app, detail, &app.library_scope()).await);
+            }
             similar = info.ok().and_then(|i| i.similar_artist).unwrap_or_default();
         }
 
@@ -874,11 +876,15 @@ impl AutoplayService {
             SimilarAlbum => {
                 // The sonically nearest album by someone else, when the analysis has it.
                 if let Some(album_id) = &last.album_id
-                    && let Some((album, _)) = app
-                        .sonic
-                        .similar_albums_with_singles(app, album_id, 1)
-                        .await
-                        .and_then(|a| a.into_iter().next())
+                    && let Some(near) = app.sonic.similar_albums_with_singles(app, album_id, 5).await
+                    && let Some(album) = crate::station_service::keeping_albums(
+                        app,
+                        near.into_iter().map(|(album, _)| album).collect(),
+                        &app.library_scope(),
+                    )
+                    .await
+                    .into_iter()
+                    .next()
                 {
                     let subtitle = format!("Similar Album · {}", album.artist.clone().unwrap_or_default());
                     return Some(AutoplayOption::new(
@@ -894,6 +900,7 @@ impl AutoplayService {
                     let Ok(detail) = client.artist_detail(&candidate.id).await else {
                         continue;
                     };
+                    let detail = crate::station_service::artist_in_scope(app, detail, &app.library_scope()).await;
                     let Some(album) = detail.albums().into_iter().max_by_key(crate::play_counts::album) else {
                         continue;
                     };
@@ -1286,7 +1293,14 @@ impl AutoplayService {
         songs
     }
 
+    /// An option's songs, from the library chosen: most of the server's answers behind them
+    /// span every library.
     async fn songs_for(app: &Arc<App>, option: &AutoplayOption) -> Vec<Song> {
+        let songs = Self::songs_anywhere(app, option).await;
+        crate::station_service::keeping(app, songs, &app.library_scope()).await
+    }
+
+    async fn songs_anywhere(app: &Arc<App>, option: &AutoplayOption) -> Vec<Song> {
         let client = app.tasks_client();
         let scope = app.library_scope();
         let count = option.choice.track_count();

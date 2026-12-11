@@ -46,10 +46,12 @@ extension AppState {
         async let sonicList = sonic.similarSongs(to: song, limit: limit)
         async let distant = sonic.distantSongs(from: song, limit: limit)
         async let related = try? client.similarSongs(toSongID: song.id, count: limit)
+        // From the library chosen: none of the three answers keeps to one.
+        let scope = scope.scope
         let results: [SimilarKind: [Song]] = [
-            .sonic: await sonicList ?? [],
-            .comfortZone: await distant ?? [],
-            .related: await related ?? [],
+            .sonic: await radio.keeping(await sonicList ?? [], in: scope),
+            .comfortZone: await radio.keeping(await distant ?? [], in: scope),
+            .related: await radio.keeping(await related ?? [], in: scope),
         ]
         return SimilarKind.allCases.compactMap { kind in
             let songs = (results[kind] ?? []).filter { !$0.isSameRecording(as: song) }

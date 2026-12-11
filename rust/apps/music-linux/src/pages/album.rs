@@ -2,7 +2,7 @@
 //! and similar albums beside them, more by the artist below. (Swift: `AlbumPage`.)
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -495,6 +495,26 @@ fn content(
             let record = music_engine::about::album(&a, &id, &name, artist_name.as_deref());
             let duplicates = music_engine::local_pages::duplicates(&a);
             let (info, similar, more, record, duplicates) = tokio::join!(info, similar, more, record, duplicates);
+            // Albums like it, and more by the artist, from the library chosen only.
+            let scope = a.library_scope();
+            let more = music_engine::station_service::keeping_albums(&a, more, &scope).await;
+            let similar = match similar {
+                Some(found) => {
+                    let albums = found.iter().map(|(album, _)| album.clone()).collect();
+                    let kept: HashSet<String> = music_engine::station_service::keeping_albums(&a, albums, &scope)
+                        .await
+                        .into_iter()
+                        .map(|album| album.id)
+                        .collect();
+                    Some(
+                        found
+                            .into_iter()
+                            .filter(|(album, _)| kept.contains(&album.id))
+                            .collect::<Vec<_>>(),
+                    )
+                }
+                None => None,
+            };
             let about = match record {
                 music_engine::about::AboutAnswer::About(found) => Some(found),
                 _ => None,

@@ -64,10 +64,17 @@ pub async fn lists(app: &App, song: &Song, limit: usize) -> Vec<(SimilarKind, Ve
         app.sonic.distant_songs(app, song, limit as i64),
         client.similar_songs(&song.id, limit as i64)
     );
+    // From the library chosen: none of the three answers keeps to one.
+    let scope = app.library_scope();
+    let (sonic, related, distant) = tokio::join!(
+        crate::station_service::keeping(app, sonic.unwrap_or_default(), &scope),
+        crate::station_service::keeping(app, related.unwrap_or_default(), &scope),
+        crate::station_service::keeping(app, distant.unwrap_or_default(), &scope)
+    );
     let found = |kind: SimilarKind| match kind {
-        SimilarKind::Sonic => sonic.clone().unwrap_or_default(),
-        SimilarKind::Related => related.clone().unwrap_or_default(),
-        SimilarKind::ComfortZone => distant.clone().unwrap_or_default(),
+        SimilarKind::Sonic => sonic.clone(),
+        SimilarKind::Related => related.clone(),
+        SimilarKind::ComfortZone => distant.clone(),
     };
     SimilarKind::ALL
         .into_iter()

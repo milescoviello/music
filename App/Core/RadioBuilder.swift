@@ -35,6 +35,29 @@ struct RadioBuilder: Sendable {
         }
     }
 
+    /// `albums` less any outside `scope`, in their order: an artist's page and the sonic
+    /// service's similar albums span every library the artist is in.
+    func keeping(_ albums: [Album], in scope: LibraryScope) async -> [Album] {
+        guard let libraryID = scope.folderID, let native, !albums.isEmpty else { return albums }
+        do {
+            let inside = try await native.albumIDs(albums.map(\.id), inLibrary: libraryID)
+            return albums.filter { inside.contains($0.id) }
+        } catch {
+            await Diagnostics.shared.record(
+                "library", "could not check which library albums are in: \(error.localizedDescription)"
+            )
+            return albums
+        }
+    }
+
+    /// An artist's page as one library holds it: its albums in that library only.
+    func keeping(_ artist: ArtistDetail, in scope: LibraryScope) async -> ArtistDetail {
+        guard scope.folderID != nil else { return artist }
+        var kept = artist
+        kept.album = await keeping(artist.album ?? [], in: scope)
+        return kept
+    }
+
     /// A mix around one track: the seed first, then what the server thinks goes with
     /// it, then random padding if similarity came back thin.
     func mix(seed: Song, scope: LibraryScope, size: Int = 50) async -> [Song] {

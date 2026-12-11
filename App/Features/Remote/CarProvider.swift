@@ -146,6 +146,8 @@ final class CarProvider: RemoteCarProvider {
         let first = parts.first ?? ""
         let id: String? = parts.count > 1 ? parts[1] : nil
         let client = app.client
+        // The library chosen, as everywhere else in the app.
+        let scope = app.scope.scope
         do {
             switch (first, id) {
             case ("", nil):
@@ -157,16 +159,16 @@ final class CarProvider: RemoteCarProvider {
                     RemoteCarBrowse.Item(kind: "folder", id: "favourites", title: "Favourites"),
                 ])
             case ("recent", nil):
-                let albums = try await client.albums(type: .recent, size: 80)
+                let albums = try await client.albums(type: .recent, size: 80, scope: scope)
                 return RemoteCarBrowse(title: "Recently Played", items: Self.items(albums))
             case ("albums", nil):
-                let albums = try await client.albums(type: .newest, size: 80)
+                let albums = try await client.albums(type: .newest, size: 80, scope: scope)
                 return RemoteCarBrowse(title: "Recently Added", items: Self.items(albums))
             case ("favourites", nil):
-                let starred = try await client.starred()
+                let starred = try await client.starred(scope: scope)
                 return RemoteCarBrowse(title: "Favourites", items: Self.items(starred.albums) + Self.items(starred.songs))
             case ("artists", nil):
-                let indexes = try await client.artists()
+                let indexes = try await client.artists(scope: scope)
                 var items: [RemoteCarBrowse.Item] = []
                 for index in indexes {
                     for artist in index.artists {
@@ -188,7 +190,7 @@ final class CarProvider: RemoteCarProvider {
                 }
                 return RemoteCarBrowse(title: "Playlists", items: items)
             case ("artist", let id?):
-                let artist = try await client.artistDetail(id: id)
+                let artist = await app.radio.keeping(try await client.artistDetail(id: id), in: scope)
                 var items: [RemoteCarBrowse.Item] = []
                 for album in artist.albums {
                     let year: String? = album.year.map { (year: Int) -> String in String(year) }
@@ -247,7 +249,7 @@ final class CarProvider: RemoteCarProvider {
                 songs = playlist.songs
                 source = playlist.name
             case "artist":
-                songs = try await client.artistSongs(id: id)
+                songs = await app.radio.keeping(try await client.artistSongs(id: id), in: app.scope.scope)
                 source = songs.first?.artist ?? "Artist"
             case "song":
                 let song = try await client.song(id: id)

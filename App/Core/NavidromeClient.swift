@@ -285,6 +285,25 @@ actor NavidromeClient {
         return found
     }
 
+    /// Which of the albums `ids` are in library `libraryID`: an artist's page and the sonic
+    /// service's similar albums span every library the artist is in.
+    func albumIDs(_ ids: [String], inLibrary libraryID: Int) async throws -> Set<String> {
+        struct Row: Decodable { let id: String }
+        let unique = Array(Set(ids))
+        var found: Set<String> = []
+        for start in stride(from: 0, to: unique.count, by: 100) {
+            let chunk = unique[start..<min(start + 100, unique.count)]
+            let items = chunk.map { URLQueryItem(name: "id", value: $0) } + [
+                URLQueryItem(name: "library_id", value: String(libraryID)),
+                URLQueryItem(name: "_start", value: "0"),
+                URLQueryItem(name: "_end", value: String(chunk.count)),
+            ]
+            let (rows, _): ([Row], HTTPURLResponse) = try await request(path: "api/album", items: items)
+            found.formUnion(rows.map(\.id))
+        }
+        return found
+    }
+
     private func request<T: Decodable>(path: String, query: [String: String]) async throws -> T {
         let (decoded, _): (T, HTTPURLResponse) = try await request(path: path, query: query)
         return decoded

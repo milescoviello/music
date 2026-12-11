@@ -391,6 +391,7 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
     env.command(|p| p.is_comparing = true);
     let (e, st, n, sh) = (env.clone(), state.clone(), next.clone(), show.clone());
     let client = env.client();
+    let app = env.app.clone();
     let scope2 = scope.clone();
     env.load(
         async move {
@@ -401,7 +402,10 @@ pub fn compare_page(env: &Env, scope: RankScope) -> Page {
                     .ok()
                     .and_then(|d| d.song)
                     .unwrap_or_default(),
-                RankScope::Artist { id, .. } => client.artist_songs(&id).await.unwrap_or_default(),
+                RankScope::Artist { id, .. } => {
+                    let theirs = client.artist_songs(&id).await.unwrap_or_default();
+                    music_engine::station_service::keeping(&app, theirs, &app.library_scope()).await
+                }
                 _ => Vec::new(),
             }
         },

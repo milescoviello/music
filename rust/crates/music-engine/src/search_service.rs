@@ -375,10 +375,33 @@ fn downloaded(app: &App, query: &str) -> Outcome {
         results: SearchRanking::arranged(&results, query),
         correction: None,
         is_correction_only: false,
-        lyrics: Vec::new(),
+        lyrics: kept_lyrics(app, query),
         is_offline: true,
         top: None,
     }
+}
+
+/// The downloads whose kept lyrics have a line with every word typed, as the phone finds them
+/// offline.
+fn kept_lyrics(app: &App, query: &str) -> Vec<LyricMatch> {
+    let songs: Vec<Song> = {
+        let mut store = app.downloads.lock().unwrap();
+        store.catalog().entries.values().map(|e| e.song.clone()).collect()
+    };
+    let kept: Vec<(Song, Vec<music_core::models::StructuredLyrics>)> = songs
+        .into_iter()
+        .filter_map(|song| crate::lyrics_service::LyricsService::load(app, &song.id).map(|sets| (song, sets)))
+        .collect();
+    let language = music_core::lyrics::preferred_language();
+    music_core::lyrics::kept_search::matches(
+        query,
+        kept.iter().map(|(song, sets)| (song, sets.as_slice())),
+        5,
+        language.as_deref(),
+    )
+    .into_iter()
+    .map(|(song, line)| LyricMatch { song, line })
+    .collect()
 }
 
 /// What the names in other languages mean, from the sonic service, kept for the next launch;
