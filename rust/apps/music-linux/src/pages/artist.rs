@@ -271,12 +271,16 @@ pub fn make(env: &Env, artist: ArtistRef) -> Page {
             let client = a3.tasks_client();
             let id2 = id.clone();
             let c2 = client.clone_for_tasks();
-            a3.cached::<ArtistDetail, _, _>(&CacheKey::artist(&id), move || {
-                let client = c2.clone_for_tasks();
-                let id = id2.clone();
-                async move { client.artist_detail(&id).await.map_err(|e| e.message()) }
-            })
-            .await
+            let detail = a3
+                .cached::<ArtistDetail, _, _>(&CacheKey::artist(&id), move || {
+                    let client = c2.clone_for_tasks();
+                    let id = id2.clone();
+                    async move { client.artist_detail(&id).await.map_err(|e| e.message()) }
+                })
+                .await?;
+            // An artist in both libraries: the page as the library chosen holds it.
+            let scope = a3.library_scope();
+            Some(music_engine::station_service::artist_in_scope(&a3, detail, &scope).await)
         },
         move |detail| {
             if let Some(detail) = &detail {
@@ -323,7 +327,12 @@ fn load_songs(
                 async move { client.artist_songs(&id).await.map_err(|e| e.message()) }
             });
             let (chart, catalogue) = tokio::join!(client.top_songs(&name, 50), catalogue);
-            LibraryFacets::popular(&chart.unwrap_or_default(), &catalogue.unwrap_or_default())
+            let scope = app.library_scope();
+            let (chart, catalogue) = tokio::join!(
+                music_engine::station_service::keeping(&app, chart.unwrap_or_default(), &scope),
+                music_engine::station_service::keeping(&app, catalogue.unwrap_or_default(), &scope)
+            );
+            LibraryFacets::popular(&chart, &catalogue)
         },
         move |songs| {
             if !songs.is_empty() {

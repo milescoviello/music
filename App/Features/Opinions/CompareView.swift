@@ -222,7 +222,8 @@ struct CompareView: View {
             isLoading = false
         case let .artist(artist):
             isLoading = true
-            songs = (try? await appState.client.artistSongs(id: artist.id)) ?? []
+            let theirs = (try? await appState.client.artistSongs(id: artist.id)) ?? []
+            songs = await appState.radio.keeping(theirs, in: appState.scope.scope)
             isLoading = false
         case .all, .queue:
             break

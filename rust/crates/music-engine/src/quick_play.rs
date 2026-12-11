@@ -310,6 +310,10 @@ pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
             };
             let chart = client.top_songs(&artist.name, 50).await.unwrap_or_default();
             let catalogue = client.artist_songs(&artist.id).await.unwrap_or_default();
+            // An artist in both libraries: only the library chosen's songs of theirs.
+            let scope = app.library_scope();
+            let catalogue = crate::station_service::keeping(app, catalogue, &scope).await;
+            let chart = crate::station_service::keeping(app, chart, &scope).await;
             let songs = LibraryFacets::popular(&chart, &catalogue);
             if songs.is_empty() {
                 return format!("I couldn't reach your library for {}.", artist.name);

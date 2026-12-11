@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use rand::seq::{IndexedRandom, SliceRandom};
 
 use music_core::cache::LibraryScope;
-use music_core::models::Song;
+use music_core::models::{Album, ArtistDetail, Song};
 use music_core::subsonic::SubsonicClient;
 
 use crate::app::{App, Event};
@@ -89,6 +89,7 @@ impl StationService {
                 crate::guest_dj::bridge(&from, &to, 10)
             }
         };
+        let path = keeping(app, path, &app.library_scope()).await;
         if app.engine_ask(|e| e.playback.play_generation).await != generation {
             return;
         }
@@ -127,7 +128,14 @@ impl StationService {
         });
     }
 
+    /// A station's next songs, from the library chosen: the similar songs, the sonic service
+    /// and an artist's songs behind most stations span every library.
     async fn batch(&self, app: &Arc<App>, station: &Station, queue: &[Song]) -> Vec<Song> {
+        let songs = self.batch_anywhere(app, station, queue).await;
+        keeping(app, songs, &app.library_scope()).await
+    }
+
+    async fn batch_anywhere(&self, app: &Arc<App>, station: &Station, queue: &[Song]) -> Vec<Song> {
         let client = app.tasks_client();
         let scope = app.library_scope();
         let size = rules::BATCH_SIZE;
@@ -391,6 +399,37 @@ pub async fn keeping(app: &App, songs: Vec<Song>, scope: &LibraryScope) -> Vec<S
     }
 }
 
+/// Only the albums in `scope`'s library: an artist's page and the sonic service's similar
+/// albums span every library the artist is in.
+pub async fn keeping_albums(app: &App, albums: Vec<Album>, scope: &LibraryScope) -> Vec<Album> {
+    let Some(library_id) = scope.folder_id() else {
+        return albums;
+    };
+    if albums.is_empty() {
+        return albums;
+    }
+    let ids: Vec<String> = albums.iter().map(|a| a.id.clone()).collect();
+    match app.native.album_ids_in_library(&ids, library_id).await {
+        Ok(inside) => albums.into_iter().filter(|a| inside.contains(&a.id)).collect(),
+        Err(error) => {
+            app.log(
+                "library",
+                &format!("could not check which library albums are in: {}", error.message()),
+            );
+            albums
+        }
+    }
+}
+
+/// An artist's page as one library holds it: its albums in that library only.
+pub async fn artist_in_scope(app: &App, mut artist: ArtistDetail, scope: &LibraryScope) -> ArtistDetail {
+    if scope.folder_id().is_some() {
+        let albums = artist.album.take().unwrap_or_default();
+        artist.album = Some(keeping_albums(app, albums, scope).await);
+    }
+    artist
+}
+
 /// A song and the songs like it; topped up with random ones when there are few.
 pub async fn mix(app: &App, seed: &Song, scope: &LibraryScope, size: usize) -> Vec<Song> {
     let client = app.tasks_client();
@@ -446,6 +485,7 @@ pub async fn artist_radio(app: &App, artist_id: &str, scope: &LibraryScope, size
     let Ok(detail) = client.artist_detail(artist_id).await else {
         return Vec::new();
     };
+    let detail = artist_in_scope(app, detail, scope).await;
     let albums = detail.album.clone().unwrap_or_default();
     let fetched = futures::future::join_all(albums.iter().map(|a| {
         let client = client.clone_for_tasks();

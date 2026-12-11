@@ -332,13 +332,18 @@ struct AlbumDetailView: View {
         let name = detail?.name ?? album.name
         let artistName = album.artist ?? detail?.artist
         async let record = sonic.about(album: id, name: name, artist: artistName)
+        // More by the artist, and albums like it, from the library chosen only.
+        let scope = appState.scope.scope
         if let artistID = detail?.artistId,
-           let artist = try? await client.artistDetail(id: artistID) {
+           let found = try? await client.artistDetail(id: artistID) {
+            let artist = await appState.radio.keeping(found, in: scope)
             moreByArtist = SearchRanking.moreBy(artist.albums, than: Album(id: id, name: detail?.name ?? "", artist: detail?.artist))
         }
         review = await info?.plainNotes
         if case .about(let found) = await record { about = found }
-        let similar = await appState.sonic.similarAlbumsWithSingles(to: id) ?? []
+        let near = await appState.sonic.similarAlbumsWithSingles(to: id) ?? []
+        let kept = Set(await appState.radio.keeping(near.map(\.album), in: scope).map(\.id))
+        let similar = near.filter { kept.contains($0.album.id) }
         sonicallySimilar = similar.map(\.album)
         similarSingles = Dictionary(similar.compactMap { pair in pair.single.map { (pair.album.id, $0) } }) { first, _ in first }
     }
