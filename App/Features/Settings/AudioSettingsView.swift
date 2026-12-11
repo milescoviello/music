@@ -110,9 +110,9 @@ struct AudioSettingsView: View {
     }
 }
 
-/// Plexamp's equaliser screen. Its own screen, and deliberately not a scrolling one: ten
-/// vertical faders inside a `Form` would fight the form's own vertical scroll, and every
-/// attempt to scroll past them would move a band.
+/// Plexamp's equaliser screen. Its own screen, and not a scrolling one where the screen is
+/// tall enough: ten vertical faders inside a `Form` would fight the form's own vertical
+/// scroll, and every attempt to scroll past them would move a band.
 struct EqualizerView: View {
     @Environment(AudioSettings.self) private var audio
 
@@ -122,13 +122,49 @@ struct EqualizerView: View {
     @State private var importFailed = false
 
     var body: some View {
+        // A short screen (a foldable's outer one, a phone held sideways) ran it off the top and
+        // the bottom: shorter faders and gaps first, and a scroll only where even those do not fit.
+        ViewThatFits(in: .vertical) {
+            controls(faderHeight: 180, spacing: 20)
+            controls(faderHeight: 120, spacing: 12)
+            ScrollView {
+                controls(faderHeight: 120, spacing: 12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .navigationTitle("Equalizer")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Save Preset", isPresented: $isNamingPreset) {
+            TextField("Name", text: $newPresetName)
+            Button("Save") { audio.saveCurrent(as: newPresetName) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("No EQ in That", isPresented: $importFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("It takes AutoEQ's FixedBandEQ, ParametricEQ and GraphicEQ files, Equalizer APO's filter lines, or ten numbers, one per band.")
+        }
+        .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.plainText, .text, .data]) { result in
+            guard case let .success(url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                importFailed = true
+                return
+            }
+            importCurve(String(decoding: data, as: UTF8.self), from: "a file",
+                        name: EqualizerImport.name(fromFile: url.lastPathComponent))
+        }
+    }
+
+    private func controls(faderHeight: CGFloat, spacing: CGFloat) -> some View {
         @Bindable var audio = audio
 
-        VStack(alignment: .leading, spacing: 20) {
+        return VStack(alignment: .leading, spacing: spacing) {
             Toggle("Equalizer", isOn: $audio.equalizer)
                 .font(.headline)
 
-            GraphicEqualizer(audio: audio)
+            GraphicEqualizer(audio: audio, height: faderHeight)
                 .opacity(audio.equalizer ? 1 : 0.35)
                 .disabled(!audio.equalizer)
 
@@ -236,29 +272,6 @@ struct EqualizerView: View {
             Spacer(minLength: 0)
         }
         .padding(Metrics.gutter)
-        .navigationTitle("Equalizer")
-        .navigationBarTitleDisplayMode(.inline)
-        .alert("Save Preset", isPresented: $isNamingPreset) {
-            TextField("Name", text: $newPresetName)
-            Button("Save") { audio.saveCurrent(as: newPresetName) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("No EQ in That", isPresented: $importFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("It takes AutoEQ's FixedBandEQ, ParametricEQ and GraphicEQ files, Equalizer APO's filter lines, or ten numbers, one per band.")
-        }
-        .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.plainText, .text, .data]) { result in
-            guard case let .success(url) = result else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else {
-                importFailed = true
-                return
-            }
-            importCurve(String(decoding: data, as: UTF8.self), from: "a file",
-                        name: EqualizerImport.name(fromFile: url.lastPathComponent))
-        }
     }
 
     /// Set at once, then the name to keep it under asked for, already filled in.
@@ -293,8 +306,7 @@ struct EqualizerView: View {
 /// layout size, which makes ten of them in a row impossible to lay out sensibly.
 private struct GraphicEqualizer: View {
     let audio: AudioSettings
-
-    private let height: CGFloat = 180
+    let height: CGFloat
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
