@@ -65,6 +65,17 @@ final class ServerLink {
     private(set) var keyScopes: [String] = []
     /// The shared queue as the server last heard it from the device playing it.
     private(set) var session: SharedSession?
+    /// When the link last opened, and when the server last told the shared queue: one told
+    /// since the link opened is as it is now, where one kept from before this device slept
+    /// may have moved on.
+    @ObservationIgnored private var linkedAt: Date?
+    @ObservationIgnored private var sessionToldAt: Date?
+    var isSessionCurrent: Bool {
+        guard status == .linked, let linkedAt, let sessionToldAt else { return false }
+        return sessionToldAt >= linkedAt
+    }
+    /// Told when the server tells the shared queue, for `Handoff`.
+    @ObservationIgnored var onSession: (@MainActor () -> Void)?
     var isAdmin: Bool { keyScopes.contains("admin") }
     /// Told when the devices change, for `RemotePlayers`.
     @ObservationIgnored var onDevices: (@MainActor ([Device]) -> Void)?
@@ -275,6 +286,7 @@ final class ServerLink {
             if code == 401 || code == 403 { return .refused }
             guard code == 200 else { return .failed("The server said \(code)") }
             lastBase = base
+            linkedAt = .now
             status = .linked
             await Diagnostics.shared.record("link", "linked to the server")
             server.uplink = { [weak self] name, data in self?.enqueue(name, data) }
@@ -348,8 +360,11 @@ final class ServerLink {
     private func take(_ session: SharedSession) {
         guard session.device != RemoteControlServer.shared.serverID else { return }
         if let current = self.session,
-           (current.version.counter, current.version.device) >= (session.version.counter, session.version.device) { return }
-        self.session = session
+           (current.version.counter, current.version.device) > (session.version.counter, session.version.device) { return }
+        // The same one again (as the link opens) says it is still the shared queue.
+        if self.session != session { self.session = session }
+        sessionToldAt = .now
+        onSession?()
     }
 
     /// The shared queue as a saved queue, for `Handoff` to weigh against the music server's:
