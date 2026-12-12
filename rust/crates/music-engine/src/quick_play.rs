@@ -280,7 +280,7 @@ pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
         QuickCommand::Play(what, mix) => quick_play(app, *what, *mix).await,
         QuickCommand::Playlist { name, shuffled } => {
             app.playlist_store.load(app).await;
-            let playlists = app.playlist_store.playlists();
+            let playlists = app.playlist_store.shown();
             let Some(target) = LibraryFacets::named(name, &playlists, |p| p.name.clone()) else {
                 return format!("I couldn't find a playlist called {name}.");
             };
@@ -379,7 +379,7 @@ pub async fn run(app: &Arc<App>, command: &QuickCommand) -> String {
                         return "Which playlist?".into();
                     };
                     app.playlist_store.load(app).await;
-                    let playlists = app.playlist_store.playlists();
+                    let playlists = app.playlist_store.shown();
                     let Some(target) = LibraryFacets::named(name, &playlists, |p| p.name.clone()) else {
                         return format!("I couldn't find a playlist called {name}.");
                     };

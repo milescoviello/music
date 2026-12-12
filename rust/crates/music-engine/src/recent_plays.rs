@@ -148,6 +148,19 @@ pub const LIMIT: usize = 20;
 const KEY: &str = "recentPlays";
 
 impl RecentPlays {
+    /// The ones to show: the chosen library's (`LibraryFilter::holds_origin`), or every one.
+    pub fn shown(&self, filter: Option<&crate::library_filter::LibraryFilter>) -> Vec<PlayOrigin> {
+        match filter {
+            None => self.origins.clone(),
+            Some(filter) => self
+                .origins
+                .iter()
+                .filter(|o| filter.holds_origin(o))
+                .cloned()
+                .collect(),
+        }
+    }
+
     pub fn record(&mut self, origin: PlayOrigin) {
         let id = origin.id();
         self.origins.retain(|o| o.id() != id);

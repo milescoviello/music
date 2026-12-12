@@ -1,5 +1,6 @@
 //! What one library holds (App/Core/LibraryFilter.swift), for cutting what spans both
-//! libraries (the play log, the server's all-time lists) down to the chosen one.
+//! libraries (the play log, the server's all-time lists, recent plays, playlists) down to
+//! the chosen one.
 //!
 //! Its albums by id, and by name and artist: so a copy of one of its albums in the other
 //! library counts here too, its plays with this copy's, and so do plays recorded before a
@@ -7,15 +8,18 @@
 
 use std::collections::HashSet;
 
-use music_core::models::Album;
+use music_core::models::{Album, Song};
 use music_core::search::SearchRanking;
 
 use crate::history::Play;
+use crate::recent_plays::PlayOrigin;
 
 #[derive(Debug, Default)]
 pub struct LibraryFilter {
     album_ids: HashSet<String>,
     album_keys: HashSet<String>,
+    artist_ids: HashSet<String>,
+    artist_names: HashSet<String>,
 }
 
 fn key(name: &str, artist: &str) -> String {
@@ -30,9 +34,12 @@ impl LibraryFilter {
             let name = SearchRanking::normalised(&album.name);
             if let Some(id) = &album.artist_id {
                 filter.album_keys.insert(key(&name, id));
+                filter.artist_ids.insert(id.clone());
             }
             if let Some(artist) = &album.artist {
-                filter.album_keys.insert(key(&name, &SearchRanking::normalised(artist)));
+                let artist = SearchRanking::normalised(artist);
+                filter.album_keys.insert(key(&name, &artist));
+                filter.artist_names.insert(artist);
             }
         }
         filter
@@ -59,6 +66,37 @@ impl LibraryFilter {
             play.artist_id.as_deref(),
             Some(&play.artist),
         )
+    }
+
+    pub fn holds_song(&self, song: &Song) -> bool {
+        self.holds_album(
+            song.album_id.as_deref(),
+            song.album.as_deref().unwrap_or(""),
+            song.artist_id.as_deref(),
+            song.artist.as_deref(),
+        )
+    }
+
+    /// A playlist with one of this library's songs on it, or with none at all: an empty one
+    /// is every library's, so a playlist just made is there to add to.
+    pub fn holds_playlist_of(&self, songs: &[Song]) -> bool {
+        songs.is_empty() || songs.iter().any(|song| self.holds_song(song))
+    }
+
+    /// An artist with an album here, by id, else by name.
+    pub fn holds_artist(&self, id: Option<&str>, name: &str) -> bool {
+        id.is_some_and(|id| self.artist_ids.contains(id))
+            || self.artist_names.contains(&SearchRanking::normalised(name))
+    }
+
+    /// A recent play of an album or an artist this library holds. A playlist or a station
+    /// is not one library's, and stays.
+    pub fn holds_origin(&self, origin: &PlayOrigin) -> bool {
+        match origin {
+            PlayOrigin::Album { id, name, artist, .. } => self.holds_album(Some(id), name, None, artist.as_deref()),
+            PlayOrigin::Artist { id, name, .. } => self.holds_artist(Some(id), name),
+            PlayOrigin::Playlist { .. } | PlayOrigin::Station { .. } => true,
+        }
     }
 
     /// Each album once with the plays of every copy (`charts::merging_copies`), shown as this
@@ -149,6 +187,31 @@ mod tests {
     #[test]
     fn the_same_title_by_another_artist_is_another_album() {
         assert!(!filter().holds_play(&play("First Light", Some("c1"), "Someone Else", Some("ar9"))));
+    }
+
+    #[test]
+    fn recent_plays_and_playlists_keep_this_librarys() {
+        let filter = filter();
+        let origin = |id: &str, name: &str| PlayOrigin::Album {
+            id: id.into(),
+            name: name.into(),
+            artist: Some("Test Artist".into()),
+            cover_art: None,
+        };
+        assert!(filter.holds_origin(&origin("b7", "First Light")));
+        assert!(!filter.holds_origin(&origin("b9", "Elsewhere")));
+        assert!(filter.holds_artist(Some("ar1"), "Renamed"));
+        assert!(!filter.holds_artist(Some("ar9"), "Someone Else"));
+
+        let song = |album: &str, album_id: &str| Song {
+            album: Some(album.into()),
+            album_id: Some(album_id.into()),
+            artist: Some("Test Artist".into()),
+            ..Default::default()
+        };
+        assert!(filter.holds_playlist_of(&[song("Elsewhere", "b9"), song("First Light", "b7")]));
+        assert!(!filter.holds_playlist_of(&[song("Elsewhere", "b9")]));
+        assert!(filter.holds_playlist_of(&[]));
     }
 
     #[test]
