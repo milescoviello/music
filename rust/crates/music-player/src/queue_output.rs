@@ -31,10 +31,8 @@ use crate::output::{AudioOutput, Fade, PlayerEvent, Policy};
 use crate::sample_buffer::SampleBuffer;
 use crate::source::TrackSource;
 
-/// How far ahead of needing it a stream's decoder is started.
-const START_LEAD: f64 = 45.0;
-/// Or once the playing track has been heard this long.
-const START_AFTER: f64 = 1.0;
+mod ahead;
+use ahead::{START_AFTER, starts_now};
 
 struct State {
     /// The current track and what follows, as the controller last described it.
@@ -53,6 +51,8 @@ struct State {
     ticking: bool,
     /// Pause asked at: the ticker runs on for two seconds while a fade finishes.
     stop_ticking_at: Option<std::time::Instant>,
+    /// When a song last became next, or the fade's incoming changed (`TAIL_SETTLE`).
+    tail_changed_at: Option<std::time::Instant>,
 }
 
 struct Core {
@@ -94,6 +94,7 @@ impl QueueOutput {
                 reused_waiting: false,
                 ticking: false,
                 stop_ticking_at: None,
+                tail_changed_at: None,
             }),
             alive: AtomicBool::new(true),
         });
@@ -257,14 +258,17 @@ impl Core {
             state.elapsed = start_at;
             state.reused_waiting = reused;
         }
-        self.rebuild_tail();
+        self.rebuild_tail(false);
     }
 
     /// Makes the mixer match the window: the active voice gets the current track's gapless
     /// continuation; if the current track fades into the next, the incoming voice is given
     /// that next track and its own continuation, and the fade is planned. Parts that already
     /// match are kept, so this is safe on every queue change.
-    fn rebuild_tail(self: &Arc<Self>) {
+    /// `upcoming_edited` when what follows the playing track was edited, the one change that
+    /// waits for the queue to settle before a new next song is decoded (`TAIL_SETTLE`): a load,
+    /// a skip or a step on is someone choosing, or the player moving on.
+    fn rebuild_tail(self: &Arc<Self>, upcoming_edited: bool) {
         self.align_window();
         let window = self.state.lock().unwrap().window.clone();
         let Some(current) = window.first().cloned() else {
@@ -360,6 +364,8 @@ impl Core {
         });
         if !applied {
             released = new_tail.into_iter().chain(new_incoming).collect();
+        } else if !new_tail.is_empty() || !new_incoming.is_empty() {
+            self.state.lock().unwrap().tail_changed_at = upcoming_edited.then(std::time::Instant::now);
         }
         for source in released {
             source.cancel();
@@ -431,8 +437,9 @@ impl Core {
             0.0
         };
         let settled = current.is_ready() || position > START_AFTER;
+        let tail_age = self.state.lock().unwrap().tail_changed_at.map(|at| at.elapsed());
         if let Some(follower) = follower
-            && (follower.location.is_local || remaining < START_LEAD || settled)
+            && starts_now(follower.location.is_local, remaining, settled, tail_age)
         {
             follower.start();
         }
@@ -440,7 +447,7 @@ impl Core {
             let due = trigger
                 .map(|t| if t > 0.0 { t - position } else { remaining })
                 .unwrap_or(remaining);
-            if incoming.location.is_local || due < START_LEAD || settled {
+            if starts_now(incoming.location.is_local, due, settled, tail_age) {
                 incoming.start();
             }
         }
@@ -579,7 +586,7 @@ impl Core {
         if let Some(song_id) = advanced {
             self.send(PlayerEvent::Advanced(song_id));
             // A step moves the window, so the next transition needs planning.
-            self.rebuild_tail();
+            self.rebuild_tail(false);
             return;
         }
         if heard.song_id.is_none() {
@@ -680,11 +687,11 @@ impl AudioOutput for QueueOutput {
             };
             state.window = std::iter::once(current).chain(songs.iter().cloned()).collect();
         }
-        self.core.rebuild_tail();
+        self.core.rebuild_tail(true);
     }
 
     fn refresh_transitions(&mut self) {
-        self.core.rebuild_tail();
+        self.core.rebuild_tail(false);
     }
 
     fn source_changed(&mut self, song_id: &str) {
@@ -720,7 +727,7 @@ impl AudioOutput for QueueOutput {
         for s in released {
             s.cancel();
         }
-        self.core.rebuild_tail();
+        self.core.rebuild_tail(false);
     }
 
     fn play(&mut self) {
