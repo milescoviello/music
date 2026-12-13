@@ -6,6 +6,11 @@
 
 uniffi::setup_scaffolding!();
 
+mod phone;
+mod transport;
+pub use phone::*;
+pub use transport::*;
+
 /// The core's version, for the Swift layer's launch check.
 #[uniffi::export]
 pub fn core_version() -> String {
@@ -31,7 +36,7 @@ pub trait PlaybackListener: Send + Sync {
     fn on_playback(&self, snapshot_json: String);
 }
 
-fn listener_slot() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn PlaybackListener>>> {
+pub(crate) fn listener_slot() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn PlaybackListener>>> {
     static SLOT: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn PlaybackListener>>>> =
         std::sync::OnceLock::new();
     SLOT.get_or_init(Default::default)
@@ -115,7 +120,7 @@ pub fn explored_json(plays_json: String, albums_json: String, favourites: i64, l
 
 // MARK: - The visualiser's ring
 
-fn spectrum_slot() -> &'static Mutex<Option<Arc<Mutex<music_player::sample_buffer::SampleBuffer>>>> {
+pub(crate) fn spectrum_slot() -> &'static Mutex<Option<Arc<Mutex<music_player::sample_buffer::SampleBuffer>>>> {
     static SLOT: OnceLock<Mutex<Option<Arc<Mutex<music_player::sample_buffer::SampleBuffer>>>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)
 }
@@ -186,7 +191,7 @@ use music_player::backend::Backend;
 use music_player::output::PlayerEvent;
 use music_player::queue_output::QueueOutput;
 
-fn engine_slot() -> &'static Mutex<Option<EngineHandle>> {
+pub(crate) fn engine_slot() -> &'static Mutex<Option<EngineHandle>> {
     static SLOT: OnceLock<Mutex<Option<EngineHandle>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)
 }
@@ -223,7 +228,7 @@ pub fn library_listing_json() -> Option<String> {
     music_engine::search_service::SearchService::listing_json(&app)
 }
 
-fn app_slot() -> &'static Mutex<Option<Arc<App>>> {
+pub(crate) fn app_slot() -> &'static Mutex<Option<Arc<App>>> {
     static SLOT: OnceLock<Mutex<Option<Arc<App>>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)
 }
@@ -253,12 +258,12 @@ pub fn use_credentials(base_url: Option<String>, username: String, password: Str
     }
 }
 
-fn backend_slot() -> &'static Mutex<Option<Arc<dyn Backend>>> {
+pub(crate) fn backend_slot() -> &'static Mutex<Option<Arc<dyn Backend>>> {
     static SLOT: OnceLock<Mutex<Option<Arc<dyn Backend>>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)
 }
 
-fn volume_bits() -> &'static AtomicU64 {
+pub(crate) fn volume_bits() -> &'static AtomicU64 {
     static BITS: OnceLock<AtomicU64> = OnceLock::new();
     BITS.get_or_init(|| AtomicU64::new(1f64.to_bits()))
 }
@@ -407,708 +412,10 @@ pub fn start_engine(data_dir: Option<String>, cache_dir: Option<String>, setting
     *app_slot().lock().unwrap() = Some(app);
 }
 
-fn with_engine(action: impl FnOnce(&EngineHandle) + Send + 'static) {
+pub(crate) fn with_engine(action: impl FnOnce(&EngineHandle) + Send + 'static) {
     if let Some(engine) = engine_slot().lock().unwrap().as_ref() {
         action(engine);
     }
-}
-
-/// The transport, as the desktop's MPRIS object drives it: the same jobs on the engine
-/// thread, no new engine surface.
-#[uniffi::export]
-pub fn play() {
-    with_engine(|e| e.send(|g| g.playback.play(false)));
-}
-
-#[uniffi::export]
-pub fn pause() {
-    with_engine(|e| e.send(|g| g.playback.pause()));
-}
-
-#[uniffi::export]
-pub fn toggle_play_pause() {
-    with_engine(|e| e.send(|g| g.playback.toggle_play_pause()));
-}
-
-#[uniffi::export]
-pub fn next_track() {
-    with_engine(|e| e.send(|g| g.playback.next()));
-}
-
-#[uniffi::export]
-pub fn previous_track() {
-    with_engine(|e| e.send(|g| g.playback.previous()));
-}
-
-#[uniffi::export]
-pub fn seek(seconds: f64) {
-    with_engine(move |e| e.send(move |g| g.playback.seek(seconds)));
-}
-
-#[uniffi::export]
-pub fn set_speed(speed: f32) {
-    with_engine(move |e| e.send(move |g| g.playback.set_speed(speed)));
-}
-
-#[uniffi::export]
-pub fn toggle_shuffle() {
-    with_engine(|e| e.send(|g| g.playback.toggle_shuffle()));
-}
-
-#[uniffi::export]
-pub fn cycle_repeat() {
-    with_engine(|e| e.send(|g| g.playback.cycle_repeat()));
-}
-
-/// The stream's volume, 0...1: the app's audio backend, not the platform's own.
-#[uniffi::export]
-pub fn set_volume(level: f64) {
-    let level = level.clamp(0.0, 1.0);
-    volume_bits().store(level.to_bits(), Ordering::SeqCst);
-    if let Some(backend) = backend_slot().lock().unwrap().as_ref() {
-        backend.set_volume(level);
-    }
-}
-
-#[uniffi::export]
-pub fn get_volume() -> f64 {
-    f64::from_bits(volume_bits().load(Ordering::SeqCst))
-}
-
-fn songs_of(songs_json: &str) -> Vec<music_core::models::Song> {
-    serde_json::from_str(songs_json).unwrap_or_default()
-}
-
-fn station_of(station_json: Option<&str>) -> Option<music_engine::stations::Station> {
-    station_json.and_then(|s| serde_json::from_str(s).ok())
-}
-
-/// Puts a list on to play: the songs as `Song` JSON (camelCase; only `id` and `title`
-/// are required, the rest defaults), the 0-based track to start at, where the list came
-/// from, shuffled or not, and seconds into the first track. `station_json` is a
-/// `Station`'s wire JSON (`{"library":{}}`, `{"decade":{"_0":1997}}`, ...) or nil.
-/// (Swift: `PlaybackController.play(songs:startingAt:source:shuffled:startAt:station:)`.)
-#[uniffi::export]
-pub fn play_songs(
-    songs_json: String,
-    index: i64,
-    source: String,
-    shuffled: bool,
-    start_at: f64,
-    station_json: Option<String>,
-) {
-    let songs = songs_of(&songs_json);
-    let station = station_of(station_json.as_deref());
-    let index = usize::try_from(index).unwrap_or(0);
-    with_engine(move |e| {
-        e.send(move |g| {
-            g.playback
-                .play_songs(songs, index, &source, shuffled, start_at, station)
-        })
-    });
-}
-
-/// Another device's queue, loaded here paused: `current_id` picks the track (nil takes
-/// `index`, 0-based), `uploading` is false when the queue came from that device or the
-/// server, which already have it -- this device's copy goes up once it plays.
-/// (Swift: `PlaybackController.adopt(songs:currentID:positionSeconds:source:)`.)
-#[uniffi::export]
-pub fn adopt(
-    songs_json: String,
-    current_id: Option<String>,
-    index: i64,
-    position_seconds: f64,
-    source: String,
-    station_json: Option<String>,
-    uploading: bool,
-) {
-    let songs = songs_of(&songs_json);
-    let station = station_of(station_json.as_deref());
-    with_engine(move |e| {
-        e.send(move |g| {
-            let index = current_id
-                .as_deref()
-                .and_then(|id| songs.iter().position(|s| s.id == id))
-                .unwrap_or_else(|| usize::try_from(index).unwrap_or(0));
-            g.playback
-                .adopt(songs, index, position_seconds, &source, station, uploading);
-        });
-    });
-}
-
-/// The queue as JSON -- the tracks, their order, the position, shuffle, repeat and the
-/// source's description -- for the Swift screens to mirror. Read it when the snapshot's
-/// queue version changes. (Swift: the player's `queue`.)
-#[uniffi::export]
-pub fn queue_json() -> String {
-    let (tx, rx) = std::sync::mpsc::channel();
-    with_engine(move |e| {
-        let _ = tx.send(e.ask(|g| serde_json::to_string(&g.playback.queue()).ok()).flatten());
-    });
-    rx.recv().ok().flatten().unwrap_or_else(|| "{}".to_string())
-}
-
-/// Puts songs at the end of the queue, right after the track playing (Swift:
-/// `PlaybackController.append`). The songs as `Song` JSON, as for `play_songs`.
-#[uniffi::export]
-pub fn append_songs(songs_json: String) {
-    let songs = songs_of(&songs_json);
-    with_engine(move |e| e.send(move |g| g.playback.append(songs)));
-}
-
-/// The next tracks, in order, whatever is playing now (Swift: `playNext`).
-#[uniffi::export]
-pub fn play_next_songs(songs_json: String) {
-    let songs = songs_of(&songs_json);
-    with_engine(move |e| e.send(move |g| g.playback.play_next(songs)));
-}
-
-/// After the last "Play Next", where "Add to Up Next" puts them (Swift:
-/// `addToUpNext`).
-#[uniffi::export]
-pub fn add_to_up_next_songs(songs_json: String) {
-    let songs = songs_of(&songs_json);
-    with_engine(move |e| e.send(move |g| g.playback.add_to_up_next(songs)));
-}
-
-/// The picks a carousel offers, put in after one track (Swift:
-/// `PlaybackController.insertPicks`).
-#[uniffi::export]
-pub fn insert_picks(songs_json: String, after_order_index: i64) {
-    let songs = songs_of(&songs_json);
-    with_engine(move |e| {
-        e.send(move |g| {
-            g.playback
-                .insert_picks(songs, usize::try_from(after_order_index).unwrap_or(0))
-        })
-    });
-}
-
-/// The upcoming tracks a carousel's picks replaced, out of the queue (Swift:
-/// `PlaybackController.removeUpcoming`).
-#[uniffi::export]
-pub fn remove_upcoming(ids: Vec<String>) {
-    let ids: std::collections::HashSet<String> = ids.into_iter().collect();
-    with_engine(move |e| e.send(move |g| g.playback.remove_upcoming(&ids)));
-}
-
-/// Discards the resume position and starts the current track again (Swift:
-/// `startOver`).
-#[uniffi::export]
-pub fn start_over() {
-    with_engine(|e| e.send(|g| g.playback.start_over()));
-}
-
-/// The queue emptied (Swift: `clearQueue`).
-#[uniffi::export]
-pub fn clear_queue() {
-    with_engine(|e| e.send(|g| g.playback.clear_queue()));
-}
-
-/// Plexamp's quick skip: a relative seek within the track, clamped to it (Swift:
-/// `PlaybackController.skip(by:)`).
-#[uniffi::export]
-pub fn skip(seconds: f64) {
-    with_engine(move |e| e.send(move |g| g.playback.skip_by(seconds)));
-}
-
-/// To another track of the queue, 0-based (Swift: `PlaybackController.jump(toOrderIndex:)`).
-#[uniffi::export]
-pub fn jump(index: i64) {
-    with_engine(move |e| e.send(move |g| g.playback.jump(usize::try_from(index).unwrap_or(0))));
-}
-
-/// A track out of the queue, 0-based (Swift: `PlaybackController.removeFromQueue(orderIndex:)`).
-#[uniffi::export]
-pub fn remove_from_queue(index: i64) {
-    with_engine(move |e| e.send(move |g| g.playback.remove_from_queue(usize::try_from(index).unwrap_or(0))));
-}
-
-/// A track to another place in the queue (Swift: `PlaybackController.moveInQueue(from:to:)`).
-#[uniffi::export]
-pub fn move_in_queue(source: i64, destination: i64) {
-    with_engine(move |e| {
-        e.send(move |g| {
-            g.playback.move_in_queue(
-                usize::try_from(source).unwrap_or(0),
-                usize::try_from(destination).unwrap_or(0),
-            )
-        })
-    });
-}
-
-/// A track to the very end of the queue (Swift: `PlaybackController.moveToEnd(fromOrderIndex:)`).
-#[uniffi::export]
-pub fn move_to_end(index: i64) {
-    with_engine(move |e| e.send(move |g| g.playback.move_to_end(usize::try_from(index).unwrap_or(0))));
-}
-
-/// The "Couldn't play" strip cleared, for the trouble the engine is still showing
-/// (Swift: `PlaybackController.dismissTrouble`).
-#[uniffi::export]
-pub fn dismiss_trouble(song_id: String, title: String, step: String) {
-    let step = match step.as_str() {
-        "retrying" => TroubleStep::Retrying,
-        "skipped" => TroubleStep::Skipped,
-        "stopped" => TroubleStep::Stopped,
-        _ => return,
-    };
-    with_engine(move |e| e.send(move |g| g.playback.dismiss_trouble(&PlayTrouble { song_id, title, step })));
-}
-
-/// Something the press waited on, by whoever did the waiting: the handoff asking the
-/// paired devices, say (Swift: `PlaybackController.notePressStep`).
-#[uniffi::export]
-pub fn note_press_step(step: String) {
-    with_engine(move |e| e.send(move |g| g.playback.note_press_step(&step)));
-}
-
-/// Set while two songs are being compared: moving between them is listening, not a
-/// verdict on either (Swift: `CompareView` setting `isComparing`).
-#[uniffi::export]
-pub fn set_comparing(playing: bool) {
-    with_engine(move |e| e.send(move |g| g.playback.is_comparing = playing));
-}
-
-/// Let go of the music to another device (Swift: `PlaybackController.release(to:)`).
-#[uniffi::export]
-pub fn release(device: Option<String>) {
-    with_engine(move |e| e.send(move |g| g.playback.release(device.as_deref())));
-}
-
-/// Following another device on to another place in the queue both hold (Swift:
-/// `PlaybackController.follow(to:at:)`).
-#[uniffi::export]
-pub fn follow(index: i64, seconds: f64) {
-    with_engine(move |e| e.send(move |g| g.playback.follow(usize::try_from(index).unwrap_or(0), seconds)));
-}
-
-/// The followed device's time, shown as this one's while it waits (Swift:
-/// `PlaybackController.showFollowed(elapsed:playing:)`).
-#[uniffi::export]
-pub fn show_followed(seconds: f64, playing: bool) {
-    with_engine(move |e| e.send(move |g| g.playback.show_followed(seconds, playing)));
-}
-
-/// No longer following: the time stands still again unless this device plays (Swift:
-/// `PlaybackController.endFollowing`).
-#[uniffi::export]
-pub fn end_following() {
-    with_engine(|e| e.send(|g| g.playback.end_following()));
-}
-
-/// The local queue written to disk now, not at the debounce (Swift:
-/// `PlaybackController.persistNow`).
-#[uniffi::export]
-pub fn persist_now(uploading: bool) {
-    with_engine(move |e| e.send(move |g| g.playback.persist_now(uploading)));
-}
-
-// MARK: - Playing to another device
-
-/// The phone's side of a device it plays to: each command as its wire JSON, the same
-/// camelCase shape the desktop reads.
-#[uniffi::export(with_foreign)]
-pub trait RemoteLink: Send + Sync {
-    fn send(&self, command_json: String);
-}
-
-struct RemoteBridge(std::sync::Arc<dyn RemoteLink>);
-
-impl music_engine::controller::RemoteLink for RemoteBridge {
-    fn send(&self, command: music_engine::remote::RemoteCommand) {
-        if let Ok(json) = serde_json::to_string(&command) {
-            self.0.send(json);
-        }
-    }
-}
-
-/// Plays to another device from now on (Swift: `RemotePlayers` handing the session over).
-#[uniffi::export]
-pub fn control(link: std::sync::Arc<dyn RemoteLink>) {
-    with_engine(move |e| e.send(move |g| g.playback.control(Box::new(RemoteBridge(link)))));
-}
-
-/// Back to this device: its own queue from disk, paused (Swift: `controlLocally`).
-#[uniffi::export]
-pub fn control_locally() {
-    with_engine(|e| e.send(|g| g.playback.control_locally()));
-}
-
-/// What the device being controlled says it is doing (Swift: `PlaybackController.mirror`).
-#[uniffi::export]
-pub fn mirror(
-    queue_json: String,
-    is_playing: bool,
-    is_buffering: bool,
-    can_add_to_up_next: bool,
-    duration: f64,
-    speed: f32,
-    elapsed: f64,
-) {
-    let Ok(queue) = serde_json::from_str::<music_engine::queue::PlaybackQueue>(&queue_json) else {
-        return;
-    };
-    with_engine(move |e| {
-        e.send(move |g| {
-            g.playback.mirror(
-                queue,
-                is_playing,
-                is_buffering,
-                can_add_to_up_next,
-                duration,
-                speed,
-                elapsed,
-            )
-        })
-    });
-}
-
-// MARK: - A video in the track's place
-
-/// The phone's video stand-in: the transport goes to it while it stands in.
-#[uniffi::export(with_foreign)]
-pub trait VideoStandInLink: Send + Sync {
-    fn play(&self);
-    fn pause(&self);
-    fn seek(&self, seconds: f64);
-}
-
-struct VideoBridge(std::sync::Mutex<std::sync::Arc<dyn VideoStandInLink>>);
-
-impl music_engine::controller::VideoStandIn for VideoBridge {
-    fn play(&mut self) {
-        self.0.lock().unwrap().play();
-    }
-    fn pause(&mut self) {
-        self.0.lock().unwrap().pause();
-    }
-    fn seek(&mut self, seconds: f64) {
-        self.0.lock().unwrap().seek(seconds);
-    }
-}
-
-/// The phone's Swift side, for what it keeps itself: the log (it shows and sends it), and the
-/// plays and skips the player counts (its history and skip log, which its Stats, mixes and
-/// Taste sync read). Register before `start_engine`, so the first lines go there too.
-#[uniffi::export(with_foreign)]
-pub trait PhoneHooks: Send + Sync {
-    fn log(&self, area: String, message: String);
-    /// `song_json` played, counted at `at_unix`.
-    fn played(&self, song_json: String, at_unix: f64);
-    /// `song_json` skipped by hand, `position` seconds in.
-    fn skipped(&self, song_json: String, position: f64);
-    /// The sleep timer's end of track (or album) came, and the player stopped.
-    fn sleep_stopped(&self);
-    /// Autoplay's songs for the end of the queue, as a JSON array: the ones the phone shows
-    /// under the queue, for the engine to add. `[]` when Autoplay is off or found nothing.
-    /// Asked from a worker thread, never the main one, and waited for.
-    fn autoplay_songs(&self) -> String;
-}
-
-fn phone_hooks_slot() -> &'static Mutex<Option<std::sync::Arc<dyn PhoneHooks>>> {
-    static SLOT: OnceLock<Mutex<Option<std::sync::Arc<dyn PhoneHooks>>>> = OnceLock::new();
-    SLOT.get_or_init(Default::default)
-}
-
-struct PhonePlays(std::sync::Arc<dyn PhoneHooks>);
-
-impl music_engine::app::PlayHooks for PhonePlays {
-    fn played(&self, song: &music_core::models::Song, at_unix: f64) {
-        if let Ok(json) = serde_json::to_string(song) {
-            self.0.played(json, at_unix);
-        }
-    }
-
-    fn skipped(&self, song: &music_core::models::Song, position: f64) {
-        if let Ok(json) = serde_json::to_string(song) {
-            self.0.skipped(json, position);
-        }
-    }
-
-    fn sleep_stopped(&self) {
-        self.0.sleep_stopped();
-    }
-
-    fn has_autoplay(&self) -> bool {
-        true
-    }
-
-    fn has_guest_dj(&self) -> bool {
-        true
-    }
-
-    fn autoplay_songs(&self) -> Vec<music_core::models::Song> {
-        songs_of(&self.0.autoplay_songs())
-    }
-}
-
-/// The phone's sleep timer, set to stop at a track's end: the player, which knows when a
-/// track ends, stops there. `mode` is "track", "album" (with `album_id`) or "off". A timer
-/// with a deadline stays the Swift side's, which fades the player out itself.
-#[uniffi::export]
-pub fn set_sleep_at_track_end(mode: String, album_id: Option<String>) {
-    let Some(app) = app_slot().lock().unwrap().clone() else {
-        return;
-    };
-    let mut timer = app.sleep_timer.lock().unwrap();
-    match (mode.as_str(), album_id) {
-        ("track", _) => timer.arm_end_of_track(),
-        ("album", Some(id)) => timer.arm_end_of_album(&id),
-        _ => timer.cancel(),
-    }
-}
-
-#[uniffi::export]
-pub fn register_phone_hooks(hooks: std::sync::Arc<dyn PhoneHooks>) {
-    let for_log = hooks.clone();
-    music_core::diagnostics::forward_to(move |area, message| for_log.log(area.to_string(), message.to_string()));
-    *phone_hooks_slot().lock().unwrap() = Some(hooks.clone());
-    if let Some(app) = app_slot().lock().unwrap().clone() {
-        *app.play_hooks.write().unwrap() = Some(Box::new(PhonePlays(hooks)));
-    }
-}
-
-/// The phone's video side, told when the song changes or play is pressed with Video
-/// chosen: it shows the song's video (`begin_video`) or hands back the track (`end_video`).
-/// While video mode is on, a new song waits silent for that answer.
-#[uniffi::export(with_foreign)]
-pub trait VideoFollower: Send + Sync {
-    /// `song_json` is the song now playing, or nil; `changed` for a change of song (from
-    /// 0), else play pressed at `at`.
-    fn follow(&self, song_json: Option<String>, at: f64, playing: bool, changed: bool);
-    /// Another device is being played to: the video stops.
-    fn went_remote(&self);
-}
-
-struct FollowerHooks {
-    follower: std::sync::Arc<dyn VideoFollower>,
-}
-
-impl music_engine::video_service::VideoHooks for FollowerHooks {
-    fn mode(&self) -> bool {
-        video_mode_slot().load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    fn follow(&self, song: Option<music_core::models::Song>, at: f64, playing: bool, changed: bool) {
-        let json = song.and_then(|s| serde_json::to_string(&s).ok());
-        self.follower.follow(json, at, playing, changed);
-    }
-
-    fn went_remote(&self) {
-        self.follower.went_remote();
-    }
-}
-
-fn video_mode_slot() -> &'static std::sync::atomic::AtomicBool {
-    static MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    &MODE
-}
-
-/// The phone's video side, for the player to tell. Registered once the engine has started.
-#[uniffi::export]
-pub fn register_video_follower(follower: std::sync::Arc<dyn VideoFollower>) {
-    let Some(app) = app_slot().lock().unwrap().clone() else {
-        return;
-    };
-    *app.video_hooks.write().unwrap() = Some(Box::new(FollowerHooks { follower }));
-}
-
-/// Video chosen on the switch and the video service answering (Swift: `wantsVideo &&
-/// isAvailable`): while it is, a new song waits silent for its video.
-#[uniffi::export]
-pub fn set_video_mode(on: bool) {
-    video_mode_slot().store(on, std::sync::atomic::Ordering::SeqCst);
-}
-
-/// The video takes over: the track pauses where it is (Swift: `VideoService` opening it).
-#[uniffi::export]
-pub fn begin_video(stand_in: std::sync::Arc<dyn VideoStandInLink>, showing_json: Option<String>) {
-    let showing: Option<music_core::models::Song> = showing_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
-    with_engine(move |e| {
-        e.send(move |g| {
-            g.playback
-                .begin_video(Box::new(VideoBridge(std::sync::Mutex::new(stand_in))), showing)
-        })
-    });
-}
-
-/// The video closed, and the track carries on (Swift: `VideoService`'s `endVideo`).
-#[uniffi::export]
-pub fn end_video(resuming_at: Option<f64>, play: bool) {
-    with_engine(move |e| e.send(move |g| g.playback.end_video(resuming_at, play)));
-}
-
-/// The video played to its end: the track carries on (Swift: `VideoService`).
-#[uniffi::export]
-pub fn video_finished() {
-    with_engine(|e| e.send(|g| g.playback.video_finished()));
-}
-
-/// The video's own time and state, shown as the player's (Swift: `mirrorVideo`).
-#[uniffi::export]
-pub fn mirror_video(elapsed: f64, duration: f64, playing: bool, buffering: bool) {
-    with_engine(move |e| e.send(move |g| g.playback.mirror_video(elapsed, duration, playing, buffering)));
-}
-
-/// The network changed under the player (Swift: `networkChanged`).
-#[uniffi::export]
-pub fn network_changed() {
-    with_engine(|e| e.send(|g| g.playback.network_changed()));
-}
-
-/// The network the phone is on now: "wifi", "cellular" (or Low Data Mode, a hotspot) or
-/// "offline". The streaming settings follow it, the player plans again, and plays recorded
-/// offline go up when it comes back. (Swift: `Reachability.network`.)
-#[uniffi::export]
-pub fn set_network(network: String) {
-    let network = match network.as_str() {
-        "cellular" => Network::Cellular,
-        "offline" => Network::Offline,
-        "wired" => Network::Wired,
-        _ => Network::Wifi,
-    };
-    let app = app_slot().lock().unwrap().clone();
-    if let Some(app) = app {
-        app.network_changed(network);
-    }
-}
-
-/// The streaming settings changed, so the next track's plan is made again (Swift:
-/// `streamingSettingsChanged`).
-#[uniffi::export]
-pub fn streaming_settings_changed() {
-    with_engine(|e| e.send(|g| g.playback.streaming_settings_changed()));
-}
-
-/// Sweet Fades or Beat-Matched Fades was switched (Swift: `transitionSettingsChanged`).
-#[uniffi::export]
-pub fn transition_settings_changed() {
-    with_engine(|e| e.send(|g| g.playback.transition_settings_changed()));
-}
-
-/// The track's source changed -- a video was picked for it, say (Swift:
-/// `sourceChanged`).
-#[uniffi::export]
-pub fn source_changed(song_id: String) {
-    with_engine(move |e| e.send(move |g| g.playback.source_changed(&song_id)));
-}
-
-/// The server went silent: the player holds what it has (Swift: `serverWentSilent`).
-#[uniffi::export]
-pub fn server_went_silent() {
-    with_engine(|e| e.send(|g| g.playback.server_went_silent()));
-}
-
-/// Fades out and pauses over `seconds` (Swift: `fadeOutAndPause`).
-#[uniffi::export]
-pub fn fade_out_and_pause(seconds: f64) {
-    with_engine(move |e| e.send(move |g| g.playback.fade_out_and_pause(seconds)));
-}
-
-/// A music video as the service knows it (Swift: `VideoClient.Video`).
-#[derive(uniffi::Record, Clone, Debug)]
-pub struct Video {
-    pub id: String,
-    pub title: String,
-    pub channel: String,
-    pub duration: Option<f64>,
-    pub verified: Option<bool>,
-    pub views: Option<i64>,
-    /// The service's reading of what the video is of, for asking the library to get it.
-    pub artist: Option<String>,
-    pub song: Option<String>,
-}
-
-impl From<music_core::video::Video> for Video {
-    fn from(video: music_core::video::Video) -> Self {
-        Self {
-            id: video.id,
-            title: video.title,
-            channel: video.channel,
-            duration: video.duration,
-            verified: video.verified,
-            views: video.views,
-            artist: video.artist,
-            song: video.song,
-        }
-    }
-}
-
-/// A song's video: chosen by hand, found by the service, or none.
-#[derive(uniffi::Record, Clone, Debug)]
-pub struct Match {
-    pub video: Option<Video>,
-    pub manual: bool,
-    pub offset: f64,
-}
-
-impl From<music_core::video::Match> for Match {
-    fn from(matched: music_core::video::Match) -> Self {
-        Self {
-            video: matched.video.map(Video::from),
-            manual: matched.manual,
-            offset: matched.offset,
-        }
-    }
-}
-
-/// What the player opens: the tallest video stream and the best audio, as paths on the
-/// service.
-#[derive(uniffi::Record, Clone, Debug)]
-pub struct Streams {
-    pub id: String,
-    pub title: String,
-    pub channel: String,
-    pub duration: f64,
-    pub width: i64,
-    pub height: i64,
-    pub video: String,
-    pub audio: String,
-    pub audio_codec: String,
-}
-
-impl From<music_core::video::Streams> for Streams {
-    fn from(streams: music_core::video::Streams) -> Self {
-        Self {
-            id: streams.id,
-            title: streams.title,
-            channel: streams.channel,
-            duration: streams.duration,
-            width: streams.width,
-            height: streams.height,
-            video: streams.video,
-            audio: streams.audio,
-            audio_codec: streams.audio_codec,
-        }
-    }
-}
-
-/// A video's length as the screens say it: "3:41", or "1:02:05" past the hour.
-#[uniffi::export]
-pub fn video_duration_text(duration: Option<f64>) -> Option<String> {
-    let duration = duration.filter(|duration| *duration > 0.0)?;
-    let seconds = duration.round() as i64;
-    Some(if seconds >= 3600 {
-        format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
-    } else {
-        format!("{}:{:02}", seconds / 60, seconds % 60)
-    })
-}
-
-/// "Channel · 3:41", for a row's second line.
-#[uniffi::export]
-pub fn video_subtitle(channel: String, duration: Option<f64>) -> String {
-    let channel = if channel.is_empty() { None } else { Some(channel) };
-    let parts: Vec<Option<String>> = vec![channel, video_duration_text(duration)];
-    parts.iter().flatten().cloned().collect::<Vec<_>>().join(" · ")
-}
-
-/// The video id in a YouTube link someone pasted, or nil. Takes watch, share, Shorts,
-/// embed and YouTube Music links, and a bare id.
-#[uniffi::export]
-pub fn video_id_from_link(text: String) -> Option<String> {
-    music_core::video::VideoClient::video_id_from_link(&text)
 }
 
 // MARK: - Stats and Recap (rs-recap; Swift: `Recap`, the Stats page's Earlier Years)
@@ -1164,6 +471,34 @@ pub fn wrapped_years_json(plays_json: &str, this_year: i32) -> String {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    /// The system's media services restarting is answered with the output built again: the
+    /// stream from before plays to nothing, and nothing built it again.
+    #[test]
+    fn restarting_the_audio_output_reaches_the_backend() {
+        struct Counting(AtomicU64);
+        impl Backend for Counting {
+            fn rate(&self) -> u32 {
+                48_000
+            }
+            fn set_render(&self, _render: music_player::backend::RenderFn) {}
+            fn set_playing(&self, _playing: bool) {}
+            fn with_rendering_held(&self, _flush: bool, body: &mut dyn FnMut()) {
+                body();
+            }
+            fn latency(&self) -> f64 {
+                0.0
+            }
+            fn restart(&self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let backend = Arc::new(Counting(AtomicU64::new(0)));
+        *backend_slot().lock().unwrap() = Some(backend.clone());
+        restart_audio_output();
+        assert_eq!(backend.0.load(Ordering::SeqCst), 1);
+        *backend_slot().lock().unwrap() = None;
+    }
 
     /// A play at noon on `month day`, in the machine's own time. `Play`'s `at` is a
     /// `SwiftDate`: seconds since 2001-01-01, not since 1970.

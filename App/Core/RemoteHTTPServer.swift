@@ -155,11 +155,19 @@ final class HTTPServer: @unchecked Sendable {
         Socket.close(old)
         listener = -1
         guard let bound = Self.listening(on: port) else {
+            Task { [port] in await Diagnostics.shared.record("remote", "could not listen on port \(port) again: no longer listening") }
             port = 0
             return nil
         }
         listener = bound.fd
         return bound.fd
+    }
+
+    /// Whether `fd` is still the socket listened on.
+    private func listens(on fd: Int32) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return listener == fd
     }
 
     /// Closes `fd` if it is still the one listened on.
@@ -203,14 +211,18 @@ final class HTTPServer: @unchecked Sendable {
                 reopened = false
             }
             if client < 0 {
-                switch Self.afterFailedAccept(errno: errno) {
+                let code = errno
+                // Stopped (`stop` shuts the socket down to wake this): nothing went wrong.
+                guard listens(on: fd) else { return }
+                switch Self.afterFailedAccept(errno: code) {
                 case .retry: continue
                 case .reopen:
-                    guard !reopened, let fresh = reopen(replacing: fd) else {
+                    if reopened {
                         abandon(fd)
                         Task { await Diagnostics.shared.record("remote", "the listening socket failed again: no longer listening") }
                         return
                     }
+                    guard let fresh = reopen(replacing: fd) else { return }
                     Task { await Diagnostics.shared.record("remote", "the listening socket was gone: listening on a new one") }
                     fd = fresh
                     reopened = true

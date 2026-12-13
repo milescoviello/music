@@ -57,6 +57,9 @@ pub trait Backend: Send + Sync {
     fn set_on_lost(&self, _callback: Box<dyn Fn() + Send + Sync>) {}
     /// The stream's volume changed elsewhere (the panel's mixer), 0...1.
     fn set_on_volume(&self, _callback: Box<dyn Fn(f64) + Send + Sync>) {}
+    /// Builds the output stream again, playing if it was: the system's audio services
+    /// restarted (the phone's media services reset), and the stream from before is dead.
+    fn restart(&self) {}
 }
 
 /// The output for this process: Null when `MUSIC_AUDIO=null`, else the platform's.

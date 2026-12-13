@@ -11,9 +11,6 @@ final class AudioSessionCoordinator {
     /// Called when the system wants playback paused or resumed.
     var onPause: (() -> Void)?
     var onResume: (() -> Void)?
-    /// The system's media services restarted: every player made before is dead, and the
-    /// session has been set up again here. The controller makes new players.
-    var onMediaServicesReset: (() -> Void)?
     /// Where the sound goes now, at every route change and when asked (`reportOutput`):
     /// the equaliser follows it (`AudioSettings.outputChanged`).
     var onOutputChange: ((OutputDevice) -> Void)?
@@ -105,17 +102,17 @@ final class AudioSessionCoordinator {
             }
         })
 
-        // Nothing was listening for this: on 2026-11-04 the media server had restarted
-        // in the hour between two plays, and every track after "couldn't be opened:
-        // Cannot Complete Action" or sat buffering at 0:00 for good.
+        // The system's media services restarted: the session is set up again and the output
+        // stream built again, playing if the music was. The stream from before belonged to
+        // the services that went, and played to nothing: a tap, a seek and a new list all
+        // "started" with nothing heard until the app was closed (12-11).
         observers.append(center.addObserver(
             forName: AVAudioSession.mediaServicesWereResetNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.setUpAgain()
-                self?.onMediaServicesReset?()
+                self?.restartAfterMediaServicesReset()
             }
         })
         // Only said: when it went, against when the tracks failed and when it came back.
@@ -138,6 +135,13 @@ final class AudioSessionCoordinator {
                 self?.handleRouteChange(rawReason: rawReason)
             }
         })
+    }
+
+    private func restartAfterMediaServicesReset() {
+        setUpAgain()
+        let active = isPlaying ? activate() : false
+        restartAudioOutput()
+        log("media services back: session set up again\(isPlaying ? (active ? " and active" : ", not active") : ""), output built again")
     }
 
     private func handleInterruption(rawType: UInt?, rawOptions: UInt?, rawReason: UInt?) {
