@@ -6,9 +6,9 @@
 # writes OUT_DIR/Music-linux-x86_64.tar.gz and its .sha256. The tarball is
 # Music/{sonic, BUILD, Linux/{get.sh, install.sh, Resources/...}}; BUILD is the
 # commit (COMMIT, else HEAD) and the time, which Settings > Updates compares with the newest.
-# Build the binary first, without debug info, e.g.
-#   CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols \
-#       cargo build --release --locked -p music-linux --manifest-path rust/Cargo.toml
+# Build the binary first with the release profile as it is, line tables kept, so a crash
+# report's backtrace names files and lines (about 47 MB packed, 16 MB without them):
+#   cargo build --release --locked -p music-linux --manifest-path rust/Cargo.toml
 set -eu
 binary=$1
 out=$2
