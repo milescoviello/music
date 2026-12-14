@@ -565,6 +565,8 @@ impl ControlServer {
                     }
                     return status(StatusCode::NO_CONTENT);
                 }
+                let from = self.device_for(headers, peer).map(|d| d.name);
+                super::heard::note(&command, from.as_deref().unwrap_or("a paired device"));
                 if perform(&*self.player, &command) {
                     status(StatusCode::NO_CONTENT)
                 } else {

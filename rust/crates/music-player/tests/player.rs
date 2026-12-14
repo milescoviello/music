@@ -59,15 +59,25 @@ fn song(id: &str, seconds: i64) -> Song {
 
 struct TestPolicy {
     paths: HashMap<String, PathBuf>,
+    /// Stands for the server's conversion of a song.
+    fallbacks: HashMap<String, PathBuf>,
     fades: Mutex<HashMap<(String, String), f64>>,
+}
+
+fn file(path: &Path) -> MediaLocation {
+    MediaLocation {
+        url: path.to_string_lossy().into_owned(),
+        mime_type: None,
+        is_local: true,
+        fallback: None,
+    }
 }
 
 impl Policy for TestPolicy {
     fn locate(&self, song: &Song) -> Option<MediaLocation> {
         self.paths.get(&song.id).map(|p| MediaLocation {
-            url: p.to_string_lossy().into_owned(),
-            mime_type: None,
-            is_local: true,
+            fallback: self.fallbacks.get(&song.id).map(|f| Box::new(file(f))),
+            ..file(p)
         })
     }
     fn make_chain(&self, _song: &Song) -> Option<DspChain> {
@@ -89,9 +99,14 @@ struct Rig {
 }
 
 fn rig(paths: &[(&str, PathBuf)], fades: &[(&str, &str, f64)]) -> Rig {
+    rig_with(paths, &[], fades)
+}
+
+fn rig_with(paths: &[(&str, PathBuf)], fallbacks: &[(&str, PathBuf)], fades: &[(&str, &str, f64)]) -> Rig {
     let backend = Arc::new(ManualBackend::new(RATE));
     let policy = Arc::new(TestPolicy {
         paths: paths.iter().map(|(id, p)| (id.to_string(), p.clone())).collect(),
+        fallbacks: fallbacks.iter().map(|(id, p)| (id.to_string(), p.clone())).collect(),
         fades: Mutex::new(
             fades
                 .iter()
@@ -277,6 +292,60 @@ fn a_track_that_will_not_open_is_joined_past_and_reported() {
     let good = d.join("good.wav");
     wav(&good, RATE as usize, |_| 0.4);
     let mut rig = rig(&[("x", broken), ("g", good)], &[]);
+    rig.output.load(&[song("x", 1), song("g", 1)], 0.0);
+    settle();
+    rig.output.play();
+    settle();
+    let got = pull(&rig, 1024, true);
+    assert!((got[0] - 0.4).abs() < 1e-3);
+    rig.output.tick();
+    let events: Vec<PlayerEvent> = rig.events.try_iter().collect();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, PlayerEvent::CouldNotOpen(id, true) if id == "x")),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_track_whose_bytes_will_not_decode_plays_its_fallback_instead() {
+    let d = dir();
+    let unreadable = d.join("unreadable.opus");
+    std::fs::write(&unreadable, b"OggS but nothing this player can decode").unwrap();
+    let converted = d.join("converted.wav");
+    wav(&converted, RATE as usize, |_| 0.3);
+    let after = d.join("after.wav");
+    wav(&after, RATE as usize, |_| 0.6);
+    let mut rig = rig_with(&[("x", unreadable), ("a", after)], &[("x", converted)], &[]);
+    rig.output.load(&[song("x", 1), song("a", 1)], 0.0);
+    settle();
+    rig.output.play();
+    settle();
+    let got = pull(&rig, 1024, true);
+    assert!(
+        (got[0] - 0.3).abs() < 1e-3,
+        "heard {} rather than the conversion",
+        got[0]
+    );
+    rig.output.tick();
+    let events: Vec<PlayerEvent> = rig.events.try_iter().collect();
+    assert!(
+        !events.iter().any(|e| matches!(e, PlayerEvent::CouldNotOpen(..))),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_track_whose_fallback_fails_too_is_still_joined_past() {
+    let d = dir();
+    let unreadable = d.join("unreadable-too.opus");
+    std::fs::write(&unreadable, b"not audio").unwrap();
+    let broken_conversion = d.join("broken-conversion.mp3");
+    std::fs::write(&broken_conversion, b"not audio either").unwrap();
+    let good = d.join("next.wav");
+    wav(&good, RATE as usize, |_| 0.4);
+    let mut rig = rig_with(&[("x", unreadable), ("g", good)], &[("x", broken_conversion)], &[]);
     rig.output.load(&[song("x", 1), song("g", 1)], 0.0);
     settle();
     rig.output.play();

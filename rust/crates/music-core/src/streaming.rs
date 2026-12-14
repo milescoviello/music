@@ -283,6 +283,12 @@ impl StreamingPolicy {
         ["opus", "wma", "ape", "wv"].contains(&suffix.unwrap_or("").to_lowercase().as_str())
     }
 
+    /// The server's MP3 conversion, for a format the player cannot read: 320 kbps unless
+    /// the ceiling is lower.
+    pub fn conversion(&self, network: NetworkKind) -> StreamVariant {
+        StreamVariant::Mp3(self.quality(network).max_bit_rate().unwrap_or(320).min(320))
+    }
+
     /// What to ask the server for.
     ///
     /// The ceiling only ever lowers quality: a file already at or under it is fetched as
@@ -292,7 +298,7 @@ impl StreamingPolicy {
     pub fn variant(&self, song: &Song, network: NetworkKind) -> StreamVariant {
         let ceiling = self.quality(network).max_bit_rate();
         if Self::needs_transcode(song.suffix.as_deref()) {
-            return StreamVariant::Mp3(ceiling.unwrap_or(320).min(320));
+            return self.conversion(network);
         }
         let Some(ceiling) = ceiling else {
             return StreamVariant::Original;

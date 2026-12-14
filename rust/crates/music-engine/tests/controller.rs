@@ -8,9 +8,10 @@ use std::time::Duration;
 use music_core::models::Song;
 use music_engine::app::{App, EngineContext, PlayHooks};
 use music_engine::context::{AppContext, no_app};
-use music_engine::controller::{Job, PlayTrouble, PlaybackController, PlaybackPolicy, TroubleStep};
+use music_engine::controller::{Job, PlayTrouble, PlaybackController, PlaybackPolicy, RemoteLink, TroubleStep};
 use music_engine::guest_dj_service::GuestDJService;
 use music_engine::queue_store::PlaybackQueueStore;
+use music_engine::remote::{Action, RemoteCommand};
 use music_player::output::{AudioOutput, PlayerEvent, Unopened};
 use music_player::sample_buffer::SampleBuffer;
 
@@ -105,10 +106,13 @@ struct Rig {
 }
 
 fn make() -> Rig {
+    make_with(no_app())
+}
+
+fn make_with(app: Arc<dyn AppContext>) -> Rig {
     let dir = std::env::temp_dir().join(format!("controller-tests-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let output = Arc::new(Mutex::new(Fake::default()));
-    let app = no_app();
     let (tx, rx) = channel();
     let player = PlaybackController::new(
         Box::new(FakeOutput(output.clone())),
@@ -556,4 +560,51 @@ fn removing_the_song_playing_plays_the_next() {
     rig.player.remove_from_queue(1);
     assert!(rig.player.is_playing);
     assert_eq!(rig.current().as_deref(), Some("c"));
+}
+
+/// An app that keeps its log lines.
+#[derive(Default)]
+struct Logged(Mutex<Vec<String>>);
+
+impl AppContext for Logged {
+    fn log(&self, area: &str, line: &str) {
+        self.0.lock().unwrap().push(format!("{area}: {line}"));
+    }
+}
+
+struct Sent(Arc<Mutex<Vec<Action>>>);
+
+impl RemoteLink for Sent {
+    fn send(&self, command: RemoteCommand) {
+        self.0.lock().unwrap().push(command.action);
+    }
+}
+
+#[test]
+fn skips_sent_to_another_device_are_logged() {
+    let app = Arc::new(Logged::default());
+    let mut rig = make_with(app.clone());
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    rig.player.control(Box::new(Sent(sent.clone())));
+    rig.player.next();
+    rig.player.previous();
+    assert_eq!(*sent.lock().unwrap(), vec![Action::Next, Action::Previous]);
+    let lines = app.0.lock().unwrap();
+    for wanted in [
+        "controls: next (to the device being controlled)",
+        "controls: previous (to the device being controlled)",
+    ] {
+        assert!(lines.iter().any(|l| l == wanted), "{wanted} not in {lines:?}");
+    }
+}
+
+#[test]
+fn a_skip_here_is_logged_as_a_command() {
+    let app = Arc::new(Logged::default());
+    let mut rig = make_with(app.clone());
+    rig.player
+        .play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None);
+    rig.player.next();
+    assert_eq!(rig.current().as_deref(), Some("b"));
+    assert!(app.0.lock().unwrap().iter().any(|l| l == "controls: next"));
 }

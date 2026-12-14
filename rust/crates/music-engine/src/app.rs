@@ -1284,6 +1284,12 @@ impl AppContext for EngineContext {
             .signed_url("stream.view", &StreamingPolicy::stream_query(song, &core))
     }
 
+    fn converted_url(&self, song: &Song) -> Option<String> {
+        let conversion = self.0.streaming_policy().conversion(App::network_kind(self.network()));
+        self.0
+            .signed_url("stream.view", &StreamingPolicy::stream_query(song, &conversion))
+    }
+
     fn is_server_silent(&self) -> bool {
         self.0.is_server_silent()
     }

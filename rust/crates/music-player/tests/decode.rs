@@ -40,6 +40,7 @@ fn local(path: &Path) -> MediaLocation {
         url: path.to_string_lossy().into_owned(),
         mime_type: None,
         is_local: true,
+        fallback: None,
     }
 }
 
@@ -339,6 +340,7 @@ fn a_stream_decodes_like_the_file_and_seeks_by_range() {
         url,
         mime_type: Some("audio/flac".into()),
         is_local: false,
+        fallback: None,
     };
 
     let (from_file, _) = decode_all(&local(&flac), 48_000);
@@ -365,6 +367,7 @@ fn a_server_that_does_not_answer_is_unreachable_not_broken() {
         url: format!("http://127.0.0.1:{port}/rest/stream.view?id=x"),
         mime_type: None,
         is_local: false,
+        fallback: None,
     };
     let failure = Decoder::open(&remote, 48_000, Arc::new(AtomicBool::new(false)))
         .err()

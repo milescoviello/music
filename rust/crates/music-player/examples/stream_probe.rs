@@ -14,6 +14,7 @@ fn main() {
             url: url.clone(),
             mime_type: None,
             is_local: false,
+            fallback: None,
         };
         let t = Instant::now();
         let mut d = match Decoder::open(&location, 48_000, Arc::new(AtomicBool::new(false))) {

@@ -12,4 +12,8 @@ pub struct MediaLocation {
     pub mime_type: Option<String>,
     /// A file on this device — a download or a cached stream.
     pub is_local: bool,
+    /// Where to turn when these bytes will not decode for what they hold (a codec this
+    /// player lacks, a damaged file): the server's conversion of the song. Not for a
+    /// server that does not answer, whose conversion would not come either.
+    pub fallback: Option<Box<MediaLocation>>,
 }
