@@ -438,10 +438,49 @@ impl DownloadCenter {
         }
     }
 
-    /// At launch: the copies index, then what was waiting.
+    /// At launch: the copies index, copies the player cannot read queued again, then what
+    /// was waiting.
     pub fn start(app: &Arc<App>) {
         app.downloads_center.refresh_copies(app);
+        Self::replace_unreadable(app);
         Self::resume_waiting(app);
+    }
+
+    /// Copies an earlier app kept in a format this player cannot read (Opus, WMA, APE,
+    /// WavPack), queued to be fetched again as the MP3 that new downloads of them are. Each
+    /// stays, playing through the server's conversion, until its MP3 is in.
+    fn replace_unreadable(app: &Arc<App>) {
+        let replacements: Vec<Entry> = {
+            let mut downloads = app.downloads.lock().unwrap();
+            let catalog = downloads.catalog();
+            catalog
+                .entries
+                .values()
+                .filter(|e| unreadable(e) && !catalog.pending.contains_key(&e.song.id))
+                .map(|e| Entry {
+                    filename: format!("{}.mp3", e.song.id),
+                    ..e.clone()
+                })
+                .collect()
+        };
+        if replacements.is_empty() {
+            return;
+        }
+        let names: Vec<String> = replacements
+            .iter()
+            .take(3)
+            .map(|e| format!("“{}”", e.song.title))
+            .collect();
+        app.log(
+            "downloads",
+            &format!(
+                "{} kept in a format this player cannot read, fetched again as MP3: {}{}",
+                replacements.len(),
+                names.join(", "),
+                if replacements.len() > 3 { "…" } else { "" }
+            ),
+        );
+        app.downloads.lock().unwrap().mark_pending(replacements);
     }
 
     /// Takes back audio the catalog lost track of (`untracked_media`): each file says which
@@ -554,6 +593,11 @@ enum Failure {
     Withdrawn,
 }
 
+/// A copy in a format the player cannot read, which `request` now fetches as MP3.
+fn unreadable(entry: &Entry) -> bool {
+    crate::controller::needs_transcode(entry.song.suffix.as_deref()) && !entry.filename.ends_with(".mp3")
+}
+
 fn size_text(bytes: i64) -> String {
     if bytes >= 1_000_000 {
         format!("{:.1} MB", bytes as f64 / 1_000_000.0)
@@ -637,4 +681,34 @@ async fn fetch_file(app: &Arc<App>, entry: &Entry, url: &str) -> Result<i64, Fai
         .await
         .map_err(|e| Failure::Failed(format!("couldn't keep the file: {e}")))?;
     Ok(written as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(suffix: &str, filename: &str) -> Entry {
+        Entry {
+            song: Song {
+                id: "s1".into(),
+                suffix: Some(suffix.into()),
+                ..Default::default()
+            },
+            filename: filename.into(),
+            byte_count: 1,
+            added_at: SwiftDate::now(),
+            group_id: None,
+            group_name: None,
+            quality_raw: Some("original".into()),
+            memberships_stored: None,
+        }
+    }
+
+    #[test]
+    fn a_copy_kept_in_a_format_the_player_cannot_read_is_replaced() {
+        assert!(unreadable(&entry("opus", "s1.opus")));
+        assert!(unreadable(&entry("wma", "s1.wma")));
+        assert!(!unreadable(&entry("opus", "s1.mp3")));
+        assert!(!unreadable(&entry("flac", "s1.flac")));
+    }
 }

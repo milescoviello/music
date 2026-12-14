@@ -19,6 +19,7 @@ pub mod bridge;
 #[cfg(feature = "avahi")]
 pub mod browse;
 pub mod handoff;
+pub mod heard;
 pub mod http;
 pub mod players;
 pub mod publish;

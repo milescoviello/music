@@ -107,6 +107,11 @@ pub trait AppContext: Send + Sync {
     fn stream_url(&self, _song: &Song, _variant: Variant) -> Option<String> {
         None
     }
+    /// The signed `stream.view` address of the server's MP3 conversion, at this network's
+    /// ceiling: what plays when the song's own bytes will not decode.
+    fn converted_url(&self, _song: &Song) -> Option<String> {
+        None
+    }
     /// A download of it on another of the account's devices (`PeerMedia`).
     fn peer_url(&self, _song: &Song) -> Option<String> {
         None

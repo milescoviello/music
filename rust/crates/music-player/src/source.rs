@@ -362,7 +362,7 @@ fn read_ring(shared: &Shared, left: &mut [f32], right: &mut [f32]) -> usize {
 // MARK: - Decoding thread
 
 fn run(shared: Arc<Shared>, location: MediaLocation, rate: u32, title: String) {
-    let Some(mut decoder) = open(&shared, &location, rate, &title) else {
+    let Some((mut decoder, location)) = open(&shared, &location, rate, &title) else {
         return;
     };
     loop {
@@ -376,7 +376,7 @@ fn run(shared: Arc<Shared>, location: MediaLocation, rate: u32, title: String) {
             if !decoder.seek(target) {
                 // Not seekable: opened again and decoded forward to the target, which is
                 // slow but right.
-                let Some(again) = open(&shared, &location, rate, &title) else {
+                let Some((again, _)) = open(&shared, &location, rate, &title) else {
                     return;
                 };
                 decoder = again;
@@ -438,35 +438,73 @@ fn run(shared: Arc<Shared>, location: MediaLocation, rate: u32, title: String) {
     }
 }
 
-fn open(shared: &Arc<Shared>, location: &MediaLocation, rate: u32, title: &str) -> Option<Decoder> {
+/// Opens the track, and the location it opened from: its own bytes, or, when those will
+/// not decode for what they hold, the server's conversion of it.
+fn open(shared: &Arc<Shared>, location: &MediaLocation, rate: u32, title: &str) -> Option<(Decoder, MediaLocation)> {
     if shared.ring.lock().unwrap().cancelled {
         return None;
     }
-    match Decoder::open(location, rate, shared.cancelled.clone()) {
-        Ok(decoder) => {
-            let mut ring = shared.ring.lock().unwrap();
-            ring.decoded_duration = decoder.duration();
-            ring.opened = true;
-            ring.opened_at = Some(Instant::now());
-            shared.changed.notify_all();
-            Some(decoder)
-        }
-        Err(failure) => {
-            let mut ring = shared.ring.lock().unwrap();
-            ring.failed = true;
-            ring.unreachable = failure.is_unreachable();
-            ring.decoder_at_end = true;
-            let was_cancelled = ring.cancelled;
-            if !was_cancelled && failure != DecodeFailure::Cancelled {
-                ring.failure = Some(failure.to_string());
-            }
-            shared.changed.notify_all();
-            drop(ring);
-            if !was_cancelled && failure != DecodeFailure::Cancelled {
-                log::record("playback", &format!("{title}: could not open: {failure}"));
-            }
+    let failure = match Decoder::open(location, rate, shared.cancelled.clone()) {
+        Ok(decoder) => return Some((opened(shared, decoder), location.clone())),
+        Err(failure) => failure,
+    };
+    let Some(fallback) = location.fallback.as_deref().filter(|_| is_the_bytes(&failure)) else {
+        failed(shared, failure, title);
+        return None;
+    };
+    log::record(
+        "playback",
+        &format!("{title}: could not open: {failure}: playing the server's conversion instead"),
+    );
+    match Decoder::open(fallback, rate, shared.cancelled.clone()) {
+        Ok(decoder) => Some((opened(shared, decoder), fallback.clone())),
+        Err(DecodeFailure::Cancelled) => {
+            failed(shared, DecodeFailure::Cancelled, title);
             None
         }
+        Err(second) => {
+            log::record(
+                "playback",
+                &format!("{title}: the server's conversion did not open either: {second}"),
+            );
+            // The song's own bytes are what failed; a conversion out of reach does not make
+            // it a song worth waiting for.
+            failed(shared, failure, title);
+            None
+        }
+    }
+}
+
+/// A failure of what the bytes hold, which a conversion from the server's copy can get past.
+fn is_the_bytes(failure: &DecodeFailure) -> bool {
+    matches!(
+        failure,
+        DecodeFailure::Open(_) | DecodeFailure::NoAudio | DecodeFailure::Codec(_)
+    )
+}
+
+fn opened(shared: &Shared, decoder: Decoder) -> Decoder {
+    let mut ring = shared.ring.lock().unwrap();
+    ring.decoded_duration = decoder.duration();
+    ring.opened = true;
+    ring.opened_at = Some(Instant::now());
+    shared.changed.notify_all();
+    decoder
+}
+
+fn failed(shared: &Shared, failure: DecodeFailure, title: &str) {
+    let mut ring = shared.ring.lock().unwrap();
+    ring.failed = true;
+    ring.unreachable = failure.is_unreachable();
+    ring.decoder_at_end = true;
+    let was_cancelled = ring.cancelled;
+    if !was_cancelled && failure != DecodeFailure::Cancelled {
+        ring.failure = Some(failure.to_string());
+    }
+    shared.changed.notify_all();
+    drop(ring);
+    if !was_cancelled && failure != DecodeFailure::Cancelled {
+        log::record("playback", &format!("{title}: could not open: {failure}"));
     }
 }
 

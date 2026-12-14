@@ -9,18 +9,16 @@
 //! nothing here needs a lock. Work that waits (Autoplay fetching songs, asking whether the
 //! server answers) runs on a worker and comes back as a job.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use music_core::models::Song;
-use music_player::dsp::DspChain;
-use music_player::output::{AudioOutput, Fade, PlayerEvent, Policy};
-use music_player::track::MediaLocation;
+use music_player::output::{AudioOutput, PlayerEvent};
 use serde::Serialize;
 
-use crate::context::{AppContext, Network, Variant};
+use crate::context::{AppContext, Network};
 use crate::dates::Date;
 use crate::models::RepeatMode;
 use crate::play_tracker::{PlayTracker, Report};
@@ -30,6 +28,9 @@ use crate::remote::{Action, RemoteCommand};
 use crate::resume::ResumeStore;
 use crate::skip;
 use crate::stations::Station;
+
+mod policy;
+pub use policy::{PlaybackPolicy, needs_transcode};
 
 /// A shuffle's order for the tracks to come: positions in, positions out.
 type Ordering = dyn Fn(&[usize], &[Song]) -> Vec<usize>;
@@ -88,212 +89,6 @@ const RETRY_DELAYS: [f64; 5] = [5.0, 15.0, 30.0, 60.0, 120.0];
 /// 292-track playlist inserted whole would be a connection stampede.
 const WINDOW_SIZE: usize = 3;
 pub const SPEED_RANGE: (f32, f32) = (0.5, 2.0);
-
-/// The answers the player asks for, from any thread: where a song's bytes are, its chain,
-/// and how a transition should sound. Shared with the controller, which reads `sources` for
-/// the log.
-pub struct PlaybackPolicy {
-    app: Arc<dyn AppContext>,
-    /// Where each track was found when the output asked, for the log.
-    sources: Mutex<HashMap<String, String>>,
-    /// The last pair whose fade was logged: once a pair is enough unless the answer changes.
-    last_fade_note: Mutex<String>,
-}
-
-impl PlaybackPolicy {
-    pub fn new(app: Arc<dyn AppContext>) -> Arc<Self> {
-        Arc::new(PlaybackPolicy {
-            app,
-            sources: Mutex::new(HashMap::new()),
-            last_fade_note: Mutex::new(String::new()),
-        })
-    }
-
-    pub fn source_of(&self, song_id: &str) -> Option<String> {
-        self.sources.lock().unwrap().get(song_id).cloned()
-    }
-
-    fn located(&self, song: &Song, from: String, location: MediaLocation) -> MediaLocation {
-        let mut sources = self.sources.lock().unwrap();
-        if sources.len() > 100 {
-            sources.clear();
-        }
-        sources.insert(song.id.clone(), from);
-        location
-    }
-
-    fn note_fade(&self, from: &Song, to: &Song, what: &str) {
-        let note = format!("{}>{}: {what}", from.id, to.id);
-        let mut last = self.last_fade_note.lock().unwrap();
-        if *last == note {
-            return;
-        }
-        *last = note;
-        self.app.log(
-            "fades",
-            &format!(
-                "\u{201c}{}\u{201d} into \u{201c}{}\u{201d}: {what}",
-                from.title, to.title
-            ),
-        );
-    }
-
-    /// Whether `locate` plays a song from its stored file rather than a server conversion.
-    fn plays_stored_file(&self, song: &Song) -> bool {
-        let app = &self.app;
-        if needs_transcode(song.suffix.as_deref()) {
-            return false;
-        }
-        let network = app.network();
-        if app.download_path(song).is_some() && app.uses_download(network) {
-            return app.download_is_original(&song.id);
-        }
-        let variant = app.variant(song, network);
-        if network == Network::Offline || app.cached_file(&song.id, variant).is_some() {
-            return app.cached_file(&song.id, Variant::Original).is_some();
-        }
-        variant == Variant::Original
-    }
-}
-
-impl Policy for PlaybackPolicy {
-    /// Where a song's bytes are, in Plexamp's order: a download (if the setting prefers it on
-    /// this network), then a cached copy at least as good as this network asks for, then
-    /// another device's download if the server is out of reach, then the stream.
-    fn locate(&self, song: &Song) -> Option<MediaLocation> {
-        let app = &self.app;
-        let network = app.network();
-        let download = app.download_path(song);
-        if let Some(path) = &download
-            && app.uses_download(network)
-        {
-            return Some(self.located(
-                song,
-                "the download".into(),
-                MediaLocation {
-                    url: path.clone(),
-                    mime_type: None,
-                    is_local: true,
-                },
-            ));
-        }
-        let variant = app.variant(song, network);
-        if let Some(cached) = app.cached_file(&song.id, variant) {
-            return Some(self.located(
-                song,
-                "the cache".into(),
-                MediaLocation {
-                    url: cached,
-                    mime_type: None,
-                    is_local: true,
-                },
-            ));
-        }
-        if network != Network::Offline
-            && app.is_server_silent()
-            && download.is_none()
-            && let Some(peer) = app.peer_url(song)
-        {
-            let mime = song.content_type.clone().or_else(|| mime_type(song.suffix.as_deref()));
-            return Some(self.located(
-                song,
-                "a download on another device".into(),
-                MediaLocation {
-                    url: peer,
-                    mime_type: mime,
-                    is_local: false,
-                },
-            ));
-        }
-        if network == Network::Offline
-            && let Some(local) = download.or_else(|| app.any_cached_file(&song.id))
-        {
-            return Some(self.located(
-                song,
-                "a copy kept for offline".into(),
-                MediaLocation {
-                    url: local,
-                    mime_type: None,
-                    is_local: true,
-                },
-            ));
-        }
-        let url = app.stream_url(song, variant)?;
-        let mime = if variant == Variant::Original {
-            song.content_type.clone().or_else(|| mime_type(song.suffix.as_deref()))
-        } else {
-            Some("audio/mpeg".into())
-        };
-        Some(self.located(
-            song,
-            format!("a stream, {}, on {network}", variant.label()),
-            MediaLocation {
-                url,
-                mime_type: mime,
-                is_local: false,
-            },
-        ))
-    }
-
-    fn make_chain(&self, song: &Song) -> Option<DspChain> {
-        self.app.make_chain(song)
-    }
-
-    /// Sweet Fades' rule, then a beat-matched start for the fade when the setting is on and
-    /// both tracks play from their stored files (the beats were measured on those).
-    fn transition(&self, from: &Song, to: &Song) -> Option<Fade> {
-        let overlap = self.app.transition_overlap(from, to)?;
-        let mut fade = Fade { overlap, beats: None };
-        if !self.app.beat_matched_fades() {
-            return Some(fade);
-        }
-        if !self.plays_stored_file(from) || !self.plays_stored_file(to) {
-            self.note_fade(
-                from,
-                to,
-                "plain fade: one of them plays from a converted copy, whose beats can be off",
-            );
-            return Some(fade);
-        }
-        match self.app.beat_match(from, to, overlap) {
-            Ok(plan) => {
-                let bpm = 60.0 * plan.beats as f64 / plan.overlap().max(0.001);
-                self.note_fade(
-                    from,
-                    to,
-                    &format!(
-                        "beat-matched: {} beats ({:.1} s, about {:.0} BPM), the incoming one at {:.1}% speed",
-                        plan.beats,
-                        plan.overlap(),
-                        bpm,
-                        plan.rate * 100.0
-                    ),
-                );
-                fade.beats = Some(plan);
-            }
-            Err(refusal) => self.note_fade(from, to, &format!("plain fade: {refusal}")),
-        }
-        Some(fade)
-    }
-}
-
-pub fn needs_transcode(suffix: Option<&str>) -> bool {
-    music_core::streaming::StreamingPolicy::needs_transcode(suffix)
-}
-
-fn mime_type(suffix: Option<&str>) -> Option<String> {
-    Some(
-        match suffix?.to_ascii_lowercase().as_str() {
-            "flac" => "audio/flac",
-            "mp3" => "audio/mpeg",
-            "m4a" | "aac" | "mp4" => "audio/mp4",
-            "wav" => "audio/wav",
-            "aiff" | "aif" => "audio/aiff",
-            _ => return None,
-        }
-        .to_string(),
-    )
-}
 
 /// A press of a playback control, until what it asked for is heard: logged for every one.
 struct Press {
@@ -1395,6 +1190,7 @@ impl PlaybackController {
     }
 
     pub fn next(&mut self) {
+        self.log_command("next");
         if let Some(remote) = &self.remote {
             remote.send(RemoteCommand::new(Action::Next));
             return;
@@ -1449,6 +1245,7 @@ impl PlaybackController {
 
     /// Rewinds first, the way every native player does, and only then goes back.
     pub fn previous(&mut self) {
+        self.log_command("previous");
         if let Some(remote) = &self.remote {
             remote.send(RemoteCommand::new(Action::Previous));
             return;
@@ -1552,6 +1349,7 @@ impl PlaybackController {
 
     pub fn seek(&mut self, seconds: f64) {
         if let Some(remote) = &self.remote {
+            self.log_command(&format!("seek to {}", clock(seconds)));
             let mut command = RemoteCommand::new(Action::Seek);
             command.seconds = Some(seconds);
             remote.send(command);

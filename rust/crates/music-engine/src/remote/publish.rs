@@ -118,6 +118,7 @@ impl ControlServer {
                 if command.action == super::Action::Quit {
                     return (409, None);
                 }
+                super::heard::note(&command, "a device, through the home server");
                 (
                     if super::server::perform(&*self.player, &command) {
                         204

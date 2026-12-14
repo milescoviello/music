@@ -19,6 +19,7 @@ impl Policy for Files {
             url: song.id.clone(),
             mime_type: None,
             is_local,
+            fallback: None,
         })
     }
     fn make_chain(&self, _song: &Song) -> Option<DspChain> {
