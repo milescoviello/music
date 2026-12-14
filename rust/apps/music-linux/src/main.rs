@@ -9,6 +9,7 @@ mod actions;
 mod artwork;
 mod backdrop;
 mod components;
+mod crash_report;
 mod dialogs;
 mod download_button;
 mod env;
@@ -61,7 +62,36 @@ thread_local! {
     static SHELL: RefCell<Option<Rc<shell::Shell>>> = const { RefCell::new(None) };
 }
 
+/// The UI thread's stack. A process's first thread gets the 8 MiB most systems allow; this is 32
+/// times that, so a deep recursion in a layout or a callback still fits. One that never ends
+/// still overflows, and leaves a crash report.
+const UI_STACK: usize = 256 << 20;
+
+/// GTK, the window and every callback run on a thread of their own with a big stack; the
+/// process's first thread only waits for it.
 fn main() -> glib::ExitCode {
+    crash_report::install(&music_core::paths::Paths::new(None, None).root);
+    let ui = std::thread::Builder::new()
+        .name("ui".into())
+        .stack_size(UI_STACK)
+        .spawn(|| {
+            crash_report::prepare_thread();
+            run()
+        });
+    match ui {
+        Ok(ui) => ui.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        Err(error) => {
+            eprintln!(
+                "sonic: no thread with a {} MiB stack ({error}): GTK runs on the first thread",
+                UI_STACK >> 20
+            );
+            crash_report::prepare_thread();
+            run()
+        }
+    }
+}
+
+fn run() -> glib::ExitCode {
     let headless = std::env::args().any(|a| a == "--headless");
     if headless {
         // Before the first init: GTK's drag and drop would call the portal anyway.
@@ -104,6 +134,14 @@ fn main() -> glib::ExitCode {
                     state.network()
                 ),
             );
+            let this_run = format!(
+                "{}, started {}",
+                log_version(&state),
+                chrono::Local::now().format("%-d %b %Y at %H:%M:%S")
+            );
+            for line in crash_report::previous_run(&state.paths.root, &this_run) {
+                state.log("crash", &line);
+            }
             let env = env::Env::start(state, HEADLESS.with(|h| h.get()));
             // What the desktop's media controls ask for: Raise opens or raises the window,
             // Quit ends the application -- both on the main loop, as the app does them.
@@ -153,6 +191,7 @@ fn main() -> glib::ExitCode {
                 env.engine.send(|engine| engine.playback.persist_now(false));
                 env.engine.quit();
                 std::thread::sleep(std::time::Duration::from_millis(200));
+                crash_report::closed(&env.app.paths.root);
             }
         });
     });
