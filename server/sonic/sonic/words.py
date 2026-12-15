@@ -26,6 +26,7 @@ import queue
 import re
 import threading
 import time
+import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -62,13 +63,22 @@ class Readings:
                 for word in tool.tagger(line):
                     if word.white_space:
                         tokens.append({"text": word.white_space})
-                    reading = tool.romaji_word(word)
+                    reading = self._reading(tool, word)
                     token = {"text": word.surface}
                     if reading and reading != word.surface:
                         token["reading"] = reading.lower()
                     tokens.append(token)
                 out.append(tokens)
         return {"lines": out}
+
+    @staticmethod
+    def _reading(tool, word) -> str:
+        """The word's romaji. Cutlet has no table for half-width katakana (ﾀﾞﾝｽ) and fails on
+        it, so a word that compatibility normalization changes is read in its normal form."""
+        normal = unicodedata.normalize("NFKC", word.surface)
+        if normal == word.surface:
+            return tool.romaji_word(word)
+        return "".join(tool.romaji_word(part) for part in tool.tagger(normal))
 
 
 class Argos:
