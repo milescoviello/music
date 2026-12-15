@@ -15,7 +15,12 @@
 # with `SONIC_PATH_MAP=/music=/srv/music` in .env.
 services:
   sonic:
-    build: .
+    build:
+      context: .
+      # The Rust workspace the analysis worker is built from: the repository's rust/,
+      # or wherever SONIC_RUST in .env says a copy of it is.
+      additional_contexts:
+        rust: ${SONIC_RUST:-../../rust}
     image: sonic:latest
     container_name: sonic
     restart: unless-stopped
@@ -28,12 +33,11 @@ services:
       SONIC_NAVIDROME_DB: /navidrome/navidrome.db
       # Navidrome's library roots, as Navidrome sees them, to where they are mounted here.
       SONIC_PATH_MAP: ${SONIC_PATH_MAP:?set SONIC_PATH_MAP in .env beside compose.yaml}
-      SONIC_WORKERS: "4"
       SONIC_RESYNC_HOURS: "6"
       # The Shows shelf's Ticketmaster key, from ./.env beside this file -- never in git.
       SONIC_TICKETMASTER_KEY: ${SONIC_TICKETMASTER_KEY:-}
     volumes:
       - ./data:/data
-    # Leave the host room for everything else it runs.
-    cpus: 6
+    # The analysis worker takes every core, at the lowest CPU priority, so everything else
+    # the host runs goes first.
     mem_limit: 6g

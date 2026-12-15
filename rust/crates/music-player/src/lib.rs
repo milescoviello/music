@@ -26,8 +26,8 @@ pub mod spectrum;
 pub mod stores;
 pub mod stretch;
 pub mod track;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "system-output"))]
 pub mod video;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "system-output"))]
 pub mod video_player;
 pub mod viz;

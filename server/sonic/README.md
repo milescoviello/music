@@ -5,23 +5,25 @@ artists, Sonic Adventure, the sonic Guest DJs, track radio, mood stations, the s
 loudness shape, and the beats and keys for beat-matched crossfades.
 
 It reimplements what Plex Media Server does — see `docs/SONIC.md` for how that was
-found and verified — using only open parts: Essentia and the public MSD MusiCNN model,
-which is the network Plex's `Music.tflite` was converted from. Our vectors match the
-ones Plex stored for the same files at cosine 0.999–0.9999. Nothing of Plex is used at
-runtime.
+found — with our own analysis in Rust (`rust/crates/music-analysis`) and the public MSD
+MusiCNN model, which is the network Plex's `Music.tflite` was converted from. Nothing of
+Plex is used at runtime.
 
 ## What it does
 
 - Reads Navidrome's database (a read-only copy) for every track's id, album, artist and
   file — no credentials, and it works while Navidrome is stopped.
-- Analyses each file once, at low priority, in a pool of worker processes: the 50-tag
-  MusiCNN vector, BS.1770 momentary loudness every 100 ms, beats, tempo and key.
+- Analyses each file once with the Rust worker (`music-analyse`, from
+  `rust/apps/music-analyse`): one process on every core at the lowest CPU priority, one
+  decode per file. It finds the 50-tag MusiCNN vector, BS.1770 momentary loudness every
+  100 ms, beats, tempo and key, and the whole analysis document the apps show: the
+  spectrogram, sections, chords, loudness range and peaks, the fingerprint, where the
+  voice is, the tags and the summary figures.
 - Keeps it all in `data/sonic.db` (SQLite), re-reads the library every six hours, and
-  analyses whatever is new or changed. A first pass over ~26,000 tracks takes several
-  hours; results are served as they land. Opus is decoded by libsndfile (`soundfile`),
-  since Essentia's own decoder cannot read it and crashes trying. The pass runs a few
-  tracks at a time, so a file that crashes its worker is found and marked ("crashed the
-  decoder") instead of failing the pass for every track beside it.
+  analyses whatever is new or changed. Results are served as they land. FFmpeg reads what
+  the worker's decoder cannot (Opus, WMA). A file that takes the worker down is found by
+  running the tracks it held one at a time, and marked ("crashed the analyser") instead
+  of failing the pass for every track beside it.
 - Answers on port 8650. Nearly every endpoint is a GET returning JSON; a track not
   analysed yet is a 404. The writes are the app's Send Logs, shared taste, scores, picks
   and notes, which video a song gets, and lyrics fixed or found in the apps (below).
@@ -31,6 +33,8 @@ runtime.
 | `/v1/status` | tracks, analysed, failed, indexed, analysing |
 | `/v1/tracks/{id}/levels?points=128` | `{id, hop, levels}` — loudness in LUFS, bucket means; `points=0` for every reading |
 | `/v1/tracks/{id}/rhythm` | `{id, bpm, confidence, beats[], key, scale, keyStrength, duration, loudness}` |
+| `/v1/tracks/{id}/analysis` | the whole analysis document (`music_analysis::Analysis`): loudness, levels, tempo, key, chords, sections, novelty and energy curves, spectrogram, vocals, tags, fingerprint, summary |
+| `POST /v1/tracks/analysis` | read-only [batch analysis](#batch-analysis) for up to 100 candidate IDs |
 | `/v1/tracks/{id}/about?refresh=1` | `{id, title, artist, album, summary{text, basis}, released, writers[], sections[{source, heading, text, url}], notes[{fragment, text, url, reviewed}], links[], unavailable?}` — the About sheet: Genius's About and the song's Wikipedia sections quoted, Genius's notes on lines, and the summary in `data/song-about-summaries/{id}.json`; looked up on first ask, kept in `data/song-about.db` (`about.py`) |
 | `/v1/albums/{id}/about?refresh=1` | `{id, kind, title, artist, summary{text, basis}, released, sections[{source, heading, text, url}], links[], unavailable?}` — the album page's About: its Genius write-up and Wikipedia sections quoted, and the summary in `data/album-about-summaries/{id}.json` (`basis` "songs" when nothing is written about the album); kept in `data/record-about.db` (`record_about.py`). `name`/`artist` name an album newer than the last library pass |
 | `/v1/artists/{id}/about?refresh=1` | the same for an artist page: Genius, the Wikipedia article's story and style sections (the name's own language's when English has none), and `data/artist-about-summaries/{id}.json` |
@@ -110,8 +114,8 @@ not its `[offset:]`, which the app has put into the times.
 `auth` is the app's Subsonic sign-in, and the service asks Navidrome
 (`SONIC_NAVIDROME_URL`, default `http://127.0.0.1:4533`) whether it is an admin's. A song's
 own file is copied beside itself as a hidden `.<name>.sonic-lyrics`, retagged, checked to
-carry the same audio as the original (the frame bytes for FLAC and MP3, Essentia's packet
-MD5 for anything else), and renamed over it; Navidrome's watcher scans the folder again.
+carry the same audio as the original (the frame bytes for FLAC and MP3, a digest of the
+encoded packets from `music-analyse checksum` for anything else), and renamed over it; Navidrome's watcher scans the folder again.
 It answers `{ok, changed}`, or an error the app shows: 401/403 for the sign-in or a folder
 the NAS won't let it write, 404 for a song or file it can't find, 409 when the file's words
 aren't `original`, 422 for a file it can't tag. These are the only writes the service makes
@@ -185,6 +189,29 @@ about 100 MB whoever sends to it. The newest report is the last name in sort ord
 ls ~/sonic/data/logs | tail -1
 ```
 
+### Batch analysis
+
+`POST /v1/tracks/analysis` with the usual Sonic token when configured, or
+`POST /v2/sonic/tracks/analysis` with read scope. Send JSON such as
+`{"ids":["b","a","c"]}`. Supply 1–100 nonblank string IDs without control characters
+(repeats count toward the limit), at most 65536 bytes. Invalid input returns 400.
+
+```json
+{"items":[
+  {"id":"b","instrumental":false,"energy":0.4,"loudnessLufs":-18},
+  {"id":"a","instrumental":false,"energy":0.4,"loudnessLufs":-18},
+  {"id":"c","instrumental":null,"energy":null,"loudnessLufs":null}
+],"duplicates":[{"comparison":"exactFingerprint","ids":["a","b"]}]}
+```
+
+Items follow first occurrence order. Filter on strict true (instrumental) or false
+(vocals) from `vocals.instrumental`. Missing measurements and unknown IDs give null.
+Energy is `summary.energy`, the fraction above average loudness. Lower
+`loudness.integrated` in LUFS means quieter. Suggestions require matching frame rates
+and SHA-256 digests of complete fingerprint data (at least 256 frames). Both IDs
+within groups and groups themselves sort lexically. These are candidates within this
+request only. No approximate matching, file identity check or library changes.
+
 ## The music API (`/v2`) and the MCP server (`/mcp`)
 
 Since 12-04 the service is the music server's front door, on the same port: the
@@ -233,7 +260,9 @@ curl -s localhost:8650/v1/status
 
 Settings are environment variables (`compose.yaml`): `SONIC_NAVIDROME_DB`,
 `SONIC_PATH_MAP` (Navidrome's library roots to where the files are mounted),
-`SONIC_WORKERS`, `SONIC_RESYNC_HOURS`, `SONIC_PORT`, `SONIC_TOKEN`.
+`SONIC_WORKERS` (the worker's threads, every core unless set), `SONIC_ANALYSER` (the
+worker's path), `SONIC_RESYNC_HOURS`, `SONIC_PORT`, `SONIC_TOKEN`. The image builds the
+worker from the repository's `rust/`, or the copy `SONIC_RUST` names in `.env`.
 
 Checking it against Plex, once it has analysed some of the library:
 

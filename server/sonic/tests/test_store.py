@@ -46,7 +46,7 @@ class RequeueTests(unittest.TestCase):
         self.store.save(result("broken", [-40, -11, -8]))
         self.assertEqual([job[0] for job in self.store.pending()], ["waiting"])
         self.assertEqual(self.store.requeue_unreadable_levels(), 0)
-        self.assertEqual(ANALYSIS_VERSION, 1)  # version 0 must stay older than any analysis
+        self.assertGreater(ANALYSIS_VERSION, 0)  # version 0 must stay older than any analysis
 
 
 if __name__ == "__main__":

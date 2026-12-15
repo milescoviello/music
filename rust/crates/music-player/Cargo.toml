@@ -34,13 +34,19 @@ ureq = "3"
 [dev-dependencies]
 approx = "0.5"
 
+[features]
+default = ["system-output"]
+# The sound system and the music video's decoding on Linux. Off for a build that only
+# decodes, as the server's analysis worker, which then needs neither library.
+system-output = ["dep:libpulse-binding", "dep:ffmpeg-next"]
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # PulseAudio, as PulseOutput.swift does: the stream, its cork events, its volume and the
 # sink it moved to. libpulse honours PULSE_SINK and PULSE_SERVER itself.
-libpulse-binding = "2.30"
+libpulse-binding = { version = "2.30", optional = true }
 # The music video's own decoding: the service's H.264 and Opus streams, as the Swift
 # side's CFFmpeg decoders do (resampling and scaling included).
-ffmpeg-next = "9"
+ffmpeg-next = { version = "9", optional = true }
 
 [target.'cfg(any(target_os = "ios", target_vendor = "apple"))'.dependencies]
 # CoreAudio on the phone: an output stream fed from the mixer's callback. AVAudioSession

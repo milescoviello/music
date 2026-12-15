@@ -105,7 +105,7 @@ impl Chunk<'_> {
 
 /// The resampler for one track, with its delay cut from the start and its tail flushed at
 /// the end: a track of n source frames comes out as exactly round(n * out / in) frames.
-struct Resample {
+pub struct Resample {
     fft: Fft<f32>,
     channels: usize,
     ratio: f64,
@@ -120,9 +120,30 @@ struct Resample {
 }
 
 impl Resample {
-    fn new(from: u32, to: u32, channels: usize) -> Option<Self> {
-        let chunk = 1024;
-        let fft = Fft::<f32>::new(from as usize, to as usize, chunk, channels, FixedSync::Input).ok()?;
+    pub fn new(from: u32, to: u32, channels: usize) -> Option<Self> {
+        let fft = Fft::<f32>::new(from as usize, to as usize, 1024, channels, FixedSync::Input).ok()?;
+        Self::with(fft, from, to, channels)
+    }
+
+    /// For listening to the very top of the band rather than for low delay: one large FFT
+    /// block, whose anti-aliasing filter passes to within a fraction of a percent of the
+    /// new Nyquist frequency (the player's small blocks roll off from about 92%).
+    pub fn new_sharp(from: u32, to: u32, channels: usize) -> Option<Self> {
+        let fft = Fft::<f32>::new_custom(
+            from as usize,
+            to as usize,
+            16_384,
+            1,
+            channels,
+            rubato::WindowFunction::BlackmanHarris2,
+            FixedSync::Input,
+        )
+        .ok()?;
+        Self::with(fft, from, to, channels)
+    }
+
+    fn with(fft: Fft<f32>, from: u32, to: u32, channels: usize) -> Option<Self> {
+        let chunk = fft.input_frames_max();
         let delay = fft.output_delay();
         let max_out = fft.output_frames_max();
         Some(Resample {
@@ -147,7 +168,7 @@ impl Resample {
     }
 
     /// Takes interleaved source frames; appends whatever output is ready to `out`.
-    fn push(&mut self, samples: &[f32], out: &mut Vec<f32>) {
+    pub fn push(&mut self, samples: &[f32], out: &mut Vec<f32>) {
         self.frames_in += (samples.len() / self.channels) as u64;
         self.pending.extend_from_slice(samples);
         loop {
@@ -163,7 +184,7 @@ impl Resample {
     }
 
     /// The end of the track: everything still inside comes out, cut to the exact length.
-    fn finish(&mut self, out: &mut Vec<f32>) {
+    pub fn finish(&mut self, out: &mut Vec<f32>) {
         let expected = (self.frames_in as f64 * self.ratio).round() as u64;
         let mut guard = 0;
         while self.frames_out < expected && guard < 64 {

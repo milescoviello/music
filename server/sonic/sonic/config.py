@@ -9,12 +9,12 @@ from pathlib import Path
 # The public MusiCNN tagger trained on the Million Song Dataset — the network Plex's
 # `Music.tflite` is a conversion of. Fetched on first start rather than committed:
 # its licence (CC BY-NC-SA 4.0) is fine for personal use, not for redistribution.
-MODEL_URL = "https://essentia.upf.edu/models/feature-extractors/musicnn/msd-musicnn-1.pb"
+MODEL_URL = "https://essentia.upf.edu/models/feature-extractors/musicnn/msd-musicnn-1.onnx"
 MODEL_NAME = "msd-musicnn-1"
 
 # Bumped whenever the analysis changes in a way that makes stored results stale. A track
 # analysed under an older version is analysed again.
-ANALYSIS_VERSION = 1
+ANALYSIS_VERSION = 3
 
 # The model's 50 outputs, in order: Last.fm tags from the Million Song Dataset.
 TAGS = [
@@ -63,7 +63,10 @@ class Config:
     ollama: str = field(default_factory=lambda: os.environ.get("SONIC_OLLAMA", "http://127.0.0.1:11434"))
     translate_model: str = field(default_factory=lambda: os.environ.get(
         "SONIC_TRANSLATE_MODEL", "huihui_ai/qwen3.5-abliterated:4b"))
-    workers: int = field(default_factory=lambda: int(os.environ.get("SONIC_WORKERS", "8")))
+    # The analysis worker's threads: every core unless told, at the lowest CPU priority.
+    workers: int = field(default_factory=lambda: int(os.environ.get("SONIC_WORKERS", str(os.cpu_count() or 1))))
+    # The Rust analysis worker (rust/apps/music-analyse), which the Dockerfile builds.
+    analyser: Path = field(default_factory=lambda: Path(os.environ.get("SONIC_ANALYSER", "/usr/local/bin/music-analyse")))
     resync_hours: float = field(default_factory=lambda: float(os.environ.get("SONIC_RESYNC_HOURS", "6")))
 
     @property
@@ -72,7 +75,7 @@ class Config:
 
     @property
     def model(self) -> Path:
-        return self.data_dir / f"{MODEL_NAME}.pb"
+        return self.data_dir / f"{MODEL_NAME}.onnx"
 
     def local_path(self, navidrome_path: str) -> str | None:
         """Where a file Navidrome knows by `navidrome_path` is on this machine."""

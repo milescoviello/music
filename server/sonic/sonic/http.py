@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import zipfile
 
-from . import imports
+from . import analysis_batch, imports
 from .config import TAGS
 from .links import history_links
 from .logs import LIMIT, AutoLogs, LogBox
@@ -78,6 +78,7 @@ def make_handler(service):
         (re.compile(r"^/v1/tracks/([^/]+)/levels$"),
          lambda match, q: service.levels(match[1], _int(q, "points", 128, 0, 100_000))),
         (re.compile(r"^/v1/tracks/([^/]+)/rhythm$"), lambda match, q: service.rhythm(match[1])),
+        (re.compile(r"^/v1/tracks/([^/]+)/analysis$"), lambda match, q: service.analysis(match[1])),
         (re.compile(r"^/v1/tracks/([^/]+)/similar$"),
          lambda match, q: _items(service.index.similar(
              match[1], _int(q, "limit", 50, 1, 500), _flag(q, "exclude_artist"),
@@ -328,6 +329,17 @@ def make_handler(service):
                 return self._standing()
             if path == "/v1/twin":
                 return self._twin()
+            if path == "/v1/tracks/analysis":
+                try:
+                    ids = analysis_batch.candidates(self._body())
+                except (ValueError, RecursionError) as error:
+                    return self._send(400, {"error": str(error)})
+                try:
+                    answer = analysis_batch.summaries(ids, service.analysis)
+                except Exception:
+                    log.exception("could not read track analyses")
+                    return self._send(500, {"error": "could not read track analyses"})
+                return self._send(200, answer)
             if path == "/v1/smooth":
                 return self._smooth()
             if path in ("/v1/lyrics/readings", "/v1/lyrics/translate"):

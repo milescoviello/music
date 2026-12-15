@@ -43,6 +43,8 @@ COLUMNS = {
     "key": "text",
     "scale": "text",
     "key_strength": "real",
+    # The Rust worker's whole document, zlib-compressed JSON.
+    "analysis": "blob",
 }
 
 
@@ -128,12 +130,13 @@ class Store:
             else:
                 self._db.execute(
                     "update tracks set vector=?, levels=?, loudness=?, lra=?, duration=?, analysed_at=?, "
-                    "version=?, error=null, bpm=?, beat_confidence=?, beats=?, key=?, scale=?, key_strength=? "
-                    "where id=?",
+                    "version=?, error=null, bpm=?, beat_confidence=?, beats=?, key=?, scale=?, key_strength=?, "
+                    "analysis=? where id=?",
                     (result["vector"], result["levels"], result["loudness"], result["lra"],
                      result["duration"], time.time(), ANALYSIS_VERSION,
                      result.get("bpm"), result.get("beat_confidence"), result.get("beats"),
-                     result.get("key"), result.get("scale"), result.get("key_strength"), result["id"]),
+                     result.get("key"), result.get("scale"), result.get("key_strength"),
+                     result.get("analysis"), result["id"]),
                 )
             self._db.commit()
 
@@ -176,6 +179,11 @@ class Store:
                 ):
                     found[row[0]] = tuple(row[1:])
         return found
+
+    def analysis(self, track_id: str) -> bytes | None:
+        with self._lock:
+            row = self._db.execute("select analysis from tracks where id = ?", (track_id,)).fetchone()
+            return row[0] if row else None
 
     def levels(self, track_id: str) -> bytes | None:
         with self._lock:
