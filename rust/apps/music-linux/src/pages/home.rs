@@ -332,7 +332,7 @@ fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> 
 /// from the service's radar; one tap gets one, lossless, from Soulseek.
 /// (Swift: `ReleaseShelf`.)
 fn new_releases(env: &Env) -> Option<gtk::Widget> {
-    let items = env.app.radar.items();
+    let items = env.app.radar.shown(env.app.history.filter().as_deref());
     if items.is_empty() {
         return None;
     }
@@ -431,7 +431,7 @@ fn ask(env: &Env, item: &music_core::sonic::RadarItem) {
 /// Ticketmaster key. A card opens the ticket page in the browser.
 /// (Swift: `ShowsShelf`.)
 fn shows_near_you(env: &Env) -> Option<gtk::Widget> {
-    let items = env.app.shows.items();
+    let items = env.app.shows.shown(env.app.history.filter().as_deref());
     if items.is_empty() {
         return None;
     }

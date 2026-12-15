@@ -22,6 +22,8 @@ final class DownloadFolderStore {
     /// Song ids in playlist order, from cached copies of the playlists.
     @ObservationIgnored private var playlistOrders: [String: [String]] = [:]
     @ObservationIgnored private var lookedUp: Set<String> = []
+    /// The chosen library's: a song from the other library is in no folder.
+    @ObservationIgnored private var filter: LibraryFilter?
 
     func configure(downloads: DownloadCenter, cache: LibraryCache) {
         self.downloads = downloads
@@ -33,9 +35,16 @@ final class DownloadFolderStore {
     func activate() {
         guard !isActive, let downloads else { return }
         isActive = true
-        folders = DownloadFolders(catalog: downloads.catalog, playlistOrders: playlistOrders)
+        folders = DownloadFolders(catalog: downloads.catalog.within(filter), playlistOrders: playlistOrders)
         observe()
         loadPlaylistOrders()
+    }
+
+    /// The chosen library, on every switch: the folders are built again from its songs.
+    func cut(to filter: LibraryFilter?) {
+        guard filter != self.filter else { return }
+        self.filter = filter
+        if isActive { scheduleRebuild() }
     }
 
     /// A fresher order for one playlist, fetched by the folder screen while online.
@@ -75,7 +84,7 @@ final class DownloadFolderStore {
         guard let downloads else { return }
         generation += 1
         let current = generation
-        let catalog = downloads.catalog
+        let catalog = downloads.catalog.within(filter)
         let orders = playlistOrders
 
         let built = await Task.detached(priority: .userInitiated) {

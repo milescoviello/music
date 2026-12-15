@@ -89,6 +89,26 @@ impl LibraryFilter {
             || self.artist_names.contains(&SearchRanking::normalised(name))
     }
 
+    /// A rated song, album or artist this library holds.
+    pub fn holds_rated(&self, item: &crate::opinions::Item) -> bool {
+        use crate::opinions::About;
+        match item.about {
+            About::Song => self.holds_album(
+                item.album_id.as_deref(),
+                item.album.as_deref().unwrap_or(""),
+                item.artist_id.as_deref(),
+                item.artist.as_deref(),
+            ),
+            About::Album => self.holds_album(
+                Some(&item.id),
+                &item.title,
+                item.artist_id.as_deref(),
+                item.artist.as_deref(),
+            ),
+            About::Artist => self.holds_artist(Some(&item.id), &item.title),
+        }
+    }
+
     /// A recent play of an album or an artist this library holds. A playlist or a station
     /// is not one library's, and stays.
     pub fn holds_origin(&self, origin: &PlayOrigin) -> bool {
@@ -234,5 +254,27 @@ mod tests {
             all.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
             ["b1", "b9", "a2"]
         );
+    }
+
+    #[test]
+    fn a_rating_shows_only_when_its_library_holds_it() {
+        use crate::opinions::{About, Item};
+        let filter = LibraryFilter::new(&[album("al1", "Salt Year", "Glass Harbor", Some("ar1"), 3)]);
+        let rated = |about: About, id: &str, title: &str, album_id: Option<&str>, artist: &str| Item {
+            about,
+            id: id.into(),
+            title: title.into(),
+            artist: Some(artist.into()),
+            album: Some("Salt Year".into()),
+            album_id: album_id.map(Into::into),
+            artist_id: None,
+            cover_art: None,
+            duration: None,
+        };
+        assert!(filter.holds_rated(&rated(About::Song, "s1", "Song A", Some("al1"), "Glass Harbor")));
+        assert!(filter.holds_rated(&rated(About::Album, "al1", "Salt Year", Some("al1"), "Glass Harbor")));
+        assert!(filter.holds_rated(&rated(About::Artist, "ar9", "Glass Harbor", None, "Glass Harbor")));
+        assert!(!filter.holds_rated(&rated(About::Song, "s2", "Song B", Some("al2"), "Test Artist")));
+        assert!(!filter.holds_rated(&rated(About::Artist, "ar2", "Test Artist", None, "Test Artist")));
     }
 }

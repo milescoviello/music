@@ -647,3 +647,14 @@ actor DownloadCatalogStore {
         try? data.write(to: url, options: .atomic)
     }
 }
+
+extension DownloadCatalog {
+    /// Cut to the songs `filter`'s library holds; the whole of it with none.
+    func within(_ filter: LibraryFilter?) -> DownloadCatalog {
+        guard let filter else { return self }
+        var cut = self
+        cut.entries = entries.filter { filter.holds($0.value.song) }
+        cut.pending = pending.filter { filter.holds($0.value.song) }
+        return cut
+    }
+}

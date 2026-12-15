@@ -3,6 +3,7 @@
 //! (Swift: `DownloadFolders`, `DownloadFolderStore`.)
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use unicode_normalization::UnicodeNormalization;
@@ -13,6 +14,7 @@ use music_core::models::{PlaylistDetail, Song};
 use music_core::search::SearchRanking;
 
 use crate::app::App;
+use crate::library_filter::LibraryFilter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -119,6 +121,25 @@ pub fn fold(text: &str) -> String {
         .collect::<String>()
         .nfc()
         .collect()
+}
+
+/// The catalog cut to the songs `filter`'s library holds; the whole of it with none.
+pub fn within(catalog: &DownloadCatalog, filter: Option<&LibraryFilter>) -> DownloadCatalog {
+    let Some(filter) = filter else {
+        return catalog.clone();
+    };
+    let held = |entries: &std::collections::BTreeMap<String, Entry>| {
+        entries
+            .iter()
+            .filter(|(_, e)| filter.holds_song(&e.song))
+            .map(|(id, e)| (id.clone(), e.clone()))
+            .collect()
+    };
+    DownloadCatalog {
+        version: catalog.version,
+        entries: held(&catalog.entries),
+        pending: held(&catalog.pending),
+    }
 }
 
 pub fn album_key(song: &Song) -> String {
@@ -436,23 +457,28 @@ impl DownloadFolders {
     }
 }
 
-/// The folders, built when asked for and again after the catalog changes; a playlist's own
-/// order from its saved copy.
+/// The folders, built when asked for and again after the catalog or the chosen library
+/// changes; a playlist's own order from its saved copy.
 #[derive(Default)]
 pub struct DownloadFolderStore {
     folders: Mutex<Arc<DownloadFolders>>,
-    built_for: Mutex<Option<u64>>,
+    /// The catalog's generation and the library filter's it was built for.
+    built_for: Mutex<Option<(u64, u64)>>,
     orders: Mutex<HashMap<String, Vec<String>>>,
     looked_up: Mutex<HashSet<String>>,
 }
 
 impl DownloadFolderStore {
+    /// The chosen library's downloads: a song from the other library is in none of them, and
+    /// a playlist keeps the songs it has from this one.
     pub fn folders(&self, app: &App, generation: u64) -> Arc<DownloadFolders> {
-        if *self.built_for.lock().unwrap() != Some(generation) {
+        let built_for = (generation, app.history.filter_generation.load(Ordering::SeqCst));
+        if *self.built_for.lock().unwrap() != Some(built_for) {
+            let filter = app.history.filter();
             let orders = self.orders.lock().unwrap().clone();
             let built = {
                 let mut d = app.downloads.lock().unwrap();
-                DownloadFolders::new(d.catalog(), &orders)
+                DownloadFolders::new(&within(d.catalog(), filter.as_deref()), &orders)
             };
             // Playlists' orders from their saved copies, once each.
             let wanted: Vec<String> = {
@@ -477,12 +503,12 @@ impl DownloadFolderStore {
             let built = if found {
                 let orders = self.orders.lock().unwrap().clone();
                 let mut d = app.downloads.lock().unwrap();
-                DownloadFolders::new(d.catalog(), &orders)
+                DownloadFolders::new(&within(d.catalog(), filter.as_deref()), &orders)
             } else {
                 built
             };
             *self.folders.lock().unwrap() = Arc::new(built);
-            *self.built_for.lock().unwrap() = Some(generation);
+            *self.built_for.lock().unwrap() = Some(built_for);
         }
         self.folders.lock().unwrap().clone()
     }
@@ -493,5 +519,57 @@ impl DownloadFolderStore {
             orders.insert(key.to_string(), song_ids);
             *self.built_for.lock().unwrap() = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use music_core::models::Album;
+
+    fn entry(id: &str, album_id: &str, album: &str, artist: &str) -> Entry {
+        Entry {
+            song: Song {
+                id: id.into(),
+                title: format!("Song {id}"),
+                album: Some(album.into()),
+                album_id: Some(album_id.into()),
+                artist: Some(artist.into()),
+                ..Default::default()
+            },
+            filename: format!("{id}.flac"),
+            byte_count: 1,
+            added_at: SwiftDate(0.0),
+            group_id: None,
+            group_name: None,
+            quality_raw: Some("original".into()),
+            memberships_stored: None,
+        }
+    }
+
+    #[test]
+    fn downloads_keep_to_the_chosen_library() {
+        let mut catalog = DownloadCatalog::default();
+        catalog
+            .entries
+            .insert("a".into(), entry("a", "al1", "Salt Year", "Glass Harbor"));
+        catalog
+            .entries
+            .insert("b".into(), entry("b", "al2", "Other Year", "Test Artist"));
+        catalog
+            .pending
+            .insert("c".into(), entry("c", "al2", "Other Year", "Test Artist"));
+        let filter = LibraryFilter::new(&[Album {
+            id: "al1".into(),
+            name: "Salt Year".into(),
+            artist: Some("Glass Harbor".into()),
+            ..Default::default()
+        }]);
+        let cut = within(&catalog, Some(&filter));
+        assert_eq!(cut.entries.keys().collect::<Vec<_>>(), vec!["a"]);
+        assert!(cut.pending.is_empty());
+        assert_eq!(within(&catalog, None), catalog);
+        let folders = DownloadFolders::new(&cut, &HashMap::new());
+        assert_eq!(folders.songs.len(), 1);
     }
 }

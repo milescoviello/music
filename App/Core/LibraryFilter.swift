@@ -6,7 +6,7 @@ import Foundation
 /// Its albums by id, and by name and artist: so a copy of one of its albums in the other
 /// library counts here too, its plays with this copy's, and so do plays recorded before a
 /// play kept its album's id.
-struct LibraryFilter: Sendable {
+struct LibraryFilter: Sendable, Equatable {
     private let albumIDs: Set<String>
     private let albumKeys: Set<String>
     private let artistIDs: Set<String>
@@ -76,6 +76,15 @@ struct LibraryFilter: Sendable {
     static func recent(_ origins: [PlayOrigin], in filter: LibraryFilter?) -> [PlayOrigin] {
         guard let filter else { return origins }
         return origins.filter(filter.holds)
+    }
+
+    /// A rated song, album or artist this library holds.
+    func holds(_ item: Opinions.Item) -> Bool {
+        switch item.about {
+        case .song: holdsAlbum(id: item.albumID, name: item.album ?? "", artistID: item.artistID, artist: item.artist)
+        case .album: holdsAlbum(id: item.id, name: item.title, artistID: item.artistID, artist: item.artist)
+        case .artist: holdsArtist(id: item.id, name: item.title)
+        }
     }
 
     /// An artist with an album here, by id, else by name.

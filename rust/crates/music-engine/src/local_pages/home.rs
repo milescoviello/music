@@ -205,7 +205,7 @@ pub(super) async fn home(app: &Arc<App>, refresh: bool) -> Value {
                 ));
             }
             crate::home::HomeHub::NewReleases => {
-                let items = app.radar.items();
+                let items = app.radar.shown(app.history.filter().as_deref());
                 if !items.is_empty() {
                     let rows: Vec<Value> = items
                         .iter()
@@ -228,7 +228,7 @@ pub(super) async fn home(app: &Arc<App>, refresh: bool) -> Value {
                 }
             }
             crate::home::HomeHub::Shows => {
-                let shows = app.shows.items();
+                let shows = app.shows.shown(app.history.filter().as_deref());
                 if !shows.is_empty() {
                     let rows: Vec<Value> = shows
                         .iter()

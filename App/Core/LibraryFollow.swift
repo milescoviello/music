@@ -19,6 +19,7 @@ extension AppState {
             adopt(known)
         } else {
             history.filter = LibraryFilter(albums: [])
+            downloadFolders.cut(to: history.filter)
             playlistStore.awaitLibrary()
         }
         await libraryIndex.ensureLoaded(scope: chosen)
@@ -35,6 +36,7 @@ extension AppState {
     /// The play log, the playlists, then Spotlight, which holds both, cut to `filter`.
     private func adopt(_ filter: LibraryFilter?) {
         history.filter = filter
+        downloadFolders.cut(to: filter)
         Task {
             if await playlistStore.cut(to: filter, afresh: true) { SpotlightLibrary.refreshIfChanged() }
         }
