@@ -20,14 +20,10 @@ struct Contents {
 }
 
 pub fn path() -> Option<PathBuf> {
-    let override_path = std::env::var("MUSIC_APP_ENGINE").ok()?;
-    if !override_path.is_empty() {
-        return Some(PathBuf::from(override_path));
+    if let Some(chosen) = std::env::var_os("MUSIC_APP_ENGINE").filter(|p| !p.is_empty()) {
+        return Some(PathBuf::from(chosen));
     }
-    let runtime = std::env::var("XDG_RUNTIME_DIR").ok()?;
-    if runtime.is_empty() {
-        return None;
-    }
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|r| !r.is_empty())?;
     Some(Path::new(&runtime).join("com.milescoviello.Music").join("engine.json"))
 }
 
@@ -79,8 +75,13 @@ mod tests {
     fn the_card_lands_where_it_should_and_is_private() {
         let dir = std::env::temp_dir().join(format!("engine-file-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
+        // Without MUSIC_APP_ENGINE: in the session's runtime directory.
+        unsafe { std::env::remove_var("MUSIC_APP_ENGINE") };
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
+        assert_eq!(path(), Some(dir.join("com.milescoviello.Music").join("engine.json")));
         let url = dir.join("engine.json");
         unsafe { std::env::set_var("MUSIC_APP_ENGINE", &url) };
+        assert_eq!(path(), Some(url.clone()));
 
         write(47823, "tok", true).unwrap();
         assert!(url.exists());
