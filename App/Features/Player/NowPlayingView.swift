@@ -315,7 +315,7 @@ struct NowPlayingView: View {
     @ViewBuilder
     private func controls(_ song: Song) -> some View {
         PlayerStrips()
-        PlayerSeekBar()
+        PlayerSeekBar(showsSections: mode == .analysis)
 
         // The title block is its own drag surface. It is the natural place to
         // grab from and it never scrolls, so nothing competes for the gesture.

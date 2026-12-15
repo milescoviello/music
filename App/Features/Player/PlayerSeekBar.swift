@@ -8,6 +8,10 @@ struct PlayerSeekBar: View {
     @Environment(AppState.self) private var appState
     @Environment(PlayerSettings.self) private var playerSettings
 
+    /// The sections under the line: only while the player shows the Analysis page, as on
+    /// the desktop.
+    var showsSections = false
+
     @State private var scrubValue: Double?
 
     private var player: RustPlaybackController { appState.player }
@@ -69,7 +73,8 @@ struct PlayerSeekBar: View {
 
             SeekBarSections(
                 songID: player.currentSong?.id,
-                progress: hasKnownDuration ? min(1, max(0, position / player.duration)) : 0
+                progress: hasKnownDuration ? min(1, max(0, position / player.duration)) : 0,
+                isShown: showsSections
             )
 
             HStack {
@@ -251,11 +256,13 @@ struct LoudnessSeekBar: View {
 
 /// The song's sections under the seek bar as one thin rounded line, their colours blending
 /// into each other at the joins: dim ahead of the playhead, full behind it. Its height is
-/// kept while there are none, so nothing below moves when they arrive.
+/// kept while there are none or it is not shown, so nothing below moves when they arrive
+/// or the page changes.
 private struct SeekBarSections: View {
     @Environment(AppState.self) private var appState
     let songID: String?
     let progress: Double
+    let isShown: Bool
 
     private var analysis: TrackAnalysis? {
         guard let songID, case .found(let found) = appState.trackAnalyses.state(for: songID) else { return nil }
@@ -265,7 +272,7 @@ private struct SeekBarSections: View {
     var body: some View {
         let analysis = self.analysis
         Canvas { context, size in
-            guard let analysis, analysis.duration > 0, !analysis.sections.isEmpty else { return }
+            guard isShown, let analysis, analysis.duration > 0, !analysis.sections.isEmpty else { return }
             let gradient = Gradient(stops: Self.stops(analysis, width: size.width))
             let line = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2)
             let shading = GraphicsContext.Shading.linearGradient(
