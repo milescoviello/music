@@ -12,6 +12,7 @@ use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use music_core::sonic::{RadarItem, Show};
 
 use crate::app::App;
+use crate::library_filter::LibraryFilter;
 
 const THROTTLE_SECS: u64 = 600;
 /// The service is working out a newer answer; asked again in a minute and a half.
@@ -40,6 +41,15 @@ impl ReleaseRadar {
 
     pub fn items(&self) -> Vec<RadarItem> {
         self.items.lock().unwrap().clone()
+    }
+
+    /// The releases by artists the chosen library holds; every one with no library chosen.
+    pub fn shown(&self, filter: Option<&LibraryFilter>) -> Vec<RadarItem> {
+        let mut items = self.items();
+        if let Some(filter) = filter {
+            items.retain(|item| filter.holds_artist(None, &item.artist));
+        }
+        items
     }
 
     pub fn is_refreshing(&self) -> bool {
@@ -200,6 +210,15 @@ impl Shows {
         self.items.lock().unwrap().clone()
     }
 
+    /// The shows by artists the chosen library holds; every one with no library chosen.
+    pub fn shown(&self, filter: Option<&LibraryFilter>) -> Vec<Show> {
+        let mut items = self.items();
+        if let Some(filter) = filter {
+            items.retain(|show| filter.holds_artist(None, &show.artist));
+        }
+        items
+    }
+
     /// At most every ten minutes. Empty when the service has no Ticketmaster key (a nil
     /// answer) or cannot be reached; the throttle lifts on an error so the next visit
     /// asks again.
@@ -346,5 +365,45 @@ mod tests {
         none.venue = String::new();
         none.city = String::new();
         assert_eq!(Shows::place(&none), "");
+    }
+
+    #[test]
+    fn releases_and_shows_keep_to_the_chosen_library() {
+        let filter = LibraryFilter::new(&[music_core::models::Album {
+            id: "al1".into(),
+            name: "Salt Year".into(),
+            artist: Some("Glass Harbor".into()),
+            ..Default::default()
+        }]);
+        let radar = ReleaseRadar::new(&music_core::settings::Settings::memory());
+        *radar.items.lock().unwrap() = vec![
+            RadarItem {
+                artist: "Glass Harbor".into(),
+                ..item("Album", "2026-12-01", false)
+            },
+            RadarItem {
+                artist: "Test Artist".into(),
+                ..item("Single", "2026-12-02", false)
+            },
+        ];
+        let artists: Vec<String> = radar.shown(Some(&filter)).into_iter().map(|i| i.artist).collect();
+        assert_eq!(artists, vec!["Glass Harbor".to_string()]);
+        assert_eq!(radar.shown(None).len(), 2);
+
+        let shows = Shows::new();
+        let show = |artist: &str| Show {
+            id: artist.into(),
+            artist: artist.into(),
+            name: "A Show".into(),
+            date: "2026-12-20".into(),
+            time: None,
+            venue: "A Venue".into(),
+            city: "A City".into(),
+            url: "https://example.invalid/".into(),
+            image: None,
+        };
+        *shows.items.lock().unwrap() = vec![show("Test Artist"), show("Glass Harbor")];
+        let artists: Vec<String> = shows.shown(Some(&filter)).into_iter().map(|s| s.artist).collect();
+        assert_eq!(artists, vec!["Glass Harbor".to_string()]);
     }
 }

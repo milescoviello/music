@@ -8,13 +8,14 @@ struct NewReleasesShelf: View {
 
     var body: some View {
         let radar = appState.radar
+        let items = radar.items.filter { appState.libraryFilter?.holdsArtist(id: nil, name: $0.artist) ?? true }
         Group {
-            if !radar.items.isEmpty {
+            if !items.isEmpty {
                 VStack(alignment: .leading, spacing: Metrics.headerToContent) {
                     ShelfHeader(title: "New Releases")
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: Metrics.itemSpacing) {
-                            ForEach(radar.items) { item in
+                            ForEach(items) { item in
                                 Button { asking = item } label: { card(item, requested: radar.requested.contains(item.id)) }
                                     .buttonStyle(.plain)
                                     .frame(width: Metrics.cardWidth)

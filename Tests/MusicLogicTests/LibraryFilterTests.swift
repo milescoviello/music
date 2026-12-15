@@ -95,4 +95,36 @@ struct LibraryFilterTests {
         // Every library: every album, copies merged.
         #expect(LibraryFilter.mostPlayed(server, in: nil).map(\.id) == ["b1", "b9", "a2"])
     }
+
+    @Test func aRatingShowsOnlyWhenTheLibraryHoldsWhatWasRated() {
+        var song = Song(id: "s1", title: "Song A")
+        song.album = "First Light"
+        song.albumId = "a1"
+        song.artist = "Test Artist"
+        #expect(filter.holds(Opinions.Item(song: song)))
+        #expect(filter.holds(Opinions.Item(album: album("a2", "The Long Road", by: "Other Artist"))))
+        var elsewhere = Song(id: "s2", title: "Song B")
+        elsewhere.album = "Elsewhere"
+        elsewhere.albumId = "z1"
+        elsewhere.artist = "Third Artist"
+        #expect(!filter.holds(Opinions.Item(song: elsewhere)))
+    }
+
+    @Test func downloadsKeepToTheChosenLibrary() {
+        func entry(_ id: String, album: String, albumID: String, artist: String) -> DownloadCatalog.Entry {
+            var song = Song(id: id, title: "Track \(id)")
+            song.album = album
+            song.albumId = albumID
+            song.artist = artist
+            return DownloadCatalog.Entry(song: song, filename: "\(id).flac", byteCount: 1, addedAt: .now)
+        }
+        var catalog = DownloadCatalog()
+        catalog.entries["here"] = entry("here", album: "First Light", albumID: "a1", artist: "Test Artist")
+        catalog.entries["there"] = entry("there", album: "Elsewhere", albumID: "z1", artist: "Third Artist")
+        catalog.pending["coming"] = entry("coming", album: "Elsewhere", albumID: "z1", artist: "Third Artist")
+        let cut = catalog.within(filter)
+        #expect(Array(cut.entries.keys) == ["here"])
+        #expect(cut.pending.isEmpty)
+        #expect(catalog.within(nil).entries.count == 2)
+    }
 }

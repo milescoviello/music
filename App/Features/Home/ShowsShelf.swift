@@ -8,13 +8,14 @@ struct ShowsShelf: View {
 
     var body: some View {
         let shows = appState.shows
+        let items = shows.items.filter { appState.libraryFilter?.holdsArtist(id: nil, name: $0.artist) ?? true }
         Group {
-            if !shows.items.isEmpty {
+            if !items.isEmpty {
                 VStack(alignment: .leading, spacing: Metrics.headerToContent) {
                     ShelfHeader(title: "Shows Near You")
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: Metrics.itemSpacing) {
-                            ForEach(shows.items) { show in
+                            ForEach(items) { show in
                                 Button {
                                     if let url = URL(string: show.url) { openURL(url) }
                                 } label: { card(show) }

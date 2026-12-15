@@ -91,8 +91,13 @@ struct YourRatingsView: View {
         }
     }
 
+    /// A rating of what the chosen library holds; every one with no library chosen.
+    private func inLibrary(_ item: Opinions.Item) -> Bool {
+        appState.libraryFilter?.holds(item) ?? true
+    }
+
     private func sortedScores() -> [Opinions.Given] {
-        let shown = opinions.givenScores().filter { matches($0.item) }
+        let shown = opinions.givenScores().filter { matches($0.item) && inLibrary($0.item) }
         switch order {
         case .newest: return shown
         case .highest: return shown.sorted { $0.value != $1.value ? $0.value > $1.value : $0.at > $1.at }
@@ -115,7 +120,9 @@ struct YourRatingsView: View {
 
     @ViewBuilder
     private var noteRows: some View {
-        let notes = opinions.givenNotes().filter { matches($0.item) || $0.text.localizedCaseInsensitiveContains(query) }
+        let notes = opinions.givenNotes().filter {
+            inLibrary($0.item) && (matches($0.item) || $0.text.localizedCaseInsensitiveContains(query))
+        }
         if notes.isEmpty {
             Text(query.isEmpty ? "No notes yet. A note left on a song, album or artist is listed here." : "No note matches.")
                 .foregroundStyle(.secondary)

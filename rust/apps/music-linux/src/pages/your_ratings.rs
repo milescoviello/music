@@ -129,13 +129,18 @@ fn controls(env: &Env, choice: &Rc<Choice>, fill: &Rc<dyn Fn()>) -> gtk::Widget 
     bar.upcast()
 }
 
+/// A rating of what the chosen library holds; every one with no library chosen.
+fn in_library(env: &Env, item: &opinions::Item) -> bool {
+    env.app.history.filter().is_none_or(|filter| filter.holds_rated(item))
+}
+
 fn score_list(env: &Env, choice: &Choice) -> gtk::Widget {
     let store = &env.app.opinions;
     let query = choice.query.borrow().to_lowercase();
     let mut given: Vec<opinions::Given> = store
         .given_scores()
         .into_iter()
-        .filter(|g| matches(&g.item, &query))
+        .filter(|g| matches(&g.item, &query) && in_library(env, &g.item))
         .collect();
     match choice.order.get() {
         Order::Newest => {}
@@ -181,6 +186,7 @@ fn note_list(env: &Env, choice: &Choice) -> gtk::Widget {
     let notes: Vec<opinions::Note> = store
         .given_notes()
         .into_iter()
+        .filter(|n| in_library(env, &n.item))
         .filter(|n| matches(&n.item, &query) || n.text.to_lowercase().contains(&query))
         .collect();
     if notes.is_empty() {
