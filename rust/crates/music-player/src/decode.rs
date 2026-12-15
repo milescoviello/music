@@ -236,6 +236,19 @@ impl Resample {
 }
 
 /// One track's decoder.
+/// Below this a sample rate is a placeholder, not a rate.
+const LOWEST_RATE: u32 = 4_000;
+
+/// The source's sample rate: the decoder's own where it has one, as a container can carry a
+/// wrong one in its track header while the codec's configuration is right (MP4 keeps it in
+/// 16 bits, so ALAC above 65,535 Hz has 0 or 1 there); else the header's.
+fn source_rate(header: Option<u32>, decoder: u32) -> Result<u32, DecodeFailure> {
+    [decoder, header.unwrap_or(0)]
+        .into_iter()
+        .find(|rate| *rate >= LOWEST_RATE)
+        .ok_or_else(|| DecodeFailure::Codec(format!("no sample rate: the header says {header:?}")))
+}
+
 pub struct Decoder {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn symphonia::core::codecs::Decoder>,
@@ -309,7 +322,7 @@ impl Decoder {
         let decoder = symphonia::default::get_codecs()
             .make(&params, &DecoderOptions::default())
             .map_err(failure_from)?;
-        let source_rate = params.sample_rate.ok_or(DecodeFailure::NoAudio)?;
+        let source_rate = source_rate(params.sample_rate, decoder.last_decoded().spec().rate)?;
         let source_channels = match params.channels.map(|c| c.count()) {
             Some(1) => 1,
             _ => 2,
