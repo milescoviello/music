@@ -90,17 +90,19 @@ private struct SectionBand: View {
                 }
             }
             guard let tempo = analysis.tempo else { return }
-            let tick = { (seconds: Double, length: CGFloat) in
-                context.fill(Path(CGRect(x: x(seconds), y: 0, width: 1, height: length)),
-                             with: .color(.white.opacity(0.7)))
-            }
+            var ticks = Path()
             let beatGap = size.width * 60 / tempo.bpm / duration
             if beatGap >= 4 {
-                for beat in tempo.beats { tick(beat, size.height * 0.2) }
+                for beat in tempo.beats {
+                    ticks.addRect(CGRect(x: x(beat), y: 0, width: 1, height: size.height * 0.2))
+                }
             }
             if beatGap * 4 >= 4 {
-                for bar in tempo.downbeats { tick(bar, size.height * 0.4) }
+                for bar in tempo.downbeats {
+                    ticks.addRect(CGRect(x: x(bar), y: 0, width: 1, height: size.height * 0.4))
+                }
             }
+            context.fill(ticks, with: .color(.white.opacity(0.7)))
         }
     }
 }
