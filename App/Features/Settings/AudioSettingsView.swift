@@ -11,6 +11,8 @@ struct AudioSettingsView: View {
     @Environment(AppState.self) private var appState
     @Environment(AudioSettings.self) private var audio
     @Environment(AutoplayService.self) private var autoplay
+    /// The instrumental filter, as the engine keeps it.
+    @State private var voicesChoice = voiceFilter()
 
     var body: some View {
         @Bindable var audio = audio
@@ -81,6 +83,25 @@ struct AudioSettingsView: View {
                     When the queue is about to run out, keep going with whatever is chosen at \
                     the bottom of Up Next — the next album, a radio, the same decade. Never \
                     with repeat on, and never for a station or a mix, which keep themselves going.
+                    """)
+                }
+
+                Section {
+                    Picker("Play", selection: Binding(
+                        get: { voicesChoice },
+                        set: { key in if setVoiceFilter(key: key) { voicesChoice = key } }
+                    )) {
+                        Text("Any").tag("any")
+                        Text("Instrumental Only").tag("instrumental")
+                        Text("With Vocals Only").tag("vocals")
+                    }
+                } header: {
+                    Text("Voices")
+                } footer: {
+                    Text("""
+                    Keeps what plays by itself (Autoplay, stations, mixes) and search's songs to \
+                    instrumental tracks, or to tracks with vocals, as the server's analysis hears \
+                    them. A song it has not analysed counts as sung.
                     """)
                 }
 

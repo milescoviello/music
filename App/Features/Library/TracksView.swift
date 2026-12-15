@@ -12,6 +12,8 @@ struct TracksView: View {
 
     @State private var loadedGeneration: Int?
     @State private var songs: [Song] = []
+    /// The songs the instrumental filter keeps, of those loaded: what the list shows.
+    @State private var kept: [Song] = []
     @State private var canLoadMore = true
     @State private var isLoading = false
     /// Bumped by a reload, so a page still coming for the old folder is dropped. See
@@ -26,8 +28,8 @@ struct TracksView: View {
     var body: some View {
         List {
             Group {
-                ForEach(songs.indices, id: \.self) { index in
-                    PlayableSongRow(songs: songs, index: index, source: "Tracks")
+                ForEach(kept.indices, id: \.self) { index in
+                    PlayableSongRow(songs: kept, index: index, source: "Tracks")
                 }
 
                 if canLoadMore, !songs.isEmpty {
@@ -70,6 +72,7 @@ struct TracksView: View {
             guard loadedGeneration != scope.generation else { return }
             generation += 1
             songs = []
+            kept = []
             fetched = 0
             canLoadMore = true
             isLoading = false
@@ -98,6 +101,8 @@ struct TracksView: View {
         guard started == generation, !Task.isCancelled, let page = fetchedPage else { return }
         fetched += page.count
         songs = SearchRanking.oneOfEach(songs + page)
+        let keeps = Set(keptSongIds(songIds: songs.map(\.id)))
+        kept = songs.filter { keeps.contains($0.id) }
         canLoadMore = page.count == pageSize
     }
 }

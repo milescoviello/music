@@ -128,11 +128,13 @@ impl StationService {
         });
     }
 
-    /// A station's next songs, from the library chosen: the similar songs, the sonic service
-    /// and an artist's songs behind most stations span every library.
+    /// A station's next songs, from the library chosen (the similar songs, the sonic service
+    /// and an artist's songs behind most stations span every library), kept to the
+    /// instrumental filter.
     async fn batch(&self, app: &Arc<App>, station: &Station, queue: &[Song]) -> Vec<Song> {
         let songs = self.batch_anywhere(app, station, queue).await;
-        keeping(app, songs, &app.library_scope()).await
+        let songs = keeping(app, songs, &app.library_scope()).await;
+        crate::voices::VoicesService::keep(app, songs).await
     }
 
     async fn batch_anywhere(&self, app: &Arc<App>, station: &Station, queue: &[Song]) -> Vec<Song> {

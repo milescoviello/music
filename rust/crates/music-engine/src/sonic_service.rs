@@ -41,6 +41,8 @@ pub struct SonicService {
     last_error: RwLock<Option<String>>,
     last_check: Mutex<Option<Instant>>,
     songs: Mutex<HashMap<String, Song>>,
+    /// The instrumental filter and the server's list behind it.
+    pub voices: crate::voices::VoicesService,
 }
 
 pub struct LyricMatch {
@@ -99,6 +101,7 @@ impl SonicService {
             last_error: RwLock::new(None),
             last_check: Mutex::new(None),
             songs: Mutex::new(HashMap::new()),
+            voices: crate::voices::VoicesService::new(settings),
         }
     }
 
