@@ -189,7 +189,14 @@ impl SonicService {
             }
             *last = Some(Instant::now());
         }
-        match self.client(app).status().await {
+        let client = self.client(app);
+        let answer = client.status().await;
+        // The address changed while it was out (the launch's check, then Settings'): the
+        // answer is about a service no longer asked.
+        if self.configuration().base_url != client.configuration.base_url {
+            return;
+        }
+        match answer {
             Ok(status) => {
                 let host = self.configuration().base_url.host_str().map(String::from);
                 let server_host = app.server_host();
