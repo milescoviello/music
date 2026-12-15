@@ -28,3 +28,4 @@ pub mod streaming;
 pub mod subsonic;
 pub mod video;
 pub mod vocabulary;
+pub mod voices;

@@ -158,7 +158,8 @@ fn paged_songs(
                 s.loading = true;
                 (s.fetched, s.generation)
             };
-            let (state, list, stack) = (state.clone(), list.clone(), stack.clone());
+            music_engine::voices::VoicesService::refresh_soon(&env.app);
+            let (state, list, stack, app) = (state.clone(), list.clone(), stack.clone(), env.app.clone());
             env.load(fetch(&env, offset), move |page| {
                 let mut s = state.borrow_mut();
                 if s.generation != asked {
@@ -176,7 +177,15 @@ fn paged_songs(
                 let mut all = std::mem::take(&mut s.songs);
                 all.extend(page);
                 s.songs = SearchRanking::one_of_each_songs(&all);
-                list.set(s.songs.clone());
+                // Every song fetched counts for the paging; those the instrumental filter
+                // leaves out are not shown.
+                list.set(
+                    s.songs
+                        .iter()
+                        .filter(|song| app.sonic.voices.keeps(&song.id) != Some(false))
+                        .cloned()
+                        .collect(),
+                );
                 stack.set_visible_child_name(if s.songs.is_empty() && has_empty {
                     "empty"
                 } else {

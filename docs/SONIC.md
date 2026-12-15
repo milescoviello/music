@@ -126,6 +126,16 @@ Lists answer `{"items": [{"id": "...", "distance": 0.12}]}`; levels answer
 `{"id": "...", "hop": 0.1, "levels": [-39.9, ...]}`. A track not analysed yet is a 404,
 which the app treats as "fall back to Navidrome's similar songs".
 
+### The instrumental filter
+
+The analysis says how much of a track has a voice and whether it is mostly without one.
+The server keeps both with the track and answers the ids of the instrumental ones at
+`/v1/tracks/voices`; the engine asks for them every six hours while a filter is chosen
+(Settings: Voices, Any, Instrumental Only or With Vocals Only) and keeps Autoplay's picks
+(an album stays whole), stations, mixes and their extensions, search and the track lists
+to it. A track the server has not analysed counts as sung. With no list from the server,
+nothing is left out, and the log says so.
+
 ### In the players
 
 Both apps fetch the playing song's document (`GET /v1/tracks/{id}/analysis`) through the

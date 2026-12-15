@@ -74,6 +74,7 @@ pub mod track_analyses;
 pub mod updater;
 pub mod user_state;
 pub mod video_service;
+pub mod voices;
 
 #[cfg(feature = "mpris")]
 pub mod mpris;

@@ -232,7 +232,24 @@ impl SearchService {
 
     /// Searches for `text`; `early` gets the typed words' answer when a correction or lyrics
     /// are still on the way.
+    /// What a search finds, kept to the instrumental filter, the early answer too.
     pub async fn search(
+        app: &Arc<App>,
+        text: &str,
+        scope: &music_core::cache::LibraryScope,
+        early: impl FnOnce(Outcome),
+    ) -> Option<Outcome> {
+        crate::voices::VoicesService::refresh_soon(app);
+        let kept = |mut outcome: Outcome| {
+            app.sonic.voices.keep_results(&mut outcome.results, &mut outcome.top);
+            outcome
+        };
+        Self::search_everywhere(app, text, scope, |o| early(kept(o)))
+            .await
+            .map(kept)
+    }
+
+    async fn search_everywhere(
         app: &Arc<App>,
         text: &str,
         scope: &music_core::cache::LibraryScope,

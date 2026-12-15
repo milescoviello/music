@@ -117,6 +117,43 @@ pub(crate) fn follow(app: &App) {
     });
 }
 
+/// The instrumental filter chosen, as settings keep it: "any", "instrumental" or "vocals".
+#[uniffi::export]
+pub fn voice_filter() -> String {
+    match crate::app_slot().lock().unwrap().clone() {
+        Some(app) => app.sonic.voices.filter().key().to_string(),
+        None => music_core::voices::VoiceFilter::Any.key().to_string(),
+    }
+}
+
+/// Chooses the instrumental filter for Autoplay, stations, mixes and search; an unknown key
+/// is refused.
+#[uniffi::export]
+pub fn set_voice_filter(key: String) -> bool {
+    let (Some(app), Some(filter)) = (
+        crate::app_slot().lock().unwrap().clone(),
+        music_core::voices::VoiceFilter::from_key(&key),
+    ) else {
+        return false;
+    };
+    music_engine::voices::VoicesService::set_filter(&app, filter);
+    true
+}
+
+/// Which of these songs the instrumental filter keeps, in their order: all of them with no
+/// filter chosen or no list from the server yet.
+#[uniffi::export]
+pub fn kept_song_ids(song_ids: Vec<String>) -> Vec<String> {
+    let Some(app) = crate::app_slot().lock().unwrap().clone() else {
+        return song_ids;
+    };
+    music_engine::voices::VoicesService::refresh_soon(&app);
+    song_ids
+        .into_iter()
+        .filter(|id| app.sonic.voices.keeps(id) != Some(false))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

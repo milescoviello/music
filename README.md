@@ -26,7 +26,8 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
   and romanization, and the Plexamp visualizers.
 - **Each song's analysis**, beside the lyrics: its spectrogram with the sections, beats,
   bars and chords, tempo, key, loudness, voice and tags, all estimated from the audio by
-  the server. The seek bar shows the sections.
+  the server. The seek bar shows the sections. An instrumental filter keeps Autoplay,
+  stations, mixes, search and the track lists to instrumental tracks or to sung ones.
 - **Offline**: download albums and playlists. A downloaded playlist follows the server
   when it changes, and a song two downloads share stays until neither needs it. A
   download keeps its lyrics, word timing and translations, so they work with no server

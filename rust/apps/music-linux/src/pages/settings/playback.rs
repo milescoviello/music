@@ -132,6 +132,22 @@ pub fn playback(env: &Env) -> Page {
     autoplay.add(&direction);
     column.append(&autoplay.upcast::<gtk::Widget>());
 
+    // Voices: the instrumental filter, by the server's analysis.
+    let voices = adw::PreferencesGroup::new();
+    voices.set_title("Voices");
+    voices.set_description(Some("Keeps what plays by itself (Autoplay, stations, mixes) and the song lists of the library and search to instrumental tracks, or to tracks with vocals, as the server's analysis hears them. A song it has not analysed counts as sung."));
+    voices.add(&enum_combo(
+        "Play",
+        music_core::voices::VoiceFilter::ALL.to_vec(),
+        app.sonic.voices.filter(),
+        |f| f.title().into(),
+        {
+            let app = app.clone();
+            move |f| music_engine::voices::VoicesService::set_filter(&app, f)
+        },
+    ));
+    column.append(&voices.upcast::<gtk::Widget>());
+
     // Skips: whether they shape what plays.
     let skips = adw::PreferencesGroup::new();
     skips.set_title("Skips");

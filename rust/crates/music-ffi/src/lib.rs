@@ -206,7 +206,9 @@ pub(crate) fn engine_slot() -> &'static Mutex<Option<EngineHandle>> {
 pub fn search_library_json(query: String) -> Option<String> {
     let app = app_slot().lock().unwrap().clone()?;
     music_engine::search_service::SearchService::prepare(&app);
-    let found = app.search.search_library(&query)?;
+    let mut found = app.search.search_library(&query)?;
+    music_engine::voices::VoicesService::refresh_soon(&app);
+    app.sonic.voices.keep_results(&mut found.results, &mut found.top);
     let top = found.top.map(|top| match top {
         music_core::search::TopResult::Artist(a) => serde_json::json!({"kind": "artist", "id": a.id}),
         music_core::search::TopResult::Album(a) => serde_json::json!({"kind": "album", "id": a.id}),
