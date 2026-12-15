@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::sonic::{SonicClient, SonicError};
 
+mod facts;
+pub use facts::{Fact, FactGroup, camelot, facts, section_title};
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Analysis {
@@ -283,7 +286,7 @@ impl Fetched {
 mod tests {
     use super::*;
 
-    fn sample() -> Analysis {
+    pub(super) fn sample() -> Analysis {
         serde_json::from_str(SAMPLE).expect("the sample reads")
     }
 

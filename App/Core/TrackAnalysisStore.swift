@@ -1,0 +1,113 @@
+import Foundation
+import Observation
+
+/// The playing track's analysis for the player: the engine's (`trackAnalysis`), which the
+/// desktop shows too, asked of the server once per track and kept on disk for when it
+/// cannot be reached. The engine says when an answer arrives; the document is decoded off
+/// the main actor, once per answer.
+@MainActor
+@Observable
+final class TrackAnalysisStore {
+    enum State: Equatable {
+        case reading
+        case found(Found)
+        /// The server has not analysed the track yet.
+        case notYet
+        /// The server could not be reached and no copy is kept.
+        case unreachable
+        /// The document came but would not decode here.
+        case unreadable
+    }
+
+    struct Found: Equatable {
+        let analysis: TrackAnalysis
+        let facts: [AnalysisFactGroup]
+        /// Each section's row title, in order: "Chorus (C)".
+        let sectionTitles: [String]
+        /// The copy kept from an earlier answer, the server out of reach.
+        let isKept: Bool
+    }
+
+    private(set) var states: [String: State] = [:]
+
+    /// The tracks asked about lately, newest last; only theirs are held.
+    @ObservationIgnored private var asked: [String] = []
+    @ObservationIgnored private var listener: AnalysisArrivals?
+    private static let held = 4
+
+    func state(for songID: String) -> State {
+        states[songID] ?? .reading
+    }
+
+    /// Asks the engine, which asks the server when it is due.
+    func request(_ songID: String) {
+        if listener == nil {
+            let arrivals = AnalysisArrivals(self)
+            listener = arrivals
+            registerAnalysisListener(listener: arrivals)
+        }
+        asked.removeAll { $0 == songID }
+        asked.append(songID)
+        for gone in asked.dropLast(Self.held) {
+            states[gone] = nil
+        }
+        asked = Array(asked.suffix(Self.held))
+        refresh(songID)
+    }
+
+    fileprivate func arrived() {
+        for songID in asked {
+            refresh(songID)
+        }
+    }
+
+    private func refresh(_ songID: String) {
+        switch trackAnalysis(songId: songID) {
+        case .server(let found):
+            decode(found, isKept: false, for: songID)
+        case .kept(let found):
+            decode(found, isKept: true, for: songID)
+        case .notYet:
+            states[songID] = .notYet
+        case .unreachable:
+            states[songID] = .unreachable
+        case .reading, nil:
+            break
+        }
+    }
+
+    private func decode(_ found: TrackAnalysisFound, isKept: Bool, for songID: String) {
+        if case .found(let held) = states[songID], held.isKept == isKept { return }
+        let json = Data(found.documentJson.utf8)
+        Task {
+            let analysis = await Task.detached(priority: .utility) {
+                try? JSONDecoder().decode(TrackAnalysis.self, from: json)
+            }.value
+            guard asked.contains(songID) else { return }
+            guard let analysis else {
+                states[songID] = .unreadable
+                return
+            }
+            states[songID] = .found(Found(
+                analysis: analysis,
+                facts: found.facts,
+                sectionTitles: found.sectionTitles,
+                isKept: isKept
+            ))
+        }
+    }
+}
+
+/// The engine's word that an analysis arrived, across the bridge: it calls on its own
+/// thread, and the store lives on the main actor.
+private final class AnalysisArrivals: AnalysisListener, @unchecked Sendable {
+    private weak var store: TrackAnalysisStore?
+
+    init(_ store: TrackAnalysisStore) {
+        self.store = store
+    }
+
+    func onTrackAnalysis() {
+        Task { @MainActor in store?.arrived() }
+    }
+}

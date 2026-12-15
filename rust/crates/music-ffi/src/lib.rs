@@ -6,8 +6,10 @@
 
 uniffi::setup_scaffolding!();
 
+mod analysis;
 mod phone;
 mod transport;
+pub use analysis::*;
 pub use phone::*;
 pub use transport::*;
 
@@ -379,6 +381,7 @@ pub fn start_engine(data_dir: Option<String>, cache_dir: Option<String>, setting
     if let Some(saved) = pending_credentials().lock().unwrap().take() {
         app.use_credentials(saved);
     }
+    analysis::follow(&app);
     let context: Arc<dyn AppContext> = Arc::new(EngineContext(app.clone()));
     let backend = music_player::backend::system();
     *backend_slot().lock().unwrap() = Some(backend.clone());
