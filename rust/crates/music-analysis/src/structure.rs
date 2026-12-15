@@ -3,8 +3,9 @@
 //! Each unit (a beat, or half a second without beats) is described by its chroma and its
 //! timbre. Their self-similarity matrix, run along its diagonal with a Gaussian-tapered
 //! checkerboard kernel, gives a novelty curve whose peaks are the boundaries (Foote's
-//! method). Sections whose mean descriptions are close share a letter. The names follow
-//! from where a section falls, how often its group returns and how loud it is.
+//! method). Sections whose mean descriptions are close share a letter, and neighbours that
+//! share one are one section. The names follow from where a section falls, how often its
+//! group returns and how loud it is.
 
 use crate::document::Section;
 
@@ -146,7 +147,9 @@ pub fn sections(units: Vec<Unit>) -> (Vec<Section>, Vec<f32>, Vec<f32>) {
             }
         }
     }
-    let names = name(&groups, &means.iter().map(|m| m.1).collect::<Vec<_>>(), &spans);
+    let (spans, groups) = merge_neighbours(&spans, &groups);
+    let loudness: Vec<f64> = spans.iter().map(|s| mean_of(*s).1).collect();
+    let names = name(&groups, &loudness, &spans);
     let sections = spans
         .iter()
         .enumerate()
@@ -164,6 +167,19 @@ pub fn sections(units: Vec<Unit>) -> (Vec<Section>, Vec<f32>, Vec<f32>) {
         .map(|v| if peak > 0.0 { (v / peak) as f32 } else { 0.0 })
         .collect();
     (sections, scaled, times)
+}
+
+/// Neighbouring spans of one group as one span: the boundary between them was a change
+/// within a part, and left split it would count as the part heard twice.
+fn merge_neighbours(spans: &[(usize, usize)], groups: &[usize]) -> (Vec<(usize, usize)>, Vec<usize>) {
+    let mut merged: Vec<((usize, usize), usize)> = Vec::with_capacity(spans.len());
+    for (&span, &group) in spans.iter().zip(groups) {
+        match merged.last_mut() {
+            Some((last, g)) if *g == group => last.1 = span.1,
+            _ => merged.push((span, group)),
+        }
+    }
+    merged.into_iter().unzip()
 }
 
 fn letter(group: usize) -> String {
@@ -266,6 +282,14 @@ mod tests {
         let names: Vec<&str> = sections.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, vec!["intro", "verse", "chorus", "verse", "chorus", "outro"]);
         assert_eq!(curve.len(), 192);
+    }
+
+    #[test]
+    fn neighbours_of_one_group_are_one_section() {
+        let spans = [(0, 16), (16, 32), (32, 48), (48, 64), (64, 80)];
+        let (spans, groups) = merge_neighbours(&spans, &[0, 0, 1, 0, 0]);
+        assert_eq!(spans, vec![(0, 32), (32, 48), (48, 80)]);
+        assert_eq!(groups, vec![0, 1, 0]);
     }
 
     #[test]

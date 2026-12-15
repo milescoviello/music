@@ -110,6 +110,19 @@ average and aligned on every track, integrated loudness within 0.06 LU on averag
 agreed on 35 of the 48 (the rest at double, half or one and a half), key on 24 (12 more
 the relative key or a fifth away).
 
+Version 4 puts the beat confidence on the stored scale. Its steadiness is measured on the
+refined beats, with the frame grid's half frame of spread left out, so a perfectly even
+beat reads as steady at any tempo. The raw measure is then matched to the old tracker's
+quantile for quantile: 800 tracks drawn at random against the stored values of all 24,271.
+Raw, 88% of tracks reached the beat-matched fade line of 1.5 against the old 72%;
+calibrated, 71%, with the median where it was. The two trackers make the same call on 77%
+of the tracks, as they rank tracks differently. Neighbouring sections that fall in one
+group are one section, so a part cut in two no longer counts as heard twice when the
+sections are named. The length the audio decodes to is kept apart from the length the
+library gives (`heard` and `duration`), and `/v1/tracks/short` lists the files whose audio
+ends more than 5 s and 5% early. A track the analyser failed on is tried again when the
+version moves on, as an older analysis is.
+
 Lists answer `{"items": [{"id": "...", "distance": 0.12}]}`; levels answer
 `{"id": "...", "hop": 0.1, "levels": [-39.9, ...]}`. A track not analysed yet is a 404,
 which the app treats as "fall back to Navidrome's similar songs".

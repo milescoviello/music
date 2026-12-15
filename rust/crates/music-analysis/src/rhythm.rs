@@ -14,6 +14,27 @@ const TIGHTNESS: f64 = 100.0;
 /// The scale the stored confidence has always used (Essentia's beat tracker): below 1.5
 /// the beats are not trusted for a beat-matched fade.
 pub const CONFIDENCE_SCALE: f64 = 5.32;
+/// Frames: how far apart the gaps between perfectly even beats can be on the frame grid.
+const GRID_SPREAD: f64 = 0.5;
+/// The raw measure against the stored scale at the same share of tracks, matched quantile
+/// for quantile: the raw measure on 800 tracks drawn at random from a library against the
+/// stored values of all 24,271 of its tracks. The fade line at 1.5 lets through the share
+/// it always did (72%, where the raw measure let through 88%). The raw order is kept.
+const CALIBRATION: [(f64, f64); 13] = [
+    (0.0, 0.0),
+    (0.609, 0.285),
+    (1.358, 0.693),
+    (2.088, 1.202),
+    (2.879, 1.561),
+    (3.655, 1.85),
+    (4.139, 2.12),
+    (4.374, 2.374),
+    (4.527, 2.63),
+    (4.68, 2.895),
+    (4.867, 3.211),
+    (5.007, 3.43),
+    (CONFIDENCE_SCALE, CONFIDENCE_SCALE),
+];
 
 pub struct Beats {
     pub bpm: f64,
@@ -176,23 +197,37 @@ fn refine(onsets: &[f64], beats: &[usize]) -> Vec<f64> {
         .collect()
 }
 
+/// A raw confidence on the stored scale (see `CALIBRATION`).
+fn calibrated(raw: f64) -> f64 {
+    let raw = raw.clamp(0.0, CONFIDENCE_SCALE);
+    let i = CALIBRATION
+        .windows(2)
+        .position(|w| raw <= w[1].0)
+        .unwrap_or(CALIBRATION.len() - 2);
+    let ((x0, y0), (x1, y1)) = (CALIBRATION[i], CALIBRATION[i + 1]);
+    y0 + (y1 - y0) * (raw - x0) / (x1 - x0)
+}
+
 /// How clear and steady the beat is, on the stored scale: the onsets at the beats over the
-/// onsets overall, and the evenness of the gaps.
-fn confidence(onsets: &[f64], beats: &[usize], explained: f64) -> f64 {
+/// onsets overall, and the evenness of the gaps between the refined beats. Onsets arrive on
+/// the frame grid, so gaps between perfectly even beats differ by up to a frame: spread
+/// within half a frame either way is the grid's, not the music's.
+fn confidence(onsets: &[f64], beats: &[usize], frames: &[f64], explained: f64) -> f64 {
     if beats.len() < 8 {
         return 0.0;
     }
     let overall = onsets.iter().sum::<f64>() / onsets.len() as f64;
     let at_beats = beats.iter().map(|b| onsets[*b]).sum::<f64>() / beats.len() as f64;
     let salience = if overall > 0.0 { at_beats / overall } else { 0.0 };
-    let gaps: Vec<f64> = beats.windows(2).map(|w| (w[1] - w[0]) as f64).collect();
+    let gaps: Vec<f64> = frames.windows(2).map(|w| w[1] - w[0]).collect();
     let mean = gaps.iter().sum::<f64>() / gaps.len() as f64;
-    let spread = (gaps.iter().map(|g| (g - mean).powi(2)).sum::<f64>() / gaps.len() as f64).sqrt() / mean;
+    let variance = gaps.iter().map(|g| (g - mean).powi(2)).sum::<f64>() / gaps.len() as f64;
+    let spread = (variance - GRID_SPREAD * GRID_SPREAD).max(0.0).sqrt() / mean;
     let clarity = ((salience - 1.0) / 2.0).clamp(0.0, 1.0);
     let steadiness = (1.0 - spread * 4.0).clamp(0.0, 1.0);
     // Noise repeats at its best lag by chance to about 0.1.
     let periodic = ((explained - 0.1) / 0.3).clamp(0.0, 1.0);
-    CONFIDENCE_SCALE * clarity * steadiness * periodic
+    calibrated(CONFIDENCE_SCALE * clarity * steadiness * periodic)
 }
 
 pub fn beats(flux: &[f32]) -> Option<Beats> {
@@ -203,8 +238,8 @@ pub fn beats(flux: &[f32]) -> Option<Beats> {
     if found.len() < 2 {
         return None;
     }
-    let confidence = confidence(&onsets, &found, explained);
     let frames = refine(&onsets, &found);
+    let confidence = confidence(&onsets, &found, &frames, explained);
     let span = frames.last()? - frames.first()?;
     let bpm = if span > 0.0 {
         60.0 * FRAME_RATE * (frames.len() - 1) as f64 / span
@@ -301,6 +336,15 @@ mod tests {
                 found.frames.len()
             );
         }
+    }
+
+    #[test]
+    fn the_raw_confidence_maps_onto_the_stored_scale_in_order() {
+        assert_eq!(calibrated(0.0), 0.0);
+        assert!((calibrated(2.879) - 1.561).abs() < 1e-9);
+        assert!((calibrated(CONFIDENCE_SCALE) - CONFIDENCE_SCALE).abs() < 1e-9);
+        let sweep: Vec<f64> = (0..=532).map(|i| calibrated(i as f64 / 100.0)).collect();
+        assert!(sweep.windows(2).all(|w| w[1] >= w[0]));
     }
 
     #[test]

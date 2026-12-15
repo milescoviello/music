@@ -129,6 +129,14 @@ class Service:
         blob = self.store.analysis(track_id)
         return None if blob is None else json.loads(zlib.decompress(blob))
 
+    def short_tracks(self) -> dict:
+        """Tracks whose audio ends well before the length the library gives them."""
+        return {"items": [
+            {"id": track_id, "title": title, "artist": artist, "album": album, "path": path,
+             "listed": listed, "heard": round(heard, 2)}
+            for track_id, title, artist, album, path, listed, heard in self.store.short()
+        ]}
+
     def rhythm(self, track_id: str) -> dict | None:
         """Beats, tempo and key, for beat-matched crossfades. 404 until analysed; a track
         whose beats could not be found answers with an empty list and no tempo."""
