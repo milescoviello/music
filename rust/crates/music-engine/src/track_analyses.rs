@@ -76,6 +76,18 @@ impl TrackAnalyses {
                         if !matches!(fetched, Fetched::Kept(_)) {
                             state.unreachable_until = None;
                         }
+                        // Not analysed by the server yet: one made here before, or one made
+                        // now for the song playing.
+                        let fetched = match fetched {
+                            Fetched::NotYet => match app.sonic.made_here(&app).kept(&id) {
+                                Some(analysis) => Fetched::Here(analysis),
+                                None => {
+                                    crate::local_analysis::fill(&app, &id);
+                                    Fetched::NotYet
+                                }
+                            },
+                            other => other,
+                        };
                         state.hold(id.clone(), fetched);
                         drop(state);
                         app.emit(Event::TrackAnalysis);
@@ -90,6 +102,17 @@ impl TrackAnalyses {
                 }
             }
         });
+    }
+}
+
+impl TrackAnalyses {
+    /// An analysis made here, held as the track's until the server's comes.
+    pub fn hold_here(app: &App, song_id: &str, analysis: music_core::analysis::Analysis) {
+        app.track_analyses
+            .0
+            .lock()
+            .unwrap()
+            .hold(song_id.to_string(), Fetched::Here(analysis));
     }
 }
 

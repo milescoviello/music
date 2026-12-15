@@ -7,9 +7,11 @@
 uniffi::setup_scaffolding!();
 
 mod analysis;
+mod local_analysis;
 mod phone;
 mod transport;
 pub use analysis::*;
+pub use local_analysis::*;
 pub use phone::*;
 pub use transport::*;
 

@@ -18,7 +18,7 @@ struct AnalysisView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .notYet:
                 unavailable("Not Analysed Yet", "waveform",
-                            "The server analyses every song in the background, and hasn't reached this one.")
+                            "The server hasn't reached this song yet. The phone analyses it itself when it holds a copy and isn't hot or in Low Power Mode.")
             case .unreachable:
                 unavailable("Can't Reach the Server", "wifi.exclamationmark",
                             "The analysis comes from the server, and it isn't answering.")
@@ -48,8 +48,9 @@ private struct AnalysisPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text(found.isKept ? "Estimated from the audio · the copy kept, the server out of reach"
-                                  : "Estimated from the audio")
+                Text(found.isMadeHere ? "Estimated from the audio on this phone, as the server hasn't analysed it yet · no tags or voice"
+                     : found.isKept ? "Estimated from the audio · the copy kept, the server out of reach"
+                     : "Estimated from the audio")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.6))
                 AnalysisTimeline(analysis: analysis)

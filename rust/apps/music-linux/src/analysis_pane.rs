@@ -185,11 +185,20 @@ impl AnalysisPane {
         let Some(song) = self.song.borrow().clone() else { return };
         let app = &self.env.app;
         match app.track_analyses.get(&song.id).as_deref() {
-            Some(Fetched::Server(found)) => self.show(&song, found, false),
-            Some(Fetched::Kept(found)) => self.show(&song, found, true),
+            Some(Fetched::Server(found)) => self.show(&song, found, "Estimated from the audio"),
+            Some(Fetched::Kept(found)) => self.show(
+                &song,
+                found,
+                "Estimated from the audio · the copy kept on this computer, as the server can't be reached",
+            ),
+            Some(Fetched::Here(found)) => self.show(
+                &song,
+                found,
+                "Estimated from the audio on this computer, as the server hasn't analysed it yet · no tags or voice",
+            ),
             Some(Fetched::NotYet) => self.show_status(
                 "Not Analysed Yet",
-                "The music server analyses the whole library in the background and has not reached this song yet.",
+                "The music server hasn't reached this song yet. This computer analyses it as it plays; it shows here when done.",
             ),
             None if app.track_analyses.failed(&song.id) => self.show_status(
                 "Can't Reach the Server",
@@ -199,7 +208,7 @@ impl AnalysisPane {
         }
     }
 
-    fn show(&self, song: &Song, found: &Analysis, kept: bool) {
+    fn show(&self, song: &Song, found: &Analysis, caption: &str) {
         let same = self.analysis.borrow().as_ref().is_some_and(|a| **a == *found);
         if same {
             self.root.set_visible_child_name("analysis");
@@ -211,11 +220,7 @@ impl AnalysisPane {
         while let Some(child) = self.content.first_child() {
             self.content.remove(&child);
         }
-        let caption = gtk::Label::new(Some(if kept {
-            "Estimated from the audio · the copy kept on this computer, as the server can't be reached"
-        } else {
-            "Estimated from the audio"
-        }));
+        let caption = gtk::Label::new(Some(caption));
         caption.add_css_class("dim-label");
         caption.add_css_class("caption");
         caption.set_xalign(0.0);

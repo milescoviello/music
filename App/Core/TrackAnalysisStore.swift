@@ -26,6 +26,8 @@ final class TrackAnalysisStore {
         let sectionTitles: [String]
         /// The copy kept from an earlier answer, the server out of reach.
         let isKept: Bool
+        /// Made on this phone, as the server has not analysed the track yet.
+        var isMadeHere = false
     }
 
     private(set) var states: [String: State] = [:]
@@ -36,7 +38,26 @@ final class TrackAnalysisStore {
     /// The tracks asked about lately, newest last; only theirs are held.
     @ObservationIgnored private var asked: [String] = []
     @ObservationIgnored private var listener: AnalysisArrivals?
+    @ObservationIgnored private var guards: [NSObjectProtocol] = []
     private static let held = 4
+
+    /// The phone analyses the song playing itself, when the server has not, only while it is
+    /// cool and not in Low Power Mode; the engine is told whenever either changes.
+    init() {
+        Self.allowLocalAnalysis()
+        let center = NotificationCenter.default
+        for name in [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
+            guards.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                Self.allowLocalAnalysis()
+            })
+        }
+    }
+
+    nonisolated private static func allowLocalAnalysis() {
+        let info = ProcessInfo.processInfo
+        setLocalAnalysis(allowed: info.thermalState.rawValue <= ProcessInfo.ThermalState.fair.rawValue
+            && !info.isLowPowerModeEnabled)
+    }
 
     func state(for songID: String) -> State {
         states[songID] ?? .reading
@@ -71,6 +92,8 @@ final class TrackAnalysisStore {
             decode(found, isKept: false, for: songID)
         case .kept(let found):
             decode(found, isKept: true, for: songID)
+        case .here(let found):
+            decode(found, isKept: false, isMadeHere: true, for: songID)
         case .notYet:
             states[songID] = .notYet
         case .unreachable:
@@ -80,8 +103,8 @@ final class TrackAnalysisStore {
         }
     }
 
-    private func decode(_ found: TrackAnalysisFound, isKept: Bool, for songID: String) {
-        if case .found(let held) = states[songID], held.isKept == isKept { return }
+    private func decode(_ found: TrackAnalysisFound, isKept: Bool, isMadeHere: Bool = false, for songID: String) {
+        if case .found(let held) = states[songID], held.isKept == isKept, held.isMadeHere == isMadeHere { return }
         let json = Data(found.documentJson.utf8)
         Task {
             let analysis = await Task.detached(priority: .utility) {
@@ -96,7 +119,8 @@ final class TrackAnalysisStore {
                 analysis: analysis,
                 facts: found.facts,
                 sectionTitles: found.sectionTitles,
-                isKept: isKept
+                isKept: isKept,
+                isMadeHere: isMadeHere
             ))
         }
     }

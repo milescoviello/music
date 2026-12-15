@@ -38,6 +38,8 @@ pub enum TrackAnalysisState {
     Kept { found: TrackAnalysisFound },
     /// The server has not analysed the track yet.
     NotYet,
+    /// Made on this device, as the server has not analysed the track yet: no tags or voice.
+    Here { found: TrackAnalysisFound },
     /// The server could not be reached and no copy is kept.
     Unreachable,
     /// Asked for, no answer yet.
@@ -101,6 +103,7 @@ fn state(analyses: &TrackAnalyses, song_id: &str) -> TrackAnalysisState {
         Some(Fetched::Server(analysis)) => TrackAnalysisState::Server { found: found(analysis) },
         Some(Fetched::Kept(analysis)) => TrackAnalysisState::Kept { found: found(analysis) },
         Some(Fetched::NotYet) => TrackAnalysisState::NotYet,
+        Some(Fetched::Here(analysis)) => TrackAnalysisState::Here { found: found(analysis) },
         None if analyses.failed(song_id) => TrackAnalysisState::Unreachable,
         None => TrackAnalysisState::Reading,
     }

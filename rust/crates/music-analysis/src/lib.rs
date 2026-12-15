@@ -25,7 +25,7 @@ mod vocals;
 pub use document::Analysis;
 pub use fingerprint::{Fingerprint, SAME_RECORDING, likeness, likeness_of_words, same_recording};
 pub use model::Model;
-pub use pass::{Failure, Outcome, analyse_file, analyse_samples};
+pub use pass::{Failure, Outcome, analyse_file, analyse_location, analyse_samples};
 
 /// Bumped whenever the analysis changes in a way that makes stored results stale.
 pub const VERSION: u32 = 4;
