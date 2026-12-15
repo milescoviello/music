@@ -86,6 +86,8 @@ def make_handler(service):
          lambda match, q: _items(service.index.similar(
              match[1], _int(q, "limit", 50, 1, 500), _flag(q, "exclude_artist"),
              float(q["max_distance"][0]) if "max_distance" in q else None))),
+        (re.compile(r"^/v1/tracks/([^/]+)/alike$"),
+         lambda match, q: service.alike(match[1], _int(q, "limit", 12, 1, 60))),
         (re.compile(r"^/v1/tracks/([^/]+)/distant$"),
          lambda match, q: _items(service.index.distant(match[1], _int(q, "limit", 50, 1, 500)))),
         (re.compile(r"^/v1/tracks/([^/]+)/tags$"),

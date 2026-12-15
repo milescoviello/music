@@ -26,7 +26,7 @@ struct AnalysisView: View {
                 unavailable("Can't Read the Analysis", "exclamationmark.triangle",
                             "The server's analysis of this song couldn't be read.")
             case .found(let found):
-                AnalysisPage(found: found)
+                AnalysisPage(found: found, songID: song.id)
             }
         }
         .foregroundStyle(.white)
@@ -41,6 +41,7 @@ struct AnalysisView: View {
 
 private struct AnalysisPage: View {
     let found: TrackAnalysisStore.Found
+    let songID: String
 
     private var analysis: TrackAnalysis { found.analysis }
 
@@ -58,6 +59,7 @@ private struct AnalysisPage: View {
                 }
                 charts
                 sections
+                MoreLikeThis(songID: songID)
             }
             .padding(.horizontal, Metrics.gutter)
             .padding(.vertical, 12)
@@ -218,3 +220,75 @@ enum AnalysisColors {
         return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
     }
 }
+
+/// More like this, from the server: near in sound, then in tempo and key, each with why. A
+/// tap plays the list from there.
+private struct MoreLikeThis: View {
+    let songID: String
+    @State private var items: [Item]?
+    @State private var unreadable = false
+
+    private struct Item: Decodable {
+        let song: Song
+        let why: [String]
+
+        /// What else it shares, beyond the sound every one of them shares.
+        var reasons: String {
+            why.filter { $0 != "a similar sound" }.joined(separator: " · ")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("More Like This").font(.headline)
+            Text("Near in sound, then in tempo and key")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.6))
+            if unreadable {
+                Text("The server's answer couldn't be read")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.6))
+            } else if let items {
+                if items.isEmpty {
+                    Text("Nothing from the server for this song yet")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.6))
+                } else {
+                    let songs = items.map(\.song)
+                    VStack(spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                            VStack(alignment: .leading, spacing: 0) {
+                                PlayableSongRow(songs: songs, index: index, source: "More Like This")
+                                if !item.reasons.isEmpty {
+                                    Text(item.reasons)
+                                        .font(.caption)
+                                        .foregroundStyle(Color.appTint)
+                                        .padding(.leading, 12)
+                                        .padding(.bottom, 6)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .task(id: songID) {
+            items = nil
+            unreadable = false
+            let id = songID
+            let json = await Task.detached(priority: .utility) { moreLikeThisJson(songId: id) }.value
+            guard let json else {
+                items = []
+                return
+            }
+            do {
+                items = try JSONDecoder().decode([Item].self, from: Data(json.utf8))
+            } catch {
+                unreadable = true
+            }
+        }
+    }
+}
+

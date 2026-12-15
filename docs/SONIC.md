@@ -148,6 +148,14 @@ the history's counts and charts (stats, Most Played, the play log): copies tagge
 were one already, and now copies tagged differently are too. Nothing is merged on the
 server or in the files.
 
+### More like this
+
+`/v1/tracks/{id}/alike` takes the 60 tracks nearest in sound and puts them in order with
+the tempo and the key: one within 4% in tempo (or at double or half) and one in a key that
+mixes with this one's on the Camelot wheel (the same code, a step either way, or the
+relative key) each count as 0.04 off the distance. Each track says why it is there. Both
+players list twelve under the Analysis page.
+
 ### In the players
 
 Both apps fetch the playing song's document (`GET /v1/tracks/{id}/analysis`) through the
