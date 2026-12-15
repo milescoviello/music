@@ -14,7 +14,7 @@ MODEL_NAME = "msd-musicnn-1"
 
 # Bumped whenever the analysis changes in a way that makes stored results stale. A track
 # analysed under an older version is analysed again.
-ANALYSIS_VERSION = 3
+ANALYSIS_VERSION = 4
 
 # The model's 50 outputs, in order: Last.fm tags from the Million Song Dataset.
 TAGS = [

@@ -87,3 +87,40 @@ class FingerprintTests(unittest.TestCase):
         self.assertEqual(self.store.pending(), [])
         self.synced(audio_fingerprint("flac", 48000, 24, 2, 325.16))
         self.assertEqual([job[0] for job in self.store.pending()], ["s1"])
+
+
+class ShortFileTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = Store(Path(folder.name) / "sonic.db")
+        from dataclasses import replace
+        self.store.sync([replace(track(name), duration=200.0) for name in ("whole", "cut", "near", "waiting")])
+        for name, heard in (("whole", 200.0), ("cut", 30.0), ("near", 196.0)):
+            self.store.save({**result(name, [-40, -12]), "duration": heard})
+
+    def test_only_audio_ending_well_before_its_length_is_listed(self):
+        self.assertEqual([(row[0], row[5], row[6]) for row in self.store.short()], [("cut", 200.0, 30.0)])
+
+    def test_the_library_length_survives_the_analysis_and_beats_use_the_heard_one(self):
+        from dataclasses import replace
+        self.store.sync([replace(track(name), duration=200.0) for name in ("whole", "cut", "near", "waiting")])
+        self.assertEqual(len(self.store.short()), 1)
+        self.assertEqual(self.store.rhythm("cut")[6], 30.0)
+
+
+class ErrorRetryTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = Store(Path(folder.name) / "sonic.db")
+        self.store.sync([track("failed")])
+        self.store.save({"id": "failed", "error": "crashed the analyser"})
+
+    def test_an_error_is_not_retried_under_the_same_version(self):
+        self.assertEqual(self.store.pending(), [])
+
+    def test_an_error_from_an_older_version_is_retried(self):
+        self.store._db.execute("update tracks set version = ? where id = 'failed'", (ANALYSIS_VERSION - 1,))
+        self.assertEqual([job[0] for job in self.store.pending()], ["failed"])
+

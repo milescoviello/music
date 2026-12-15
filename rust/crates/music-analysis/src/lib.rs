@@ -27,7 +27,7 @@ pub use model::Model;
 pub use pass::{Failure, Outcome, analyse_file, analyse_samples};
 
 /// Bumped whenever the analysis changes in a way that makes stored results stale.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// Longer than this is a whole concert or a broadcast: not analysed.
 pub const MAX_SECONDS: f64 = 3.0 * 3600.0;

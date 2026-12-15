@@ -45,6 +45,8 @@ COLUMNS = {
     "key_strength": "real",
     # The Rust worker's whole document, zlib-compressed JSON.
     "analysis": "blob",
+    # How long the audio decoded to, where `duration` is the length the library gives.
+    "heard": "real",
 }
 
 
@@ -99,12 +101,12 @@ class Store:
             return added, changed, len(gone)
 
     def pending(self) -> list[tuple[str, str, float]]:
-        """Tracks still to analyse, as worker jobs. Errors are not retried until the file
-        changes; an old analysis version is."""
+        """Tracks still to analyse, as worker jobs. An error is retried when the file changes
+        or the analysis version moves on; an old analysis version is analysed again."""
         with self._lock:
             return list(self._db.execute(
                 "select id, path, duration from tracks "
-                "where (analysed_at is null and error is null) or (analysed_at is not null and version < ?) "
+                "where (analysed_at is null and error is null) or coalesce(version, 0) < ? "
                 "order by album_id, id",
                 (ANALYSIS_VERSION,),
             ))
@@ -125,11 +127,11 @@ class Store:
     def save(self, result: dict) -> None:
         with self._lock:
             if "error" in result:
-                self._db.execute("update tracks set error = ?, analysed_at = null where id = ?",
-                                 (result["error"], result["id"]))
+                self._db.execute("update tracks set error = ?, analysed_at = null, version = ? where id = ?",
+                                 (result["error"], ANALYSIS_VERSION, result["id"]))
             else:
                 self._db.execute(
-                    "update tracks set vector=?, levels=?, loudness=?, lra=?, duration=?, analysed_at=?, "
+                    "update tracks set vector=?, levels=?, loudness=?, lra=?, heard=?, analysed_at=?, "
                     "version=?, error=null, bpm=?, beat_confidence=?, beats=?, key=?, scale=?, key_strength=?, "
                     "analysis=? where id=?",
                     (result["vector"], result["levels"], result["loudness"], result["lra"],
@@ -158,10 +160,22 @@ class Store:
     def rhythm(self, track_id: str) -> tuple | None:
         with self._lock:
             return self._db.execute(
-                "select bpm, beat_confidence, beats, key, scale, key_strength, duration, loudness from tracks "
+                "select bpm, beat_confidence, beats, key, scale, key_strength, coalesce(heard, duration), loudness "
+                "from tracks "
                 "where id = ? and analysed_at is not null",
                 (track_id,),
             ).fetchone()
+
+    def short(self) -> list[tuple]:
+        """(id, title, artist, album, path, duration, heard) of every track whose audio ends
+        more than five seconds and five percent before the length the library gives it: a
+        file cut off, which plays only that far."""
+        with self._lock:
+            return list(self._db.execute(
+                "select id, title, artist, album, path, duration, heard from tracks "
+                "where heard is not null and duration - heard > max(5, duration * 0.05) "
+                "order by artist, album, title"
+            ))
 
     def features(self, ids: list[str]) -> dict[str, tuple]:
         """(bpm, key, scale, loudness, beat confidence) of each analysed track among `ids`, for
