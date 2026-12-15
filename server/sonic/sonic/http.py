@@ -80,6 +80,7 @@ def make_handler(service):
         (re.compile(r"^/v1/tracks/([^/]+)/rhythm$"), lambda match, q: service.rhythm(match[1])),
         (re.compile(r"^/v1/tracks/([^/]+)/analysis$"), lambda match, q: service.analysis(match[1])),
         (re.compile(r"^/v1/tracks/short$"), lambda match, q: service.short_tracks()),
+        (re.compile(r"^/v1/tracks/voices$"), lambda match, q: service.voices()),
         (re.compile(r"^/v1/tracks/([^/]+)/similar$"),
          lambda match, q: _items(service.index.similar(
              match[1], _int(q, "limit", 50, 1, 500), _flag(q, "exclude_artist"),

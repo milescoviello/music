@@ -129,6 +129,16 @@ class Service:
         blob = self.store.analysis(track_id)
         return None if blob is None else json.loads(zlib.decompress(blob))
 
+    def voices(self) -> dict:
+        """Which tracks are mostly without a voice, for the apps' instrumental filter."""
+        ids, known = self.store.voices()
+        return {"instrumental": ids, "known": known}
+
+    def backfill_voices(self) -> None:
+        done = backfill_voices(self.store)
+        if done:
+            log.info("voices taken from %d stored analyses", done)
+
     def short_tracks(self) -> dict:
         """Tracks whose audio ends well before the length the library gives them."""
         return {"items": [
@@ -461,5 +471,31 @@ def stored_result(result: dict) -> dict:
         if out.get(name) is not None:
             out[name] = base64.b64decode(out[name])
     if out.get("analysis") is not None:
+        out["voice"], out["instrumental"] = voice_of(out["analysis"])
         out["analysis"] = zlib.compress(json.dumps(out["analysis"], separators=(",", ":")).encode(), 6)
     return out
+
+
+def backfill_voices(store) -> int:
+    """Takes the voice from the documents stored before it had a column of its own; returns
+    how many were read."""
+    done = 0
+    while rows := store.voices_missing(500):
+        values = []
+        for track_id, blob in rows:
+            voice, instrumental = voice_of(json.loads(zlib.decompress(blob)))
+            # -1: read, and the document has no voice detection, so it is not read again.
+            values.append((voice, -1 if instrumental is None else instrumental, track_id))
+        store.set_voices(values)
+        done += len(values)
+    return done
+
+
+def voice_of(document: dict) -> tuple[float | None, int | None]:
+    """(the part with a voice, 1 when mostly without one) from an analysis document; both
+    None when it has no voice detection."""
+    vocals = document.get("vocals")
+    if not isinstance(vocals, dict) or not isinstance(vocals.get("instrumental"), bool):
+        return None, None
+    share = vocals.get("share")
+    return (float(share) if isinstance(share, (int, float)) else None), int(vocals["instrumental"])

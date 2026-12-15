@@ -68,6 +68,7 @@ def main() -> None:
             threading.Thread(target=service.sync, name="sync", daemon=True).start()
         else:
             threading.Thread(target=service.run_forever, name="analysis", daemon=True).start()
+            threading.Thread(target=service.backfill_voices, name="voices", daemon=True).start()
         serve(service, config)
     elif args.command == "compare-plex":
         from .plexcheck import report

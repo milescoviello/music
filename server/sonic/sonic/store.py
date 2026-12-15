@@ -47,6 +47,9 @@ COLUMNS = {
     "analysis": "blob",
     # How long the audio decoded to, where `duration` is the length the library gives.
     "heard": "real",
+    # The part of the track with a voice in it (0 to 1), and whether it is mostly without one.
+    "voice": "real",
+    "instrumental": "integer",
 }
 
 
@@ -133,12 +136,12 @@ class Store:
                 self._db.execute(
                     "update tracks set vector=?, levels=?, loudness=?, lra=?, heard=?, analysed_at=?, "
                     "version=?, error=null, bpm=?, beat_confidence=?, beats=?, key=?, scale=?, key_strength=?, "
-                    "analysis=? where id=?",
+                    "analysis=?, voice=?, instrumental=? where id=?",
                     (result["vector"], result["levels"], result["loudness"], result["lra"],
                      result["duration"], time.time(), ANALYSIS_VERSION,
                      result.get("bpm"), result.get("beat_confidence"), result.get("beats"),
                      result.get("key"), result.get("scale"), result.get("key_strength"),
-                     result.get("analysis"), result["id"]),
+                     result.get("analysis"), result.get("voice"), result.get("instrumental"), result["id"]),
                 )
             self._db.commit()
 
@@ -165,6 +168,26 @@ class Store:
                 "where id = ? and analysed_at is not null",
                 (track_id,),
             ).fetchone()
+
+    def voices(self) -> tuple[list[str], int]:
+        """The ids of the tracks mostly without a voice, and how many tracks are known either way."""
+        with self._lock:
+            ids = [row[0] for row in self._db.execute("select id from tracks where instrumental = 1 order by id")]
+            known = self._db.execute("select count(*) from tracks where instrumental in (0, 1)").fetchone()[0]
+            return ids, known
+
+    def voices_missing(self, limit: int) -> list[tuple[str, bytes]]:
+        """Analysed tracks whose voice was not taken from their document yet."""
+        with self._lock:
+            return list(self._db.execute(
+                "select id, analysis from tracks where analysis is not null and instrumental is null limit ?",
+                (limit,),
+            ))
+
+    def set_voices(self, rows: list[tuple[float | None, int | None, str]]) -> None:
+        with self._lock:
+            self._db.executemany("update tracks set voice = ?, instrumental = ? where id = ?", rows)
+            self._db.commit()
 
     def short(self) -> list[tuple]:
         """(id, title, artist, album, path, duration, heard) of every track whose audio ends
