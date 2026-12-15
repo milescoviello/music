@@ -46,7 +46,16 @@ struct TrackAnalysis: Decodable, Equatable, Sendable {
     struct Spectrogram: Decodable, Equatable, Sendable {
         let bands: Int
         let rate: Double
+        /// The lowest and highest frequencies the bands cover, spaced evenly in log frequency.
+        let lowHz: Double
+        let highHz: Double
         let data: String
+
+        /// How far up the picture a frequency falls, 0 at the bottom; nil outside it.
+        func heightFraction(ofHertz hertz: Double) -> Double? {
+            guard lowHz > 0, highHz > lowHz, hertz >= lowHz, hertz <= highHz else { return nil }
+            return log(hertz / lowHz) / log(highHz / lowHz)
+        }
 
         /// The levels, column after column; nil unless they fill whole columns.
         func cells() -> [UInt8]? {
@@ -78,6 +87,18 @@ struct TrackAnalysis: Decodable, Equatable, Sendable {
     /// The section playing at `seconds`.
     func section(at seconds: Double) -> Section? {
         sections.first { seconds >= $0.start && seconds < $0.end }
+    }
+}
+
+/// The timeline's time labels: a step from a set of round ones, the smallest that keeps
+/// labels `spacing` points apart at this width.
+enum TimelineScale {
+    static let steps: [Double] = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
+
+    static func labelStep(duration: Double, width: Double, spacing: Double = 56) -> Double {
+        guard duration > 0, width > 0 else { return steps.last ?? 600 }
+        let seconds = duration * spacing / width
+        return steps.first { $0 >= seconds } ?? steps.last ?? 600
     }
 }
 

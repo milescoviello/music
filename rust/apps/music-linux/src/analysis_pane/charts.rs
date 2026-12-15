@@ -7,8 +7,13 @@ use gtk4::cairo;
 use music_core::analysis::{Analysis, Curve};
 
 /// Shares of the timeline's height, top to bottom.
-const SPECTRUM: f64 = 0.64;
-const SECTIONS: f64 = 0.16;
+pub const SPECTRUM: f64 = 0.58;
+const SECTIONS: f64 = 0.15;
+/// The time axis along the bottom, in pixels.
+const AXIS: f64 = 18.0;
+/// Seconds between time labels: the smallest of these that keeps them apart.
+const LABEL_STEPS: [f64; 10] = [1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0];
+const LABEL_SPACING: f64 = 64.0;
 const GAP: f64 = 4.0;
 const ACCENT: (f64, f64, f64) = (0.98, 0.28, 0.36);
 
@@ -147,7 +152,7 @@ pub fn timeline(
             let _ = cr.stroke();
         }
     }
-    let chords_baseline = sections_top + sections_height + GAP + 12.0;
+    let chords_baseline = (sections_top + sections_height + GAP + 12.0).min(height - AXIS - 3.0);
     let mut last_end = f64::MIN;
     for chord in analysis.chords.iter().filter(|c| c.label != "N") {
         let x = x_of(chord.start as f64);
@@ -157,12 +162,78 @@ pub fn timeline(
         label(cr, &chord.label, x, chords_baseline, 11.0, 0.8);
         last_end = x + text_width(cr, &chord.label, 11.0);
     }
+    time_axis(cr, width, height, duration);
     let x = x_of(position).floor() + 0.5;
     cr.set_source_rgb(ACCENT.0, ACCENT.1, ACCENT.2);
     cr.set_line_width(2.0);
     cr.move_to(x, 0.0);
     cr.line_to(x, sections_top + sections_height);
     let _ = cr.stroke();
+}
+
+/// The seconds between time labels at this width.
+pub fn label_step(duration: f64, width: f64) -> f64 {
+    let wanted = if width > 0.0 {
+        duration * LABEL_SPACING / width
+    } else {
+        f64::MAX
+    };
+    LABEL_STEPS
+        .into_iter()
+        .find(|step| *step >= wanted)
+        .unwrap_or(LABEL_STEPS[LABEL_STEPS.len() - 1])
+}
+
+/// Minutes and seconds along the bottom, ticked.
+fn time_axis(cr: &cairo::Context, width: f64, height: f64, duration: f64) {
+    let step = label_step(duration, width);
+    let top = height - AXIS;
+    cr.set_line_width(1.0);
+    let mut seconds = 0.0;
+    while seconds <= duration {
+        let x = (seconds / duration * width).floor() + 0.5;
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.35);
+        cr.move_to(x, top);
+        cr.line_to(x, top + 4.0);
+        let _ = cr.stroke();
+        label(cr, &crate::seek_bar::clock(seconds), x + 2.0, height - 3.0, 10.0, 0.6);
+        seconds += step;
+    }
+}
+
+/// 100 Hz, 1 kHz and 10 kHz where they fall on a spectrogram `height` tall, whose bands are
+/// spaced evenly in log frequency: drawn over the timeline's left edge, so they stay as it
+/// scrolls.
+pub fn frequency_labels(cr: &cairo::Context, height: f64, low_hz: f64, high_hz: f64) {
+    if low_hz <= 0.0 || high_hz <= low_hz {
+        return;
+    }
+    for (hertz, text) in [(100.0, "100 Hz"), (1_000.0, "1 kHz"), (10_000.0, "10 kHz")] {
+        if !(low_hz..=high_hz).contains(&hertz) {
+            continue;
+        }
+        let y = height * (1.0 - (hertz / low_hz).ln() / (high_hz / low_hz).ln());
+        let w = text_width(cr, text, 9.0) + 8.0;
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+        cr.new_sub_path();
+        cr.arc(
+            4.0 + 6.0,
+            y,
+            6.0,
+            std::f64::consts::FRAC_PI_2,
+            3.0 * std::f64::consts::FRAC_PI_2,
+        );
+        cr.arc(
+            4.0 + w - 6.0,
+            y,
+            6.0,
+            -std::f64::consts::FRAC_PI_2,
+            std::f64::consts::FRAC_PI_2,
+        );
+        cr.close_path();
+        let _ = cr.fill();
+        label(cr, text, 8.0, y + 3.0, 9.0, 0.9);
+    }
 }
 
 /// The song time at `x` in a timeline `width` wide.
@@ -227,6 +298,13 @@ pub fn area(height: i32, draw: impl Fn(&cairo::Context, f64, f64) + 'static) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn time_labels_stay_apart_at_any_zoom() {
+        assert_eq!(label_step(240.0, 640.0), 30.0);
+        assert_eq!(label_step(240.0, 640.0 * 8.0), 5.0);
+        assert_eq!(label_step(3_600.0, 100.0), 600.0);
+    }
 
     #[test]
     fn the_heat_scale_runs_from_dark_to_bright_and_groups_keep_their_colour() {

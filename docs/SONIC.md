@@ -144,5 +144,8 @@ ten minutes. The last copy of each is kept on disk per server (`AnalysisStore`) 
 marked as such, when the server cannot be reached. The player's Analysis page beside the
 lyrics draws the spectrogram with the sections, beats, bars and chords under the
 playhead, lists the figures (worded once, in `music_core::analysis::facts`, for both
-apps), and lists the sections; a tap on either moves the song there. The seek bar shows
-the sections.
+apps), and lists the sections; a tap on either moves the song there. The timeline zooms
+(a pinch, or Ctrl with the scroll wheel on the desktop, or its buttons) and scrolls
+sideways, with a time axis whose step follows the zoom and the spectrogram's frequencies
+marked at its left edge. The seek bar shows the sections as one thin line whose colours
+blend at the joins, dim ahead of the playhead.

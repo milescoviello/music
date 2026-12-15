@@ -30,16 +30,13 @@ struct State {
     marks: RefCell<Option<Marks>>,
 }
 
-/// The song's sections and beat grid, from its analysis, in seconds.
+/// The song's sections, from its analysis, in seconds, each with its group's colour.
 struct Marks {
     sections: Vec<(f64, f64, (f64, f64, f64))>,
-    beats: Vec<f64>,
-    bars: Vec<f64>,
 }
 
 impl Marks {
     fn of(analysis: &music_core::analysis::Analysis) -> Marks {
-        let tempo = analysis.tempo.as_ref();
         Marks {
             sections: analysis
                 .sections
@@ -49,11 +46,13 @@ impl Marks {
                     (s.start as f64, s.end as f64, colour)
                 })
                 .collect(),
-            beats: tempo.map_or_else(Vec::new, |t| t.beats.iter().map(|b| *b as f64).collect()),
-            bars: tempo.map_or_else(Vec::new, |t| t.downbeats.iter().map(|b| *b as f64).collect()),
         }
     }
 }
+
+/// The section line's thickness, and how far its colours blend at a join, in pixels.
+const LINE_PX: f64 = 2.0;
+const BLEND_PX: f64 = 6.0;
 
 pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
     let state = Rc::new(State {
@@ -279,7 +278,7 @@ fn draw(state: &State, cr: &gtk::cairo::Context, width: f64, height: f64) {
     if d > 0.0
         && let Some(marks) = state.marks.borrow().as_ref()
     {
-        draw_marks(cr, marks, width, height, d);
+        draw_marks(cr, marks, width, height, d, progress);
     }
     let line = if state.scrub.get().is_none() { 2.0 } else { 3.0 };
     cr.set_source_rgba(1.0, 1.0, 1.0, 0.35);
@@ -290,29 +289,46 @@ fn draw(state: &State, cr: &gtk::cairo::Context, width: f64, height: f64) {
     let _ = cr.fill();
 }
 
-/// The sections as a strip along the bottom, and the beat grid as faint ticks along the
-/// top, the bars stronger, each only where they have room to be told apart.
-fn draw_marks(cr: &gtk::cairo::Context, marks: &Marks, width: f64, height: f64, duration: f64) {
-    let x_of = |t: f64| (t / duration).clamp(0.0, 1.0) * width;
+/// The sections as one thin rounded line along the bottom, their colours blending into each
+/// other at the joins: dim ahead of the playhead, full behind it.
+fn draw_marks(cr: &gtk::cairo::Context, marks: &Marks, width: f64, height: f64, duration: f64, progress: f64) {
+    if marks.sections.is_empty() || width <= 0.0 {
+        return;
+    }
+    let gradient = gtk::cairo::LinearGradient::new(0.0, 0.0, width, 0.0);
     for (start, end, (r, g, b)) in &marks.sections {
-        let (x0, x1) = (x_of(*start), x_of(*end));
-        cr.set_source_rgba(*r, *g, *b, 0.7);
-        cr.rectangle(x0 + 0.5, height - 3.0, (x1 - x0 - 1.0).max(1.0), 3.0);
-        let _ = cr.fill();
+        let (x0, x1) = ((start / duration).clamp(0.0, 1.0), (end / duration).clamp(0.0, 1.0));
+        // A few pixels of blend at each join, less in a short section.
+        let blend = ((x1 - x0) / 4.0).min(BLEND_PX / width);
+        gradient.add_color_stop_rgb(x0 + blend, *r, *g, *b);
+        gradient.add_color_stop_rgb(x1 - blend, *r, *g, *b);
     }
-    cr.set_line_width(1.0);
-    for (ticks, alpha, length, room) in [(&marks.beats, 0.12, 3.0, 6.0), (&marks.bars, 0.3, 5.0, 4.0)] {
-        if ticks.len() < 2 || width / (ticks.len() as f64) < room {
-            continue;
-        }
-        cr.set_source_rgba(1.0, 1.0, 1.0, alpha);
-        for t in ticks.iter() {
-            let x = x_of(*t).floor() + 0.5;
-            cr.move_to(x, 0.0);
-            cr.line_to(x, length);
-        }
-        let _ = cr.stroke();
-    }
+    let (thickness, y) = (LINE_PX, height - LINE_PX - 1.0);
+    let radius = thickness / 2.0;
+    cr.new_sub_path();
+    cr.arc(
+        radius,
+        y + radius,
+        radius,
+        std::f64::consts::FRAC_PI_2,
+        3.0 * std::f64::consts::FRAC_PI_2,
+    );
+    cr.arc(
+        width - radius,
+        y + radius,
+        radius,
+        -std::f64::consts::FRAC_PI_2,
+        std::f64::consts::FRAC_PI_2,
+    );
+    cr.close_path();
+    cr.save().ok();
+    cr.clip();
+    let _ = cr.set_source(&gradient);
+    let _ = cr.paint_with_alpha(0.35);
+    cr.rectangle(0.0, y, width * progress.clamp(0.0, 1.0), thickness);
+    cr.clip();
+    let _ = cr.paint_with_alpha(0.9);
+    cr.restore().ok();
 }
 
 /// Linear interpolation to `count` points, at least 2 high (a silent stretch still shows).
