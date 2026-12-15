@@ -32,6 +32,7 @@ from .words import Readings, Translations
 from .radar import Radar
 from .search_meanings import SearchMeanings
 from .shows import Shows
+from .spectrogram import Spectrograms
 from .wordsync import WordTimings
 from .store import Store
 from .taste import TasteStore
@@ -69,6 +70,7 @@ class Service:
         self.search_meanings = SearchMeanings(config.data_dir, config.navidrome_db)
         threading.Thread(target=self.search_meanings.run_forever, name="search-meanings", daemon=True).start()
         self.videos = Videos(config.data_dir)
+        self.spectrograms = Spectrograms(config.data_dir / "spectrograms", config.analyser)
         self.standing = Standing(config.data_dir, config.navidrome_db)
         self.twins = Twins(config.data_dir, config.navidrome_db, self.standing)
         self.catalog = Catalog(self.videos, lambda: list(self.songs.values()), self.artist_mbid)
@@ -130,12 +132,18 @@ class Service:
         blob = self.store.analysis(track_id)
         return None if blob is None else json.loads(zlib.decompress(blob))
 
-    def served_analysis(self, track_id: str) -> dict | None:
+    def served_analysis(self, track_id: str, detail: bool = False) -> dict | None:
         """The analysis document as the apps get it, with what the library around it says
-        under `library`: its average loudness, and the track's other copies of its recording."""
+        under `library`: its average loudness, and the track's other copies of its recording.
+        With `detail`, for a player that shows it, its spectrogram is the detailed one
+        (`Spectrograms`) when the worker can make it."""
         document = self.analysis(track_id)
         if document is None:
             return None
+        path = self.store.path(track_id) if detail else None
+        picture = self.spectrograms.detail(track_id, path) if path else None
+        if picture is not None:
+            document["spectrogram"] = picture
         if self._loudness is None or time.time() - self._loudness[0] > 600:
             self._loudness = (time.time(), self.store.loudness_average())
         document["library"] = {

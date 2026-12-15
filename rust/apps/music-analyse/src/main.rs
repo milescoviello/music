@@ -12,6 +12,11 @@
 //!
 //! prints a digest of the file's encoded audio packets: what a tag edit must not change.
 //!
+//!     music-analyse detail FILE
+//!
+//! prints the file's spectrogram in detail, as the document's `spectrogram` is written,
+//! for a player that shows it.
+//!
 //!     music-analyse duplicates [THREADS]
 //!
 //! reads one track a line, `{"id", "seconds", "fingerprint"}` (the document's base64
@@ -24,7 +29,9 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use music_analysis::document::{encode, f32_bytes, levels_f16};
-use music_analysis::{Failure, MAX_SECONDS, Model, Outcome, analyse_file, analyse_samples};
+use music_analysis::{
+    Failure, MAX_SECONDS, Model, Outcome, analyse_file, analyse_samples, detail_file, detail_samples,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -63,6 +70,16 @@ fn main() -> ExitCode {
                 .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
             duplicates(threads)
         }
+        Some("detail") if args.len() == 3 => match detail(Path::new(&args[2])) {
+            Ok(picture) => {
+                println!("{picture}");
+                ExitCode::SUCCESS
+            }
+            Err(why) => {
+                eprintln!("music-analyse: {why}");
+                ExitCode::FAILURE
+            }
+        },
         Some("checksum") if args.len() == 3 => match checksum(Path::new(&args[2])) {
             Ok(digest) => {
                 println!("{digest}");
@@ -75,7 +92,7 @@ fn main() -> ExitCode {
         },
         _ => {
             eprintln!(
-                "usage: music-analyse serve MODEL.onnx [THREADS] | music-analyse checksum FILE | music-analyse duplicates [THREADS]"
+                "usage: music-analyse serve MODEL.onnx [THREADS] | music-analyse detail FILE | music-analyse checksum FILE | music-analyse duplicates [THREADS]"
             );
             ExitCode::from(2)
         }
@@ -168,8 +185,26 @@ fn result(job: &Job, model: Option<&Model>) -> Value {
     }
 }
 
+/// The detailed spectrogram as JSON, through `ffmpeg` when the decoder cannot read the file.
+fn detail(path: &Path) -> Result<Value, Failure> {
+    let picture = detail_file(path).or_else(|failure| match failure {
+        Failure::Unreadable(why) => {
+            let (left, right) = ffmpeg_stereo(path).map_err(|_| Failure::Unreadable(why))?;
+            detail_samples(&left, &right, FALLBACK_RATE)
+        }
+        other => Err(other),
+    })?;
+    serde_json::to_value(picture).map_err(|e| Failure::Unreadable(e.to_string()))
+}
+
 /// A file the decoder cannot read, decoded by `ffmpeg` to stereo floats.
 fn through_ffmpeg(path: &Path, model: Option<&Model>) -> Result<Outcome, Failure> {
+    let (left, right) = ffmpeg_stereo(path)?;
+    analyse_samples(&left, &right, FALLBACK_RATE, model)
+}
+
+/// The file as `ffmpeg` decodes it, left and right at `FALLBACK_RATE`.
+fn ffmpeg_stereo(path: &Path) -> Result<(Vec<f32>, Vec<f32>), Failure> {
     let output = Command::new("ffmpeg")
         .args(["-v", "error", "-nostdin", "-i"])
         .arg(path)
@@ -193,7 +228,7 @@ fn through_ffmpeg(path: &Path, model: Option<&Model>) -> Result<Outcome, Failure
     }
     let left: Vec<f32> = samples.iter().step_by(2).copied().collect();
     let right: Vec<f32> = samples.iter().skip(1).step_by(2).copied().collect();
-    analyse_samples(&left, &right, FALLBACK_RATE, model)
+    Ok((left, right))
 }
 
 fn stored(id: &str, found: &Outcome) -> Value {

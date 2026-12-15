@@ -9,6 +9,7 @@
 //! frontend. Nothing holds the whole decoded track.
 
 mod band_edge;
+mod detail;
 pub mod document;
 pub mod duplicates;
 mod features;
@@ -22,6 +23,7 @@ mod summary;
 mod tonal;
 mod vocals;
 
+pub use detail::{detail_file, detail_samples};
 pub use document::Analysis;
 pub use fingerprint::{Fingerprint, SAME_RECORDING, likeness, likeness_of_words, same_recording};
 pub use model::Model;

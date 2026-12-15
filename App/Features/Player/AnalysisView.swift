@@ -53,7 +53,7 @@ private struct AnalysisPage: View {
                      : "Estimated from the audio")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.6))
-                AnalysisTimeline(analysis: analysis)
+                AnalysisTimeline(analysis: analysis, picture: found.picture?.image)
                     .frame(height: 190)
                 ForEach(found.facts, id: \.title) { group in
                     FactGroupView(group: group)

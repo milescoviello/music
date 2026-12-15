@@ -160,10 +160,16 @@ time (`POST /v1/tracks/analysis` now gives each one's key and tempo).
 
 ### In the players
 
-Both apps fetch the playing song's document (`GET /v1/tracks/{id}/analysis`) through the
+Both apps fetch the playing song's document (`GET /v1/tracks/{id}/analysis?detail=1`) through the
 engine (`TrackAnalyses`), once per track while the app runs; a 404 is asked again after
-ten minutes. The last copy of each is kept on disk per server (`AnalysisStore`) and shown,
-marked as such, when the server cannot be reached. When the server has not analysed the song playing,
+ten minutes. With `detail=1` the server sends the spectrogram in detail in place of the
+pass's coarse one (48 bands, 4 columns a second): `music-analyse detail` reads the file at
+its own rate into 192 bands evenly spaced in pitch from 30 Hz to 16 kHz, 24 columns a
+second (fewer past half an hour), over the 90 dB under the track's loudest. It is made the
+first time a player asks, in about a second, and kept compressed under `spectrograms/`
+(3 GB, the one read longest ago going first). The last copy of each document is kept on
+disk per server (`AnalysisStore`, 400 MB, the oldest going first) and shown, marked as
+such, when the server cannot be reached. When the server has not analysed the song playing,
 the app analyses it itself without the network (so no similarity, tags or voice): the
 desktop from a file or the stream, the phone only from a copy it holds and not while it is
 hot or in Low Power Mode. That analysis is kept apart from the server's copies and shown,

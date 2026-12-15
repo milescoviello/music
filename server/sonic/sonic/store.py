@@ -204,6 +204,12 @@ class Store:
                 "select avg(loudness) from tracks where loudness is not null and analysed_at is not null"
             ).fetchone()[0]
 
+    def path(self, track_id: str) -> str | None:
+        """Where the track's file is, as the worker reads it."""
+        with self._lock:
+            row = self._db.execute("select path from tracks where id = ?", (track_id,)).fetchone()
+        return None if row is None else row[0]
+
     def copies(self, track_id: str) -> list[tuple[str, str, str, str, str]]:
         """(id, title, artist, album, path) of the track's other copies of its recording."""
         with self._lock:
