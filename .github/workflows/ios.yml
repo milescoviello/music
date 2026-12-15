@@ -3,10 +3,10 @@ name: Build iOS app
 # Produces an UNSIGNED .ipa. It is re-signed on-device by xtool with a free
 # Apple developer certificate, which is why nothing here needs secrets.
 #
-# Every job runs on a self-hosted macOS build machine (runner `music-vm`), not on
-# GitHub's hosted runners; GitHub only says when to start and keeps the release the
-# phone's install source reads. The machine is an Intel Mac on macOS 27, and the phone
-# build uses the iOS 27 SDK: built with Xcode 26's, the app opens letterboxed on the
+# The phone build runs on a self-hosted macOS build machine (runner `music-vm`); the tests
+# run beside it on GitHub's hosted `xcode-27` runners, and the rest on hosted Linux. GitHub
+# keeps the release the phone's install source reads. The machine is an Intel Mac on
+# macOS 27, and the phone build uses the iOS 27 SDK: built with Xcode 26's, the app opens letterboxed on the
 # iPhone Duo's 7.6" inner screen. Xcode 27 itself is Apple silicon only, so `xb27` on the
 # runner drives Xcode 26.5's xcodebuild with Xcode 27.3's SDKs and the Swift 6.4.4
 # toolchain.
@@ -42,9 +42,10 @@ concurrency:
     group: ios-${{ github.ref }}
     cancel-in-progress: true
 
-# One runner, so the jobs take turns: the phone build goes first and the rest wait for it.
-# From main the build goes to the `latest` release the phone installs from as soon as it is
-# made (`release`), and the tests run after it; a failure marks the release (`verdict`).
+# The VM only builds the phone app; the tests run on hosted runners at the same time. From
+# main the build goes to the `latest` release the phone installs from as soon as it is made
+# (`release`), without waiting for the tests; a failure marks the release (`verdict`).
+# mcli's tests are the Check workflow's (tools/check.sh).
 jobs:
     # Whether this exact code was built already. A branch merged as it was (a rebase merge of
     # a branch up to date with main) is the same tree under new commits: its build goes to
@@ -85,95 +86,65 @@ jobs:
                   esac
 
     # Pure logic, `swift test`, no simulator, so it does not depend on Xcode project state.
-    # `app-tests` covers what needs iOS frameworks.
+    # `app-tests` covers what needs iOS frameworks. Not run again for a tree built already.
     test:
-        needs: build
-        runs-on: [self-hosted, music-vm]
-        timeout-minutes: 15
+        needs: find
+        if: needs.find.outputs.run == ''
+        runs-on: xcode-27
+        timeout-minutes: 20
 
         steps:
             - uses: actions/checkout@v5
-              with:
-                  clean: false
+
+            - name: Xcode 27.2
+              run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
             - name: Test the pure logic
               run: swift test --disable-sandbox
 
-    # mcli, the terminal face (cli/, Rust): its unit tests, on the same VM. The workflows
-    # against a live engine (cli/tests/e2e.py, tui.sh) need the Linux engine and a music
-    # server, so they run on a Linux machine, not here. The build directory is kept
-    # between runs.
-    cli:
-        needs: build
-        runs-on: [self-hosted, music-vm]
-        timeout-minutes: 15
-
-        steps:
-            - uses: actions/checkout@v5
-              with:
-                  clean: false
-
-            - name: Test mcli
-              run: CARGO_TARGET_DIR="$HOME/src/build/cli-target" ~/.cargo/bin/cargo test --release --manifest-path cli/Cargo.toml
-
     # The app's own tests (AppTests/, the `MusicTests` target): PlaybackController and
-    # whatever else needs iOS frameworks, hosted in the app in the VM's simulator. They
-    # share the iPhone 17 Pro with hand-driven testing: the VM's 8 GB cannot boot a second
-    # simulator alongside it (tried 11-17), so the tests' saved queue can show up there.
+    # whatever else needs iOS frameworks, hosted in the app in a simulator. On the hosted
+    # Apple silicon runner with Xcode 27.2, whose iOS 27.2 SDK has the iOS 27 API the app
+    # uses (the phone build's 27.3 SDK is the VM's).
     app-tests:
-        needs: build
-        runs-on: [self-hosted, music-vm]
+        needs: find
+        if: needs.find.outputs.run == ''
+        runs-on: xcode-27
         timeout-minutes: 60
 
         steps:
             - uses: actions/checkout@v5
-              with:
-                  clean: false
 
-            # The Rust core the app links (tools/ios-core): the simulator's library for this
-            # Intel VM's iPhone 17 Pro, x86_64 alone (an arm64 Mac's simulator would need
-            # `sim`), and the bindings read from the same build. One target folder kept
-            # between runs, so only what changed is compiled again.
+            - name: Xcode 27.2
+              run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+            - name: Rust for the simulator
+              run: rustup target add aarch64-apple-ios-sim
+
+            # Kept between runs by the lock file, so only what changed is compiled again.
+            - uses: actions/cache@v4
+              with:
+                  path: rust/target
+                  key: ios-sim-${{ hashFiles('rust/Cargo.lock') }}
+                  restore-keys: ios-sim-
+
+            # The Rust core the app links (tools/ios-core): the simulator's library, arm64
+            # alone on this runner, and the bindings read from the same build.
             - name: Build the Rust core
               env:
-                  MUSIC_IOS_TARGETS: sim-x86
-              run: CARGO_TARGET_DIR="$HOME/src/build/rust-target" bash tools/ios-core/build.sh
+                  MUSIC_IOS_TARGETS: sim-arm
+              # The image's cargo, wherever it keeps it (not ~/.cargo/bin, build.sh's default).
+              run: CARGO="$(command -v cargo)" bash tools/ios-core/build.sh
 
-            # Booted and settled first: a simulator's first boot runs a data migration, and a
-            # test runner launched into that fails with "Mach error -308 (server died)". By
-            # its id, on the runtime the tests use: by name alone `simctl` picked the iPhone 17
-            # Pro on iOS 27.2, the tests then booted the iOS 26.5 one too, and two simulators
-            # starved the VM (12-09). Any left running by an earlier run is shut down first.
-            - name: Boot the test simulator
-              run: |
-                  xcrun simctl shutdown all || true  # none running is fine
-                  id=$(xcrun simctl list devices available --json | python3 -c '
-                  import json, sys
-                  devices = json.load(sys.stdin)["devices"]
-                  print(next(d["udid"] for runtime, ds in devices.items() if runtime.endswith("iOS-26-5")
-                             for d in ds if d["name"] == "iPhone 17 Pro"))')
-                  echo "SIMULATOR=$id" >> "$GITHUB_ENV"
-                  xcrun simctl bootstatus "$id" -b
-
-            # Built the way the phone build is (~/src/build/xb27: the iOS 27.3 SDK, whose
-            # simulator SDK still has x86_64, with the Swift 6.4.4 toolchain), and run on the
-            # VM's iOS 26.5 simulator: the app uses iOS 27 API, which the iOS 26.5 SDK does
-            # not have. The device is the one booted above, by id: by name the destination
-            # means the newest runtime installed.
             - name: Test the app in the simulator
               run: |
-                  ~/src/build/xb27 test \
+                  xcodebuild test \
                     -project Music.xcodeproj \
                     -scheme Music \
-                    -destination "platform=iOS Simulator,id=$SIMULATOR" \
+                    -destination "platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2" \
                     CODE_SIGN_STYLE=Manual \
                     CODE_SIGN_IDENTITY="-" \
                     DEVELOPMENT_TEAM=""
-
-            # A simulator left running holds about 2 GB of the VM's memory from every job after.
-            - name: Shut the simulator down
-              if: always()
-              run: xcrun simctl shutdown all || true  # none running is fine
 
     # The phone build, on the VM with the iOS 27 SDK (see the top of this file). Music only:
     # the watch app is no longer built (11-28).
@@ -324,7 +295,7 @@ jobs:
     # says so, if this build is still the one there. A branch's run marks it too, for a
     # build that went out from main as it was (`find`).
     verdict:
-        needs: [find, test, cli, app-tests]
+        needs: [find, test, app-tests]
         if: failure()
         runs-on: ubuntu-latest
         timeout-minutes: 5

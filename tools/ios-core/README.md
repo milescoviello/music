@@ -15,6 +15,7 @@ tools/ios-core/build.sh                       # simulator (arm64 + x86_64) and p
 MUSIC_IOS_TARGETS=device tools/ios-core/build.sh   # the phone's alone
 MUSIC_IOS_TARGETS=sim tools/ios-core/build.sh      # the simulator's, both architectures
 MUSIC_IOS_TARGETS=sim-x86 tools/ios-core/build.sh  # an Intel Mac's simulator alone
+MUSIC_IOS_TARGETS=sim-arm tools/ios-core/build.sh  # an Apple silicon Mac's simulator alone
 MUSIC_IOS_PROFILE=debug tools/ios-core/build.sh    # a debug core (default: release)
 ```
 
