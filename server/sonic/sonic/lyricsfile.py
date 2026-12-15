@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import threading
 import unicodedata
 import urllib.error
@@ -273,8 +274,8 @@ def _audio_checksum(path: str) -> str:
 
     FLAC and MP3 keep their tags ahead of the audio (and MP3 one more at the very end), so
     for them it is the bytes of every audio frame, read straight through -- 98% of the
-    songs with lyrics. Anything else, MP4 with its tags in the middle, is Essentia's MD5 of
-    the encoded audio packets, which costs decoding the file."""
+    songs with lyrics. Anything else, MP4 with its tags in the middle, is a digest of the
+    encoded audio packets, which the analysis worker reads."""
     with open(path, "rb") as file:
         size = os.fstat(file.fileno()).st_size
         start = _after_id3(file)
@@ -340,9 +341,12 @@ def _mp3_trailer(file, size: int) -> int:
 
 
 def _packets_checksum(path: str) -> str:
-    import essentia.standard as es
-
-    return es.AudioLoader(filename=path, computeMD5=True)()[3]
+    """The analysis worker's digest of the encoded audio packets (`music-analyse checksum`)."""
+    analyser = os.environ.get("SONIC_ANALYSER", "/usr/local/bin/music-analyse")
+    done = subprocess.run([analyser, "checksum", path], capture_output=True, text=True, timeout=600)
+    if done.returncode != 0:
+        raise RuntimeError(f"the audio could not be read to check it: {done.stderr.strip()}")
+    return done.stdout.strip()
 
 
 def write(path: str, original: list[str], synced: bool, lines: list[Line],

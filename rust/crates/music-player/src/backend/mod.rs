@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 pub mod null;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "system-output"))]
 pub mod pulse;
 
 /// Fills `frames` interleaved stereo frames.
@@ -67,7 +67,7 @@ pub fn system() -> Arc<dyn Backend> {
     if std::env::var("MUSIC_AUDIO").as_deref() == Ok("null") {
         return Arc::new(null::NullBackend::new(48_000));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "system-output"))]
     {
         if let Some(pulse) = pulse::PulseBackend::connect() {
             return Arc::new(pulse);
@@ -82,7 +82,7 @@ pub fn system() -> Arc<dyn Backend> {
             None => Arc::new(null::NullBackend::new(48_000)),
         }
     }
-    #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+    #[cfg(not(any(all(target_os = "linux", feature = "system-output"), target_vendor = "apple")))]
     {
         Arc::new(null::NullBackend::new(48_000))
     }

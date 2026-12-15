@@ -1,7 +1,5 @@
-# Essentia with its TensorFlow runner: decoding, resampling, MusiCNN's input stage, the
-# model itself, loudness, beats and key. NumPy for everything else. The HTTP layer is the
-# standard library.
-essentia-tensorflow==2.1b6.dev1389
+# The audio analysis is the Rust worker (music-analyse), built in the Dockerfile. NumPy for
+# the similarity index and the levels. The HTTP layer is the standard library.
 numpy>=1.26
 # Japanese readings for the desktop's lyrics: MeCab with a small UniDic. See words.py.
 cutlet==0.5.2
@@ -20,4 +18,4 @@ ytmusicapi
 # named here because the lyrics depend on it.
 mutagen>=1.47
 # The music API (12-03): the web server, the MCP server, and the client that passes /v1 through.
-# Installed in a layer of their own (Dockerfile), so Essentia's pinned packages above don't move.
+# Installed in a layer of their own (Dockerfile).

@@ -6,9 +6,11 @@ members = [
     "crates/music-core",
     "crates/music-engine",
     "crates/music-player",
+    "crates/music-analysis",
     "crates/music-ffi",
     "crates/uniffi-bindgen",
     "apps/music-linux",
+    "apps/music-analyse",
 ]
 
 # Warnings are errors (tools/check.sh runs clippy with -D warnings). Off: index loops, which read

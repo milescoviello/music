@@ -567,7 +567,8 @@ def make_router(music) -> APIRouter:
                       summary="Any of sonic's own endpoints (see the README): similar, radio, about, lyrics, videos…")
     async def sonic_any(path: str, request: Request, key: Key = Depends(authenticate)):
         scope = "read" if request.method == "GET" else ("get" if path.startswith(("lyrics/find", "grab/")) else "admin")
-        if path in ("taste", "logs", "about/flag", "smooth", "standing", "twin", "lyrics/readings", "lyrics/translate"):
+        if path in ("taste", "logs", "about/flag", "smooth", "standing", "twin",
+                    "tracks/analysis", "lyrics/readings", "lyrics/translate"):
             scope = "read" if path not in ("taste", "logs") else "library"
         if not key.allows(scope):
             raise HTTPException(403, f"that needs the '{scope}' scope")

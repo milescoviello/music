@@ -1,0 +1,25 @@
+[package]
+name = "music-analysis"
+description = "One pass over a track's samples: loudness, spectrogram, rhythm, key and chords, structure, fingerprint, voice and the MusiCNN tags"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The player's decoder and resampler; its sound system and video decoding are not needed.
+music-player = { path = "../music-player", default-features = false }
+# BS.1770 / EBU R128: momentary, integrated, range and true peak.
+ebur128 = "0.1.11"
+realfft = "3.5"
+# MusiCNN, Essentia's ONNX export of the network the similarity vectors come from.
+tract-onnx = "0.23"
+half = "2"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+
+[lints]
+workspace = true

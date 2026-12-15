@@ -3,15 +3,17 @@ keeps the in-memory index current for the HTTP layer."""
 
 from __future__ import annotations
 
+import base64
 import json
 from collections import Counter
 import logging
+import os
 import sqlite3
+import subprocess
 import threading
 import time
 import urllib.request
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from concurrent.futures.process import BrokenProcessPool
+import zlib
 
 import numpy as np
 
@@ -19,7 +21,6 @@ from . import duplicates, imports, library, lrclib, lyricsfile, opinions, server
 from .standing import Standing
 from .twin import Twins
 from . import lyrics as lyric_files
-from .analyse import analyse, init_worker
 from .config import ANALYSIS_VERSION, MODEL_NAME, MODEL_URL, Config
 from .index import Index, bucket_levels, stored_levels
 from .lyrics import LyricIndex
@@ -121,6 +122,12 @@ class Service:
                 vector=None if at is None else index.unit[at], confidence=confidence,
             ))
         return {"ids": smooth.order(songs, unknown, start=start, seed=seed), "known": len(songs)}
+
+    def analysis(self, track_id: str) -> dict | None:
+        """Everything the analysis found for a track (the Rust worker's document). 404
+        until analysed by a worker that makes one."""
+        blob = self.store.analysis(track_id)
+        return None if blob is None else json.loads(zlib.decompress(blob))
 
     def rhythm(self, track_id: str) -> dict | None:
         """Beats, tempo and key, for beat-matched crossfades. 404 until analysed; a track
@@ -352,72 +359,71 @@ class Service:
         log.info("lyrics: %d tracks", len(self.lyrics))
 
     def analyse_pending(self) -> None:
-        """Every track waiting, a few workers at a time.
+        """Every track waiting, through the Rust worker (`music-analyse serve`): one process
+        on as many threads as the config says, at the lowest CPU priority, answering a line
+        per track as each finishes.
 
-        In waves of a few tracks rather than all at once: a file can crash the decoder
-        outright (`free(): invalid pointer`), which kills its worker and the whole pool
-        with it, and then nothing says which track it was. Submitted all at once, that
-        one track failed the pass every six hours, and the tracks beside it were never
-        analysed either. A broken wave is run again one track at a time, and the track
-        that breaks its own worker is marked as having crashed the decoder."""
+        A file can still take the worker down with it. Then the tracks it was holding are
+        run again one at a time, and the one that stops its worker alone is marked as having
+        crashed the analyser; the rest are analysed."""
         jobs = self.store.pending()
         if not jobs:
             return
-        workers = self.config.workers
-        log.info("analysing %d tracks with %d workers", len(jobs), workers)
+        threads = self.config.workers
+        log.info("analysing %d tracks on %d threads", len(jobs), threads)
         self.analysing = True
         self._done = 0
         self._last_refresh = time.time()
-        wave = workers * 2
         try:
-            pool = self._pool(workers)
-            try:
-                for start in range(0, len(jobs), wave):
-                    left = self._run(pool, jobs[start:start + wave], len(jobs))
-                    if not left:
-                        continue
-                    pool.shutdown(cancel_futures=True)
-                    log.warning("a worker crashed; trying %d tracks one at a time", len(left))
-                    for job in left:
-                        alone = self._pool(1)
-                        try:
-                            if self._run(alone, [job], len(jobs)):
-                                self.store.save({"id": job[0], "error": "crashed the decoder"})
-                                log.warning("%s: crashed the decoder", job[0])
-                        finally:
-                            alone.shutdown(cancel_futures=True)
-                    pool = self._pool(workers)
-            finally:
-                pool.shutdown(cancel_futures=True)
+            left = self._run(jobs, len(jobs), threads)
+            if left:
+                log.warning("the analyser stopped; trying %d tracks one at a time", len(left))
+                for job in left:
+                    if self._run([job], len(jobs), 1):
+                        self.store.save({"id": job[0], "error": "crashed the analyser"})
+                        log.warning("%s: crashed the analyser", job[0])
         finally:
             self.analysing = False
             self.refresh_index()
             log.info("analysis pass finished: %d tracks", self._done)
 
-    def _pool(self, workers: int) -> ProcessPoolExecutor:
-        return ProcessPoolExecutor(max_workers=workers, initializer=init_worker, initargs=(str(self.config.model),))
+    def _run(self, jobs: list, total: int, threads: int) -> list:
+        """Runs `jobs` through one worker, saving each result as it comes. The jobs left
+        without a result when it stopped."""
+        process = subprocess.Popen(
+            [str(self.config.analyser), "serve", str(self.config.model), str(threads)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
+            preexec_fn=_lowest_priority,
+        )
 
-    def _run(self, pool: ProcessPoolExecutor, jobs: list, total: int) -> list:
-        """Runs `jobs`, saving each result. The jobs left unsaved if a worker died."""
-        futures = {pool.submit(analyse, job): job for job in jobs}
+        def feed():
+            try:
+                for track_id, path, duration in jobs:
+                    process.stdin.write(json.dumps({"id": track_id, "path": path, "duration": duration}) + "\n")
+                process.stdin.close()
+            except OSError:
+                pass
+
+        threading.Thread(target=feed, name="analysis jobs", daemon=True).start()
         saved = set()
-        try:
-            for future in as_completed(futures):
-                result = future.result()
-                self.store.save(result)
-                saved.add(futures[future][0])
-                self._done += 1
-                if "error" in result:
-                    log.warning("%s: %s", result["id"], result["error"])
-                # New vectors join the index every couple of minutes, so the service
-                # is useful long before the first pass over a big library finishes.
-                if time.time() - self._last_refresh > 120:
-                    self.refresh_index()
-                    self._last_refresh = time.time()
-                    log.info("analysed %d of %d", self._done, total)
-        except BrokenProcessPool:
-            return [job for job in jobs if job[0] not in saved]
-        return []
+        for line in process.stdout:
+            result = stored_result(json.loads(line))
+            if "id" not in result:
+                log.warning("analyser: %s", result.get("error"))
+                continue
+            self.store.save(result)
+            saved.add(result["id"])
+            self._done += 1
+            if "error" in result:
+                log.warning("%s: %s", result["id"], result["error"])
+            # New vectors join the index every couple of minutes, so the service is
+            # useful long before the first pass over a big library finishes.
+            if time.time() - self._last_refresh > 120:
+                self.refresh_index()
+                self._last_refresh = time.time()
+                log.info("analysed %d of %d", self._done, total)
+        process.wait()
+        return [job for job in jobs if job[0] not in saved]
 
     def refresh_index(self) -> None:
         self.index = Index(self.store.rows())
@@ -430,3 +436,22 @@ class Service:
         partial = self.config.model.with_suffix(".part")
         urllib.request.urlretrieve(MODEL_URL, partial)
         partial.rename(self.config.model)
+
+
+def _lowest_priority() -> None:
+    """In the worker's process before it starts: the least CPU priority there is."""
+    os.nice(19)
+
+
+def stored_result(result: dict) -> dict:
+    """A worker's line as the store keeps it: the binary columns from base64, and the
+    document compressed."""
+    if "error" in result:
+        return result
+    out = dict(result)
+    for name in ("vector", "levels", "beats"):
+        if out.get(name) is not None:
+            out[name] = base64.b64decode(out[name])
+    if out.get("analysis") is not None:
+        out["analysis"] = zlib.compress(json.dumps(out["analysis"], separators=(",", ":")).encode(), 6)
+    return out

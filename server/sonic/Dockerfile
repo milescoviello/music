@@ -1,20 +1,31 @@
+# The analysis worker, built from the repository's Rust workspace, which compose passes in
+# as the `rust` build context (compose.yaml).
+FROM rust:1-bookworm AS analyser
+# bindgen needs libclang when building the worker's native DSP dependency.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libclang-dev \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY --from=rust . .
+ARG CARGO_BUILD_JOBS=4
+RUN cargo build --release --locked -p music-analyse \
+    && cp target/release/music-analyse /music-analyse
+
 FROM python:3.12-slim
 
-# Essentia's TensorFlow build looks for an old CUDA and falls back to the CPU, which is
-# plenty for a 3 MB model; this keeps it from saying so on every track.
-ENV TF_CPP_MIN_LOG_LEVEL=3 \
-    PYTHONUNBUFFERED=1
+ENV PYTHONUNBUFFERED=1
 
+# FFmpeg reads what the worker's own decoder cannot (Opus, WMA).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-# Opus, which Essentia's own decoder cannot read (analyse.FOREIGN_SUFFIXES). A layer of
-# its own, so adding it did not rebuild the one above, whose unpinned packages a rebuild
-# would move to newer versions than the ones Essentia runs with now.
-RUN pip install --no-cache-dir soundfile==0.13.1
-# The music API's web server and MCP server: pinned, and a layer of their own too.
+# The music API's web server and MCP server: pinned, and a layer of their own.
 COPY requirements-api.txt .
 RUN pip install --no-cache-dir -r requirements-api.txt
+COPY --from=analyser /music-analyse /usr/local/bin/music-analyse
 COPY sonic ./sonic
 
 EXPOSE 8650
