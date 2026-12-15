@@ -133,7 +133,8 @@ jobs:
             - name: Build the Rust core
               env:
                   MUSIC_IOS_TARGETS: sim-arm
-              run: bash tools/ios-core/build.sh
+              # The image's cargo, wherever it keeps it (not ~/.cargo/bin, build.sh's default).
+              run: CARGO="$(command -v cargo)" bash tools/ios-core/build.sh
 
             - name: Test the app in the simulator
               run: |
