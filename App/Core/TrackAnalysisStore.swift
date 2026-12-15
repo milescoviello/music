@@ -59,6 +59,19 @@ final class TrackAnalysisStore {
             && !info.isLowPowerModeEnabled)
     }
 
+    /// The track's analysis as a log's status line says it: where it came from, or why there
+    /// is none. Asks for nothing.
+    func summary(for songID: String) -> String {
+        switch states[songID] {
+        case .found(let found): found.isMadeHere ? "Made on this phone" : found.isKept ? "Kept from before" : "From the server"
+        case .notYet: "Not analysed yet"
+        case .unreachable: "The service did not answer"
+        case .unreadable: "Would not decode"
+        case .reading: "Being read"
+        case nil: "Not asked for"
+        }
+    }
+
     func state(for songID: String) -> State {
         states[songID] ?? .reading
     }
