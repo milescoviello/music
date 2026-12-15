@@ -18,6 +18,7 @@ extension AppState {
             if !queue.sourceDescription.isEmpty {
                 playback.append(.init(label: "From", value: queue.sourceDescription))
             }
+            playback.append(.init(label: "Analysis", value: trackAnalyses.summary(for: song.id)))
             if player.speed != 1 {
                 playback.append(.init(label: "Speed", value: "\(player.speed)×"))
             }
@@ -42,6 +43,8 @@ extension AppState {
             .init(label: "Server answering", value: serverSilentSince.map { "No, since \(Self.logTime($0))" } ?? "Yes"),
             .init(label: "Sonic", value: sonic.status.map { "\($0.analysed) of \($0.tracks) analysed" }
                 ?? "Not connected\(sonic.lastError.map { ": \($0)" } ?? "")"),
+            .init(label: "Widgets", value: AppGroup.container != nil ? "Sharing with the app"
+                : AppGroup.identifier == nil ? "No App Group in the signing profile" : "The App Group has no container"),
         ]
 
         let pending = await outbox.summary()

@@ -712,6 +712,7 @@ impl App {
         client.configure(Some(credentials.clone()));
         *self.signer.write().unwrap() = client.make_signer().or_else(|| Some(SubsonicSigner::new(&credentials)));
         drop(client);
+        self.sonic.signed_in_to(Some(&saved.base_url));
         *self.credentials.write().unwrap() = Some(saved);
         self.set_phase(Phase::Ready);
     }
@@ -733,6 +734,7 @@ impl App {
                 self.native.configure(None);
                 *self.signer.write().unwrap() = None;
                 *self.credentials.write().unwrap() = None;
+                self.sonic.signed_in_to(None);
                 self.queue_sync.reset();
                 self.set_phase(Phase::NeedsSetup);
             }
@@ -770,6 +772,7 @@ impl App {
         self.native.configure(None);
         *self.signer.write().unwrap() = None;
         *self.credentials.write().unwrap() = None;
+        self.sonic.signed_in_to(None);
         // The queue uploads stop with the account (Swift: `AppState` sign-out).
         self.queue_sync.reset();
         self.set_phase(Phase::NeedsSetup);

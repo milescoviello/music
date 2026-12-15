@@ -36,6 +36,9 @@ pub struct SonicService {
     /// The address Settings names, if any; without one, the service beside the server signed
     /// in to (`Configuration::beside`).
     chosen: RwLock<Option<Configuration>>,
+    /// The server the phone signed in to: its Keychain hands the sign-in over and nothing
+    /// here saves it, so `signIn.server` is not set there.
+    signed_in: RwLock<Option<String>>,
     settings: music_core::settings::Settings,
     status: RwLock<Option<Status>>,
     last_error: RwLock<Option<String>>,
@@ -100,6 +103,7 @@ impl SonicService {
     pub fn new(settings: &music_core::settings::Settings) -> SonicService {
         SonicService {
             chosen: RwLock::new(settings.json::<Configuration>(CONFIGURATION_KEY)),
+            signed_in: RwLock::new(None),
             settings: settings.clone(),
             status: RwLock::new(None),
             last_error: RwLock::new(None),
@@ -116,8 +120,22 @@ impl SonicService {
             .read()
             .unwrap()
             .clone()
+            .or_else(|| {
+                self.signed_in
+                    .read()
+                    .unwrap()
+                    .as_deref()
+                    .and_then(Configuration::beside)
+            })
             .or_else(|| beside_sign_in(&self.settings))
             .unwrap_or_else(Configuration::unconfigured)
+    }
+
+    /// The server signed in to, or `None` once signed out: the service is asked beside it
+    /// unless Settings names another address.
+    pub fn signed_in_to(&self, server: Option<&str>) {
+        *self.signed_in.write().unwrap() = server.map(String::from);
+        *self.last_check.lock().unwrap() = None;
     }
 
     pub fn set_configuration(&self, app: &App, configuration: Configuration) {
@@ -584,7 +602,20 @@ pub type Shared = Arc<SonicService>;
 
 #[cfg(test)]
 mod tests {
-    use super::variety;
+    use super::{SonicService, variety};
+
+    #[test]
+    fn the_service_is_asked_beside_the_server_the_phone_signed_in_to() {
+        let service = SonicService::new(&music_core::settings::Settings::memory());
+        assert_eq!(service.configuration().base_url.as_str(), "http://localhost:8650/");
+        service.signed_in_to(Some("https://music.example.test:4533/navidrome"));
+        assert_eq!(
+            service.configuration().base_url.as_str(),
+            "https://music.example.test:8650/"
+        );
+        service.signed_in_to(None);
+        assert_eq!(service.configuration().base_url.as_str(), "http://localhost:8650/");
+    }
 
     #[test]
     fn a_varied_draw_keeps_count_and_leans_to_the_top() {
