@@ -110,6 +110,9 @@ final class AppState {
     let streamCache = StreamCache()
     let shapes = TrackShapeStore()
     let seekbarLevels = SeekbarLevelsStore()
+    /// The playing track's analysis, from the engine: the player's Analysis page and the
+    /// seek bar's sections.
+    let trackAnalyses = TrackAnalysisStore()
     let rhythms = RhythmStore()
     /// Shared PCM ring. One buffer for the whole app, because only one thing can be
     /// visualised at a time and it must survive an output switch.

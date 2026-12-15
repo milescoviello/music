@@ -24,6 +24,9 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
 - **Playback**: gapless albums, crossfades (beat-matched when the tracks' beats are
   known), an equalizer, playback speed, a sleep timer, synced lyrics with translation
   and romanization, and the Plexamp visualizers.
+- **Each song's analysis**, beside the lyrics: its spectrogram with the sections, beats,
+  bars and chords, tempo, key, loudness, voice and tags, all estimated from the audio by
+  the server. The seek bar shows the sections.
 - **Offline**: download albums and playlists. A downloaded playlist follows the server
   when it changes, and a song two downloads share stays until neither needs it. A
   download keeps its lyrics, word timing and translations, so they work with no server
@@ -187,7 +190,7 @@ redrawn that did not change.
 | `rust/crates/music-player` | The one player: decoding, resampling, the mixer with gapless, Sweet Fades and beat-matched fades, leveling, the equaliser, the visualisers' data, and the music videos' decoder on the desktop |
 | `rust/crates/music-engine` | The app's hub: the playback controller and its engine thread, the queue, history, charts, daily mixes, stations, Autoplay, Guest DJs, opinions, playlists, downloads, lyrics and translations, audio settings, queue sync, music videos, remote control, the local API `mcli` drives |
 | `rust/crates/music-ffi` | The iPhone's bridge (UniFFI): the engine and the player behind Swift functions |
-| `rust/apps/music-linux` | The Linux app in GTK 4 and libadwaita: every page, Settings, the full player with its three layouts, the queue, lyrics, Plexamp's visualisers in GL, music video, Play On and the desktop's media controls |
+| `rust/apps/music-linux` | The Linux app in GTK 4 and libadwaita: every page, Settings, the full player with its three layouts, the queue, lyrics, each song's analysis, Plexamp's visualisers in GL, music video, Play On and the desktop's media controls |
 
 ```sh
 cd rust

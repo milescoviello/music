@@ -2350,6 +2350,7 @@ dependencies = [
  "base64 0.22.1",
  "ebur128",
  "half",
+ "music-core",
  "music-player",
  "realfft",
  "serde",
@@ -2361,6 +2362,7 @@ dependencies = [
 name = "music-core"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "deunicode",

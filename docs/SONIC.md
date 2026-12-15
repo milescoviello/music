@@ -95,10 +95,9 @@ Last.fm tags: rock, pop, chill, sad, happy, party, 80s and the rest.
 ## Ours, in Rust
 
 The analysis is now our own (`rust/crates/music-analysis`), run on the server by the
-`music-analyse` worker and, for a song the server has not reached, by the apps. One
-decode per file feeds the BS.1770 meter at the file's own rate, a 22.05 kHz mono Fourier
-transform for tempo, beats, key, chords, sections, the spectrogram and the fingerprint,
-and the network's 16 kHz frontend.
+`music-analyse` worker. One decode per file feeds the BS.1770 meter at the file's own rate,
+a 22.05 kHz mono Fourier transform for tempo, beats, key, chords, sections, the spectrogram
+and the fingerprint, and the network's 16 kHz frontend.
 
 The network and its frontend are the recipe above, through tract from Essentia's ONNX
 export. The 16 kHz signal comes from a large-block FFT resampler that passes the band
@@ -126,3 +125,14 @@ version moves on, as an older analysis is.
 Lists answer `{"items": [{"id": "...", "distance": 0.12}]}`; levels answer
 `{"id": "...", "hop": 0.1, "levels": [-39.9, ...]}`. A track not analysed yet is a 404,
 which the app treats as "fall back to Navidrome's similar songs".
+
+### In the players
+
+Both apps fetch the playing song's document (`GET /v1/tracks/{id}/analysis`) through the
+engine (`TrackAnalyses`), once per track while the app runs; a 404 is asked again after
+ten minutes. The last copy of each is kept on disk per server (`AnalysisStore`) and shown,
+marked as such, when the server cannot be reached. The player's Analysis page beside the
+lyrics draws the spectrogram with the sections, beats, bars and chords under the
+playhead, lists the figures (worded once, in `music_core::analysis::facts`, for both
+apps), and lists the sections; a tap on either moves the song there. The seek bar shows
+the sections.

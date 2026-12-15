@@ -103,6 +103,8 @@ pub enum Event {
     SleepTimer,
     /// A track's seekbar shape arrived.
     SeekbarLevels,
+    /// A track's analysis arrived (or the server said it has none yet).
+    TrackAnalysis,
     /// Leveling, Sweet Fades or the equaliser changed.
     AudioSettings,
     /// Offline playlists: a choice, or a sync starting or finishing.
@@ -257,6 +259,7 @@ pub struct App {
     pub play_hooks: RwLock<Option<Box<dyn PlayHooks>>>,
     pub about_flags: crate::about::AboutFlags,
     pub seekbar_levels: crate::seekbar_levels::SeekbarLevels,
+    pub track_analyses: crate::track_analyses::TrackAnalyses,
     /// Settings > Updates: this build and the newest, and one press to install it.
     pub updater: crate::updater::Updater,
     pub audio: crate::audio_settings::AudioSettings,
@@ -348,6 +351,7 @@ impl App {
             video: crate::video_service::VideoService::new(&settings),
             about_flags: Default::default(),
             seekbar_levels: Default::default(),
+            track_analyses: Default::default(),
             updater: crate::updater::Updater::new(&paths.root),
             audio: crate::audio_settings::AudioSettings::new(&settings),
             queue_sync: Default::default(),

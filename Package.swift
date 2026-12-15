@@ -96,6 +96,7 @@ func logicPackage() -> Package {
                     "GrabItems.swift",
                     "SlskdMonitor.swift",
                     "PlayerDetails.swift",
+                    "TrackAnalysis.swift",
                 ]
             ),
             .testTarget(
