@@ -227,11 +227,52 @@ impl AnalysisPane {
         }
         self.content.append(&self.charts(found));
         self.content.append(&facts::sections(&self.env, found));
+        self.content.append(&self.more_like_this(song));
         self.root.set_visible_child_name("analysis");
         self.timeline.queue_draw();
     }
 
     /// The pitch classes, the energy over the song and where it changes.
+    /// More like this, from the server: near in sound, then in tempo and key, each with why.
+    /// Filled in when the answer comes.
+    fn more_like_this(&self, song: &Song) -> gtk::Widget {
+        let group = adw::PreferencesGroup::new();
+        group.set_title("More Like This");
+        group.set_description(Some("Near in sound, then in tempo and key"));
+        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        group.add(&holder);
+        let (env, app, id) = (self.env.clone(), self.env.app.clone(), song.id.clone());
+        self.env.load(
+            async move { app.sonic.more_like_this(&app, &id, 12).await },
+            move |found| {
+                let Some(found) = found else {
+                    let none = gtk::Label::new(Some("Nothing from the server for this song yet"));
+                    none.add_css_class("dim-label");
+                    none.set_xalign(0.0);
+                    holder.append(&none);
+                    return;
+                };
+                let songs: Vec<Song> = found.iter().map(|(s, _)| s.clone()).collect();
+                let reasons: std::collections::HashMap<String, String> = found
+                    .into_iter()
+                    .map(|(s, why)| {
+                        let shown: Vec<String> = why.into_iter().filter(|w| w != "a similar sound").collect();
+                        (s.id, shown.join(" · "))
+                    })
+                    .collect();
+                let trailing = move |s: &Song| reasons.get(&s.id).filter(|r| !r.is_empty()).cloned();
+                holder.append(&crate::components::song_list(
+                    &env,
+                    &songs,
+                    "More Like This",
+                    crate::components::RowStyle::Artwork,
+                    Some(&trailing),
+                ));
+            },
+        );
+        group.upcast()
+    }
+
     fn charts(&self, found: &Analysis) -> gtk::Widget {
         let group = adw::PreferencesGroup::new();
         group.set_title("Over the Song");

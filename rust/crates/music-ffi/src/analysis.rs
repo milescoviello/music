@@ -154,6 +154,20 @@ pub fn kept_song_ids(song_ids: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+/// More like this for a song, as JSON `[{"song": Song, "why": ["the same tempo", ...]}]`:
+/// near in sound, then in tempo and key. Nil when the server has nothing or cannot be
+/// reached. It waits for the server, so it is called off the main thread.
+#[uniffi::export]
+pub fn more_like_this_json(song_id: String) -> Option<String> {
+    let app = crate::app_slot().lock().unwrap().clone()?;
+    let found = app.runtime.block_on(app.sonic.more_like_this(&app, &song_id, 12))?;
+    let items: Vec<serde_json::Value> = found
+        .into_iter()
+        .map(|(song, why)| serde_json::json!({ "song": song, "why": why }))
+        .collect();
+    serde_json::to_string(&items).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

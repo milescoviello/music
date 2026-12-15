@@ -35,6 +35,7 @@ Plex is used at runtime.
 | `/v1/tracks/{id}/rhythm` | `{id, bpm, confidence, beats[], key, scale, keyStrength, duration, loudness}` |
 | `/v1/tracks/{id}/analysis` | the whole analysis document (`music_analysis::Analysis`): loudness, levels, tempo, key, chords, sections, novelty and energy curves, spectrogram, vocals, tags, fingerprint, summary |
 | `POST /v1/tracks/analysis` | read-only [batch analysis](#batch-analysis) for up to 100 candidate IDs |
+| `/v1/tracks/{id}/alike?limit=` | more like this: the nearest by sound, in order with the tempo and the key, `{"items": [{"id", "distance", "why": ["a similar sound", "the same tempo", "a neighbouring key"]}]}` |
 | `/v1/tracks/duplicates` | `{"groups": [[{"id", "title", "artist"}, ...]]}`: copies of one recording, by their fingerprints, found after each analysis pass |
 | `/v1/tracks/voices` | `{"instrumental": [ids], "known": n}`: the tracks mostly without a voice, of the `n` whose voice is known, for the apps' instrumental filter |
 | `/v1/tracks/short` | tracks whose audio ends more than 5 s and 5% before the length the library gives (`listed`), with the length decoded (`heard`): files cut off |

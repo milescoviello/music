@@ -227,6 +227,44 @@ impl SonicService {
         self.hydrate(&api(app), &ids).await
     }
 
+    /// More like this (`/v1/tracks/{id}/alike`): the nearest by sound in order with the tempo
+    /// and the key, each song with the server's words for why ("the same tempo").
+    pub async fn more_like_this(&self, app: &App, song_id: &str, limit: i64) -> Option<Vec<(Song, Vec<String>)>> {
+        #[derive(serde::Deserialize)]
+        struct Item {
+            id: String,
+            why: Vec<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            items: Vec<Item>,
+        }
+        if !self.is_available() {
+            return None;
+        }
+        let answer: Answer = self
+            .client(app)
+            .get(
+                &format!("v1/tracks/{song_id}/alike"),
+                &[("limit".into(), limit.to_string())],
+                std::time::Duration::from_secs(15),
+            )
+            .await
+            .ok()?;
+        let ids: Vec<String> = answer.items.iter().map(|i| i.id.clone()).collect();
+        let songs = self.hydrate(&api(app), &ids).await?;
+        let why: HashMap<String, Vec<String>> = answer.items.into_iter().map(|i| (i.id, i.why)).collect();
+        Some(
+            songs
+                .into_iter()
+                .map(|song| {
+                    let reasons = why.get(&song.id).cloned().unwrap_or_default();
+                    (song, reasons)
+                })
+                .collect(),
+        )
+    }
+
     pub async fn distant_songs(&self, app: &App, song: &Song, limit: i64) -> Option<Vec<Song>> {
         if !self.is_available() {
             return None;

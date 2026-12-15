@@ -17,7 +17,7 @@ import zlib
 
 import numpy as np
 
-from . import duplicates, imports, library, lrclib, lyricsfile, opinions, serverplays, smooth, taste as taste_store
+from . import alike, duplicates, imports, library, lrclib, lyricsfile, opinions, serverplays, smooth, taste as taste_store
 from .standing import Standing
 from .twin import Twins
 from . import lyrics as lyric_files
@@ -177,6 +177,16 @@ class Service:
              "listed": listed, "heard": round(heard, 2)}
             for track_id, title, artist, album, path, listed, heard in self.store.short()
         ]}
+
+    def alike(self, track_id: str, limit: int = 12) -> dict | None:
+        """More like this (`alike`): the nearest by sound, in order with the tempo and the
+        key, each with why. 404 until the track is analysed."""
+        near = self.index.similar(track_id, limit=60)
+        if near is None:
+            return None
+        features = self.store.features([track_id] + [hit.id for hit in near])
+        mine = features.get(track_id) or (None, None, None)
+        return {"items": alike.ordered(mine, [(hit.id, hit.distance) for hit in near], features, limit)}
 
     def rhythm(self, track_id: str) -> dict | None:
         """Beats, tempo and key, for beat-matched crossfades. 404 until analysed; a track
