@@ -6,6 +6,7 @@
 #   tools/ios-core/build.sh            # simulator + device + bindings
 #   MUSIC_IOS_TARGETS=sim bash ...     # the simulator's, arm64 and x86_64 in one library
 #   MUSIC_IOS_TARGETS=sim-x86 bash ... # an Intel Mac's simulator alone
+#   MUSIC_IOS_TARGETS=sim-arm bash ... # an Apple silicon Mac's simulator alone
 #   MUSIC_IOS_TARGETS=device bash ...  # the phone's
 #   MUSIC_IOS_PROFILE=debug bash ...   # a debug core (default: release, what ships)
 #
@@ -65,6 +66,14 @@ case " $TARGETS " in
         ;;
 esac
 case " $TARGETS " in
+    *" sim-arm "*)
+        # An Apple silicon Mac's simulator only, such as CI's hosted runners.
+        BINDGEN_EXTRA_CLANG_ARGS="--target=arm64-apple-ios-simulator" build_target aarch64-apple-ios-sim
+        mkdir -p "$REPO/rust/ios/libs/sim"
+        put "$TARGET_DIR/aarch64-apple-ios-sim/$PROFILE/libmusic_ffi.a" "$REPO/rust/ios/libs/sim/libmusic_ffi.a"
+        ;;
+esac
+case " $TARGETS " in
     *" device "*)
         build_target aarch64-apple-ios
         mkdir -p "$REPO/rust/ios/libs/aarch64-apple-ios"
@@ -79,6 +88,7 @@ esac
 # its own small crate.
 case " $TARGETS " in
     *" device "*) LIBRARY="$TARGET_DIR/aarch64-apple-ios/$PROFILE/libmusic_ffi.a" ;;
+    *" sim-arm "*) LIBRARY="$TARGET_DIR/aarch64-apple-ios-sim/$PROFILE/libmusic_ffi.a" ;;
     *) LIBRARY="$TARGET_DIR/x86_64-apple-ios/$PROFILE/libmusic_ffi.a" ;;
 esac
 [ -f "$LIBRARY" ] || { echo "no library to read the bindings from: $LIBRARY" >&2; exit 1; }
