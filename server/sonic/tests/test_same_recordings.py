@@ -60,5 +60,18 @@ class SameRecordingTests(unittest.TestCase):
         ]]})
 
 
+    def test_the_served_analysis_carries_the_library_around_it(self):
+        for name, loudness in (("a", -10.0), ("b", -14.0), ("c", -9.0)):
+            self.store.save({**result(name, [-40, -12]), "loudness": loudness,
+                             "analysis": zlib.compress(json.dumps(document()).encode())})
+        self.store.set_same_recordings([["a", "c"]])
+        fake = SimpleNamespace(store=self.store, _loudness=None)
+        fake.analysis = lambda track_id: Service.analysis(fake, track_id)
+        served = Service.served_analysis(fake, "a")
+        self.assertEqual(served["library"]["loudnessAverage"], -11.0)
+        self.assertEqual(served["library"]["copies"],
+                         [{"id": "c", "title": "c", "artist": "x", "album": "a", "format": "FLAC"}])
+        self.assertIsNone(Service.served_analysis(fake, "missing"))
+
 if __name__ == "__main__":
     unittest.main()

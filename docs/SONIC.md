@@ -170,7 +170,12 @@ hot or in Low Power Mode. That analysis is kept apart from the server's copies a
 marked as made on the device, until the server's comes. The player's Analysis page beside the
 lyrics draws the spectrogram with the sections, beats, bars and chords under the
 playhead, lists the figures (worded once, in `music_core::analysis::facts`, for both
-apps), and lists the sections; a tap on either moves the song there. The timeline zooms
+apps), and lists the sections; a tap on either moves the song there. The server adds the
+library around the track when it serves the document (`library`): the Loudness figures say
+how far the track is from the library's average loudness, flagging one 6 LU or more below
+it, and a Recording group gives the fingerprint and the track's other copies of its
+recording, with their albums and formats. A song's Stats page charts its energy over the
+song. The timeline zooms
 (a pinch, or Ctrl with the scroll wheel on the desktop, or its buttons) and scrolls
 sideways, with a time axis whose step follows the zoom and the spectrogram's frequencies
 marked at its left edge. The seek bar shows the sections as one thin line whose colours

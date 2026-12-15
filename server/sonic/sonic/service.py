@@ -59,6 +59,7 @@ class Service:
         # database: title, artist, album, length.
         self.songs: dict = {}
         self._duplicates: tuple[float, list] | None = None
+        self._loudness: tuple[float, float | None] | None = None
         self.index = Index(self.store.rows())
         # Filled by the first sync, a few seconds after start.
         self.lyrics = LyricIndex([])
@@ -128,6 +129,24 @@ class Service:
         until analysed by a worker that makes one."""
         blob = self.store.analysis(track_id)
         return None if blob is None else json.loads(zlib.decompress(blob))
+
+    def served_analysis(self, track_id: str) -> dict | None:
+        """The analysis document as the apps get it, with what the library around it says
+        under `library`: its average loudness, and the track's other copies of its recording."""
+        document = self.analysis(track_id)
+        if document is None:
+            return None
+        if self._loudness is None or time.time() - self._loudness[0] > 600:
+            self._loudness = (time.time(), self.store.loudness_average())
+        document["library"] = {
+            "loudnessAverage": None if self._loudness[1] is None else round(self._loudness[1], 2),
+            "copies": [
+                {"id": copy_id, "title": title, "artist": artist, "album": album,
+                 "format": os.path.splitext(path)[1].lstrip(".").upper()}
+                for copy_id, title, artist, album, path in self.store.copies(track_id)
+            ],
+        }
+        return document
 
     def voices(self) -> dict:
         """Which tracks are mostly without a voice, for the apps' instrumental filter."""

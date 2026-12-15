@@ -39,6 +39,31 @@ pub struct Analysis {
     pub tags: Vec<Tag>,
     pub fingerprint: Fingerprint,
     pub summary: Summary,
+    /// What the server adds about the library around the track when it serves the document;
+    /// not part of the analysis, and never in a document an analysis makes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<InLibrary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InLibrary {
+    /// The analysed tracks' average integrated loudness, LUFS.
+    pub loudness_average: Option<f64>,
+    /// The track's other copies of its recording, found by fingerprint.
+    #[serde(default)]
+    pub copies: Vec<Copy>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Copy {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// "FLAC", "MP3".
+    pub format: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

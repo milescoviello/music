@@ -82,6 +82,9 @@ struct ListeningDetailView: View {
                         } header: {
                             Text("Over Time")
                         }
+                        if subject.kind == .song, let id = subject.songID {
+                            SongEnergySection(songID: id)
+                        }
                         if !focus.topSongs.isEmpty { topSongsSection(focus.topSongs) }
                         if !focus.topAlbums.isEmpty { topAlbumsSection(focus.topAlbums) }
                     }
@@ -541,3 +544,34 @@ struct YourListeningRow: View {
         }.value
     }
 }
+
+/// A song's loudness over its length, from its analysis: where it builds and where it rests.
+private struct SongEnergySection: View {
+    @Environment(AppState.self) private var appState
+    let songID: String
+
+    var body: some View {
+        let store = appState.trackAnalyses
+        Section {
+            switch store.state(for: songID) {
+            case .found(let found):
+                let energy = found.analysis.energy.values
+                CurveShape(values: energy, floor: max(energy.min() ?? -60, -60))
+                    .fill(Color.appTint.opacity(0.5))
+                    .frame(height: 70)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                    .accessibilityLabel("The song's energy over its length")
+            case .reading:
+                ProgressView().frame(maxWidth: .infinity)
+            case .notYet, .unreachable, .unreadable:
+                Text("No analysis of this song yet").foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Energy Over the Song")
+        } footer: {
+            Text("Estimated from the audio")
+        }
+        .task(id: songID) { store.request(songID) }
+    }
+}
+
