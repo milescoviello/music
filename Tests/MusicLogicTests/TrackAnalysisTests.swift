@@ -38,7 +38,7 @@ struct TrackAnalysisTests {
     }
 
     @Test func aSpectrogramThatDoesNotFillItsColumnsHasNoCells() {
-        let odd = TrackAnalysis.Spectrogram(bands: 2, rate: 4, data: "AAEC")
+        let odd = TrackAnalysis.Spectrogram(bands: 2, rate: 4, lowHz: 40, highHz: 11_000, data: "AAEC")
         #expect(odd.cells() == nil)
     }
 
@@ -53,5 +53,20 @@ struct TrackAnalysisTests {
         #expect([first.red, first.green, first.blue] == [0.36, 0.62, 0.98])
         let ninth = AnalysisPalette.group("I")
         #expect([ninth.red, ninth.green, ninth.blue] == [first.red, first.green, first.blue])
+    }
+
+    @Test func frequenciesFallWhereTheLogBandsPutThem() throws {
+        let spectrogram = try decoded().spectrogram
+        #expect(spectrogram.heightFraction(ofHertz: 40) == 0)
+        #expect(abs((spectrogram.heightFraction(ofHertz: 11_000) ?? 0) - 1) < 1e-9)
+        let middle = (40 * 11_000.0).squareRoot()
+        #expect(abs((spectrogram.heightFraction(ofHertz: middle) ?? 0) - 0.5) < 1e-9)
+        #expect(spectrogram.heightFraction(ofHertz: 20) == nil)
+    }
+
+    @Test func timeLabelsStayApartAtAnyZoom() {
+        #expect(TimelineScale.labelStep(duration: 240, width: 360) == 60)
+        #expect(TimelineScale.labelStep(duration: 240, width: 360 * 8) == 5)
+        #expect(TimelineScale.labelStep(duration: 3_600, width: 100) == 600)
     }
 }

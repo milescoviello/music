@@ -22,6 +22,7 @@ use crate::seek_bar::clock;
 
 pub(crate) mod charts;
 mod facts;
+mod zoom;
 
 pub struct AnalysisPane {
     pub root: gtk::Stack,
@@ -35,6 +36,7 @@ pub struct AnalysisPane {
     timeline: gtk::DrawingArea,
     /// Holds the timeline for the pane's whole life; put back in the content each time.
     frame: gtk::Frame,
+    zoom: zoom::Zoom,
 }
 
 impl AnalysisPane {
@@ -81,8 +83,19 @@ impl AnalysisPane {
             }
         });
         timeline.add_controller(click);
+        let labels = {
+            let a = analysis.clone();
+            charts::area(220, move |cr, _, h| {
+                if let Some(found) = a.borrow().as_ref() {
+                    let s = &found.spectrogram;
+                    charts::frequency_labels(cr, (h * charts::SPECTRUM).floor(), s.low_hz as f64, s.high_hz as f64);
+                }
+            })
+        };
+        labels.set_hexpand(false);
+        let zoom = zoom::Zoom::new(&timeline, &labels);
         let frame = gtk::Frame::new(None);
-        frame.set_child(Some(&timeline));
+        frame.set_child(Some(&zoom.root));
         frame.add_css_class("analysis-frame");
 
         let pane = Rc::new(AnalysisPane {
@@ -96,6 +109,7 @@ impl AnalysisPane {
             position,
             timeline,
             frame,
+            zoom,
         });
         pane.follow();
         pane
@@ -193,6 +207,7 @@ impl AnalysisPane {
         }
         *self.image.borrow_mut() = charts::spectrogram_image(found);
         *self.analysis.borrow_mut() = Some(Rc::new(found.clone()));
+        self.zoom.reset();
         while let Some(child) = self.content.first_child() {
             self.content.remove(&child);
         }

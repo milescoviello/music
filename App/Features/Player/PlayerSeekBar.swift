@@ -67,7 +67,10 @@ struct PlayerSeekBar: View {
                 .opacity(hasKnownDuration ? 1 : 0.35)
             }
 
-            SeekBarSections(songID: player.currentSong?.id)
+            SeekBarSections(
+                songID: player.currentSong?.id,
+                progress: hasKnownDuration ? min(1, max(0, position / player.duration)) : 0
+            )
 
             HStack {
                 Text(Int(position).asDuration)
@@ -246,12 +249,13 @@ struct LoudnessSeekBar: View {
     }
 }
 
-/// The song's sections under the seek bar, in their groups' colours, as the Analysis page
-/// draws them. Its height is kept while there are none, so nothing below moves when they
-/// arrive.
+/// The song's sections under the seek bar as one thin rounded line, their colours blending
+/// into each other at the joins: dim ahead of the playhead, full behind it. Its height is
+/// kept while there are none, so nothing below moves when they arrive.
 private struct SeekBarSections: View {
     @Environment(AppState.self) private var appState
     let songID: String?
+    let progress: Double
 
     private var analysis: TrackAnalysis? {
         guard let songID, case .found(let found) = appState.trackAnalyses.state(for: songID) else { return nil }
@@ -261,15 +265,35 @@ private struct SeekBarSections: View {
     var body: some View {
         let analysis = self.analysis
         Canvas { context, size in
-            guard let analysis, analysis.duration > 0 else { return }
-            for section in analysis.sections {
-                let start = size.width * section.start / analysis.duration
-                let end = size.width * section.end / analysis.duration
-                let rect = CGRect(x: start, y: 0, width: max(end - start - 1, 1), height: size.height)
-                context.fill(Path(rect), with: .color(AnalysisColors.group(section.group).opacity(0.8)))
-            }
+            guard let analysis, analysis.duration > 0, !analysis.sections.isEmpty else { return }
+            let gradient = Gradient(stops: Self.stops(analysis, width: size.width))
+            let line = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2)
+            let shading = GraphicsContext.Shading.linearGradient(
+                gradient, startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)
+            )
+            var ahead = context
+            ahead.opacity = 0.35
+            ahead.fill(line, with: shading)
+            var behind = context
+            behind.opacity = 0.9
+            behind.clip(to: Path(CGRect(x: 0, y: 0, width: size.width * progress, height: size.height)))
+            behind.fill(line, with: shading)
         }
-        .frame(height: 3)
+        .frame(height: 2)
+        .padding(.vertical, 0.5)
         .accessibilityHidden(true)
+    }
+
+    /// Each section's colour across its span, blending over a few points at each join.
+    private static func stops(_ analysis: TrackAnalysis, width: CGFloat) -> [Gradient.Stop] {
+        let blend = width > 0 ? 6 / width : 0
+        return analysis.sections.flatMap { section -> [Gradient.Stop] in
+            let start = min(max(section.start / analysis.duration, 0), 1)
+            let end = min(max(section.end / analysis.duration, 0), 1)
+            let inset = min((end - start) / 4, blend)
+            let colour = AnalysisColors.group(section.group)
+            return [Gradient.Stop(color: colour, location: start + inset),
+                    Gradient.Stop(color: colour, location: end - inset)]
+        }
     }
 }
