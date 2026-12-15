@@ -285,12 +285,9 @@ pub fn listened(seconds: i64) -> String {
     }
 }
 
+/// A play's song, as the counts key it: copies of one recording are one song.
 pub fn track_key(p: &Play) -> String {
-    format!(
-        "{}\u{1F}{}",
-        SearchRanking::normalised(&p.title),
-        SearchRanking::normalised(&p.artist)
-    )
+    crate::same_recordings::counted_as(crate::play_counts::own_key(&p.title, &p.artist))
 }
 
 pub fn album_key(p: &Play) -> String {

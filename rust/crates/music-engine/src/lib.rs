@@ -62,6 +62,7 @@ pub mod recent_plays;
 pub mod requests_api;
 pub mod resume;
 pub mod runtime;
+pub mod same_recordings;
 pub mod search_service;
 pub mod seekbar_levels;
 pub mod server_link;

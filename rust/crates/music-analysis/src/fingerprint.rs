@@ -16,7 +16,11 @@ pub const SAME_RECORDING: f32 = 0.85;
 /// The agreement, 0 to 1, of two fingerprints at their best alignment; `None` when they
 /// overlap too little to say.
 pub fn likeness(a: &Fingerprint, b: &Fingerprint) -> Option<f32> {
-    let (a, b) = (decode_u32(&a.data), decode_u32(&b.data));
+    likeness_of_words(&decode_u32(&a.data), &decode_u32(&b.data))
+}
+
+/// `likeness` of the fingerprints' words.
+pub fn likeness_of_words(a: &[u32], b: &[u32]) -> Option<f32> {
     let mut best: Option<f32> = None;
     for shift in -(SLIDE as isize)..=SLIDE as isize {
         let (sa, sb) = if shift >= 0 {

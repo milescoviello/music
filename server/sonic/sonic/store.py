@@ -33,6 +33,11 @@ create table if not exists tracks (
     version integer,
     error text
 );
+
+create table if not exists same_recording (
+    id text primary key,
+    grp integer not null
+);
 """
 
 # Added after the first schema; applied to an existing table one by one.
@@ -50,6 +55,8 @@ COLUMNS = {
     # The part of the track with a voice in it (0 to 1), and whether it is mostly without one.
     "voice": "real",
     "instrumental": "integer",
+    # The fingerprint's words (little-endian u32), for finding copies of one recording.
+    "print": "blob",
 }
 
 
@@ -136,12 +143,13 @@ class Store:
                 self._db.execute(
                     "update tracks set vector=?, levels=?, loudness=?, lra=?, heard=?, analysed_at=?, "
                     "version=?, error=null, bpm=?, beat_confidence=?, beats=?, key=?, scale=?, key_strength=?, "
-                    "analysis=?, voice=?, instrumental=? where id=?",
+                    "analysis=?, voice=?, instrumental=?, print=? where id=?",
                     (result["vector"], result["levels"], result["loudness"], result["lra"],
                      result["duration"], time.time(), ANALYSIS_VERSION,
                      result.get("bpm"), result.get("beat_confidence"), result.get("beats"),
                      result.get("key"), result.get("scale"), result.get("key_strength"),
-                     result.get("analysis"), result.get("voice"), result.get("instrumental"), result["id"]),
+                     result.get("analysis"), result.get("voice"), result.get("instrumental"), result.get("print"),
+                     result["id"]),
                 )
             self._db.commit()
 
@@ -188,6 +196,45 @@ class Store:
         with self._lock:
             self._db.executemany("update tracks set voice = ?, instrumental = ? where id = ?", rows)
             self._db.commit()
+
+    def prints_missing(self, limit: int) -> list[tuple[str, bytes]]:
+        """Analysed tracks whose fingerprint was not taken from their document yet."""
+        with self._lock:
+            return list(self._db.execute(
+                "select id, analysis from tracks where analysis is not null and print is null limit ?", (limit,)
+            ))
+
+    def set_prints(self, rows: list[tuple[bytes, str]]) -> None:
+        with self._lock:
+            self._db.executemany("update tracks set print = ? where id = ?", rows)
+            self._db.commit()
+
+    def prints(self) -> list[tuple[str, float, bytes]]:
+        """(id, seconds heard, fingerprint words) of every track with a fingerprint."""
+        with self._lock:
+            return list(self._db.execute(
+                "select id, coalesce(heard, duration), print from tracks where length(print) > 0 order by id"
+            ))
+
+    def set_same_recordings(self, groups: list[list[str]]) -> None:
+        """The copies of one recording, as the last search found them, replacing the earlier ones."""
+        with self._lock:
+            self._db.execute("delete from same_recording")
+            self._db.executemany("insert into same_recording (id, grp) values (?, ?)",
+                                 [(track_id, number) for number, group in enumerate(groups) for track_id in group])
+            self._db.commit()
+
+    def same_recordings(self) -> list[list[tuple[str, str, str]]]:
+        """Each group's (id, title, artist), the groups and their members in order."""
+        with self._lock:
+            rows = list(self._db.execute(
+                "select s.grp, t.id, t.title, t.artist from same_recording s join tracks t on t.id = s.id "
+                "order by s.grp, t.id"
+            ))
+        groups: dict[int, list] = {}
+        for number, track_id, title, artist in rows:
+            groups.setdefault(number, []).append((track_id, title, artist))
+        return [members for members in groups.values() if len(members) > 1]
 
     def short(self) -> list[tuple]:
         """(id, title, artist, album, path, duration, heard) of every track whose audio ends
