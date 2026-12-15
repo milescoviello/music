@@ -33,7 +33,7 @@ Plex is used at runtime.
 | `/v1/status` | tracks, analysed, failed, indexed, analysing |
 | `/v1/tracks/{id}/levels?points=128` | `{id, hop, levels}` — loudness in LUFS, bucket means; `points=0` for every reading |
 | `/v1/tracks/{id}/rhythm` | `{id, bpm, confidence, beats[], key, scale, keyStrength, duration, loudness}` |
-| `/v1/tracks/{id}/analysis` | the whole analysis document (`music_analysis::Analysis`): loudness, levels, tempo, key, chords, sections, novelty and energy curves, spectrogram, vocals, tags, fingerprint, summary; and under `library`, the library's average loudness and the track's other copies of its recording |
+| `/v1/tracks/{id}/analysis` | the whole analysis document (`music_analysis::Analysis`): loudness, levels, tempo, key, chords, sections, novelty and energy curves, spectrogram, vocals, tags, fingerprint, summary; and under `library`, the library's average loudness and the track's other copies of its recording. `?detail=1` puts the spectrogram in detail in place of the coarse one (`music-analyse detail`, kept under `spectrograms/`) |
 | `POST /v1/tracks/analysis` | read-only [batch analysis](#batch-analysis) for up to 100 candidate IDs |
 | `/v1/tracks/{id}/alike?limit=` | more like this: the nearest by sound, in order with the tempo and the key, `{"items": [{"id", "distance", "why": ["a similar sound", "the same tempo", "a neighbouring key"]}]}` |
 | `/v1/tracks/duplicates` | `{"groups": [[{"id", "title", "artist"}, ...]]}`: copies of one recording, by their fingerprints, found after each analysis pass |

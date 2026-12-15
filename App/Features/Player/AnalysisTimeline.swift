@@ -7,6 +7,8 @@ import SwiftUI
 struct AnalysisTimeline: View {
     @Environment(AppState.self) private var appState
     let analysis: TrackAnalysis
+    /// The spectrogram drawn once (`SpectrogramPicture`), not at every frame of a pinch.
+    let picture: CGImage?
 
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -20,7 +22,7 @@ struct AnalysisTimeline: View {
             GeometryReader { proxy in
                 let width = proxy.size.width * scale
                 ScrollView(.horizontal, showsIndicators: scale > 1) {
-                    TimelineLanes(analysis: analysis, width: width, height: proxy.size.height)
+                    TimelineLanes(analysis: analysis, picture: picture, width: width, height: proxy.size.height)
                         .frame(width: width, height: proxy.size.height)
                         .contentShape(Rectangle())
                         .onTapGesture { location in
@@ -76,6 +78,7 @@ struct AnalysisTimeline: View {
 /// The lanes at one width: the zoomed timeline is this, wider.
 private struct TimelineLanes: View {
     let analysis: TrackAnalysis
+    let picture: CGImage?
     let width: CGFloat
     let height: CGFloat
 
@@ -98,10 +101,10 @@ private struct TimelineLanes: View {
 
     @ViewBuilder
     private var spectrogram: some View {
-        if let image = SpectrogramPicture.image(analysis.spectrogram) {
-            Image(decorative: image, scale: 1)
+        if let picture {
+            Image(decorative: picture, scale: 1)
                 .resizable()
-                .interpolation(.medium)
+                .interpolation(.high)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
             RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(0.08))
@@ -110,7 +113,8 @@ private struct TimelineLanes: View {
 }
 
 enum SpectrogramPicture {
-    /// One pixel a level, a column every step in time, the highest band at the top.
+    /// One pixel a level, a column every step in time, the highest band at the top. The
+    /// server's picture in detail is 192 bands and 24 columns a second.
     static func image(_ spectrogram: TrackAnalysis.Spectrogram) -> CGImage? {
         guard let cells = spectrogram.cells() else { return nil }
         let bands = spectrogram.bands

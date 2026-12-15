@@ -4,7 +4,7 @@
 //! is estimated from the audio.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -225,16 +225,21 @@ pub fn decode_u32(text: &str) -> Vec<u32> {
 }
 
 /// The last copy of each track's analysis from one server, one JSON file a track: the same
-/// id can be other music on another server.
+/// id can be other music on another server. A copy with the detailed spectrogram is about
+/// a megabyte, so the copies written longest ago go once they pass `KEPT_BYTES`.
 pub struct AnalysisStore {
     folder: PathBuf,
+    most_bytes: u64,
 }
+
+pub const KEPT_BYTES: u64 = 400 << 20;
 
 impl AnalysisStore {
     pub fn for_server(caches: &Path, base_url: &str) -> Self {
         let server = Md5::digest(base_url.as_bytes());
         AnalysisStore {
             folder: caches.join("analysis").join(format!("{server:x}")),
+            most_bytes: KEPT_BYTES,
         }
     }
 
@@ -244,6 +249,7 @@ impl AnalysisStore {
         let server = Md5::digest(base_url.as_bytes());
         AnalysisStore {
             folder: caches.join("analysis-made-here").join(format!("{server:x}")),
+            most_bytes: KEPT_BYTES,
         }
     }
 
@@ -263,22 +269,51 @@ impl AnalysisStore {
         let file = self.file(id);
         let partial = file.with_extension("json.part");
         std::fs::write(&partial, serde_json::to_vec(analysis)?)?;
-        std::fs::rename(&partial, &file)
+        std::fs::rename(&partial, &file)?;
+        self.trim();
+        Ok(())
+    }
+
+    /// The copies written longest ago, removed until the rest fit in `most_bytes`.
+    fn trim(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.folder) else {
+            return;
+        };
+        let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
+            .filter_map(|entry| {
+                let entry = entry.ok()?;
+                let metadata = entry.metadata().ok()?;
+                Some((metadata.modified().ok()?, metadata.len(), entry.path()))
+            })
+            .collect();
+        let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+        files.sort_by_key(|(written, _, _)| *written);
+        for (_, size, path) in files {
+            if total <= self.most_bytes {
+                break;
+            }
+            if std::fs::remove_file(&path).is_ok() {
+                total -= size;
+            }
+        }
     }
 
     pub fn forget(&self, id: &str) {
         let _ = std::fs::remove_file(self.file(id));
     }
 
-    /// The server's analysis, kept for next time; `None` when it has none yet (and then the
-    /// copy kept is withdrawn). When the server cannot be asked, the copy kept, marked so.
+    /// The server's analysis with its spectrogram in detail, kept for next time; `None` when
+    /// it has none yet (and then the copy kept is withdrawn). When the server cannot be
+    /// asked, the copy kept, marked so. The server makes the detailed spectrogram the first
+    /// time it is asked, hence the longer wait.
     pub async fn fetch(&self, client: &SonicClient, id: &str) -> Result<Fetched, SonicError> {
         let path = format!(
             "/v1/tracks/{}/analysis",
             url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>()
         );
+        let detail = [("detail".to_string(), "1".to_string())];
         match client
-            .get_if_present::<Analysis>(&path, &[], Duration::from_secs(15))
+            .get_if_present::<Analysis>(&path, &detail, Duration::from_secs(30))
             .await
         {
             Ok(Some(analysis)) => {
@@ -349,6 +384,25 @@ mod tests {
         assert_eq!(a.spectrogram.cells(), vec![0, 255]);
         assert_eq!(decode_u32(&a.fingerprint.data), vec![1]);
         assert_eq!(a.key.as_ref().map(|k| k.tonic.as_str()), Some("A"));
+    }
+
+    #[test]
+    fn the_copies_written_longest_ago_go_once_they_pass_the_space_kept() {
+        let dir = std::env::temp_dir().join(format!("analysis-trim-{}", std::process::id()));
+        let mut store = AnalysisStore::for_server(&dir, "http://one.invalid");
+        let size = serde_json::to_vec(&sample()).unwrap().len() as u64;
+        store.most_bytes = size * 2;
+        let start = SystemTime::now() - Duration::from_secs(600);
+        for (n, id) in ["t1", "t2"].iter().enumerate() {
+            store.keep(id, &sample()).unwrap();
+            let file = std::fs::File::options().write(true).open(store.file(id)).unwrap();
+            file.set_modified(start + Duration::from_secs(n as u64 * 60)).unwrap();
+        }
+        store.keep("t3", &sample()).unwrap();
+        assert_eq!(store.kept("t1"), None);
+        assert_eq!(store.kept("t2"), Some(sample()));
+        assert_eq!(store.kept("t3"), Some(sample()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -28,6 +29,14 @@ final class TrackAnalysisStore {
         let isKept: Bool
         /// Made on this phone, as the server has not analysed the track yet.
         var isMadeHere = false
+        /// The spectrogram, drawn once off the main actor: in detail it is a million cells.
+        var picture: SpectrogramImage?
+    }
+
+    struct SpectrogramImage: Equatable, @unchecked Sendable {
+        let image: CGImage
+
+        static func == (a: SpectrogramImage, b: SpectrogramImage) -> Bool { a.image === b.image }
     }
 
     private(set) var states: [String: State] = [:]
@@ -120,11 +129,12 @@ final class TrackAnalysisStore {
         if case .found(let held) = states[songID], held.isKept == isKept, held.isMadeHere == isMadeHere { return }
         let json = Data(found.documentJson.utf8)
         Task {
-            let analysis = await Task.detached(priority: .utility) {
-                try? JSONDecoder().decode(TrackAnalysis.self, from: json)
+            let decoded = await Task.detached(priority: .utility) { () -> (TrackAnalysis, SpectrogramImage?)? in
+                guard let analysis = try? JSONDecoder().decode(TrackAnalysis.self, from: json) else { return nil }
+                return (analysis, SpectrogramPicture.image(analysis.spectrogram).map(SpectrogramImage.init))
             }.value
             guard asked.contains(songID) else { return }
-            guard let analysis else {
+            guard let (analysis, picture) = decoded else {
                 states[songID] = .unreadable
                 return
             }
@@ -133,7 +143,8 @@ final class TrackAnalysisStore {
                 facts: found.facts,
                 sectionTitles: found.sectionTitles,
                 isKept: isKept,
-                isMadeHere: isMadeHere
+                isMadeHere: isMadeHere,
+                picture: picture
             ))
         }
     }
