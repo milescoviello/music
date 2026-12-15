@@ -4,6 +4,7 @@ pub mod dates;
 pub mod mix;
 pub mod models;
 pub mod queue;
+pub mod queue_keys;
 pub mod queue_store;
 pub mod remote;
 pub mod skip;

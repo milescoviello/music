@@ -45,6 +45,8 @@ pub struct SonicService {
     pub voices: crate::voices::VoicesService,
     /// Copies of one recording, counted as one song.
     pub recordings: crate::same_recordings::SameRecordings,
+    /// The queued songs' keys, for Up Next's warnings.
+    pub queue_keys: crate::queue_keys::QueueKeys,
 }
 
 pub struct LyricMatch {
@@ -105,6 +107,7 @@ impl SonicService {
             songs: Mutex::new(HashMap::new()),
             voices: crate::voices::VoicesService::new(settings),
             recordings: Default::default(),
+            queue_keys: Default::default(),
         }
     }
 

@@ -168,6 +168,19 @@ pub fn more_like_this_json(song_id: String) -> Option<String> {
     serde_json::to_string(&items).ok()
 }
 
+/// Of these songs, in play order (the one playing first), those whose key does not mix with
+/// the one before them, for Up Next. Keys not known yet are asked for, and the analysis
+/// listener is told when they come.
+#[uniffi::export]
+pub fn queue_key_clashes(song_ids: Vec<String>) -> Vec<String> {
+    let Some(app) = crate::app_slot().lock().unwrap().clone() else {
+        return Vec::new();
+    };
+    music_engine::queue_keys::QueueKeys::clashes(&app, &song_ids)
+        .into_iter()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

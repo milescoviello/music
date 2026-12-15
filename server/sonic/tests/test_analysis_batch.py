@@ -49,7 +49,8 @@ class Batch(unittest.TestCase):
 
     def test_projection_preserves_false_zero_and_unknown(self):
         self.save("a", {"vocals": {"instrumental": False}, "summary": {"energy": 0},
-                        "loudness": {"integrated": -23}})
+                        "loudness": {"integrated": -23}, "tempo": {"bpm": 120.5},
+                        "key": {"tonic": "A", "scale": "minor", "strength": 0.7}})
         self.save("b", {"vocals": {"instrumental": True}})
         self.save("c", {"vocals": None})
         self.save("d", {"vocals": {"instrumental": 1}})
@@ -57,7 +58,9 @@ class Batch(unittest.TestCase):
         status, body = self.post({"ids": ["b", "a", "a", "c", "d", "e", "missing"]})
         self.assertEqual(status, 200)
         self.assertEqual(self.service.analysis.call_count, 6)
-        self.assertEqual(body["items"][1], {"id": "a", "instrumental": False, "energy": 0, "loudnessLufs": -23})
+        self.assertEqual(body["items"][1], {"id": "a", "instrumental": False, "energy": 0, "loudnessLufs": -23,
+                                            "bpm": 120.5, "key": {"tonic": "A", "scale": "minor"}})
+        self.assertIsNone(body["items"][0]["key"])
         self.assertEqual([i["id"] for i in body["items"]], ["b", "a", "c", "d", "e", "missing"])
         self.assertEqual([i["instrumental"] for i in body["items"]], [True, False, None, None, None, None])
         self.assertEqual(body["duplicates"], [])

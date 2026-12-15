@@ -209,15 +209,16 @@ impl QueuePane {
             }
         });
         let weak = Rc::downgrade(&pane);
-        let seen = Cell::new((u64::MAX, u64::MAX, u64::MAX));
+        let seen = Cell::new((u64::MAX, u64::MAX, u64::MAX, u64::MAX));
         env.hub.watch(&pane.root, move |_, hub| {
             let Some(pane) = weak.upgrade() else { return };
-            let now = (hub.autoplay, hub.guest_dj, hub.opinions);
+            let now = (hub.autoplay, hub.guest_dj, hub.opinions, hub.track_analysis);
             let was = seen.replace(now);
             if was.0 != now.0 {
                 pane.rebuild_autoplay();
             }
-            if was.1 != now.1 || was.2 != now.2 {
+            // Keys arriving for Up Next's warnings come as `track_analysis`.
+            if was.1 != now.1 || was.2 != now.2 || was.3 != now.3 {
                 *pane.built_for.borrow_mut() = None;
                 pane.rebuild();
             }
@@ -270,7 +271,7 @@ impl QueuePane {
 
     /// Plexamp's queue row: the cover, the title, the artist with the track's score, and a
     /// menu at the end.
-    fn row(&self, song: &Song, actions: Vec<Item>, marked: bool) -> gtk::Box {
+    fn row(&self, song: &Song, actions: Vec<Item>, marked: bool, clash: bool) -> gtk::Box {
         let env = &self.env;
         let artwork = ArtworkView::new(Some(37), Shape::Thumb);
         artwork.show(
@@ -314,6 +315,14 @@ impl QueuePane {
                 "Picked by {}",
                 env.app.guest_dj.dj().map(|d| d.name()).unwrap_or("the DJ")
             )));
+            icon.set_valign(gtk::Align::Center);
+            line.append(&icon);
+        }
+        if clash {
+            let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
+            icon.set_pixel_size(12);
+            icon.add_css_class("dim-label");
+            icon.set_tooltip_text(Some("Its key doesn't mix with the song before it"));
             icon.set_valign(gtk::Align::Center);
             line.append(&icon);
         }
@@ -409,13 +418,22 @@ impl QueuePane {
                     self.command(move |p| p.remove_from_queue(index)),
                 ),
             ];
-            let row = self.row(song, actions, false);
+            let row = self.row(song, actions, false, false);
             self.append(&self.back_list, &row, self.command(move |p| p.jump(index)));
         }
         self.back_empty.set_visible(view.earlier.is_empty());
 
         self.clear(&self.up_next_list);
         let generated = self.env.app.guest_dj.generated();
+        // The song playing, then Up Next: each marked when its key clashes with the one before.
+        let order: Vec<String> = self
+            .env
+            .playback
+            .with(|s| s.current.as_ref().map(|c| c.id.clone()))
+            .into_iter()
+            .chain(view.up_next.iter().map(|(_, s)| s.id.clone()))
+            .collect();
+        let clashes = music_engine::queue_keys::QueueKeys::clashes(&self.env.app, &order);
         for (index, song) in &view.up_next {
             let index = *index;
             let mut actions = vec![Item::Action("Play Now".into(), self.command(move |p| p.jump(index)))];
@@ -443,7 +461,7 @@ impl QueuePane {
                 "Remove from Queue".into(),
                 self.command(move |p| p.remove_from_queue(index)),
             ));
-            let row = self.row(song, actions, generated.contains(&song.id));
+            let row = self.row(song, actions, generated.contains(&song.id), clashes.contains(&song.id));
             // Dragged onto another row, a song takes that row's place, as on the phone.
             let drag = gtk::DragSource::new();
             drag.set_actions(gtk::gdk::DragAction::MOVE);
@@ -540,7 +558,7 @@ impl QueuePane {
                             Item::Action("Play Now".into(), play.clone()),
                             Item::Action("Play Next".into(), next),
                         ];
-                        list.append(&pane.row(related, actions, false));
+                        list.append(&pane.row(related, actions, false, false));
                         activations.push(play);
                     }
                     list.connect_row_activated(move |_, row| {
@@ -628,7 +646,12 @@ impl QueuePane {
             for (index, song) in view.upcoming.iter().enumerate() {
                 let app = self.env.app.clone();
                 let play: Rc<dyn Fn()> = Rc::new(move || AutoplayService::play_from_upcoming(&app, index));
-                list.append(&self.row(song, vec![Item::Action("Play from Here".into(), play.clone())], false));
+                list.append(&self.row(
+                    song,
+                    vec![Item::Action("Play from Here".into(), play.clone())],
+                    false,
+                    false,
+                ));
                 activations.push(play);
             }
             list.connect_row_activated(move |_, row| {

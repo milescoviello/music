@@ -38,11 +38,14 @@ def summaries(ids, analysis):
     for track_id in ids:
         doc = analysis(track_id) or {}
         vocals = (doc.get("vocals") or {}).get("instrumental")
+        key = doc.get("key") or {}
         items.append({
             "id": track_id,
             "instrumental": vocals if isinstance(vocals, bool) else None,
             "energy": (doc.get("summary") or {}).get("energy"),
             "loudnessLufs": (doc.get("loudness") or {}).get("integrated"),
+            "bpm": (doc.get("tempo") or {}).get("bpm"),
+            "key": {"tonic": key["tonic"], "scale": key["scale"]} if key.get("tonic") and key.get("scale") else None,
         })
         key = _fingerprint(doc.get("fingerprint"))
         if key is not None:
