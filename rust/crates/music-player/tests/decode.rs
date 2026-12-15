@@ -81,6 +81,42 @@ fn a_track_comes_out_at_exactly_its_length_after_resampling() {
 }
 
 #[test]
+fn a_high_rate_alac_track_plays_at_its_own_rate_whatever_its_header_says() {
+    if !have_ffmpeg() {
+        eprintln!("no ffmpeg: skipped");
+        return;
+    }
+    let d = dir();
+    let made = d.join("high-rate.m4a");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=1000:sample_rate=96000:duration=1",
+        "-c:a",
+        "alac",
+        "-sample_fmt",
+        "s32p",
+        made.to_str().unwrap(),
+    ]);
+    // The sample entry's rate is 16.16 fixed point, 28 bytes into the entry: ffmpeg writes
+    // 0 above 65,535 Hz, other writers 1.0.
+    let bytes = std::fs::read(&made).unwrap();
+    let find = |from: usize, what: &[u8]| from + bytes[from..].windows(4).position(|w| w == what).unwrap();
+    let field = find(find(0, b"stsd"), b"alac") + 28;
+    for (name, header) in [("zero", 0u32), ("one", 0x0001_0000)] {
+        let mut copy = bytes.clone();
+        copy[field..field + 4].copy_from_slice(&header.to_be_bytes());
+        let path = d.join(format!("high-rate-{name}.m4a"));
+        std::fs::write(&path, copy).unwrap();
+        let opened = Decoder::open(&local(&path), 48_000, Arc::new(AtomicBool::new(false))).expect("opens");
+        assert_eq!(opened.source_rate(), 96_000, "{name}");
+        let (l, _) = decode_all(&local(&path), 48_000);
+        assert!(l.len().abs_diff(48_000) <= 4096, "{name}: {} frames", l.len());
+    }
+}
+
+#[test]
 fn an_album_split_at_an_odd_sample_joins_without_a_gap_or_a_click() {
     if !have_ffmpeg() {
         eprintln!("no ffmpeg: skipped");
