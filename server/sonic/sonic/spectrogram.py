@@ -16,7 +16,7 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 # Bumped when the worker's picture changes, so the kept ones are made again.
-DETAIL_VERSION = 1
+DETAIL_VERSION = 2
 KEEP_BYTES = 3 << 30
 MAKING_AT_ONCE = 2
 SUFFIX = ".json.z"
