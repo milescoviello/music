@@ -104,8 +104,8 @@ jobs:
 
     # The app's own tests (AppTests/, the `MusicTests` target): PlaybackController and
     # whatever else needs iOS frameworks, hosted in the app in a simulator. On the hosted
-    # Apple silicon runner with Xcode 27.2, whose iOS 27.2 SDK has the iOS 27 API the app
-    # uses (the phone build's 27.3 SDK is the VM's).
+    # Apple silicon runner with Xcode 27.2 (the phone build's 27.3 SDK is the VM's): its SDK
+    # has no `ToolIntent`, so the Siri tools' conformances are left out (NO_SIRI_TOOLS).
     app-tests:
         needs: find
         if: needs.find.outputs.run == ''
@@ -142,6 +142,7 @@ jobs:
                     -project Music.xcodeproj \
                     -scheme Music \
                     -destination "platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2" \
+                    SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) NO_SIRI_TOOLS' \
                     CODE_SIGN_STYLE=Manual \
                     CODE_SIGN_IDENTITY="-" \
                     DEVELOPMENT_TEAM=""

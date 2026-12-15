@@ -12,6 +12,9 @@ import Foundation
 // works in every build; Play Music would compete with it, so it is a Shortcuts action only.
 // Loving, adding to a playlist and starting a radio are schema actions too, for named music;
 // the tools below act on the song playing, a device, a place in the queue, or the listening history.
+// Left out where the SDK is older than 27.3 and has no `ToolIntent`: CI's hosted test runner
+// (Xcode 27.2) builds the app tests with NO_SIRI_TOOLS.
+#if !NO_SIRI_TOOLS
 @available(iOS 27.3, *) extension ShuffleLibraryItemIntent: ToolIntent {}
 @available(iOS 27.3, *) extension QueueLibraryItemIntent: ToolIntent {}
 @available(iOS 27.3, *) extension PlayOnDeviceIntent: ToolIntent {}
@@ -29,3 +32,4 @@ import Foundation
 @available(iOS 27.3, *) extension GetMusicIntent: ToolIntent {}
 @available(iOS 27.3, *) extension MostPlayedSongsIntent: ToolIntent {}
 @available(iOS 27.3, *) extension CreatePlaylistIntent: ToolIntent {}
+#endif
