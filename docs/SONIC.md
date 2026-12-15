@@ -165,7 +165,11 @@ engine (`TrackAnalyses`), once per track while the app runs; a 404 is asked agai
 ten minutes. With `detail=1` the server sends the spectrogram in detail in place of the
 pass's coarse one (48 bands, 4 columns a second): `music-analyse detail` reads the file at
 its own rate into 192 bands evenly spaced in pitch from 30 Hz to 16 kHz, 24 columns a
-second (fewer past half an hour), over the 90 dB under the track's loudest. It is made the
+second (fewer past half an hour), over the 90 dB under the track's loudest. Each band is
+read at the shortest of three windows (about 23, 93 and 370 ms) whose bins are no wider
+than the band, so bass notes a tone apart stay apart and a brief hit in the treble is not
+missed; the short window is averaged over several frames a column, and power is per hertz
+so the three meet without a step. It is made the
 first time a player asks, in about a second, and kept compressed under `spectrograms/`
 (3 GB, the one read longest ago going first). The last copy of each document is kept on
 disk per server (`AnalysisStore`, 400 MB, the oldest going first) and shown, marked as
