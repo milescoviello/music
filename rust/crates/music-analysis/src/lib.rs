@@ -10,6 +10,7 @@
 
 mod band_edge;
 pub mod document;
+pub mod duplicates;
 mod features;
 mod fingerprint;
 mod loudness;
@@ -22,7 +23,7 @@ mod tonal;
 mod vocals;
 
 pub use document::Analysis;
-pub use fingerprint::{Fingerprint, SAME_RECORDING, likeness, same_recording};
+pub use fingerprint::{Fingerprint, SAME_RECORDING, likeness, likeness_of_words, same_recording};
 pub use model::Model;
 pub use pass::{Failure, Outcome, analyse_file, analyse_samples};
 

@@ -136,6 +136,18 @@ The server keeps both with the track and answers the ids of the instrumental one
 to it. A track the server has not analysed counts as sung. With no list from the server,
 nothing is left out, and the log says so.
 
+### Copies of one recording
+
+After each analysis pass the server asks the worker (`music-analyse duplicates`) which
+tracks are copies of one recording: tracks within three seconds of each other in length
+whose fingerprints agree on at least 85% of their bits at their best alignment, screened on
+their first twelve seconds first. The whole library of 24,163 fingerprints took 25 s and
+490 MB, and found 625 recordings held more than once (1,284 tracks). `/v1/tracks/duplicates`
+serves the groups with each copy's title and artist. The apps count a group as one song in
+the history's counts and charts (stats, Most Played, the play log): copies tagged alike
+were one already, and now copies tagged differently are too. Nothing is merged on the
+server or in the files.
+
 ### In the players
 
 Both apps fetch the playing song's document (`GET /v1/tracks/{id}/analysis`) through the

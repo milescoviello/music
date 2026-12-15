@@ -138,6 +138,37 @@ class Service:
         done = backfill_voices(self.store)
         if done:
             log.info("voices taken from %d stored analyses", done)
+        done = backfill_prints(self.store)
+        if done:
+            log.info("fingerprints taken from %d stored analyses", done)
+            self.find_same_recordings()
+
+    def find_same_recordings(self) -> None:
+        """The copies of one recording across the library, by their fingerprints
+        (`music-analyse duplicates`), kept for `/v1/tracks/duplicates`."""
+        tracks = self.store.prints()
+        if not tracks:
+            return
+        lines = "".join(
+            json.dumps({"id": track_id, "seconds": seconds, "fingerprint": base64.b64encode(words).decode()}) + "\n"
+            for track_id, seconds, words in tracks
+        )
+        started = time.time()
+        try:
+            done = subprocess.run([str(self.config.analyser), "duplicates"], input=lines, capture_output=True,
+                                  text=True, timeout=3600, preexec_fn=_lowest_priority, check=True)
+            groups = json.loads(done.stdout)["groups"]
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
+            log.warning("could not look for copies of one recording: %s", error)
+            return
+        self.store.set_same_recordings(groups)
+        log.info("%d recordings with more than one copy (%d tracks) in %.0f s", len(groups),
+                 sum(len(g) for g in groups), time.time() - started)
+
+    def same_recordings(self) -> dict:
+        """The copies of one recording, each group with each copy's title and artist."""
+        return {"groups": [[{"id": track_id, "title": title, "artist": artist} for track_id, title, artist in group]
+                           for group in self.store.same_recordings()]}
 
     def short_tracks(self) -> dict:
         """Tracks whose audio ends well before the length the library gives them."""
@@ -352,6 +383,7 @@ class Service:
             try:
                 self.sync()
                 self.analyse_pending()
+                self.find_same_recordings()
             except Exception:  # noqa: BLE001 — keep serving whatever the library does
                 log.exception("analysis pass failed")
             self._wake.wait(timeout=self.config.resync_hours * 3600)
@@ -472,6 +504,7 @@ def stored_result(result: dict) -> dict:
             out[name] = base64.b64decode(out[name])
     if out.get("analysis") is not None:
         out["voice"], out["instrumental"] = voice_of(out["analysis"])
+        out["print"] = print_of(out["analysis"])
         out["analysis"] = zlib.compress(json.dumps(out["analysis"], separators=(",", ":")).encode(), 6)
     return out
 
@@ -488,6 +521,22 @@ def backfill_voices(store) -> int:
             values.append((voice, -1 if instrumental is None else instrumental, track_id))
         store.set_voices(values)
         done += len(values)
+    return done
+
+
+def print_of(document: dict) -> bytes:
+    """The fingerprint's words from an analysis document; empty when it has none."""
+    data = (document.get("fingerprint") or {}).get("data")
+    return base64.b64decode(data) if isinstance(data, str) else b""
+
+
+def backfill_prints(store) -> int:
+    """Takes the fingerprint from the documents stored before it had a column of its own;
+    returns how many were read."""
+    done = 0
+    while rows := store.prints_missing(500):
+        store.set_prints([(print_of(json.loads(zlib.decompress(blob))), track_id) for track_id, blob in rows])
+        done += len(rows)
     return done
 
 

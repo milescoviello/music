@@ -367,7 +367,7 @@ impl ListeningHistory {
 
     /// The all-time counts made again from every play (`play_counts`), after a change that
     /// is more than one play added.
-    fn recount(&self) {
+    pub fn recount(&self) {
         let counts = crate::play_counts::PlayCounts::of_plays(self.plays.read().unwrap().iter());
         crate::play_counts::set_shared(counts);
     }

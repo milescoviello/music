@@ -11,6 +11,11 @@
 //!     music-analyse checksum FILE
 //!
 //! prints a digest of the file's encoded audio packets: what a tag edit must not change.
+//!
+//!     music-analyse duplicates [THREADS]
+//!
+//! reads one track a line, `{"id", "seconds", "fingerprint"}` (the document's base64
+//! words), and prints `{"groups": [[id, ...], ...]}`: the copies of one recording.
 
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -51,6 +56,13 @@ fn main() -> ExitCode {
                 .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
             serve(Path::new(&args[2]), threads.max(1))
         }
+        Some("duplicates") => {
+            let threads = args
+                .get(2)
+                .and_then(|t| t.parse().ok())
+                .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+            duplicates(threads)
+        }
         Some("checksum") if args.len() == 3 => match checksum(Path::new(&args[2])) {
             Ok(digest) => {
                 println!("{digest}");
@@ -62,7 +74,9 @@ fn main() -> ExitCode {
             }
         },
         _ => {
-            eprintln!("usage: music-analyse serve MODEL.onnx [THREADS] | music-analyse checksum FILE");
+            eprintln!(
+                "usage: music-analyse serve MODEL.onnx [THREADS] | music-analyse checksum FILE | music-analyse duplicates [THREADS]"
+            );
             ExitCode::from(2)
         }
     }
@@ -227,6 +241,40 @@ fn checksum(path: &Path) -> Result<String, String> {
         }
     }
     Ok(digest.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+#[derive(Deserialize)]
+struct Listed {
+    id: String,
+    seconds: f64,
+    fingerprint: String,
+}
+
+/// The library's copies of one recording, from the fingerprints on standard input.
+fn duplicates(threads: usize) -> ExitCode {
+    let mut tracks = Vec::new();
+    for (number, line) in std::io::stdin().lock().lines().enumerate() {
+        let parsed = line
+            .map_err(|e| e.to_string())
+            .and_then(|l| serde_json::from_str::<Listed>(&l).map_err(|e| e.to_string()));
+        match parsed {
+            Ok(listed) => tracks.push(music_analysis::duplicates::Track {
+                words: music_analysis::document::decode_u32(&listed.fingerprint),
+                id: listed.id,
+                seconds: listed.seconds,
+            }),
+            Err(why) => {
+                eprintln!("music-analyse: line {}: {why}", number + 1);
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let groups: Vec<Vec<&str>> = music_analysis::duplicates::groups(&tracks, threads)
+        .into_iter()
+        .map(|g| g.into_iter().map(|i| tracks[i].id.as_str()).collect())
+        .collect();
+    println!("{}", json!({ "groups": groups }));
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]

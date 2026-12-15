@@ -80,8 +80,15 @@ fn name(text: &str) -> String {
     SearchRanking::normalised(text)
 }
 
-fn song_key(title: &str, artist: &str) -> String {
+/// A song's own key, by its title and artist: both libraries' copies tagged alike are one.
+pub fn own_key(title: &str, artist: &str) -> String {
     format!("{}\u{1F}{}", name(title), name(artist))
+}
+
+/// The key a song's plays count under: its recording's when copies are tagged differently
+/// (`same_recordings`).
+fn song_key(title: &str, artist: &str) -> String {
+    crate::same_recordings::counted_as(own_key(title, artist))
 }
 
 static SHARED: RwLock<Option<PlayCounts>> = RwLock::new(None);

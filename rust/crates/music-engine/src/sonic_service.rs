@@ -43,6 +43,8 @@ pub struct SonicService {
     songs: Mutex<HashMap<String, Song>>,
     /// The instrumental filter and the server's list behind it.
     pub voices: crate::voices::VoicesService,
+    /// Copies of one recording, counted as one song.
+    pub recordings: crate::same_recordings::SameRecordings,
 }
 
 pub struct LyricMatch {
@@ -102,6 +104,7 @@ impl SonicService {
             last_check: Mutex::new(None),
             songs: Mutex::new(HashMap::new()),
             voices: crate::voices::VoicesService::new(settings),
+            recordings: Default::default(),
         }
     }
 
@@ -171,6 +174,7 @@ impl SonicService {
                 }
                 *self.status.write().unwrap() = Some(status);
                 *self.last_error.write().unwrap() = None;
+                self.recordings.load(app).await;
             }
             Err(error) => {
                 *self.status.write().unwrap() = None;
