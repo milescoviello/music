@@ -99,9 +99,15 @@ func logicPackage() -> Package {
                     "TrackAnalysis.swift",
                 ]
             ),
+            // The app's and the widgets' shared code that is Foundation-only.
+            .target(
+                name: "SharedLogic",
+                path: "Shared",
+                sources: ["AppGroup.swift"]
+            ),
             .testTarget(
                 name: "MusicLogicTests",
-                dependencies: ["MusicLogic"],
+                dependencies: ["MusicLogic", "SharedLogic"],
                 path: "Tests/MusicLogicTests"
             ),
         ]

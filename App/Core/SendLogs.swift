@@ -43,8 +43,7 @@ extension AppState {
             .init(label: "Server answering", value: serverSilentSince.map { "No, since \(Self.logTime($0))" } ?? "Yes"),
             .init(label: "Sonic", value: sonic.status.map { "\($0.analysed) of \($0.tracks) analysed" }
                 ?? "Not connected\(sonic.lastError.map { ": \($0)" } ?? "")"),
-            .init(label: "Widgets", value: AppGroup.container != nil ? "Sharing with the app"
-                : AppGroup.identifier == nil ? "No App Group in the signing profile" : "The App Group has no container"),
+            .init(label: "Widgets", value: AppGroup.standing),
         ]
 
         let pending = await outbox.summary()
