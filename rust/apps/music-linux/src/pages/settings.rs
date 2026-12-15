@@ -458,9 +458,15 @@ fn updates_group(env: &Env) -> adw::PreferencesGroup {
                 });
             }
             State::Updated => match app.updater.reopen() {
-                Ok(()) => {
+                // The whole application, not the engine alone: the new build starts only
+                // once this process has gone.
+                Ok(()) if env.quit_app() => {
                     app.diagnostics.record("app", "update: reopening on the new build");
-                    env.engine.quit();
+                }
+                Ok(()) => {
+                    app.diagnostics
+                        .record("app", "update: couldn't reopen: this window cannot end the app");
+                    refresh();
                 }
                 Err(why) => {
                     app.diagnostics
