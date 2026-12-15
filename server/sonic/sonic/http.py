@@ -78,7 +78,7 @@ def make_handler(service):
         (re.compile(r"^/v1/tracks/([^/]+)/levels$"),
          lambda match, q: service.levels(match[1], _int(q, "points", 128, 0, 100_000))),
         (re.compile(r"^/v1/tracks/([^/]+)/rhythm$"), lambda match, q: service.rhythm(match[1])),
-        (re.compile(r"^/v1/tracks/([^/]+)/analysis$"), lambda match, q: service.analysis(match[1])),
+        (re.compile(r"^/v1/tracks/([^/]+)/analysis$"), lambda match, q: service.served_analysis(match[1])),
         (re.compile(r"^/v1/tracks/short$"), lambda match, q: service.short_tracks()),
         (re.compile(r"^/v1/tracks/voices$"), lambda match, q: service.voices()),
         (re.compile(r"^/v1/tracks/duplicates$"), lambda match, q: service.same_recordings()),

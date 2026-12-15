@@ -30,6 +30,9 @@ pub fn listening_page(env: &Env, subject: ListeningSubject) -> Page {
     header.append(&artwork.root);
     header.append(&names);
     body.append(&header);
+    if let (SubjectKind::Song, Some(id)) = (subject.kind, subject.song_id.clone()) {
+        body.append(&song_energy(env, id));
+    }
     let links = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     let go_artist = |links: &gtk::Box| {
         if let (Some(id), Some(name)) = (
@@ -357,4 +360,36 @@ pub fn day_page(env: &Env, date: NaiveDate) -> Page {
             tag: None,
         },
     )
+}
+
+/// A song's loudness over its length, from its analysis: where it builds and where it rests.
+fn song_energy(env: &Env, song_id: String) -> gtk::Widget {
+    let section = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    section.append(&label("Energy Over the Song", &["heading"]));
+    let caption = label("Estimated from the audio", &["caption", "dim"]);
+    section.append(&caption);
+    let energy: std::rc::Rc<std::cell::RefCell<Option<music_core::analysis::Curve>>> = Default::default();
+    let area = {
+        let energy = energy.clone();
+        crate::analysis_pane::charts::area(70, move |cr, w, h| {
+            if let Some(curve) = energy.borrow().as_ref() {
+                let floor = curve.values.iter().cloned().fold(f32::MAX, f32::min).max(-60.0);
+                let top = curve.values.iter().cloned().fold(f32::MIN, f32::max);
+                crate::analysis_pane::charts::curve(cr, w, h, curve, floor, top);
+            }
+        })
+    };
+    section.append(&area);
+    let app = env.app.clone();
+    env.load(
+        async move { app.sonic.analysis(&app, &song_id).await.ok() },
+        move |found| match found.as_ref().and_then(|f| f.analysis()) {
+            Some(analysis) => {
+                *energy.borrow_mut() = Some(analysis.energy.clone());
+                area.queue_draw();
+            }
+            None => caption.set_text("No analysis of this song yet"),
+        },
+    );
+    section.upcast()
 }

@@ -325,6 +325,7 @@ fn assemble(
             data: document::encode_u32(&frames.print),
         },
         summary,
+        library: None,
     }
 }
 

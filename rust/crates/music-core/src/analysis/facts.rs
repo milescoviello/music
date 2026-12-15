@@ -78,6 +78,45 @@ fn main_chords(a: &Analysis, count: usize) -> Option<String> {
     (!time.is_empty()).then(|| time.iter().take(count).map(|(l, _)| *l).collect::<Vec<_>>().join(", "))
 }
 
+/// Loudness below the library's average by this much is flagged: a level normalization would
+/// have to make up a lot of.
+const WELL_BELOW_LU: f64 = 6.0;
+
+/// How the track's loudness stands against the library's average.
+fn against_library(a: &Analysis) -> Option<String> {
+    let average = a.library.as_ref()?.loudness_average?;
+    let difference = a.loudness.integrated? - average;
+    Some(if difference <= -WELL_BELOW_LU {
+        format!(
+            "{:.1} LU below the library's average: well below its level",
+            -difference
+        )
+    } else if difference < 0.0 {
+        format!("{:.1} LU below the library's average", -difference)
+    } else {
+        format!("{difference:.1} LU above the library's average")
+    })
+}
+
+/// The fingerprint and the other copies of the recording it found in the library.
+fn recording(a: &Analysis) -> Option<FactGroup> {
+    let words = super::decode_u32(&a.fingerprint.data).len();
+    let fingerprint = (words > 0 && a.fingerprint.rate > 0.0).then(|| {
+        format!(
+            "{:.0} s of the audio, {words} frames",
+            words as f32 / a.fingerprint.rate
+        )
+    });
+    let mut rows = vec![("Fingerprint", fingerprint)];
+    for copy in a.library.iter().flat_map(|l| &l.copies) {
+        rows.push((
+            "Another copy",
+            Some(format!("{} \u{2014} {}, {}", copy.title, copy.album, copy.format)),
+        ));
+    }
+    group("Recording", rows)
+}
+
 fn percent(share: f32) -> String {
     format!("{:.0}%", share * 100.0)
 }
@@ -125,6 +164,7 @@ pub fn facts(a: &Analysis) -> Vec<FactGroup> {
                 "Louder than its average",
                 s.energy.map(|v| format!("{} of the song", percent(v))),
             ),
+            ("Against the library", against_library(a)),
         ],
     );
     let sound = group(
@@ -155,7 +195,10 @@ pub fn facts(a: &Analysis) -> Vec<FactGroup> {
             .join(", ")
     });
     let hearing = group("Voice and Tags", vec![("Voice", voice), ("Tags", tags)]);
-    [rhythm, loudness, sound, hearing].into_iter().flatten().collect()
+    [rhythm, loudness, sound, hearing, recording(a)]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// A section's name as a row's title: "Chorus (C)".
@@ -215,6 +258,38 @@ mod tests {
         assert_eq!(keys_mix(("C", "major"), ("F#", "minor")), Some(false));
         assert_eq!(keys_mix(("B", "major"), ("E", "major")), Some(true));
         assert_eq!(keys_mix(("C", "major"), ("H", "major")), None);
+    }
+
+    #[test]
+    fn the_library_around_a_track_is_worded() {
+        let mut a = sample();
+        let find = |a: &Analysis, title: &str| {
+            facts(a)
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .find(|f| f.title == title)
+                .map(|f| f.value)
+        };
+        assert_eq!(find(&a, "Against the library"), None);
+        a.library = Some(crate::analysis::InLibrary {
+            loudness_average: Some(-3.0),
+            copies: vec![crate::analysis::Copy {
+                id: "song-b".into(),
+                title: "Song A".into(),
+                artist: "Test Artist".into(),
+                album: "Album B".into(),
+                format: "MP3".into(),
+            }],
+        });
+        assert_eq!(
+            find(&a, "Against the library").as_deref(),
+            Some("6.5 LU below the library's average: well below its level")
+        );
+        assert_eq!(
+            find(&a, "Another copy").as_deref(),
+            Some("Song A \u{2014} Album B, MP3")
+        );
+        assert!(find(&a, "Fingerprint").is_some());
     }
 
     #[test]

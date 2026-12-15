@@ -197,6 +197,23 @@ class Store:
             self._db.executemany("update tracks set voice = ?, instrumental = ? where id = ?", rows)
             self._db.commit()
 
+    def loudness_average(self) -> float | None:
+        """The analysed tracks' average integrated loudness, LUFS."""
+        with self._lock:
+            return self._db.execute(
+                "select avg(loudness) from tracks where loudness is not null and analysed_at is not null"
+            ).fetchone()[0]
+
+    def copies(self, track_id: str) -> list[tuple[str, str, str, str, str]]:
+        """(id, title, artist, album, path) of the track's other copies of its recording."""
+        with self._lock:
+            return list(self._db.execute(
+                "select t.id, t.title, t.artist, t.album, t.path from same_recording a "
+                "join same_recording b on b.grp = a.grp join tracks t on t.id = b.id "
+                "where a.id = ? and b.id != a.id order by t.album, t.id",
+                (track_id,),
+            ))
+
     def prints_missing(self, limit: int) -> list[tuple[str, bytes]]:
         """Analysed tracks whose fingerprint was not taken from their document yet."""
         with self._lock:
