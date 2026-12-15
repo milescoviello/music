@@ -142,6 +142,8 @@ pub struct NowPlaying {
     info_clamp: adw::Clamp,
     info: gtk::Box,
     seek: gtk::Widget,
+    /// The seek bar's sections, shown in Analysis mode only.
+    sections: crate::seek_bar::Sections,
     title_block: gtk::Box,
     codec: gtk::Widget,
     controls_clamp: adw::Clamp,
@@ -194,7 +196,8 @@ impl NowPlaying {
         poster_column.append(&poster_pad);
         poster_column.append(&poster_cell);
 
-        let seek = crate::seek_bar::make(env, true);
+        let sections = crate::seek_bar::Sections::default();
+        let seek = crate::seek_bar::make(env, sections.clone());
         let title_block = title_block(env);
         let codec = codec_row(env);
         let resume = resume_strip(env);
@@ -292,6 +295,7 @@ impl NowPlaying {
             info_clamp,
             info,
             seek,
+            sections,
             title_block,
             codec,
             controls_clamp,
@@ -436,6 +440,7 @@ impl NowPlaying {
 
     fn refresh_mode(&self) {
         let mode = self.mode.get();
+        self.sections.set(mode == Mode::Analysis);
         // The song's video is in the cover's place.
         let video = &self.env.app.video;
         let shows_video = mode == Mode::Artwork && video.wants_video() && video.is_standing_in();

@@ -107,7 +107,8 @@ pub fn make(env: &Env, now_playing: &std::rc::Rc<crate::now_playing::NowPlaying>
         transport.append(w);
     }
     transport.set_halign(gtk::Align::Center);
-    let seek = crate::seek_bar::make(env, true);
+    // Outside the player, the seek bar shows no sections.
+    let seek = crate::seek_bar::make(env, crate::seek_bar::Sections::default());
     seek.set_size_request(300, -1);
     let middle = gtk::Box::new(gtk::Orientation::Vertical, 0);
     middle.append(&transport);

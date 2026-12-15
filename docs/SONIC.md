@@ -179,4 +179,5 @@ song. The timeline zooms
 (a pinch, or Ctrl with the scroll wheel on the desktop, or its buttons) and scrolls
 sideways, with a time axis whose step follows the zoom and the spectrogram's frequencies
 marked at its left edge. The seek bar shows the sections as one thin line whose colours
-blend at the joins, dim ahead of the playhead.
+blend at the joins, dim ahead of the playhead: on the phone always, on the desktop while the
+player is in Analysis mode.

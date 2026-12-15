@@ -22,7 +22,28 @@ pub fn clock(seconds: f64) -> String {
     }
 }
 
+/// Whether a seek bar draws the song's sections: only where the player shows the analysis.
+#[derive(Clone, Default)]
+pub struct Sections(Rc<SectionsState>);
+
+#[derive(Default)]
+struct SectionsState {
+    shown: Cell<bool>,
+    canvas: RefCell<Option<glib::WeakRef<gtk::DrawingArea>>>,
+}
+
+impl Sections {
+    pub fn set(&self, shown: bool) {
+        if self.0.shown.replace(shown) != shown
+            && let Some(canvas) = self.0.canvas.borrow().as_ref().and_then(|c| c.upgrade())
+        {
+            canvas.queue_draw();
+        }
+    }
+}
+
 struct State {
+    sections: Sections,
     scrub: Cell<Option<f64>>,
     heights: RefCell<Vec<f32>>,
     elapsed: Cell<f64>,
@@ -54,8 +75,9 @@ impl Marks {
 const LINE_PX: f64 = 2.0;
 const BLEND_PX: f64 = 6.0;
 
-pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
+pub fn make(env: &Env, sections: Sections) -> gtk::Widget {
     let state = Rc::new(State {
+        sections: sections.clone(),
         scrub: Cell::new(None),
         heights: RefCell::new(Vec::new()),
         elapsed: Cell::new(0.0),
@@ -63,6 +85,7 @@ pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
         marks: RefCell::new(None),
     });
     let canvas = gtk::DrawingArea::new();
+    *sections.0.canvas.borrow_mut() = Some(canvas.downgrade());
     canvas.set_content_height(DESKTOP_HEIGHT);
     canvas.set_hexpand(true);
     let s = state.clone();
@@ -276,6 +299,7 @@ fn draw(state: &State, cr: &gtk::cairo::Context, width: f64, height: f64) {
         let _ = cr.fill();
     }
     if d > 0.0
+        && state.sections.0.shown.get()
         && let Some(marks) = state.marks.borrow().as_ref()
     {
         draw_marks(cr, marks, width, height, d, progress);
