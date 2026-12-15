@@ -22,8 +22,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import queue
 import re
+import tempfile
 import threading
 import time
 import unicodedata
@@ -156,6 +158,15 @@ class Argos:
             return False
 
 
+def _write_whole(path: Path, text: str) -> None:
+    """Written beside it and renamed into place, so a request reading it at that moment finds
+    the whole file or none: written in place, it could be read empty."""
+    handle, partial = tempfile.mkstemp(dir=path.parent, suffix=".partial")
+    with os.fdopen(handle, "w") as out:
+        out.write(text)
+    os.replace(partial, path)
+
+
 def _same(line: str) -> str:
     """A lyric line made comparable: case, spacing and punctuation aside."""
     return "".join(ch for ch in line.casefold() if ch.isalnum())
@@ -245,7 +256,7 @@ class Translations:
             log.warning("draft translation failed: %s", error)
             english = None
         if english is not None:
-            draft.write_text(json.dumps(english, ensure_ascii=False))
+            _write_whole(draft, json.dumps(english, ensure_ascii=False))
             self._enqueue(key, language, lines)
             return 200, {"lines": english, "draft": True}
         with self._lock:
@@ -278,7 +289,7 @@ class Translations:
                 english: list[str] = []
                 for start in range(0, len(lines), CHUNK):
                     english += self._translate(language, lines[start:start + CHUNK])
-                (self.dir / f"{key}.json").write_text(json.dumps(english, ensure_ascii=False))
+                _write_whole(self.dir / f"{key}.json", json.dumps(english, ensure_ascii=False))
                 (self.dir / f"{key}.draft.json").unlink(missing_ok=True)
                 log.info("translated %d %s lines in %.0f s", len(lines), language, time.time() - started)
             except Exception as error:  # noqa: BLE001 — anything at all is a failed translation

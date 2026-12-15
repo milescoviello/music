@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
-from sonic.words import Translations, numbered_lines
+from sonic.words import Translations, _write_whole, numbered_lines
 
 
 class FakeTranslations(Translations):
@@ -99,6 +99,9 @@ class TranslationQueue(unittest.TestCase):
         self.assertEqual(translations.answer("ja", ["kimi", "boku"], "abc")[0], 202)
         self.assertEqual(translations.answer("ja", ["kimi"], "abc"), (200, {"lines": ["you"], "engine": "flash-next"}))
         self.assertEqual(translations.answer("ja", ["kimi"], "../abc")[0], 202)
+        # Both went to the model: they finish before the folder is removed.
+        self.settled(translations, "ja", ["kimi", "boku"])
+        self.settled(translations, "ja", ["kimi"])
 
     def test_made_only_answers_from_what_is_made_and_starts_nothing(self):
         translations = FakeTranslations(self.dir, drafts=True)
@@ -123,6 +126,26 @@ class TranslationQueue(unittest.TestCase):
         self.assertEqual(translations.answer("ja", [])[0], 400)
         self.assertEqual(translations.answer("ja", ["a"] * 401)[0], 400)
 
+
+
+class WholeFileTests(unittest.TestCase):
+    def test_a_translation_appears_whole_or_not_at_all(self):
+        import os
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "key.json"
+            seen = []
+            rename = os.replace
+
+            def watched(source, destination):
+                seen.append((Path(destination).exists(), Path(source).read_text()))
+                rename(source, destination)
+
+            with mock.patch("sonic.words.os.replace", watched):
+                _write_whole(target, '["you"]')
+            self.assertEqual(seen, [(False, '["you"]')])
+            self.assertEqual(list(Path(folder).iterdir()), [target])
+            self.assertEqual(target.read_text(), '["you"]')
 
 if __name__ == "__main__":
     unittest.main()
