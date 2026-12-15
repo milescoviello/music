@@ -1,5 +1,6 @@
 //! Models, server clients, library, playlists, downloads, lyrics, search and stores shared by both apps. See AGENTS.md.
 
+pub mod analysis;
 pub mod cache;
 pub mod diagnostics;
 pub mod download_catalog;

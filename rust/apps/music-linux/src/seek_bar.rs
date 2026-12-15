@@ -27,6 +27,32 @@ struct State {
     heights: RefCell<Vec<f32>>,
     elapsed: Cell<f64>,
     duration: Cell<f64>,
+    marks: RefCell<Option<Marks>>,
+}
+
+/// The song's sections and beat grid, from its analysis, in seconds.
+struct Marks {
+    sections: Vec<(f64, f64, (f64, f64, f64))>,
+    beats: Vec<f64>,
+    bars: Vec<f64>,
+}
+
+impl Marks {
+    fn of(analysis: &music_core::analysis::Analysis) -> Marks {
+        let tempo = analysis.tempo.as_ref();
+        Marks {
+            sections: analysis
+                .sections
+                .iter()
+                .map(|s| {
+                    let colour = crate::analysis_pane::charts::group_colour(&s.group);
+                    (s.start as f64, s.end as f64, colour)
+                })
+                .collect(),
+            beats: tempo.map_or_else(Vec::new, |t| t.beats.iter().map(|b| *b as f64).collect()),
+            bars: tempo.map_or_else(Vec::new, |t| t.downbeats.iter().map(|b| *b as f64).collect()),
+        }
+    }
 }
 
 pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
@@ -35,6 +61,7 @@ pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
         heights: RefCell::new(Vec::new()),
         elapsed: Cell::new(0.0),
         duration: Cell::new(0.0),
+        marks: RefCell::new(None),
     });
     let canvas = gtk::DrawingArea::new();
     canvas.set_content_height(DESKTOP_HEIGHT);
@@ -68,6 +95,15 @@ pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
             c.queue_draw();
         })
     };
+    // The song's sections and beats, from its analysis, once it is here.
+    let marks = {
+        let (s, e, c) = (state.clone(), env.clone(), canvas.clone());
+        Rc::new(move |id: Option<&str>| {
+            let found = id.and_then(|id| e.app.track_analyses.get(id));
+            *s.marks.borrow_mut() = found.as_deref().and_then(|f| f.analysis()).map(Marks::of);
+            c.queue_draw();
+        })
+    };
     // The track's shape, from the service (kept per track), once it is here.
     let shape = {
         let (s, e, c) = (state.clone(), env.clone(), canvas.clone());
@@ -80,7 +116,13 @@ pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
             c.queue_draw();
         })
     };
-    let (s, f, sh, e) = (state.clone(), refresh.clone(), shape.clone(), env.clone());
+    let (s, f, sh, e, mk) = (
+        state.clone(),
+        refresh.clone(),
+        shape.clone(),
+        env.clone(),
+        marks.clone(),
+    );
     let last_song = Rc::new(RefCell::new(None::<String>));
     env.playback.watch(&root, move |_, snap| {
         let id = snap.current.as_ref().map(|c| c.id.clone());
@@ -88,6 +130,10 @@ pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
             s.scrub.set(None);
             *last_song.borrow_mut() = id.clone();
             sh(id.as_deref());
+            mk(id.as_deref());
+            if let Some(id) = &id {
+                music_engine::track_analyses::TrackAnalyses::request(&e.app, id);
+            }
             if let Some(id) = &id
                 && e.app.player_settings().seekbar != music_engine::player_settings::SeekbarStyle::Line
             {
@@ -99,11 +145,15 @@ pub fn make(env: &Env, _desktop: bool) -> gtk::Widget {
         f();
     });
     let seen = Cell::new(u64::MAX);
+    let seen_analysis = Cell::new(u64::MAX);
     let e = env.clone();
     env.hub.watch(&root, move |_, hub| {
+        let id = || e.playback.with(|s| s.current.as_ref().map(|c| c.id.clone()));
         if seen.replace(hub.seekbar_levels) != hub.seekbar_levels {
-            let id = e.playback.with(|s| s.current.as_ref().map(|c| c.id.clone()));
-            shape(id.as_deref());
+            shape(id().as_deref());
+        }
+        if seen_analysis.replace(hub.track_analysis) != hub.track_analysis {
+            marks(id().as_deref());
         }
     });
     // The time moves between the engine's answers four times a second while it plays, as
@@ -226,6 +276,11 @@ fn draw(state: &State, cr: &gtk::cairo::Context, width: f64, height: f64) {
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.16);
         let _ = cr.fill();
     }
+    if d > 0.0
+        && let Some(marks) = state.marks.borrow().as_ref()
+    {
+        draw_marks(cr, marks, width, height, d);
+    }
     let line = if state.scrub.get().is_none() { 2.0 } else { 3.0 };
     cr.set_source_rgba(1.0, 1.0, 1.0, 0.35);
     cr.rectangle(0.0, middle - line / 2.0, width, line);
@@ -233,6 +288,31 @@ fn draw(state: &State, cr: &gtk::cairo::Context, width: f64, height: f64) {
     cr.set_source_rgb(TINT.0, TINT.1, TINT.2);
     cr.rectangle(0.0, middle - line / 2.0, width * progress, line);
     let _ = cr.fill();
+}
+
+/// The sections as a strip along the bottom, and the beat grid as faint ticks along the
+/// top, the bars stronger, each only where they have room to be told apart.
+fn draw_marks(cr: &gtk::cairo::Context, marks: &Marks, width: f64, height: f64, duration: f64) {
+    let x_of = |t: f64| (t / duration).clamp(0.0, 1.0) * width;
+    for (start, end, (r, g, b)) in &marks.sections {
+        let (x0, x1) = (x_of(*start), x_of(*end));
+        cr.set_source_rgba(*r, *g, *b, 0.7);
+        cr.rectangle(x0 + 0.5, height - 3.0, (x1 - x0 - 1.0).max(1.0), 3.0);
+        let _ = cr.fill();
+    }
+    cr.set_line_width(1.0);
+    for (ticks, alpha, length, room) in [(&marks.beats, 0.12, 3.0, 6.0), (&marks.bars, 0.3, 5.0, 4.0)] {
+        if ticks.len() < 2 || width / (ticks.len() as f64) < room {
+            continue;
+        }
+        cr.set_source_rgba(1.0, 1.0, 1.0, alpha);
+        for t in ticks.iter() {
+            let x = x_of(*t).floor() + 0.5;
+            cr.move_to(x, 0.0);
+            cr.line_to(x, length);
+        }
+        let _ = cr.stroke();
+    }
 }
 
 /// Linear interpolation to `count` points, at least 2 high (a silent stretch still shows).

@@ -51,6 +51,7 @@ pub struct Hub {
     pub player_settings: u64,
     pub sleep_timer: u64,
     pub seekbar_levels: u64,
+    pub track_analysis: u64,
     /// Leveling, Sweet Fades or the equaliser.
     pub audio: u64,
     pub playlist_sync: u64,
@@ -385,6 +386,7 @@ impl Env {
                                 Event::PlayerSettings => h.player_settings += 1,
                                 Event::SleepTimer => h.sleep_timer += 1,
                                 Event::SeekbarLevels => h.seekbar_levels += 1,
+                                Event::TrackAnalysis => h.track_analysis += 1,
                                 Event::AudioSettings => h.audio += 1,
                                 Event::PlaylistSync => h.playlist_sync += 1,
                                 Event::Streaming => h.streaming += 1,

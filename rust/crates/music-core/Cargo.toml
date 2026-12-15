@@ -23,6 +23,8 @@ plist = "1"
 ureq = "3"
 futures-util = "0.3"
 uuid = { version = "1", features = ["v4"] }
+# The analysis document's packed parts (spectrogram cells, fingerprints).
+base64 = "0.22"
 
 [lints]
 workspace = true

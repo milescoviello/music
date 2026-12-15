@@ -5,9 +5,7 @@
 //! the chroma of each beat (or each half second without beats), smoothed by a Viterbi
 //! pass that charges for every change, so a passing note does not make a chord.
 
-use crate::document::{Chord, Key};
-
-pub const NAMES: [&str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+use crate::document::{Chord, Key, PITCH_CLASSES};
 
 const MAJOR: [f64; 12] = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
 const MINOR: [f64; 12] = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
@@ -50,7 +48,7 @@ pub fn key(chroma: &[f64; 12]) -> Option<Key> {
         }
     }
     Some(Key {
-        tonic: NAMES[best.1].to_string(),
+        tonic: PITCH_CLASSES[best.1].to_string(),
         scale: best.2.to_string(),
         strength: best.0.clamp(0.0, 1.0),
     })
@@ -64,7 +62,7 @@ fn triads() -> Vec<(String, [f64; 12])> {
             for interval in [0, third, 7] {
                 template[(root + interval) % 12] = 1.0;
             }
-            out.push((format!("{}{suffix}", NAMES[root]), template));
+            out.push((format!("{}{suffix}", PITCH_CLASSES[root]), template));
         }
     }
     out

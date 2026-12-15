@@ -121,6 +121,19 @@ impl SonicService {
         SonicClient::with_route(self.configuration(), Some(app.route.clone()))
     }
 
+    /// A track's analysis: the server's, kept for next time; the copy kept when the server
+    /// cannot be asked; `NotYet` before the server has analysed it.
+    pub async fn analysis(
+        &self,
+        app: &App,
+        song_id: &str,
+    ) -> Result<music_core::analysis::Fetched, music_core::sonic::SonicError> {
+        let client = self.client(app);
+        let store =
+            music_core::analysis::AnalysisStore::for_server(&app.paths.caches, client.configuration.base_url.as_str());
+        store.fetch(&client, song_id).await
+    }
+
     pub fn status(&self) -> Option<Status> {
         self.status.read().unwrap().clone()
     }

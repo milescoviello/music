@@ -1,0 +1,123 @@
+//! Each track's analysis for the screens that show it: the Analysis pane, and the seek
+//! bar's sections and beats. Asked of the server once per track while the app runs (the
+//! store keeps the last copy on disk, which is what shows when the server cannot be
+//! reached); a track the server has not analysed yet is asked again after ten minutes.
+//! The last few are held in memory. Emits `TrackAnalysis` when one arrives.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use music_core::analysis::Fetched;
+
+use crate::app::{App, Event};
+
+const NOT_YET_RETRY: Duration = Duration::from_secs(10 * 60);
+const UNREACHABLE_RETRY: Duration = Duration::from_secs(2 * 60);
+const HELD: usize = 12;
+
+#[derive(Default)]
+struct State {
+    found: HashMap<String, Arc<Fetched>>,
+    order: VecDeque<String>,
+    in_flight: HashSet<String>,
+    /// Asked, and the server could not be reached, with no copy kept.
+    failed: HashSet<String>,
+    asked_at: HashMap<String, Instant>,
+    unreachable_until: Option<Instant>,
+}
+
+#[derive(Default)]
+pub struct TrackAnalyses(Mutex<State>);
+
+impl TrackAnalyses {
+    /// What is known of the track now: the server's analysis, the copy kept, or that the
+    /// server has not reached it. `None` before anything is known.
+    pub fn get(&self, song_id: &str) -> Option<Arc<Fetched>> {
+        self.0.lock().unwrap().found.get(song_id).cloned()
+    }
+
+    /// The last ask for the track found the server out of reach and no copy kept.
+    pub fn failed(&self, song_id: &str) -> bool {
+        self.0.lock().unwrap().failed.contains(song_id)
+    }
+
+    /// Asks the server, on a task of its own, unless the answer is in hand or was "not
+    /// yet" a short while ago.
+    pub fn request(app: &Arc<App>, song_id: &str) {
+        {
+            let mut state = app.track_analyses.0.lock().unwrap();
+            let now = Instant::now();
+            let known = state.found.get(song_id).map(|f| matches!(**f, Fetched::Server(_)));
+            let recently = state
+                .asked_at
+                .get(song_id)
+                .is_some_and(|at| now.duration_since(*at) < NOT_YET_RETRY);
+            if known == Some(true)
+                || (known.is_some() && recently)
+                || state.in_flight.contains(song_id)
+                || state.unreachable_until.is_some_and(|u| now < u)
+            {
+                return;
+            }
+            state.in_flight.insert(song_id.to_string());
+            state.asked_at.insert(song_id.to_string(), now);
+        }
+        let (app, id) = (app.clone(), song_id.to_string());
+        app.runtime.spawn({
+            let app = app.clone();
+            async move {
+                let answer = app.sonic.analysis(&app, &id).await;
+                let mut state = app.track_analyses.0.lock().unwrap();
+                state.in_flight.remove(&id);
+                match answer {
+                    Ok(fetched) => {
+                        state.failed.remove(&id);
+                        if !matches!(fetched, Fetched::Kept(_)) {
+                            state.unreachable_until = None;
+                        }
+                        state.hold(id.clone(), fetched);
+                        drop(state);
+                        app.emit(Event::TrackAnalysis);
+                    }
+                    Err(error) => {
+                        state.unreachable_until = Some(Instant::now() + UNREACHABLE_RETRY);
+                        state.failed.insert(id.clone());
+                        drop(state);
+                        app.log("analysis", &format!("{id}: could not ask for its analysis: {error}"));
+                        app.emit(Event::TrackAnalysis);
+                    }
+                }
+            }
+        });
+    }
+}
+
+impl State {
+    fn hold(&mut self, id: String, fetched: Fetched) {
+        if self.found.insert(id.clone(), Arc::new(fetched)).is_none() {
+            self.order.push_back(id);
+        }
+        while self.order.len() > HELD {
+            if let Some(oldest) = self.order.pop_front() {
+                self.found.remove(&oldest);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_last_few_are_held() {
+        let mut state = State::default();
+        for i in 0..HELD + 3 {
+            state.hold(format!("t{i}"), Fetched::NotYet);
+        }
+        assert_eq!(state.found.len(), HELD);
+        assert!(!state.found.contains_key("t0"));
+        assert!(state.found.contains_key(&format!("t{}", HELD + 2)));
+    }
+}

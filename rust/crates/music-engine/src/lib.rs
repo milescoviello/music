@@ -70,6 +70,7 @@ pub mod smart_shuffle;
 pub mod sonic_service;
 pub mod station_service;
 pub mod taste_sync;
+pub mod track_analyses;
 pub mod updater;
 pub mod user_state;
 pub mod video_service;

@@ -6,6 +6,7 @@
 //! drives it, and a later `music` grows it a window.
 
 mod actions;
+mod analysis_pane;
 mod artwork;
 mod backdrop;
 mod components;
