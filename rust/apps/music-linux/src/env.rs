@@ -544,6 +544,18 @@ impl Env {
         *self.desktop_quit.borrow_mut() = Some(Box::new(f));
     }
 
+    /// Ends the application as MPRIS's Quit does: the window closes, the queue is saved and
+    /// the engine stops. False when the app has not said how it ends.
+    pub fn quit_app(&self) -> bool {
+        match self.desktop_quit.borrow().as_ref() {
+            Some(quit) => {
+                quit();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// What the local client's `quit` does: the app says when an open window keeps it.
     pub fn set_desktop_local_quit(&self, f: impl Fn() + 'static) {
         *self.desktop_local_quit.borrow_mut() = Some(Box::new(f));
