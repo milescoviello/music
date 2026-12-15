@@ -15,11 +15,17 @@ music-player = { path = "../music-player", default-features = false }
 ebur128 = "0.1.11"
 realfft = "3.5"
 # MusiCNN, Essentia's ONNX export of the network the similarity vectors come from.
-tract-onnx = "0.23"
+tract-onnx = { version = "0.23", optional = true }
 half = "2"
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[features]
+# The MusiCNN network (similarity vector, tags, voice): the server's worker has it; the apps,
+# filling in for a track the server has not analysed, go without.
+default = ["model"]
+model = ["dep:tract-onnx"]
 
 [dev-dependencies]
 

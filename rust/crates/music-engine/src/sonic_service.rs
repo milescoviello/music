@@ -143,6 +143,12 @@ impl SonicService {
         store.fetch(&client, song_id).await
     }
 
+    /// The analyses made on this device for tracks this server had not analysed.
+    pub fn made_here(&self, app: &App) -> music_core::analysis::AnalysisStore {
+        let client = self.client(app);
+        music_core::analysis::AnalysisStore::made_here(&app.paths.caches, client.configuration.base_url.as_str())
+    }
+
     pub fn status(&self) -> Option<Status> {
         self.status.read().unwrap().clone()
     }

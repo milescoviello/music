@@ -2395,6 +2395,7 @@ dependencies = [
  "hmac",
  "http-body",
  "image",
+ "music-analysis",
  "music-core",
  "music-player",
  "rand 0.9.5",

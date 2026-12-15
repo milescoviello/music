@@ -54,7 +54,8 @@ struct Pass {
     to_model: Option<Resample>,
     model_band_edge: Option<BandEdge>,
     features: features::Analyzer,
-    frontend: Frontend,
+    /// The network's input, built only when there is a network to run.
+    frontend: Option<Frontend>,
     mono: Vec<f32>,
     scratch: Vec<f32>,
 }
@@ -69,17 +70,21 @@ fn resampler(from: u32, to: u32) -> Result<Option<Resample>, Failure> {
 }
 
 impl Pass {
-    fn new(rate: u32) -> Result<Self, Failure> {
+    fn new(rate: u32, with_network: bool) -> Result<Self, Failure> {
         Ok(Pass {
             rate,
             frames: 0,
             meter: Meter::new(rate),
             mid_side: (0.0, 0.0),
             to_features: resampler(rate, features::RATE)?,
-            to_model: resampler(rate, model::RATE)?,
-            model_band_edge: (rate > model::RATE).then(BandEdge::new),
+            to_model: if with_network {
+                resampler(rate, model::RATE)?
+            } else {
+                None
+            },
+            model_band_edge: (with_network && rate > model::RATE).then(BandEdge::new),
             features: features::Analyzer::new(),
-            frontend: Frontend::default(),
+            frontend: with_network.then(Frontend::default),
             mono: Vec::new(),
             scratch: Vec::new(),
         })
@@ -102,10 +107,12 @@ impl Pass {
         Self::feed(&mut self.to_features, &self.mono, &mut self.scratch, |s| {
             self.features.push(s)
         });
-        let (frontend, edge) = (&mut self.frontend, &mut self.model_band_edge);
-        Self::feed(&mut self.to_model, &self.mono, &mut self.scratch, |s| {
-            frontend.push(if let Some(edge) = edge { edge.push(s) } else { s });
-        });
+        if let Some(frontend) = self.frontend.as_mut() {
+            let edge = &mut self.model_band_edge;
+            Self::feed(&mut self.to_model, &self.mono, &mut self.scratch, |s| {
+                frontend.push(if let Some(edge) = edge { edge.push(s) } else { s });
+            });
+        }
     }
 
     fn feed(resample: &mut Option<Resample>, mono: &[f32], scratch: &mut Vec<f32>, mut sink: impl FnMut(&[f32])) {
@@ -129,22 +136,23 @@ impl Pass {
                 r.finish(&mut tail);
                 if is_features {
                     self.features.push(&tail);
-                } else if let Some(edge) = self.model_band_edge.as_mut() {
-                    self.frontend.push(edge.push(&tail));
-                } else {
-                    self.frontend.push(&tail);
+                } else if let Some(frontend) = self.frontend.as_mut() {
+                    match self.model_band_edge.as_mut() {
+                        Some(edge) => frontend.push(edge.push(&tail)),
+                        None => frontend.push(&tail),
+                    }
                 }
             }
         }
-        if let Some(edge) = self.model_band_edge.as_mut() {
-            self.frontend.push(edge.finish());
+        if let (Some(edge), Some(frontend)) = (self.model_band_edge.as_mut(), self.frontend.as_mut()) {
+            frontend.push(edge.finish());
         }
         let duration = self.seconds();
         let (levels, loudness) = self.meter.finish(duration);
         let frames = self.features.finish();
-        let predictions = match network {
-            Some(m) => Some(model::run(m, &self.frontend).map_err(Failure::Unreadable)?),
-            None => None,
+        let predictions = match (network, &self.frontend) {
+            (Some(m), Some(frontend)) => Some(model::run(m, frontend).map_err(Failure::Unreadable)?),
+            _ => None,
         };
         let vector = predictions.as_deref().and_then(model::average);
         let analysis = assemble(
@@ -356,15 +364,21 @@ pub fn analyse_file(path: &Path, network: Option<&Model>) -> Result<Outcome, Fai
         is_local: true,
         fallback: None,
     };
+    analyse_location(&location, network)
+}
+
+/// A track wherever it is (a file, or a stream address the player can read), decoded once
+/// at its own rate.
+pub fn analyse_location(location: &MediaLocation, network: Option<&Model>) -> Result<Outcome, Failure> {
     let cancelled = Arc::new(AtomicBool::new(false));
-    let probe = Decoder::open(&location, 44_100, cancelled.clone()).map_err(|e| Failure::Unreadable(e.to_string()))?;
+    let probe = Decoder::open(location, 44_100, cancelled.clone()).map_err(|e| Failure::Unreadable(e.to_string()))?;
     let rate = probe.source_rate();
     if probe.duration().is_some_and(|d| d > MAX_SECONDS) {
         return Err(Failure::TooLong);
     }
     drop(probe);
-    let mut decoder = Decoder::open(&location, rate, cancelled).map_err(|e| Failure::Unreadable(e.to_string()))?;
-    let mut pass = Pass::new(rate)?;
+    let mut decoder = Decoder::open(location, rate, cancelled).map_err(|e| Failure::Unreadable(e.to_string()))?;
+    let mut pass = Pass::new(rate, network.is_some())?;
     while let Some(chunk) = decoder.next_chunk().map_err(|e| Failure::Unreadable(e.to_string()))? {
         pass.push(chunk.left, chunk.right);
         if pass.seconds() > MAX_SECONDS {
@@ -376,7 +390,7 @@ pub fn analyse_file(path: &Path, network: Option<&Model>) -> Result<Outcome, Fai
 
 /// Samples already in hand (the tests, and an app's own decoded copy).
 pub fn analyse_samples(left: &[f32], right: &[f32], rate: u32, network: Option<&Model>) -> Result<Outcome, Failure> {
-    let mut pass = Pass::new(rate)?;
+    let mut pass = Pass::new(rate, network.is_some())?;
     for (l, r) in left.chunks(4096).zip(right.chunks(4096)) {
         pass.push(l, r);
     }

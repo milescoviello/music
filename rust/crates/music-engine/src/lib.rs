@@ -35,6 +35,7 @@ pub mod insights;
 pub mod library_filter;
 pub mod library_index;
 pub mod local;
+pub mod local_analysis;
 pub mod local_art;
 pub mod local_history;
 pub mod local_lyrics;

@@ -163,7 +163,11 @@ time (`POST /v1/tracks/analysis` now gives each one's key and tempo).
 Both apps fetch the playing song's document (`GET /v1/tracks/{id}/analysis`) through the
 engine (`TrackAnalyses`), once per track while the app runs; a 404 is asked again after
 ten minutes. The last copy of each is kept on disk per server (`AnalysisStore`) and shown,
-marked as such, when the server cannot be reached. The player's Analysis page beside the
+marked as such, when the server cannot be reached. When the server has not analysed the song playing,
+the app analyses it itself without the network (so no similarity, tags or voice): the
+desktop from a file or the stream, the phone only from a copy it holds and not while it is
+hot or in Low Power Mode. That analysis is kept apart from the server's copies and shown,
+marked as made on the device, until the server's comes. The player's Analysis page beside the
 lyrics draws the spectrogram with the sections, beats, bars and chords under the
 playhead, lists the figures (worded once, in `music_core::analysis::facts`, for both
 apps), and lists the sections; a tap on either moves the song there. The timeline zooms

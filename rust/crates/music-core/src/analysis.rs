@@ -213,6 +213,15 @@ impl AnalysisStore {
         }
     }
 
+    /// The analyses made on this device for tracks the server had not analysed, apart from
+    /// the server's copies: a "not analysed yet" from the server removes its copy, not these.
+    pub fn made_here(caches: &Path, base_url: &str) -> Self {
+        let server = Md5::digest(base_url.as_bytes());
+        AnalysisStore {
+            folder: caches.join("analysis-made-here").join(format!("{server:x}")),
+        }
+    }
+
     fn file(&self, id: &str) -> PathBuf {
         self.folder.join(format!("{:x}.json", Md5::digest(id.as_bytes())))
     }
@@ -271,12 +280,14 @@ pub enum Fetched {
     Kept(Analysis),
     /// The server has not analysed the track yet.
     NotYet,
+    /// Made on this device, as the server has not analysed the track yet (no tags or voice).
+    Here(Analysis),
 }
 
 impl Fetched {
     pub fn analysis(&self) -> Option<&Analysis> {
         match self {
-            Fetched::Server(a) | Fetched::Kept(a) => Some(a),
+            Fetched::Server(a) | Fetched::Kept(a) | Fetched::Here(a) => Some(a),
             Fetched::NotYet => None,
         }
     }
@@ -291,6 +302,21 @@ mod tests {
     }
 
     const SAMPLE: &str = r#"{"version":3,"duration":12.5,"loudness":{"integrated":-9.5,"range":4.0,"truePeak":-0.3,"samplePeak":-0.5,"rms":-12.0},"levels":[-40.0,-12.0],"tempo":{"bpm":120.0,"confidence":3.9,"beats":[0.5,1.0],"downbeats":[0.5],"meter":4},"key":{"tonic":"A","scale":"minor","strength":0.8},"chords":[{"start":0.0,"end":2.0,"label":"Am"}],"sections":[{"start":0.0,"end":12.5,"group":"A","name":"section"}],"novelty":{"rate":2.0,"values":[0.0]},"energy":{"rate":2.0,"values":[-20.0]},"spectrogram":{"bands":2,"rate":4.0,"lowHz":40.0,"highHz":11000.0,"floorDb":-80.0,"ceilingDb":0.0,"data":"AP8="},"vocals":{"share":0.5,"spans":[{"start":3.0,"end":6.0}],"instrumental":false},"tags":[{"name":"rock","score":0.4}],"fingerprint":{"rate":43.07,"data":"AQAAAA=="},"summary":{"brightness":2000.0,"stereoWidth":0.2,"tuning":-3.0,"silenceAtStart":0.1,"silenceAtEnd":0.2,"intro":null,"outro":null,"peakToLoudness":9.2,"crest":11.5,"energy":0.5,"pitchClasses":[1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0]}}"#;
+
+    #[test]
+    fn analyses_made_here_are_kept_apart_from_the_servers() {
+        let caches = std::env::temp_dir().join(format!("analysis-here-{}", std::process::id()));
+        let (server, here) = (
+            AnalysisStore::for_server(&caches, "https://music.example"),
+            AnalysisStore::made_here(&caches, "https://music.example"),
+        );
+        here.keep("song-a", &sample()).unwrap();
+        server.keep("song-a", &sample()).unwrap();
+        server.forget("song-a");
+        assert!(server.kept("song-a").is_none());
+        assert_eq!(here.kept("song-a"), Some(sample()));
+        let _ = std::fs::remove_dir_all(&caches);
+    }
 
     #[test]
     fn a_document_reads_and_its_packed_parts_unpack() {
