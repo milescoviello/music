@@ -17,6 +17,8 @@ struct QueueView: View {
     /// The Related tab's lists, for the song they were found for.
     @State private var related: [(kind: SimilarKind, songs: [Song])] = []
     @State private var isLoadingRelated = false
+    /// Up Next's songs whose key does not mix with the one before them.
+    @State private var keyClashes: Set<String> = []
 
     private enum Tab: String, CaseIterable {
         case earlier = "Back To"
@@ -206,6 +208,11 @@ struct QueueView: View {
         .scrollContentBackground(.hidden)
         .environment(\.editMode, .constant(isReordering ? .active : .inactive))
         // Nothing left to reorder: the handles go with it.
+        .task(id: ClashAsk(song: player.currentSong?.id, position: player.queue.position,
+                           count: player.queue.order.count, arrivals: appState.trackAnalyses.arrivals)) {
+            let ids = [player.currentSong?.id].compactMap { $0 } + upNextWithIndices.prefix(100).map(\.song.id)
+            keyClashes = Set(queueKeyClashes(songIds: ids))
+        }
         .onChange(of: player.queue.upNextCount) { _, count in
             if count < 2 { isReordering = false }
         }
@@ -320,6 +327,12 @@ struct QueueView: View {
                         .font(.caption)
                         .foregroundStyle(Color.appTint)
                         .accessibilityLabel("Picked by \(guestDJ.dj?.name ?? "the DJ")")
+                }
+                if keyClashes.contains(entry.song.id) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.5))
+                        .accessibilityLabel("Its key doesn't mix with the song before it")
                 }
             }
         }
@@ -503,3 +516,12 @@ private struct QueueEntry {
         }
     }
 }
+
+/// What Up Next's key warnings are asked again for: another song, another queue, or keys come.
+private struct ClashAsk: Equatable {
+    let song: String?
+    let position: Int
+    let count: Int
+    let arrivals: Int
+}
+

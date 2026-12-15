@@ -29,6 +29,9 @@ final class TrackAnalysisStore {
     }
 
     private(set) var states: [String: State] = [:]
+    /// Counts the engine's word that analysis data arrived (a track's, or queued songs' keys),
+    /// for views that ask again when it does.
+    private(set) var arrivals = 0
 
     /// The tracks asked about lately, newest last; only theirs are held.
     @ObservationIgnored private var asked: [String] = []
@@ -56,6 +59,7 @@ final class TrackAnalysisStore {
     }
 
     fileprivate func arrived() {
+        arrivals += 1
         for songID in asked {
             refresh(songID)
         }

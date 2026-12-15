@@ -42,6 +42,19 @@ pub fn camelot(tonic: &str, scale: &str) -> Option<String> {
         .map(|i| format!("{}{letter}", i + 1))
 }
 
+/// Whether two keys mix, on the Camelot wheel: the same code, a step either way with the same
+/// letter, or the relative key (the same number). `None` when either is off the wheel.
+pub fn keys_mix(a: (&str, &str), b: (&str, &str)) -> Option<bool> {
+    let parse = |(tonic, scale): (&str, &str)| -> Option<(u32, char)> {
+        let code = camelot(tonic, scale)?;
+        let letter = code.chars().last()?;
+        Some((code[..code.len() - 1].parse().ok()?, letter))
+    };
+    let ((na, la), (nb, lb)) = (parse(a)?, parse(b)?);
+    let steps = (na + 12 - nb) % 12;
+    Some(na == nb || (la == lb && (steps == 1 || steps == 11)))
+}
+
 fn beat_word(confidence: f64) -> &'static str {
     if confidence >= STEADY_BEATS {
         "steady"
@@ -191,6 +204,17 @@ mod tests {
         a.chords.clear();
         a.summary.tuning = None;
         assert!(facts(&a).iter().all(|g| g.title != "Rhythm and Harmony"));
+    }
+
+    #[test]
+    fn keys_mix_as_the_camelot_wheel_says() {
+        assert_eq!(keys_mix(("C", "major"), ("C", "major")), Some(true));
+        assert_eq!(keys_mix(("C", "major"), ("G", "major")), Some(true));
+        assert_eq!(keys_mix(("C", "major"), ("F", "major")), Some(true));
+        assert_eq!(keys_mix(("C", "major"), ("A", "minor")), Some(true));
+        assert_eq!(keys_mix(("C", "major"), ("F#", "minor")), Some(false));
+        assert_eq!(keys_mix(("B", "major"), ("E", "major")), Some(true));
+        assert_eq!(keys_mix(("C", "major"), ("H", "major")), None);
     }
 
     #[test]

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::sonic::{SonicClient, SonicError};
 
 mod facts;
-pub use facts::{Fact, FactGroup, camelot, facts, section_title};
+pub use facts::{Fact, FactGroup, camelot, facts, keys_mix, section_title};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

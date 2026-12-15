@@ -154,7 +154,9 @@ server or in the files.
 the tempo and the key: one within 4% in tempo (or at double or half) and one in a key that
 mixes with this one's on the Camelot wheel (the same code, a step either way, or the
 relative key) each count as 0.04 off the distance. Each track says why it is there. Both
-players list twelve under the Analysis page.
+players list twelve under the Analysis page. The same rule marks Up Next: a song whose key does not mix with
+the one before it gets a small warning, from keys the engine asks for a hundred songs at a
+time (`POST /v1/tracks/analysis` now gives each one's key and tempo).
 
 ### In the players
 
