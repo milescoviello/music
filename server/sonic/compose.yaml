@@ -1,7 +1,8 @@
-# Runs on the music server's host beside Navidrome and the music share. It writes to ./data,
+# Runs on the music server's host beside the music share: sonic, and the library server in
+# Navidrome's place (on its port, from its own database in ./library). sonic writes to ./data,
 # and to the music only to save lyrics fixed in the app (`lyricsfile`): the .lrc beside a
-# song, or a song's tags, checked to leave its audio as it was. Navidrome's own database
-# stays read-only.
+# song, or a song's tags, checked to leave its audio as it was; it reads the library's
+# database read-only.
 #
 # The host's own folders are not in this file: they go in compose.override.yaml beside it,
 # which compose reads too, and SONIC_PATH_MAP in .env. Neither is in git. For example:
@@ -9,8 +10,10 @@
 #   services:
 #     sonic:
 #       volumes:
-#         - /srv/navidrome/data:/navidrome:ro
 #         - /srv/music:/srv/music:rw,rslave
+#     library:
+#       volumes:
+#         - /srv/music:/srv/music:ro
 #
 # with `SONIC_PATH_MAP=/music=/srv/music` in .env.
 services:
@@ -30,7 +33,7 @@ services:
     network_mode: host
     environment:
       SONIC_DATA: /data
-      SONIC_NAVIDROME_DB: /navidrome/navidrome.db
+      SONIC_NAVIDROME_DB: /library/library.db
       # Navidrome's library roots, as Navidrome sees them, to where they are mounted here.
       SONIC_PATH_MAP: ${SONIC_PATH_MAP:?set SONIC_PATH_MAP in .env beside compose.yaml}
       SONIC_RESYNC_HOURS: "6"
@@ -38,6 +41,24 @@ services:
       SONIC_TICKETMASTER_KEY: ${SONIC_TICKETMASTER_KEY:-}
     volumes:
       - ./data:/data
+      - ./library:/library:ro
     # The analysis worker takes every core, at the lowest CPU priority, so everything else
     # the host runs goes first.
     mem_limit: 6g
+  # The library server (rust/apps/music-library): the Subsonic and web APIs the apps use, on
+  # Navidrome's port, so the apps keep their address. Its database, backups and artwork are in
+  # ./library; the music is mounted read-only where SONIC_PATH_MAP says.
+  library:
+    image: sonic:latest
+    pull_policy: never
+    container_name: music-library
+    restart: unless-stopped
+    user: "1000:1000"
+    network_mode: host
+    command: ["music-library", "serve"]
+    environment:
+      LIBRARY_DATA: /library
+      LIBRARY_PORT: "4533"
+      LIBRARY_PATH_MAP: ${SONIC_PATH_MAP:?set SONIC_PATH_MAP in .env beside compose.yaml}
+    volumes:
+      - ./library:/library

@@ -11,8 +11,8 @@ Plex is used at runtime.
 
 ## What it does
 
-- Reads Navidrome's database (a read-only copy) for every track's id, album, artist and
-  file — no credentials, and it works while Navidrome is stopped.
+- Reads the library's database (the library server's, which keeps Navidrome's schema;
+  read-only) for every track's id, album, artist and file — no credentials.
 - Analyses each file once with the Rust worker (`music-analyse`, from
   `rust/apps/music-analyse`): one process on every core at the lowest CPU priority, one
   decode per file. It finds the 50-tag MusiCNN vector, BS.1770 momentary loudness every
@@ -251,22 +251,41 @@ It listens on the home network and Tailscale only: no tunnel points here.
 
 ## Running it
 
-On the host that runs Navidrome, from a copy of this directory at `~/sonic`, with the host's own
+On the music server's host, from a copy of this directory at `~/sonic`, with the host's own
 folders in `compose.override.yaml` and `SONIC_PATH_MAP` in `.env` beside it (see the top of
 `compose.yaml`; neither file is in git). `artist-aliases.json` in `./data`, if there is one,
 files an artist the library knows by two names under one (`{"Other Name": "Test Artist"}`).
 
 ```sh
-docker compose up -d --build     # the model downloads into ./data on first start
+docker compose up -d --build     # sonic and the library server; the model downloads into ./data on first start
 docker logs -f sonic             # progress every couple of minutes
 curl -s localhost:8650/v1/status
 ```
 
-Settings are environment variables (`compose.yaml`): `SONIC_NAVIDROME_DB`,
-`SONIC_PATH_MAP` (Navidrome's library roots to where the files are mounted),
-`SONIC_WORKERS` (the worker's threads, every core unless set), `SONIC_ANALYSER` (the
-worker's path), `SONIC_RESYNC_HOURS`, `SONIC_PORT`, `SONIC_TOKEN`. The image builds the
-worker from the repository's `rust/`, or the copy `SONIC_RUST` names in `.env`.
+Settings are environment variables (`compose.yaml`): `SONIC_NAVIDROME_DB` (the library's
+database), `SONIC_PATH_MAP` (the library's roots, as its database names them, to where the
+files are mounted; the library server reads it too), `SONIC_WORKERS` (the worker's threads,
+every core unless set), `SONIC_ANALYSER` (the worker's path), `SONIC_RESYNC_HOURS`,
+`SONIC_PORT`, `SONIC_TOKEN`. The image builds the worker and the library server from the
+repository's `rust/`, or the copy `SONIC_RUST` names in `.env`.
+
+### Moving from Navidrome
+
+The library server takes Navidrome's place once, from Navidrome's own data, with Navidrome
+stopped so nothing changes during the copy; Navidrome's container and data are kept as they
+were, to go back to.
+
+```sh
+docker compose build
+docker stop navidrome
+docker compose run --rm -v /path/to/navidrome/data:/navidrome:ro \
+  -e LIBRARY_NAVIDROME_DB=/navidrome/navidrome.db library music-library copy
+cp -a /path/to/navidrome/data/artwork library/artwork
+docker compose up -d
+```
+
+`copy` keeps the copy only when every row of every table it checks is the same in both; it
+fails otherwise, and Navidrome can be started again as it was.
 
 Checking it against Plex, once it has analysed some of the library:
 
