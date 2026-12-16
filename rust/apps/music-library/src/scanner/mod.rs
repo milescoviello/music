@@ -9,11 +9,14 @@
 //! [`BATCH`] files, so a play or a star never waits long behind a scan.
 
 mod album;
+mod checks;
 mod flac;
 mod id3;
 pub mod ids;
 mod lrc;
 mod mapping;
+mod mp4;
+mod mp4_tags;
 mod people;
 mod refresh;
 mod rows;

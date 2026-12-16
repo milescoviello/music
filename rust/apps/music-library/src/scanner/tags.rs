@@ -1,4 +1,5 @@
-//! A music file's tags, audio properties and picture, read with symphonia. A tag is found under
+//! A music file's tags, audio properties and picture: a FLAC file's from its blocks (`flac.rs`), an
+//! MP4 file's from its atoms (`mp4.rs`), others with symphonia. A tag is found under
 //! the keys the library's tag mapping lists for it (ID3 frames, Vorbis comments, MP4 atoms and
 //! freeform names, RIFF and APE items), its values taken in that order, then split, cut to length
 //! and checked as the copied rows were made. The packets are read once through, so the length is
@@ -13,9 +14,10 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{MetadataOptions, MetadataRevision, StandardTagKey, StandardVisualKey, Value};
 use symphonia::core::probe::Hint;
 
-use super::flac;
+use super::checks::checked;
 use super::id3::{self, Frames};
 use super::mapping::{ALIASES, ID3_FRAMES, TXXX_NAMES};
+use super::{flac, mp4};
 
 pub const AUDIO: &[&str] = &[
     "mp3", "flac", "m4a", "m4b", "mp4", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff", "wma", "ape", "wv", "dsf",
@@ -28,7 +30,6 @@ const SPLIT: &[(&str, &[&str])] = &[
     ("mood", &[";", "/", ","]),
     ("releasetype", &[","]),
 ];
-const DATES: &[&str] = &["originaldate", "date", "releasedate"];
 
 #[derive(Debug, Clone, Default)]
 pub struct FileTags {
@@ -246,106 +247,6 @@ fn gather(revision: &MetadataRevision, id3: bool, found: &mut Gathered, picture:
     }
 }
 
-/// `YYYY-MM-DD`, `YYYY-MM` or the year in a date tag, as the copied rows keep dates.
-fn checked_date(value: &str) -> String {
-    let bytes = value.as_bytes();
-    let year = (0..bytes.len().saturating_sub(3))
-        .find(|&i| matches!(bytes[i], b'1' | b'2') && bytes[i + 1..i + 4].iter().all(u8::is_ascii_digit))
-        .map(|i| value[i..i + 4].to_string());
-    let Some(year) = year.filter(|_| bytes.len() >= 4) else {
-        return String::new();
-    };
-    if bytes.len() < 5 {
-        return year;
-    }
-    let cut = &bytes[..bytes.len().min(10)];
-    let number = |range: std::ops::Range<usize>| -> Option<u32> {
-        let digits = cut.get(range)?;
-        digits
-            .iter()
-            .all(u8::is_ascii_digit)
-            .then(|| std::str::from_utf8(digits).ok()?.parse().ok())
-            .flatten()
-    };
-    let (y, m) = (number(0..4), number(5..7));
-    let shape = |at: usize| cut.get(at) == Some(&b'-');
-    if let (Some(y), Some(m)) = (y, m)
-        && shape(4)
-        && (1..=12).contains(&m)
-    {
-        if cut.len() == 7 {
-            return String::from_utf8_lossy(cut).into_owned();
-        }
-        let days = match m {
-            2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
-            2 => 28,
-            4 | 6 | 9 | 11 => 30,
-            _ => 31,
-        };
-        if cut.len() == 10
-            && shape(7)
-            && let Some(d) = number(8..10)
-            && (1..=days).contains(&d)
-        {
-            return String::from_utf8_lossy(cut).into_owned();
-        }
-    }
-    year
-}
-
-/// A MusicBrainz id in its lowercase hyphenated form, or nothing when it is not one.
-fn checked_uuid(value: &str) -> String {
-    let lower = value.to_lowercase();
-    let inner = match lower.len() {
-        36 => lower.as_str(),
-        38 => lower.get(1..37).unwrap_or(""),
-        45 => lower.strip_prefix("urn:uuid:").unwrap_or(""),
-        32 => lower.as_str(),
-        _ => "",
-    };
-    let hex: String = if inner.len() == 36 {
-        let dashes = [8, 13, 18, 23].iter().all(|&i| inner.as_bytes()[i] == b'-');
-        if !dashes {
-            return String::new();
-        }
-        inner.chars().filter(|c| *c != '-').collect()
-    } else {
-        inner.to_string()
-    };
-    if hex.len() != 32 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return String::new();
-    }
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    )
-}
-
-/// A tag's value as the copied rows keep it: cut to the tag's length, dates and ids checked.
-fn checked(name: &str, value: &str) -> String {
-    let limit = match name {
-        "lyrics" => 1 << 20,
-        "comment" => 4096,
-        _ => 1024,
-    };
-    let mut end = value.len().min(limit);
-    while !value.is_char_boundary(end) {
-        end -= 1;
-    }
-    let value = &value[..end];
-    if DATES.contains(&name) {
-        checked_date(value)
-    } else if name.starts_with("musicbrainz_") && name.ends_with("id") && name != "musicbrainz_performerid" {
-        checked_uuid(value)
-    } else {
-        value.to_string()
-    }
-}
-
 /// `Name (role)` as a role and a name, as Vorbis performer credits are written.
 fn credit(value: &str) -> (String, String) {
     let bytes = value.as_bytes();
@@ -489,8 +390,21 @@ fn movements(tags: &mut BTreeMap<String, Vec<String>>) {
     }
 }
 
-/// Every tag in the file as symphonia gives it: its key, the name it is kept under, its value.
+/// Every tag in the file as it is read: its key, the name it is kept under, its value.
 pub fn raw_tags(path: &Path) -> Result<Vec<(String, Option<&'static str>, String)>, String> {
+    if let Some(mp4) = mp4::read(path) {
+        let name = |key: &str| {
+            ALIASES
+                .iter()
+                .find(|(_, aliases)| aliases.contains(&key))
+                .map(|(name, _)| *name)
+        };
+        return Ok(mp4
+            .tags
+            .into_iter()
+            .flat_map(|(key, values)| values.into_iter().map(move |value| (key.clone(), name(&key), value)))
+            .collect());
+    }
     let mp3 = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp3"));
     let file = File::open(path).map_err(|e| e.to_string())?;
     let source = MediaSourceStream::new(Box::new(file), Default::default());
@@ -578,9 +492,32 @@ fn from_flac(flac: flac::Flac) -> FileTags {
     found
 }
 
+/// An MP4 file read from its atoms, its tags already named as Navidrome receives them.
+fn from_mp4(mp4: mp4::Mp4) -> FileTags {
+    let gathered = Gathered {
+        keyed: mp4.tags.into_iter().collect(),
+        ..Gathered::default()
+    };
+    let mut found = FileTags::default();
+    (found.tags, found.performers) = named(gathered, None);
+    found.lyrics = untagged_lyrics(&mut found.tags);
+    totals(&mut found.tags);
+    found.picture = mp4.picture;
+    found.sample_rate = mp4.sample_rate;
+    found.channels = mp4.channels;
+    found.bit_depth = mp4.bits_per_sample;
+    found.codec = mp4.codec.into();
+    found.bit_rate = mp4.bitrate;
+    found.duration = mp4.length as f64 / 1000.0;
+    found
+}
+
 pub fn read(path: &Path) -> Result<FileTags, String> {
     if let Some(flac) = flac::read(path) {
         return Ok(from_flac(flac));
+    }
+    if let Some(mp4) = mp4::read(path) {
+        return Ok(from_mp4(mp4));
     }
     let file = File::open(path).map_err(|e| e.to_string())?;
     let source = MediaSourceStream::new(Box::new(file), Default::default());
@@ -676,24 +613,6 @@ mod tests {
             ["Artist A", "Artist B", "Artist C"]
         );
         assert_eq!(split(&strings(&["A;B"]), &["; "]), ["A;B"]);
-    }
-
-    #[test]
-    fn dates_ids_and_lengths_are_kept_as_the_copied_rows_keep_them() {
-        assert_eq!(checked_date("2022-01-26T10:00"), "2022-01-26");
-        assert_eq!(checked_date("2022-1-26"), "2022");
-        assert_eq!(checked_date("2021-02-29"), "2021");
-        assert_eq!(checked_date("2020-02-29"), "2020-02-29");
-        assert_eq!(checked_date("2019-07"), "2019-07");
-        assert_eq!(checked_date("c. 1998"), "1998");
-        assert_eq!(checked_date("199"), "");
-        assert_eq!(
-            checked_uuid("{0000000A-0000-0000-0000-00000000000B}"),
-            "0000000a-0000-0000-0000-00000000000b"
-        );
-        assert_eq!(checked_uuid("not an id"), "");
-        assert_eq!(checked("comment", &"é".repeat(3000)).len(), 4096);
-        assert_eq!(checked("title", &"a".repeat(2000)).len(), 1024);
     }
 
     #[test]
