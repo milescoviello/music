@@ -1,6 +1,6 @@
 //! The routes: Subsonic under `/rest/` (`name` or `name.view`, GET or a form POST, JSON with
 //! `f=json` and XML otherwise; failures are answered with status 200 and an error, as Subsonic
-//! does) and the web API under `/auth` and `/api`.
+//! does), the web API under `/auth` and `/api`, and the web player under `/app/`.
 
 use std::process::Stdio;
 use std::sync::Arc;
@@ -9,12 +9,12 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Request, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{any, get, post, put};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tower::ServiceExt;
-use tower_http::services::ServeFile;
+use tower_http::services::{ServeDir, ServeFile};
 
 use crate::auth::Users;
 use crate::browse::{self, Answer};
@@ -228,6 +228,14 @@ async fn media_response(media: Media, headers: HeaderMap) -> Response {
             };
             if let Ok(value) = HeaderValue::from_str(&content_type) {
                 response.headers_mut().insert(header::CONTENT_TYPE, value);
+            }
+            // A cover's id changes with its picture, so it is kept as long as Navidrome let
+            // clients keep it: every page asks for the same covers again.
+            if content_type.starts_with("image/") {
+                response.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=315360000"),
+                );
             }
             if let Some(name) = download
                 && let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{}\"", name.replace('"', "")))
@@ -466,11 +474,35 @@ async fn api_move(
 }
 
 pub fn router(server: Arc<Server>) -> Router {
+    let web = ServeDir::new(&server.state.config.web);
     Router::new()
+        .route("/", get(|| async { Redirect::to("/app/") }))
+        .nest_service("/app", web)
         .route("/rest/{name}", any(rest))
         .route("/auth/login", post(login))
         .route("/api/song", get(api_songs))
         .route("/api/album", get(api_albums))
         .route("/api/playlist/{playlist}/tracks/{position}", put(api_move))
         .with_state(server)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn covers_are_kept_by_clients_and_songs_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cover.jpg");
+        std::fs::write(&path, b"jpeg bytes").unwrap();
+        let file = |content_type: &str| Media::File {
+            path: path.clone(),
+            content_type: content_type.into(),
+            download: None,
+        };
+        let cover = media_response(file("image/jpeg"), HeaderMap::new()).await;
+        assert_eq!(cover.headers()[header::CACHE_CONTROL], "public, max-age=315360000");
+        let song = media_response(file("audio/flac"), HeaderMap::new()).await;
+        assert!(song.headers().get(header::CACHE_CONTROL).is_none());
+    }
 }

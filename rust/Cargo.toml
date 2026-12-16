@@ -1,5 +1,5 @@
 # The Rust side of Music (AGENTS.md). One workspace: the shared core, the playback brain, the one player,
-# the bridge to the iPhone app, and the Linux desktop app.
+# the bridge to the iPhone app, the Linux desktop app, the library server and its web player.
 [workspace]
 resolver = "3"
 members = [
@@ -12,6 +12,7 @@ members = [
     "apps/music-linux",
     "apps/music-analyse",
     "apps/music-library",
+    "apps/music-web",
 ]
 
 # Warnings are errors (tools/check.sh runs clippy with -D warnings). Off: index loops, which read

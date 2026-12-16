@@ -8,7 +8,8 @@
 //!
 //!     music-library serve
 //!
-//! answers on `LIBRARY_PORT`, and keeps a dated backup of the database every day.
+//! answers on `LIBRARY_PORT`, serves the web player (`LIBRARY_WEB`) at `/app/`, and keeps a
+//! dated backup of the database every day.
 //!
 //!     music-library backup
 //!
@@ -182,6 +183,12 @@ async fn serve(config: Config) -> ExitCode {
         }
     };
     eprintln!("music-library: answering on port {port}");
+    let web = &server.state.config.web;
+    if web.join("index.html").is_file() {
+        eprintln!("music-library: the web player from {}", web.display());
+    } else {
+        eprintln!("music-library: no web player at {} (LIBRARY_WEB)", web.display());
+    }
     match axum::serve(listener, routes::router(server)).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

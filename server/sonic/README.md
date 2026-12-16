@@ -266,8 +266,16 @@ Settings are environment variables (`compose.yaml`): `SONIC_NAVIDROME_DB` (the l
 database), `SONIC_PATH_MAP` (the library's roots, as its database names them, to where the
 files are mounted; the library server reads it too), `SONIC_WORKERS` (the worker's threads,
 every core unless set), `SONIC_ANALYSER` (the worker's path), `SONIC_RESYNC_HOURS`,
-`SONIC_PORT`, `SONIC_TOKEN`. The image builds the worker and the library server from the
-repository's `rust/`, or the copy `SONIC_RUST` names in `.env`.
+`SONIC_PORT`, `SONIC_TOKEN`. The image builds the worker, the library server and the web
+player from the repository's `rust/`, or the copy `SONIC_RUST` names in `.env`.
+
+The web player (`rust/apps/music-web`) is the desktop app's pages and look in a browser, served
+by the library server at `/app/` on its port (the server's own address opens it); it signs in
+with a library account and plays through the browser. Each file is played as it is; one the
+browser cannot decode (ALAC in most browsers) is converted to FLAC, which is lossless, never to
+a lossy format. Covers are sent with a long cache lifetime, as Navidrome sent them: a cover's id
+changes with its picture. `LIBRARY_WEB` names the folder it is
+served from, the image's `/usr/local/share/music-web` unless set.
 
 ### Moving from Navidrome
 
