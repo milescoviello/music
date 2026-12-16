@@ -90,6 +90,15 @@ impl State {
         self.scanning.load(Ordering::SeqCst)
     }
 
+    /// Marks a scan as running; false when one already is.
+    pub fn begin_scan(&self) -> bool {
+        !self.scanning.swap(true, Ordering::SeqCst)
+    }
+
+    pub fn end_scan(&self) {
+        self.scanning.store(false, Ordering::SeqCst);
+    }
+
     pub fn artwork(&self) -> PathBuf {
         self.config.data.join("artwork")
     }

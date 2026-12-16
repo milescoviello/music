@@ -69,6 +69,17 @@ pub fn nanoseconds(stored: &str) -> Option<i128> {
     Some(whole.and_utc().timestamp() as i128 * 1_000_000_000 + fraction)
 }
 
+/// A file's time, exact to the nanosecond, as the database keeps it: the fraction without
+/// trailing zeros, none for a whole second.
+pub fn stored_exact(time: std::time::SystemTime) -> String {
+    let since = time.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let whole = DateTime::<Utc>::from_timestamp(since.as_secs() as i64, 0).unwrap_or_default();
+    let fraction = format!("{:09}", since.subsec_nanos());
+    let fraction = fraction.trim_end_matches('0');
+    let dot = if fraction.is_empty() { "" } else { "." };
+    format!("{}{dot}{fraction}+00:00", whole.format("%Y-%m-%d %H:%M:%S"))
+}
+
 pub fn now() -> f64 {
     let elapsed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

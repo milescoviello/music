@@ -215,9 +215,18 @@ every row of every table that matters is the same, so ids, plays, stars, ratings
 and the play queue carry over. Every change is committed to disk before the answer goes back;
 a play the client sends again is counted once; a dated backup is kept every day.
 
+The server scans its music folders every 15 minutes, and on `startScan`: new and changed files
+are read (FLAC and MP3 from their headers, other formats with symphonia; tags named by the same
+tag mapping Navidrome uses, so ids, artists, albums, dates and search text come out as the copied
+rows have them), a moved file keeps its id and plays, and a file that is gone is marked missing,
+never deleted. `music-library scan` runs one scan
+(`scan full` reads every file again); `music-library tags FILE` lists a file's tags and the
+names they are kept under.
+
 ```sh
 LIBRARY_DATA=data LIBRARY_NAVIDROME_DB=/path/to/navidrome.db music-library copy
 LIBRARY_DATA=data LIBRARY_PORT=4533 LIBRARY_PATH_MAP=/music=/mnt/music music-library serve
+LIBRARY_DATA=data LIBRARY_PATH_MAP=/music=/mnt/music music-library scan
 ```
 
 ## Your devices, together

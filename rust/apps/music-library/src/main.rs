@@ -13,6 +13,15 @@
 //!     music-library backup
 //!
 //! makes one now.
+//!
+//!     music-library scan [full]
+//!
+//! brings the library up to date with its folders now; `full` reads every file again. While
+//! serving, a scan runs every [`SCAN_EVERY`] and when a client asks (`startScan`).
+//!
+//!     music-library tags FILE
+//!
+//! lists a file's tags as the scan reads them: each key, the name it is kept under, its value.
 
 #![recursion_limit = "256"]
 
@@ -30,6 +39,7 @@ mod playlists;
 mod queue;
 mod routes;
 mod scan;
+mod scanner;
 mod shapes;
 mod smart;
 mod state;
@@ -44,6 +54,7 @@ use crate::database::Library;
 use crate::state::{Config, State};
 
 const BACKUP_EVERY: Duration = Duration::from_secs(24 * 3600);
+const SCAN_EVERY: Duration = Duration::from_secs(15 * 60);
 
 fn stamp() -> String {
     chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string()
@@ -125,7 +136,9 @@ async fn serve(config: Config) -> ExitCode {
     let server = Arc::new(routes::Server {
         library,
         state: State::new(config.clone()),
+        handle: std::sync::OnceLock::new(),
     });
+    let _ = server.handle.set(Arc::downgrade(&server));
     let keeper = server.clone();
     tokio::spawn(async move {
         loop {
@@ -137,6 +150,14 @@ async fn serve(config: Config) -> ExitCode {
                 Ok(Err(error)) => eprintln!("music-library: the daily backup failed: {error}"),
                 Err(error) => eprintln!("music-library: the daily backup failed: {error}"),
             }
+        }
+    });
+    let scanner = server.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(SCAN_EVERY).await;
+            let worker = scanner.clone();
+            let _ = tokio::task::spawn_blocking(move || routes::scan_now(&worker, false)).await;
         }
     });
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
@@ -162,6 +183,53 @@ async fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some("copy") => copy(&config),
         Some("serve") => serve(config).await,
+        Some("tags") => match std::env::args().nth(2) {
+            Some(path) => match scanner::tags::raw_tags(Path::new(&path)) {
+                Ok(listed) => {
+                    for (key, name, value) in listed {
+                        println!("{key}\t{}\t{value}", name.unwrap_or("-"));
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("music-library: {error}");
+                    ExitCode::FAILURE
+                }
+            },
+            None => {
+                eprintln!("usage: music-library tags FILE");
+                ExitCode::from(2)
+            }
+        },
+        Some("scan") => {
+            let full = std::env::args().nth(2).as_deref() == Some("full");
+            match Library::open(&config.database()) {
+                Ok(library) => match scanner::scan(&library, &State::new(config.clone()), full) {
+                    Ok(report) => {
+                        println!(
+                            "{} added, {} changed, {} moved, {} missing, {} unreadable",
+                            report.added,
+                            report.changed,
+                            report.moved,
+                            report.missing,
+                            report.unreadable.len()
+                        );
+                        for line in report.unreadable {
+                            eprintln!("music-library: unreadable: {line}");
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("music-library: {error}");
+                        ExitCode::FAILURE
+                    }
+                },
+                Err(error) => {
+                    eprintln!("music-library: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some("backup") => match Library::open(&config.database())
             .map_err(std::io::Error::other)
             .and_then(|l| backup(&l, &config))
@@ -176,7 +244,7 @@ async fn main() -> ExitCode {
             }
         },
         _ => {
-            eprintln!("usage: music-library copy | serve | backup");
+            eprintln!("usage: music-library copy | serve | backup | scan [full] | tags FILE");
             ExitCode::from(2)
         }
     }

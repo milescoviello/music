@@ -235,11 +235,21 @@ pub fn cover_source(context: &Context, cover: &str) -> Result<(PathBuf, String),
         let Some(row) = context
             .rows(
                 "select hash, source, source_path from item_artwork where item_kind = ? and item_id = ? and image_type = 'primary'",
-                &[Sql::Text(kind), Sql::Text(item)],
+                &[Sql::Text(kind.clone()), Sql::Text(item.clone())],
             )?
             .into_iter()
             .next()
         else {
+            // A song's picture in its own file, before anything has been kept about it.
+            if kind == "mf"
+                && let Some(song) = context
+                    .rows("select * from media_file where id = ? and has_cover_art", &[Sql::Text(item.clone())])?
+                    .first()
+                && let Some(path) = song_path(context, song).filter(|p| p.exists())
+            {
+                let name = format!("{:x}", Sha256::digest(format!("{item}|{}", song.text("updated_at"))))[..16].to_string();
+                return Ok((path, name));
+            }
             continue;
         };
         let hash = row.text("hash");
