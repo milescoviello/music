@@ -14,6 +14,8 @@ tower = { version = "0.5", features = ["util"] }
 futures-core = "0.3"
 # The library database: Navidrome's schema, SQLite with its JSON and FTS5, built in.
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+# The scan reads each file's tags, properties and picture.
+symphonia = { version = "0.5", default-features = false, features = ["aac", "alac", "flac", "mp3", "pcm", "vorbis", "isomp4", "ogg", "wav"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Passwords kept as Navidrome kept them (AES-256-GCM), and Subsonic's token sign-in (MD5).

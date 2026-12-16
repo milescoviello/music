@@ -29,6 +29,8 @@ use crate::{annotations, lists, playlists, queue, scan, times};
 pub struct Server {
     pub library: Library,
     pub state: State,
+    /// The server itself, for work a request starts that outlives it (a scan).
+    pub handle: std::sync::OnceLock<std::sync::Weak<Server>>,
 }
 
 enum Handler {
@@ -76,7 +78,7 @@ fn handler(name: &str) -> Option<Handler> {
         "getBookmarks" => A(queue::bookmarks),
         "createBookmark" => A(queue::create_bookmark),
         "deleteBookmark" => A(queue::delete_bookmark),
-        "getScanStatus" => A(scan::status),
+        "getScanStatus" | "startScan" => A(scan::status),
         "stream" => M(media::stream),
         "download" => M(media::download),
         "getCoverArt" => M(media::cover),
@@ -87,6 +89,29 @@ fn handler(name: &str) -> Option<Handler> {
 enum Outcome {
     Document(Value),
     Media(Media),
+}
+
+/// A scan now, unless one is running; what it found goes to the log.
+pub fn scan_now(server: &Server, full: bool) {
+    if !server.state.begin_scan() {
+        return;
+    }
+    match crate::scanner::scan(&server.library, &server.state, full) {
+        Ok(report)
+            if report.added + report.changed + report.moved + report.missing > 0 || !report.unreadable.is_empty() =>
+        {
+            eprintln!(
+                "music-library: scanned: {} added, {} changed, {} moved, {} missing",
+                report.added, report.changed, report.moved, report.missing
+            );
+            for line in report.unreadable {
+                eprintln!("music-library: unreadable: {line}");
+            }
+        }
+        Ok(_) => {}
+        Err(error) => eprintln!("music-library: the scan failed: {error}"),
+    }
+    server.state.end_scan();
 }
 
 fn subsonic(server: &Server, name: &str, query: Query, base_url: String) -> Outcome {
@@ -108,6 +133,19 @@ fn subsonic(server: &Server, name: &str, query: Query, base_url: String) -> Outc
         Ok(context) => context,
         Err(error) => return failed(error),
     };
+    if name == "startScan" {
+        if !context.is_admin() {
+            return failed(SubsonicError::new(50, "Only an administrator can start a scan"));
+        }
+        let full = context.query.flag("fullScan", false);
+        if let Some(server) = server.handle.get().and_then(std::sync::Weak::upgrade) {
+            std::thread::spawn(move || scan_now(&server, full));
+        }
+        return match crate::scan::status(&context) {
+            Ok(payload) => Outcome::Document(answer(payload, None)),
+            Err(error) => failed(error),
+        };
+    }
     match chosen {
         Handler::Answer(work) => match work(&context) {
             Ok(payload) => Outcome::Document(answer(payload, None)),
