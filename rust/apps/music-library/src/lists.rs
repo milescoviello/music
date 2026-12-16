@@ -267,11 +267,12 @@ fn search_for(alias: &str, fts: &str, mbids: &[&str], text: &str, natural: &str)
         }
         return plain(parts.join(" and "), parameters, natural.into());
     }
+    // FTS5 takes an implicit AND only between phrases, not before a parenthesised group.
     let expression = tokens
         .iter()
         .map(|t| format!("(\"{t}\" OR \"{t}\"*)"))
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(" AND ");
     Search {
         join: format!("join {fts} on {fts}.rowid = {alias}.rowid and {fts} match ?"),
         join_parameters: vec![Sql::Text(expression)],
@@ -452,4 +453,32 @@ pub fn song_lyrics(context: &Context) -> Answer {
         }
     }
     one("lyricsList", json!({"structuredLyrics": found}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_of_several_words_finds_what_has_every_one() {
+        let search = search_for("mf", "media_file_fts", &[], "song a", "order by mf.rowid");
+        let Some(Sql::Text(expression)) = search.join_parameters.first() else {
+            panic!("a full-text search");
+        };
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "create virtual table media_file_fts using fts5(title);
+                 insert into media_file_fts (title) values ('Song A'), ('Song B'), ('Another Tune');",
+            )
+            .unwrap();
+        let found: Vec<String> = connection
+            .prepare("select title from media_file_fts where media_file_fts match ?1")
+            .unwrap()
+            .query_map([expression], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(found, ["Song A"]);
+    }
 }
