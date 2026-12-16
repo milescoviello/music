@@ -2,8 +2,8 @@ import AppIntents
 import Foundation
 
 /// What the widgets' buttons do, in the app: the widgets cannot reach the player, which
-/// lives in the app's process. Audio intents are run there by the system, the app started
-/// in the background if it is not running, and the app hands its player to `handler`.
+/// lives in the app's process. The transport intents are run there by the system, the app
+/// started in the background if it is not running, and the app hands its player to `handler`.
 @MainActor
 enum WidgetControl {
     enum Action: Sendable, Equatable {
@@ -138,7 +138,11 @@ enum WidgetTrace {
     }
 }
 
-struct TogglePlaybackIntent: AudioPlaybackIntent {
+// The transport buttons run in the app's process, where the player is. As audio playback
+// intents (`AudioPlaybackIntent`) the system stopped running them at all after 12-01 -- no
+// press reached `perform` in either process while the widget's other buttons worked -- so they
+// are Live Activity intents, which the system also runs in the app, starting it if it must.
+struct TogglePlaybackIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Play or Pause"
     static let isDiscoverable = false
 
@@ -148,7 +152,7 @@ struct TogglePlaybackIntent: AudioPlaybackIntent {
     }
 }
 
-struct NextTrackIntent: AudioPlaybackIntent {
+struct NextTrackIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Next Song"
     static let isDiscoverable = false
 
@@ -158,7 +162,7 @@ struct NextTrackIntent: AudioPlaybackIntent {
     }
 }
 
-struct PreviousTrackIntent: AudioPlaybackIntent {
+struct PreviousTrackIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Previous Song"
     static let isDiscoverable = false
 
