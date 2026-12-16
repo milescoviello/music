@@ -454,6 +454,7 @@ fn show_popular(env: &Env, songs: &[Song], artist: &str, container: &gtk::Box) {
     }
     container.append(&label("Top Songs", &["shelf-title"]));
     let list = gtk::ListBox::new();
+    let actions = crate::row_actions::RowActions::on(&list);
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("track-list");
     container.append(&list);
@@ -481,13 +482,12 @@ fn show_popular(env: &Env, songs: &[Song], artist: &str, container: &gtk::Box) {
                 let item = gtk::ListBoxRow::new();
                 item.set_child(Some(&row.root));
                 let (e, s, a) = (env.clone(), songs.clone(), artist.clone());
-                item.connect_activate(move |_| e.play(s.to_vec(), index, &a, false));
+                actions.add(&item, move || e.play(s.to_vec(), index, &a, false));
                 list.append(&item);
             }
             shown.set(count.max(shown.get()));
         })
     };
-    list.connect_row_activated(|_, row| row.emit_activate());
     show(POPULAR_STEP);
     if songs.len() <= POPULAR_STEP {
         return;
