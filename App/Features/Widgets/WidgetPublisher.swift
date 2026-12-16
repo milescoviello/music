@@ -54,7 +54,7 @@ final class WidgetPublisher {
         guard AppGroup.container != nil, let songID, songID != coverSongID else { return }
         coverSongID = songID
         WidgetSnapshot.setImage(Self.jpeg(image, side: 300), WidgetSnapshot.coverName)
-        WidgetCenter.shared.reloadTimelines(ofKind: "NowPlaying")
+        reload("NowPlaying")
     }
 
     func mixes(_ mixes: [DailyMixes.Mix], artwork: ArtworkStore) async {
@@ -109,7 +109,7 @@ final class WidgetPublisher {
         WidgetSnapshot.setImage(Self.ground(pools, width: 96, height: 96), WidgetSnapshot.groundSquareName)
         WidgetSnapshot.setImage(Self.ground(pools, width: 192, height: 90), WidgetSnapshot.groundWideName)
         store(next, reloading: "NowPlaying")
-        WidgetCenter.shared.reloadTimelines(ofKind: "MadeForYou")
+        reload("MadeForYou")
     }
 
     /// The backdrop drawn small, as the Linux app draws its window's: the widget only
@@ -181,7 +181,21 @@ final class WidgetPublisher {
         snapshot = next
         snapshot.updated = .now
         snapshot.save()
-        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        reload(kind)
+    }
+
+    private var reloading: Set<String> = []
+
+    /// Asks the widgets of a kind to draw again, at most once in 0.4 s, from the snapshot as it
+    /// is then: a play, a cover and a seek together drew them a dozen times in two seconds,
+    /// while a press on them was waiting.
+    private func reload(_ kind: String) {
+        guard reloading.insert(kind).inserted else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            reloading.remove(kind)
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        }
     }
 
     /// A square, filled: what a widget's cover slot is.
