@@ -73,9 +73,15 @@ fn contains_at(bytes: &[u8], pattern: &[u8], at: usize) -> bool {
     bytes.get(at..at + pattern.len()) == Some(pattern)
 }
 
+/// TagLib's limits on a file's atoms: in all, beside each other, and nested.
+const MOST_ATOMS: usize = 50_000;
+const DEEPEST: usize = 64;
+
 struct Reader {
     file: File,
     size: u64,
+    /// The atoms read so far.
+    count: usize,
 }
 
 impl Reader {
@@ -95,7 +101,7 @@ impl Reader {
         read
     }
 
-    fn atom(&mut self) -> Atom {
+    fn atom(&mut self, depth: usize) -> Atom {
         let offset = self.tell();
         let mut atom = Atom {
             name: [0; 4],
@@ -103,6 +109,11 @@ impl Reader {
             length: 0,
             children: Vec::new(),
         };
+        self.count += 1;
+        if self.count > MOST_ATOMS {
+            self.seek(self.size);
+            return atom;
+        }
         let header = self.bytes(offset, 8);
         let mut length = number(&header, 0, 4);
         if header.len() == 8 && length == 0 {
@@ -129,8 +140,18 @@ impl Reader {
             let here = self.tell();
             self.seek(here + 8);
         }
+        // Past the deepest level the children are not read, and reading goes on from here.
+        if depth > DEEPEST {
+            return atom;
+        }
         while self.tell() < offset + length {
-            let child = self.atom();
+            if atom.children.len() >= MOST_ATOMS {
+                atom.children.clear();
+                atom.length = 0;
+                self.seek(self.size);
+                return atom;
+            }
+            let child = self.atom(depth + 1);
             let last = child.length == 0;
             atom.children.push(child);
             if last {
@@ -150,7 +171,7 @@ pub fn read(path: &Path) -> Option<Mp4> {
     if &head[4..8] != b"ftyp" {
         return None;
     }
-    let mut reader = Reader { file, size };
+    let mut reader = Reader { file, size, count: 0 };
     reader.seek(0);
     let root = root_atoms(&mut reader)?;
     let moov = root.find(&[b"moov"])?;
@@ -179,9 +200,12 @@ pub fn read(path: &Path) -> Option<Mp4> {
 fn root_atoms(reader: &mut Reader) -> Option<Atom> {
     let mut atoms = Vec::new();
     while reader.tell() < reader.size {
-        let atom = reader.atom();
+        let atom = reader.atom(0);
         let last = atom.length == 0;
         atoms.push(atom);
+        if atoms.len() > MOST_ATOMS {
+            return None;
+        }
         if last {
             break;
         }
@@ -250,49 +274,90 @@ fn properties(reader: &mut Reader, root: &Atom, moov: &Atom, mp4: &mut Mp4) {
             (unit, length) = (number(&data, 20, 4), number(&data, 24, 4));
         }
     }
-    if unit > 0 && length > 0 {
-        mp4.length = (length as f64 * 1000.0 / unit as f64 + 0.5) as i64;
+    // A length past what an int holds (a version-1 duration over a small timescale) is left out.
+    let milliseconds = length as i64 as f64 * 1000.0 / unit as f64;
+    if unit > 0 && length > 0 && milliseconds > 0.0 && milliseconds < i32::MAX as f64 {
+        mp4.length = (milliseconds + 0.5) as i64;
     }
     let Some(stsd) = track.find(&[b"mdia", b"minf", b"stbl", b"stsd"]) else {
         return;
     };
     let data = reader.bytes(stsd.offset, stsd.length);
-    let from_mdat = |mp4: &Mp4| (mdat_length(&root.children) as i64 * 8) / mp4.length;
-    if contains_at(&data, b"mp4a", 20) {
+    let mdat = mdat_length(&root.children) as i64;
+    sample_entry(&data, stsd.length, mdat, mp4);
+}
+
+/// The codec, rate, channels, depth and bitrate from the track's first sample entry, as TagLib
+/// reads them: AAC's bitrate from its `esds`, ALAC's all from its own config, FLAC's from its
+/// STREAMINFO in `dfLa`, E-AC-3's from `dec3`, and a bitrate not given from the audio's bytes.
+fn sample_entry(data: &[u8], stsd_length: u64, mdat: i64, mp4: &mut Mp4) {
+    let from_mdat = |length: i64| mdat * 8 / length;
+    let common = |mp4: &mut Mp4| {
+        mp4.channels = short(data, 40);
+        mp4.bits_per_sample = short(data, 42);
+        mp4.sample_rate = number(data, 46, 4) as i64;
+    };
+    if contains_at(data, b"mp4a", 20) {
         mp4.codec = "AAC";
-        mp4.channels = short(&data, 40);
-        mp4.bits_per_sample = short(&data, 42);
-        mp4.sample_rate = number(&data, 46, 4) as i64;
-        if contains_at(&data, b"esds", 56) && at(&data, 64) == 0x03 {
+        common(mp4);
+        if contains_at(data, b"esds", 56) && at(data, 64) == 0x03 {
             let mut pos = 65;
-            if contains_at(&data, b"\x80\x80\x80", pos) {
+            if contains_at(data, b"\x80\x80\x80", pos) {
                 pos += 3;
             }
             pos += 4;
-            if at(&data, pos) == 0x04 {
+            if at(data, pos) == 0x04 {
                 pos += 1;
-                if contains_at(&data, b"\x80\x80\x80", pos) {
+                if contains_at(data, b"\x80\x80\x80", pos) {
                     pos += 3;
                 }
                 pos += 10;
-                let nominal = number(&data, pos, 4);
+                let nominal = number(data, pos, 4);
                 mp4.bitrate = if nominal != 0 || mp4.length <= 0 {
-                    ((nominal + 500) as f64 / 1000.0 + 0.5) as i64
+                    (nominal as f64 / 1000.0 + 0.5) as i64
                 } else {
-                    from_mdat(mp4)
+                    from_mdat(mp4.length)
                 };
             }
         }
-    } else if contains_at(&data, b"alac", 20) && stsd.length == 88 && contains_at(&data, b"alac", 56) {
-        mp4.codec = "ALAC";
-        mp4.bits_per_sample = at(&data, 69) as i64;
-        mp4.channels = at(&data, 73) as i64;
-        mp4.bitrate = (number(&data, 80, 4) as f64 / 1000.0 + 0.5) as i64;
-        mp4.sample_rate = number(&data, 84, 4) as i64;
+    } else if contains_at(data, b"alac", 20) {
+        if stsd_length == 88 && contains_at(data, b"alac", 56) {
+            mp4.codec = "ALAC";
+            mp4.bits_per_sample = at(data, 69) as i64;
+            mp4.channels = at(data, 73) as i64;
+            mp4.bitrate = (number(data, 80, 4) as f64 / 1000.0 + 0.5) as i64;
+            mp4.sample_rate = number(data, 84, 4) as i64;
+            if mp4.bitrate == 0 && mp4.length > 0 {
+                mp4.bitrate = from_mdat(mp4.length);
+            }
+        }
+    } else if data.len() >= 50 {
+        common(mp4);
+        if contains_at(data, b"fLaC", 20)
+            && let Some(dfla) = find(data, b"dfLa")
+            && data.len() >= dfla + 26
+            && at(data, dfla + 8) & 0x7f == 0
+        {
+            let info = number(data, dfla + 22, 4);
+            if info >> 12 != 0 {
+                mp4.sample_rate = (info >> 12) as i64;
+            }
+            mp4.channels = ((info >> 9) & 0x7) as i64 + 1;
+            mp4.bits_per_sample = ((info >> 4) & 0x1f) as i64 + 1;
+        } else if contains_at(data, b"ec-3", 20)
+            && let Some(dec3) = find(data, b"dec3")
+            && data.len() >= dec3 + 6
+        {
+            mp4.bitrate = (number(data, dec3 + 4, 2) >> 3) as i64;
+        }
         if mp4.bitrate == 0 && mp4.length > 0 {
-            mp4.bitrate = from_mdat(mp4);
+            mp4.bitrate = from_mdat(mp4.length);
         }
     }
+}
+
+fn find(data: &[u8], pattern: &[u8]) -> Option<usize> {
+    data.windows(pattern.len()).position(|w| w == pattern)
 }
 
 #[cfg(test)]

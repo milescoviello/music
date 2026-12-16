@@ -9,8 +9,6 @@ use super::mp4::{at, number, short};
 
 const ITUNES: &str = "----:com.apple.iTunes:";
 const UTF8: u32 = 1;
-/// JPEG, PNG, BMP, GIF and implicit: the cover formats TagLib keeps.
-const PICTURES: &[u32] = &[13, 14, 27, 12, 0];
 
 /// TagLib's property names for the atoms that have one.
 const PROPERTIES: &[(&str, &str)] = &[
@@ -118,6 +116,8 @@ enum Kind {
     Covers,
     AnyText,
     Text,
+    /// A stem manifest: neither a property nor handed on raw.
+    Stem,
 }
 
 fn kind(name: &str) -> Kind {
@@ -127,11 +127,12 @@ fn kind(name: &str) -> Kind {
         "cpil" | "pgap" | "pcst" | "shwm" => Kind::Bool,
         "tmpo" | "\u{a9}mvi" | "\u{a9}mvc" | "hdvd" => Kind::Int,
         "rate" => Kind::TextOrInt,
-        "tvsn" | "tves" | "cnID" | "sfID" | "atID" | "geID" | "cmID" => Kind::UInt,
-        "plID" => Kind::Long,
+        "tvsn" | "tves" | "sfID" | "atID" | "geID" | "cmID" => Kind::UInt,
+        "plID" | "cnID" => Kind::Long,
         "stik" | "rtng" | "akID" => Kind::Byte,
         "gnre" => Kind::Genre,
         "covr" => Kind::Covers,
+        "stem" => Kind::Stem,
         "purl" | "egid" => Kind::AnyText,
         _ => Kind::Text,
     }
@@ -212,16 +213,14 @@ fn item(name: &str, data: &[u8]) -> Option<(String, Item)> {
             return Some(("\u{a9}gen".into(), Item::Strings(vec![genre.to_string()])));
         }
         Kind::Covers => {
-            let covers: Vec<Vec<u8>> = values(data, None, false)
-                .into_iter()
-                .filter(|(flags, _)| PICTURES.contains(flags))
-                .map(|(_, v)| v)
-                .collect();
+            // Every value: one with unexpected flags is still a picture, as TagLib keeps it.
+            let covers: Vec<Vec<u8>> = values(data, None, false).into_iter().map(|(_, v)| v).collect();
             if covers.is_empty() {
                 return None;
             }
             Item::Covers(covers)
         }
+        Kind::Stem => return None,
         Kind::AnyText | Kind::Text => {
             let wanted = if matches!(kind(name), Kind::Text) {
                 Some(UTF8)
