@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 @testable import Music
 
@@ -35,27 +36,49 @@ final class RemoteSessionTests: XCTestCase {
     }
 }
 
+/// Room for the main thread's frames, made before any signal: the handler must not allocate.
+nonisolated(unsafe) private let mainFrames = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 128)
+
+/// Runs on the main thread when signalled: its frames to standard error, which the test log keeps.
+private func printMainThreadFrames(_: Int32) {
+    let count = backtrace(mainFrames, 128)
+    backtrace_symbols_fd(mainFrames, count, STDERR_FILENO)
+}
+
 /// The longest the main thread went without running what was queued on it, and when that
-/// began: what holds back a hand-back that is due, should it be late (#160).
+/// began: what holds back a hand-back that is due, should it be late (#160). Held for 5 s
+/// and again for 30 s, the main thread is signalled to print where it is.
 private final class MainThreadWatch: @unchecked Sendable {
     private let lock = NSLock()
     private let started = Date.now
+    private let mainThread = pthread_self()
     private var running = true
+    private var answered = Date.now
     private var longest: TimeInterval = 0
     private var longestFrom: TimeInterval = 0
 
+    @MainActor
     func start() {
+        signal(SIGUSR2, printMainThreadFrames)
         Thread.detachNewThread { [self] in
+            var printedAt: [TimeInterval] = []
             while lock.withLock({ running }) {
                 let asked = Date.now
                 DispatchQueue.main.async { [self] in
                     let waited = Date.now.timeIntervalSince(asked)
                     lock.withLock {
+                        answered = .now
                         if waited > longest {
                             longest = waited
                             longestFrom = asked.timeIntervalSince(started)
                         }
                     }
+                }
+                let held = Date.now.timeIntervalSince(lock.withLock { answered })
+                if let due = [5.0, 30.0].first(where: { held >= $0 && !printedAt.contains($0) }) {
+                    printedAt.append(due)
+                    FileHandle.standardError.write(Data("RemoteSessionTests: the main thread has not answered for \(Int(held)) s; where it is:\n".utf8))
+                    pthread_kill(mainThread, SIGUSR2)
                 }
                 Thread.sleep(forTimeInterval: 0.1)
             }
@@ -63,7 +86,8 @@ private final class MainThreadWatch: @unchecked Sendable {
     }
 
     func stop() -> String {
-        lock.withLock {
+        signal(SIGUSR2, SIG_DFL)
+        return lock.withLock {
             running = false
             return String(format: "the main thread's longest wait was %.1f s, from %.1f s into the test", longest, longestFrom)
         }
