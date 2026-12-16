@@ -280,12 +280,12 @@ docker compose build
 docker stop navidrome
 docker compose run --rm -v /path/to/navidrome/data:/navidrome:ro \
   -e LIBRARY_NAVIDROME_DB=/navidrome/navidrome.db library music-library copy
-cp -a /path/to/navidrome/data/artwork library/artwork
 docker compose up -d
 ```
 
-`copy` keeps the copy only when every row of every table it checks is the same in both; it
-fails otherwise, and Navidrome can be started again as it was.
+`copy` brings the database and the artwork Navidrome kept, and keeps the copy only when every
+row of every table it checks is the same in both; it fails otherwise, and Navidrome can be
+started again as it was.
 
 Checking it against Plex, once it has analysed some of the library:
 
