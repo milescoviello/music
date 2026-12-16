@@ -229,6 +229,14 @@ async fn media_response(media: Media, headers: HeaderMap) -> Response {
             if let Ok(value) = HeaderValue::from_str(&content_type) {
                 response.headers_mut().insert(header::CONTENT_TYPE, value);
             }
+            // A cover's id changes with its picture, so it is kept as long as Navidrome let
+            // clients keep it: every page asks for the same covers again.
+            if content_type.starts_with("image/") {
+                response.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=315360000"),
+                );
+            }
             if let Some(name) = download
                 && let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{}\"", name.replace('"', "")))
             {
@@ -476,4 +484,25 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/api/album", get(api_albums))
         .route("/api/playlist/{playlist}/tracks/{position}", put(api_move))
         .with_state(server)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn covers_are_kept_by_clients_and_songs_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cover.jpg");
+        std::fs::write(&path, b"jpeg bytes").unwrap();
+        let file = |content_type: &str| Media::File {
+            path: path.clone(),
+            content_type: content_type.into(),
+            download: None,
+        };
+        let cover = media_response(file("image/jpeg"), HeaderMap::new()).await;
+        assert_eq!(cover.headers()[header::CACHE_CONTROL], "public, max-age=315360000");
+        let song = media_response(file("audio/flac"), HeaderMap::new()).await;
+        assert!(song.headers().get(header::CACHE_CONTROL).is_none());
+    }
 }

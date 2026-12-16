@@ -81,10 +81,64 @@ struct State {
     queue: Queue,
     sent: bool,
     started_at: f64,
+    /// Whether the song plays converted to FLAC, the browser having failed to decode the file.
+    converted: bool,
+    /// Where in the song the audio element's stream starts: a conversion starts where asked.
+    offset: f64,
+}
+
+impl State {
+    /// The song's length: the element's, else (a conversion's stream has none) the library's.
+    fn length(&self) -> f64 {
+        let own = self.audio.duration();
+        if own.is_finite() && !self.converted {
+            return own;
+        }
+        self.queue
+            .current()
+            .and_then(|song| song["duration"].as_f64())
+            .unwrap_or(0.0)
+    }
+
+    fn at(&self) -> f64 {
+        self.offset + self.audio.current_time()
+    }
+
+    /// Plays the current song converted to FLAC from `offset` seconds.
+    fn convert_from(&mut self, session: &Session, offset: f64, playing: bool) {
+        let Some(id) = self
+            .queue
+            .current()
+            .and_then(|song| song["id"].as_str())
+            .map(String::from)
+        else {
+            return;
+        };
+        self.converted = true;
+        self.offset = offset;
+        self.audio.set_src(&api::stream_flac(session, &id, offset));
+        if playing {
+            start_audio(&self.audio);
+        }
+    }
 }
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+thread_local! {
+    static REFUSED: Closure<dyn FnMut(JsValue)> = Closure::new(|_| {});
+}
+
+/// Starts the element. A refusal (a file it cannot decode) is not left as an unhandled
+/// rejection: the element's `error` event reports it, and `failed` acts on it.
+fn start_audio(audio: &HtmlAudioElement) {
+    if let Ok(promise) = audio.play() {
+        REFUSED.with(|refused| {
+            let _ = promise.catch(refused);
+        });
+    }
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
@@ -100,7 +154,7 @@ pub fn playing() -> bool {
 }
 
 pub fn position() -> (f64, f64) {
-    with(|s| (s.audio.current_time(), s.audio.duration())).unwrap_or((0.0, 0.0))
+    with(|s| (s.at(), s.length())).unwrap_or((0.0, 0.0))
 }
 
 /// Makes the audio element and listens to it.
@@ -113,6 +167,7 @@ pub fn start() {
     };
     on("timeupdate", heard);
     on("ended", ended);
+    on("error", failed);
     on("play", shell::show_playing);
     on("pause", shell::show_playing);
     on("loadedmetadata", shell::show_playing);
@@ -122,6 +177,8 @@ pub fn start() {
             queue: Queue::default(),
             sent: false,
             started_at: 0.0,
+            converted: false,
+            offset: 0.0,
         })
     });
     media_keys();
@@ -205,12 +262,14 @@ fn load(autoplay: bool) {
     let song = with(|s| {
         s.sent = false;
         s.started_at = js_sys::Date::now();
+        s.converted = false;
+        s.offset = 0.0;
         let song = s.queue.current().cloned();
         if let Some(song) = &song {
             s.audio
                 .set_src(&api::stream(&session, song["id"].as_str().unwrap_or("")));
             if autoplay {
-                let _ = s.audio.play();
+                start_audio(&s.audio);
             }
         }
         song
@@ -268,8 +327,8 @@ fn scrobble(session: &Session, song: &Value, submission: bool) {
 
 fn heard() {
     let due = with(|s| {
-        let duration = s.audio.duration();
-        let due = !s.sent && duration.is_finite() && s.audio.current_time() >= counts_after(duration);
+        let duration = s.length();
+        let due = !s.sent && duration > 0.0 && s.at() >= counts_after(duration);
         if due {
             s.sent = true;
         }
@@ -280,6 +339,36 @@ fn heard() {
         scrobble(&session, &song, true);
     }
     shell::show_time();
+}
+
+/// A file the browser cannot decode plays converted to FLAC, from where it was; a conversion
+/// that fails too is said so.
+fn failed() {
+    let Some(session) = app::session() else { return };
+    // MEDIA_ERR_DECODE and MEDIA_ERR_SRC_NOT_SUPPORTED.
+    let undecodable = with(|s| s.audio.error().is_some_and(|e| matches!(e.code(), 3 | 4)) && !s.converted);
+    match undecodable {
+        Some(true) => {
+            with(|s| {
+                let at = s.at();
+                s.convert_from(&session, at, true);
+            });
+        }
+        Some(false) => {
+            let title = with(|s| {
+                s.queue
+                    .current()
+                    .and_then(|song| song["title"].as_str())
+                    .map(String::from)
+            })
+            .flatten();
+            shell::notice(&format!(
+                "{} could not be played",
+                title.unwrap_or_else(|| "The song".into())
+            ));
+        }
+        None => {}
+    }
 }
 
 fn ended() {
@@ -295,7 +384,7 @@ fn ended() {
 pub fn toggle() {
     with(|s| {
         if s.audio.paused() {
-            let _ = s.audio.play();
+            start_audio(&s.audio);
         } else {
             let _ = s.audio.pause();
         }
@@ -310,9 +399,9 @@ pub fn next() {
 }
 
 pub fn previous() {
-    let restart = with(|s| s.audio.current_time() > 3.0).unwrap_or(false);
+    let restart = with(|s| s.at() > 3.0).unwrap_or(false);
     if restart {
-        with(|s| s.audio.set_current_time(0.0));
+        seek(0.0);
     } else {
         with(|s| s.queue.index = s.queue.before());
         load(true);
@@ -325,11 +414,17 @@ pub fn jump(index: usize) {
     load(true);
 }
 
+/// Moves to this fraction of the song; a conversion is asked for again from there.
 pub fn seek(fraction: f64) {
+    let session = app::session();
     with(|s| {
-        let duration = s.audio.duration();
-        if duration.is_finite() {
-            s.audio.set_current_time(duration * fraction.clamp(0.0, 1.0));
+        let target = s.length() * fraction.clamp(0.0, 1.0);
+        match &session {
+            Some(session) if s.converted => {
+                let playing = !s.audio.paused();
+                s.convert_from(session, target, playing);
+            }
+            _ => s.audio.set_current_time(target),
         }
     });
 }

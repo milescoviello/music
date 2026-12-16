@@ -37,7 +37,7 @@ impl Route {
     pub fn parse(hash: &str) -> Route {
         let path = hash.trim_start_matches('#').trim_start_matches('/');
         let (head, rest) = path.split_once('/').unwrap_or((path, ""));
-        let rest = js_decode(rest);
+        let rest = api::decode(rest);
         match (head, rest.is_empty()) {
             ("search", _) => Route::Search(rest),
             ("settings", _) => Route::Settings,
@@ -85,27 +85,8 @@ impl Route {
         if rest.is_empty() {
             format!("#/{head}")
         } else {
-            format!("#/{head}/{}", js_encode(rest))
+            format!("#/{head}/{}", api::encode(rest))
         }
-    }
-}
-
-/// Percent-encoding for a path part; plain on the host, where the tests run.
-fn js_encode(text: &str) -> String {
-    if cfg!(target_arch = "wasm32") {
-        String::from(js_sys::encode_uri_component(text))
-    } else {
-        text.to_string()
-    }
-}
-
-fn js_decode(text: &str) -> String {
-    if cfg!(target_arch = "wasm32") {
-        js_sys::decode_uri_component(text)
-            .map(String::from)
-            .unwrap_or_else(|_| text.to_string())
-    } else {
-        text.to_string()
     }
 }
 

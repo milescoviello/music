@@ -44,9 +44,46 @@ impl Session {
 pub fn query(pairs: &[(&str, &str)]) -> String {
     pairs
         .iter()
-        .map(|(name, value)| format!("{name}={}", String::from(js_sys::encode_uri_component(value))))
+        .map(|(name, value)| format!("{name}={}", encode(value)))
         .collect::<Vec<_>>()
         .join("&")
+}
+
+/// A text as `encodeURIComponent` writes it: every byte but the unreserved ones as `%XX`.
+pub fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// `%XX` back to its byte; a text whose bytes are not UTF-8 then is kept as it came.
+pub fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match text
+            .get(i + 1..i + 3)
+            .filter(|_| bytes[i] == b'%')
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        {
+            Some(byte) => {
+                decoded.push(byte);
+                i += 3;
+            }
+            None => {
+                decoded.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(decoded).unwrap_or_else(|_| text.to_string())
 }
 
 fn storage() -> Option<web_sys::Storage> {
@@ -130,6 +167,17 @@ pub fn stream(session: &Session, id: &str) -> String {
     format!("/rest/stream?{}&{}", session.signature(), query(&[("id", id)]))
 }
 
+/// A song converted to FLAC from `offset` seconds in, for a file the browser cannot decode
+/// (ALAC in most browsers): lossless still, never a lossy format.
+pub fn stream_flac(session: &Session, id: &str, offset: f64) -> String {
+    let offset = (offset.max(0.0) as i64).to_string();
+    format!(
+        "/rest/stream?{}&{}",
+        session.signature(),
+        query(&[("id", id), ("format", "flac"), ("timeOffset", &offset)])
+    )
+}
+
 /// The list under `key` in a Subsonic answer's object, empty when the server left it out.
 pub fn list(value: &Value, key: &str) -> Vec<Value> {
     value[key].as_array().cloned().unwrap_or_default()
@@ -153,5 +201,37 @@ mod tests {
         assert_eq!(Session::from_login(&json!({"username": "test"})), None);
         assert_eq!(list(&json!({"song": [1, 2]}), "song").len(), 2);
         assert!(list(&json!({}), "song").is_empty());
+    }
+
+    #[test]
+    fn texts_are_encoded_as_encode_uri_component_does_and_back() {
+        assert_eq!(encode("Song A & B/C?é"), "Song%20A%20%26%20B%2FC%3F%C3%A9");
+        assert_eq!(encode("a-b_c.d!e~f*g'h(i)"), "a-b_c.d!e~f*g'h(i)");
+        assert_eq!(decode(&encode("Test Genre / Ünïcode")), "Test Genre / Ünïcode");
+        assert_eq!(decode("100%"), "100%");
+        assert_eq!(decode("%FF"), "%FF", "bytes that are not UTF-8 are kept as they came");
+    }
+
+    #[test]
+    fn a_file_the_browser_cannot_decode_is_asked_for_as_flac_from_a_whole_second() {
+        let session = Session {
+            username: "test".into(),
+            token: "abc".into(),
+            salt: "x1".into(),
+        };
+        let original = stream(&session, "song-a");
+        assert!(
+            original.contains("id=song-a") && !original.contains("format="),
+            "{original}"
+        );
+        let converted = stream_flac(&session, "song-a", 63.7);
+        assert!(
+            converted.contains("format=flac") && converted.contains("timeOffset=63"),
+            "{converted}"
+        );
+        assert!(
+            !converted.contains("maxBitRate"),
+            "nothing lossy is asked for: {converted}"
+        );
     }
 }
