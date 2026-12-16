@@ -45,9 +45,11 @@ private func printMainThreadFrames(_: Int32) {
     backtrace_symbols_fd(mainFrames, count, STDERR_FILENO)
 }
 
-/// The longest the main thread went without running what was queued on it, and when that
-/// began: what holds back a hand-back that is due, should it be late (#160). Held for 5 s
-/// and again for 30 s, the main thread is signalled to print where it is.
+/// The longest the main thread, and Swift's shared threads, went without running what was
+/// queued on them, and when that began: what holds back a hand-back that is due, should it
+/// be late (#160). A request's answer comes back on the shared threads before it reaches the
+/// main actor, so either being held stops it. Held for 5 s and again for 30 s, the main
+/// thread is signalled to print where it is.
 private final class MainThreadWatch: @unchecked Sendable {
     private let lock = NSLock()
     private let started = Date.now
@@ -56,6 +58,8 @@ private final class MainThreadWatch: @unchecked Sendable {
     private var answered = Date.now
     private var longest: TimeInterval = 0
     private var longestFrom: TimeInterval = 0
+    private var sharedLongest: TimeInterval = 0
+    private var sharedLongestFrom: TimeInterval = 0
 
     @MainActor
     func start() {
@@ -74,6 +78,15 @@ private final class MainThreadWatch: @unchecked Sendable {
                         }
                     }
                 }
+                Task.detached(priority: .userInitiated) { [self] in
+                    let waited = Date.now.timeIntervalSince(asked)
+                    lock.withLock {
+                        if waited > sharedLongest {
+                            sharedLongest = waited
+                            sharedLongestFrom = asked.timeIntervalSince(started)
+                        }
+                    }
+                }
                 let held = Date.now.timeIntervalSince(lock.withLock { answered })
                 if let due = [5.0, 30.0].first(where: { held >= $0 && !printedAt.contains($0) }) {
                     printedAt.append(due)
@@ -89,7 +102,10 @@ private final class MainThreadWatch: @unchecked Sendable {
         signal(SIGUSR2, SIG_DFL)
         return lock.withLock {
             running = false
-            return String(format: "the main thread's longest wait was %.1f s, from %.1f s into the test", longest, longestFrom)
+            return String(
+                format: "the main thread's longest wait was %.1f s, from %.1f s into the test; the shared threads' was %.1f s, from %.1f s",
+                longest, longestFrom, sharedLongest, sharedLongestFrom
+            )
         }
     }
 }
