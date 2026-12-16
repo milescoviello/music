@@ -49,6 +49,8 @@ final class AutoLogs {
         guard Self.isOn, !sending, let app else { return }
         sending = true
         defer { sending = false }
+        // The widgets' own lines, which wait in the shared container until the app takes them.
+        await WidgetRelayListener.take(at: "a log upload")
         // The last minute's repeated requests, as lines, before they are read.
         RequestLog.shared.flush()
         try? await Task.sleep(for: .milliseconds(300))

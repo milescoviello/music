@@ -42,7 +42,11 @@ struct SnapshotProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
         // The app asks for a reload whenever what it shows changes; the progress bar runs
         // on its own between.
-        completion(Timeline(entries: [current()], policy: .never))
+        let entry = current()
+        // Written down, so a report shows whether the widget was drawn again after a press.
+        let showing = entry.snapshot?.title == nil ? "nothing playing" : (entry.snapshot?.isPlaying == true ? "playing" : "paused")
+        WidgetTrace.note("timeline drawn for \(context.family), \(showing)")
+        completion(Timeline(entries: [entry], policy: .never))
     }
 
     private func current() -> SnapshotEntry {
