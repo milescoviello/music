@@ -88,6 +88,8 @@ extension AppState {
             .init(label: "EQ for \(entry.name)", value: curve(entry.curve.isOn, entry.curve.presetName, entry.curve.bands, entry.curve.preamp))
         }
 
+        // The widgets' own lines, so a report about them carries them.
+        await WidgetRelayListener.take(at: "Send Logs")
         // What the app costs the device: memory, processor, heat, battery.
         let resources = ResourceUse.rows()
         await Diagnostics.shared.record("resources", ResourceUse.line())

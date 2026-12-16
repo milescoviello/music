@@ -42,8 +42,10 @@ enum WidgetControl {
 
     static func run(_ action: Action) async {
         // The buttons did nothing (11-28) and nothing said why: every press is written down
-        // where the app reads it into its log, saying which process the system ran it in.
+        // where the app reads it into its log, saying which process the system ran it in, and
+        // when it is done, so a press that never returns shows.
         WidgetTrace.note("\(action.written) pressed, run in \(isExtension ? "the widget" : "the app")")
+        defer { WidgetTrace.note("\(action.written) returned to the system") }
         if isExtension {
             // The player is in the app, not here: hand the press over to it.
             WidgetRelay.send(action)
