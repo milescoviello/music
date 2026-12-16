@@ -223,6 +223,12 @@ never deleted. `music-library scan` runs one scan
 (`scan full` reads every file again); `music-library tags FILE` lists a file's tags and the
 names they are kept under.
 
+Artist information comes from Deezer (no key needed): an artist's biography, pictures and related
+artists are fetched the first time a client asks and again in the background once they are a day
+old, artists without a picture get Deezer's, and `getTopSongs` gives the artist's Deezer top
+tracks that are in the library. `LIBRARY_DEEZER_LANGUAGE` (default `en`) picks the biography's
+language.
+
 ```sh
 LIBRARY_DATA=data LIBRARY_NAVIDROME_DB=/path/to/navidrome.db music-library copy
 LIBRARY_DATA=data LIBRARY_PORT=4533 LIBRARY_PATH_MAP=/music=/mnt/music music-library serve

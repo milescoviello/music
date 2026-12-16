@@ -15,6 +15,8 @@ pub struct Config {
     pub navidrome_db: PathBuf,
     pub port: u16,
     pub path_map: Vec<(String, String)>,
+    /// The language artist biographies are asked for in.
+    pub deezer_language: String,
 }
 
 impl Config {
@@ -25,6 +27,7 @@ impl Config {
             navidrome_db: PathBuf::from(get("LIBRARY_NAVIDROME_DB", "/navidrome/navidrome.db")),
             port: get("LIBRARY_PORT", "4533").parse().unwrap_or(4533),
             path_map: path_map(&get("LIBRARY_PATH_MAP", "")),
+            deezer_language: get("LIBRARY_DEEZER_LANGUAGE", "en"),
         }
     }
 
@@ -72,6 +75,8 @@ pub struct State {
     pub config: Config,
     /// By user id and player name.
     pub now_playing: Mutex<HashMap<(String, String), Playing>>,
+    /// Artist information from Deezer, and the lookups waiting for it.
+    pub info: crate::artist_info::Info,
     scanning: AtomicBool,
 }
 
@@ -82,6 +87,7 @@ impl State {
         State {
             config,
             now_playing: Mutex::new(HashMap::new()),
+            info: crate::artist_info::Info::default(),
             scanning: AtomicBool::new(false),
         }
     }
@@ -123,6 +129,7 @@ mod tests {
             navidrome_db: PathBuf::new(),
             port: 4533,
             path_map: path_map("/music=/mnt/all,/music/my_music=/mnt/mine"),
+            deezer_language: "en".into(),
         };
         assert_eq!(
             config.local_path("/music/my_music/A/b.flac"),

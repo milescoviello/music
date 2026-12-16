@@ -19,6 +19,8 @@ mod refresh;
 mod rows;
 pub mod tags;
 
+pub use rows::stored_json;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;

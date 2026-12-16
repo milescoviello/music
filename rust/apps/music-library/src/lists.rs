@@ -4,6 +4,7 @@
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
 
+use crate::artist_info;
 use crate::browse::{Answer, lists, one};
 use crate::catalogue::{Context, marks, page};
 use crate::database::Record;
@@ -348,18 +349,42 @@ pub fn search(context: &Context) -> Answer {
     )
 }
 
-/// The artist's songs in the library, most played first.
+/// The artist's songs that are Deezer's top tracks for them, in Deezer's order.
 pub fn top_songs(context: &Context) -> Answer {
     let name = context.query.required("artist")?;
-    let limit = format!("limit {}", context.query.number("count", 50, 0, 500)?);
-    let rows = context.song_rows(
-        "(mf.artist = ? collate nocase or mf.album_artist = ? collate nocase)",
-        &[Sql::Text(name.clone()), Sql::Text(name)],
-        "order by (select an.play_count from annotation an where an.item_id = mf.id and an.item_type = 'media_file' \
-         limit 1) desc, mf.order_title",
-        &limit,
-    )?;
-    one("topSongs", lists(vec![("song", context.songs(&rows)?)]))
+    let count = context.query.number("count", 50, 0, 500)? as usize;
+    let tracks = match artist_info::top_tracks(&context.state.info, &name, count) {
+        Ok(tracks) => tracks,
+        Err(why) => {
+            eprintln!("music-library: top songs for {name}: {why}");
+            Vec::new()
+        }
+    };
+    let rows = if tracks.is_empty() {
+        Vec::new()
+    } else {
+        context.song_rows(
+            "mf.id in (select l.media_file_id from media_file_artists l join artist a on a.id = l.artist_id \
+             where a.name = ? collate nocase and l.role in ('artist', 'albumartist'))",
+            &[Sql::Text(name)],
+            "order by mf.path",
+            "",
+        )?
+    };
+    let songs: Vec<artist_info::Song> = rows
+        .iter()
+        .map(|r| artist_info::Song {
+            id: r.text("id"),
+            title: r.text("title"),
+            album: r.text("album"),
+            seconds: r.real("duration").unwrap_or(0.0),
+        })
+        .collect();
+    let chosen: Vec<Record> = artist_info::pick(&tracks, &songs, count)
+        .iter()
+        .filter_map(|id| rows.iter().find(|r| r.text("id") == *id).cloned())
+        .collect();
+    one("topSongs", lists(vec![("song", context.songs(&chosen)?)]))
 }
 
 /// Songs by the artist (or the song's, or the album's) and by the artists like it.

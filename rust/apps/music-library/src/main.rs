@@ -17,7 +17,8 @@
 //!     music-library scan [full]
 //!
 //! brings the library up to date with its folders now; `full` reads every file again. While
-//! serving, a scan runs every [`SCAN_EVERY`] and when a client asks (`startScan`).
+//! serving, a scan runs every [`SCAN_EVERY`] and when a client asks (`startScan`), and artist
+//! information is fetched from Deezer in the background (see `artist_info`).
 //!
 //!     music-library tags FILE
 //!
@@ -26,10 +27,12 @@
 #![recursion_limit = "256"]
 
 mod annotations;
+mod artist_info;
 mod auth;
 mod browse;
 mod catalogue;
 mod database;
+mod deezer;
 mod envelope;
 mod lists;
 mod lyrics;
@@ -55,6 +58,8 @@ use crate::state::{Config, State};
 
 const BACKUP_EVERY: Duration = Duration::from_secs(24 * 3600);
 const SCAN_EVERY: Duration = Duration::from_secs(15 * 60);
+/// How often waiting artist lookups and missing artist pictures are fetched from Deezer.
+const LOOK_UP_EVERY: Duration = Duration::from_secs(30);
 
 fn stamp() -> String {
     chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string()
@@ -158,6 +163,15 @@ async fn serve(config: Config) -> ExitCode {
             tokio::time::sleep(SCAN_EVERY).await;
             let worker = scanner.clone();
             let _ = tokio::task::spawn_blocking(move || routes::scan_now(&worker, false)).await;
+        }
+    });
+    let looker = server.clone();
+    looker.state.info.want_pictures();
+    tokio::spawn(async move {
+        loop {
+            let worker = looker.clone();
+            let _ = tokio::task::spawn_blocking(move || artist_info::work(&worker.library, &worker.state)).await;
+            tokio::time::sleep(LOOK_UP_EVERY).await;
         }
     });
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
