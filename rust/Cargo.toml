@@ -11,6 +11,7 @@ members = [
     "crates/uniffi-bindgen",
     "apps/music-linux",
     "apps/music-analyse",
+    "apps/music-library",
 ]
 
 # Warnings are errors (tools/check.sh runs clippy with -D warnings). Off: index loops, which read

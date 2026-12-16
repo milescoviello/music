@@ -1,0 +1,310 @@
+//! Playlists: listing, reading, creating, changing and deleting them, and moving one track.
+//!
+//! A playlist's songs are `playlist_tracks` rows numbered from 1 in order. A smart playlist
+//! (one with `rules`) is read-only; its songs are evaluated again when read, if the last
+//! evaluation is older than [`SMART_FRESH_SECONDS`].
+
+use rand::Rng;
+use rand::distr::Alphanumeric;
+use rusqlite::Transaction;
+use rusqlite::types::Value as Sql;
+use serde_json::{Map, Value, json};
+
+use crate::browse::{Answer, one};
+use crate::catalogue::Context;
+use crate::database::Record;
+use crate::envelope::SubsonicError;
+use crate::{smart, times};
+
+pub const SMART_FRESH_SECONDS: f64 = 5.0;
+
+pub fn new_id() -> String {
+    rand::rng()
+        .sample_iter(&Alphanumeric)
+        .take(22)
+        .map(char::from)
+        .collect()
+}
+
+fn visible(context: &Context, row: &Record) -> bool {
+    row.text("owner_id") == context.user_id() || row.flag("public") || context.is_admin()
+}
+
+fn playlist_row(context: &Context, id: &str) -> Result<Record, SubsonicError> {
+    context
+        .rows("select * from playlist where id = ?", &[Sql::Text(id.into())])?
+        .into_iter()
+        .next()
+        .filter(|row| visible(context, row))
+        .ok_or_else(|| SubsonicError::not_found("Playlist"))
+}
+
+fn writable(context: &Context, id: &str) -> Result<Record, SubsonicError> {
+    let row = playlist_row(context, id)?;
+    if row.text("owner_id") != context.user_id() && !context.is_admin() {
+        return Err(SubsonicError::new(50, "Not the playlist's owner"));
+    }
+    if row.opt_text("rules").is_some() {
+        return Err(SubsonicError::new(50, "A smart playlist is changed through its rules"));
+    }
+    Ok(row)
+}
+
+fn owner_name(context: &Context, owner: &str) -> String {
+    context
+        .rows("select user_name from user where id = ?", &[Sql::Text(owner.into())])
+        .ok()
+        .and_then(|rows| rows.first().map(|r| r.text("user_name")))
+        .unwrap_or_default()
+}
+
+pub fn shape(context: &Context, row: &Record) -> Value {
+    let id = row.text("id");
+    let mut body = Map::new();
+    body.insert("id".into(), json!(id));
+    body.insert("name".into(), json!(row.text("name")));
+    if let Some(comment) = row.opt_text("comment") {
+        body.insert("comment".into(), json!(comment));
+    }
+    body.insert("songCount".into(), json!(row.int("song_count")));
+    body.insert("duration".into(), json!(row.int("duration")));
+    if row.flag("public") {
+        body.insert("public".into(), json!(true));
+    }
+    body.insert("owner".into(), json!(owner_name(context, &row.text("owner_id"))));
+    body.insert("created".into(), json!(times::api(&row.text("created_at"))));
+    body.insert("changed".into(), json!(times::api(&row.text("updated_at"))));
+    let hash = context.artwork_hash("pl", &id);
+    body.insert(
+        "coverArt".into(),
+        json!(if hash.is_empty() {
+            format!("pl-{id}")
+        } else {
+            format!("pl-{id}_{hash}")
+        }),
+    );
+    let smart = row.opt_text("rules").is_some();
+    body.insert(
+        "readonly".into(),
+        json!(smart || row.text("owner_id") != context.user_id()),
+    );
+    if smart && let Some(evaluated) = times::seconds(&row.text("evaluated_at")) {
+        body.insert(
+            "validUntil".into(),
+            json!(times::api(&times::stored(evaluated + SMART_FRESH_SECONDS, 9))),
+        );
+    }
+    Value::Object(body)
+}
+
+pub fn replace_tracks(
+    t: &Transaction,
+    playlist: &str,
+    songs: &[String],
+    now: f64,
+    evaluated: bool,
+) -> rusqlite::Result<()> {
+    t.execute("delete from playlist_tracks where playlist_id = ?1", [playlist])?;
+    {
+        let mut insert =
+            t.prepare("insert into playlist_tracks (id, playlist_id, media_file_id) values (?1, ?2, ?3)")?;
+        for (index, song) in songs.iter().enumerate() {
+            insert.execute(rusqlite::params![index as i64 + 1, playlist, song])?;
+        }
+    }
+    let stamp = times::stored(now, 9);
+    let totals = "(select count(*) from playlist_tracks pt join media_file mf on mf.id = pt.media_file_id where pt.playlist_id = ?1), \
+                  (select coalesce(sum(mf.duration), 0) from playlist_tracks pt join media_file mf on mf.id = pt.media_file_id where pt.playlist_id = ?1), \
+                  (select coalesce(sum(mf.size), 0) from playlist_tracks pt join media_file mf on mf.id = pt.media_file_id where pt.playlist_id = ?1)";
+    t.execute(
+        &format!(
+            "update playlist set (song_count, duration, size) = ({totals}), updated_at = ?2{} where id = ?1",
+            if evaluated { ", evaluated_at = ?2" } else { "" }
+        ),
+        [playlist, &stamp],
+    )?;
+    Ok(())
+}
+
+fn track_ids(connection: &rusqlite::Connection, playlist: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement =
+        connection.prepare("select media_file_id from playlist_tracks where playlist_id = ?1 order by id")?;
+    let ids = statement.query_map([playlist], |row| row.get(0))?;
+    ids.collect()
+}
+
+/// A smart playlist's songs evaluated again when the last evaluation is stale.
+fn refreshed(context: &Context, row: Record) -> Result<Record, SubsonicError> {
+    let Some(rules) = row.opt_text("rules") else {
+        return Ok(row);
+    };
+    let fresh = times::seconds(&row.text("evaluated_at")).is_some_and(|at| context.now - at < SMART_FRESH_SECONDS);
+    if fresh {
+        return Ok(row);
+    }
+    let rules: Value = serde_json::from_str(&rules)
+        .map_err(|e| SubsonicError::new(0, format!("Unreadable smart playlist rules: {e}")))?;
+    let ids = smart::songs(
+        &context.connection,
+        &rules,
+        &row.text("owner_id"),
+        &context.libraries(),
+        context.now,
+    )?;
+    let id = row.text("id");
+    context
+        .library
+        .write(|t| replace_tracks(t, &id, &ids, context.now, true))?;
+    playlist_row(context, &id)
+}
+
+pub fn playlists(context: &Context) -> Answer {
+    let asked = context.query.get("username").map(str::to_lowercase);
+    let rows = context.rows("select * from playlist order by name collate nocase", &[])?;
+    let listed: Vec<Value> = rows
+        .iter()
+        .filter(|row| visible(context, row))
+        .filter(|row| {
+            asked
+                .as_ref()
+                .is_none_or(|name| owner_name(context, &row.text("owner_id")).to_lowercase() == *name)
+        })
+        .map(|row| shape(context, row))
+        .collect();
+    one("playlists", json!({"playlist": listed}))
+}
+
+pub fn playlist(context: &Context) -> Answer {
+    let row = refreshed(context, playlist_row(context, &context.query.required("id")?)?)?;
+    let id = row.text("id");
+    let ids = track_ids(&context.connection, &id)?;
+    let rows = context.song_rows(
+        "mf.id in (select media_file_id from playlist_tracks where playlist_id = ?)",
+        &[Sql::Text(id)],
+        "",
+        "",
+    )?;
+    let ordered: Vec<Record> = ids
+        .iter()
+        .filter_map(|id| rows.iter().find(|r| r.text("id") == *id).cloned())
+        .collect();
+    let mut body = shape(context, &row);
+    body["entry"] = json!(context.songs(&ordered)?);
+    one("playlist", body)
+}
+
+pub fn create(context: &Context) -> Answer {
+    let query = &context.query;
+    let songs = query.all("songId");
+    for song in &songs {
+        context.song_row(song)?;
+    }
+    let existing = query.get("playlistId").filter(|id| !id.is_empty()).map(String::from);
+    let id = match &existing {
+        Some(id) => {
+            writable(context, id)?;
+            id.clone()
+        }
+        None => new_id(),
+    };
+    let name = if existing.is_none() {
+        Some(query.required("name")?)
+    } else {
+        None
+    };
+    let (user, stamp) = (context.user_id(), times::stored(context.now, 9));
+    context.library.write(|t| -> Result<(), SubsonicError> {
+        if let Some(name) = &name {
+            t.execute(
+                "insert into playlist (id, name, comment, duration, song_count, public, created_at, updated_at, path, sync, \
+                 size, owner_id) values (?1, ?2, '', 0, 0, 0, ?3, ?3, '', 0, 0, ?4)",
+                [&id, name, &stamp, &user],
+            )?;
+        }
+        replace_tracks(t, &id, &songs, context.now, false)?;
+        Ok(())
+    })?;
+    playlist(&context.asking(vec![("id".into(), id)])?)
+}
+
+pub fn update(context: &Context) -> Answer {
+    let query = &context.query;
+    let id = query.required("playlistId")?;
+    writable(context, &id)?;
+    let adding = query.all("songIdToAdd");
+    for song in &adding {
+        context.song_row(song)?;
+    }
+    let mut removing: Vec<usize> = query
+        .all("songIndexToRemove")
+        .iter()
+        .filter_map(|i| i.parse().ok())
+        .collect();
+    removing.sort_unstable_by(|a, b| b.cmp(a));
+    removing.dedup();
+    context.library.write(|t| -> Result<(), SubsonicError> {
+        let mut ids = track_ids(t, &id)?;
+        for index in &removing {
+            if *index >= ids.len() {
+                return Err(SubsonicError::new(0, format!("No song at index {index}")));
+            }
+            ids.remove(*index);
+        }
+        ids.extend(adding.iter().cloned());
+        for (column, value) in [
+            ("name", query.get("name").map(String::from)),
+            ("comment", query.get("comment").map(String::from)),
+        ] {
+            if let Some(value) = value {
+                t.execute(
+                    &format!("update playlist set {column} = ?1 where id = ?2"),
+                    [&value, &id],
+                )?;
+            }
+        }
+        if query.get("public").is_some() {
+            t.execute(
+                "update playlist set public = ?1 where id = ?2",
+                rusqlite::params![query.flag("public", false), id],
+            )?;
+        }
+        replace_tracks(t, &id, &ids, context.now, false)?;
+        Ok(())
+    })?;
+    Ok(Map::new())
+}
+
+pub fn delete(context: &Context) -> Answer {
+    let id = context.query.required("id")?;
+    let row = playlist_row(context, &id)?;
+    if row.text("owner_id") != context.user_id() && !context.is_admin() {
+        return Err(SubsonicError::new(50, "Not the playlist's owner"));
+    }
+    context.library.write(|t| -> Result<(), SubsonicError> {
+        t.execute("delete from playlist_tracks where playlist_id = ?1", [&id])?;
+        t.execute("delete from playlist where id = ?1", [&id])?;
+        Ok(())
+    })?;
+    Ok(Map::new())
+}
+
+/// The track at `position` (from 1) put at `insert_before`, the others moving up or down.
+pub fn move_track(
+    context: &Context,
+    playlist: &str,
+    position: usize,
+    insert_before: usize,
+) -> Result<(), SubsonicError> {
+    writable(context, playlist)?;
+    context.library.write(|t| -> Result<(), SubsonicError> {
+        let mut ids = track_ids(t, playlist)?;
+        if position < 1 || position > ids.len() {
+            return Err(SubsonicError::not_found("Track"));
+        }
+        let target = insert_before.clamp(1, ids.len());
+        let moved = ids.remove(position - 1);
+        ids.insert(target - 1, moved);
+        replace_tracks(t, playlist, &ids, context.now, false)?;
+        Ok(())
+    })
+}

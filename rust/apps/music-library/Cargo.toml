@@ -1,0 +1,33 @@
+[package]
+name = "music-library"
+description = "The library server: the Subsonic API and the web API the apps use, answered from the music server's own library database"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "fs", "io-util", "signal", "sync", "time"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tower = { version = "0.5", features = ["util"] }
+futures-core = "0.3"
+# The library database: Navidrome's schema, SQLite with its JSON and FTS5, built in.
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Passwords kept as Navidrome kept them (AES-256-GCM), and Subsonic's token sign-in (MD5).
+aes-gcm = "0.10"
+md-5 = "0.10"
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+rand = "0.9"
+form_urlencoded = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

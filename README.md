@@ -193,6 +193,7 @@ redrawn that did not change.
 | `rust/crates/music-engine` | The app's hub: the playback controller and its engine thread, the queue, history, charts, daily mixes, stations, Autoplay, Guest DJs, opinions, playlists, downloads, lyrics and translations, audio settings, queue sync, music videos, remote control, the local API `mcli` drives |
 | `rust/crates/music-ffi` | The iPhone's bridge (UniFFI): the engine and the player behind Swift functions |
 | `rust/apps/music-linux` | The Linux app in GTK 4 and libadwaita: every page, Settings, the full player with its three layouts, the queue, lyrics, each song's analysis, Plexamp's visualisers in GL, music video, Play On and the desktop's media controls |
+| `rust/apps/music-library` | The library server: the Subsonic API and the web API the apps use, from its own library database (see [The library server](#the-library-server)) |
 
 ```sh
 cd rust
@@ -202,6 +203,22 @@ target/release/sonic
 
 `cargo test` runs the logic tests. Started with `MUSIC_TEST_COPY=1`, a copy of the app never
 writes to the server: no plays, favourites, playlist edits or queue uploads.
+
+## The library server
+
+`rust/apps/music-library` answers the Subsonic calls the apps and other Subsonic clients make
+(browsing, search, lists, lyrics, stars, ratings, plays, playlists including smart ones, the
+play queue, bookmarks, streams with ranges and ffmpeg conversions, cover art) and the web API's
+sign-in, songs, albums and playlist moves, in JSON and XML. Its library database keeps
+Navidrome's schema and starts as a copy of Navidrome's (`music-library copy`), used only when
+every row of every table that matters is the same, so ids, plays, stars, ratings, playlists
+and the play queue carry over. Every change is committed to disk before the answer goes back;
+a play the client sends again is counted once; a dated backup is kept every day.
+
+```sh
+LIBRARY_DATA=data LIBRARY_NAVIDROME_DB=/path/to/navidrome.db music-library copy
+LIBRARY_DATA=data LIBRARY_PORT=4533 LIBRARY_PATH_MAP=/music=/mnt/music music-library serve
+```
 
 ## Your devices, together
 
