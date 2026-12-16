@@ -2,11 +2,12 @@
 //! an element names what it does in `data-act` (and `data-arg`), and one listener on the document
 //! acts on it (`lib.rs`), so pages can be built again and again without leaving listeners behind.
 
-use wasm_bindgen::JsCast;
-use web_sys::{Document, Element, HtmlElement};
+use web_sys::{Document, Element};
 
 pub fn document() -> Document {
-    web_sys::window().and_then(|w| w.document()).expect("the page has a document")
+    web_sys::window()
+        .and_then(|w| w.document())
+        .expect("the page has a document")
 }
 
 /// An element under construction.
@@ -65,10 +66,6 @@ impl El {
             None => self,
         }
     }
-
-    pub fn html(&self) -> &HtmlElement {
-        self.0.unchecked_ref()
-    }
 }
 
 /// An icon, drawn in the text colour (`icons.rs`).
@@ -80,7 +77,9 @@ pub fn icon(name: &str) -> El {
 
 /// The element with this id, which the shell made.
 pub fn by_id(id: &str) -> Element {
-    document().get_element_by_id(id).expect("the shell's elements are there")
+    document()
+        .get_element_by_id(id)
+        .expect("the shell's elements are there")
 }
 
 /// Puts the children in place of whatever the element held.
@@ -95,7 +94,11 @@ pub fn replace(target: &Element, children: impl IntoIterator<Item = El>) {
 pub fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
     let (hours, minutes, rest) = (total / 3600, total / 60 % 60, total % 60);
-    if hours > 0 { format!("{hours}:{minutes:02}:{rest:02}") } else { format!("{minutes}:{rest:02}") }
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{rest:02}")
+    } else {
+        format!("{minutes}:{rest:02}")
+    }
 }
 
 #[cfg(test)]

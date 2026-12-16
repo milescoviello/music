@@ -6,9 +6,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// From the environment: `LIBRARY_DATA` (the library database, artwork and caches),
-/// `LIBRARY_NAVIDROME_DB` (the database a copy is made from), `LIBRARY_PORT`, and
+/// `LIBRARY_NAVIDROME_DB` (the database a copy is made from), `LIBRARY_PORT`,
 /// `LIBRARY_PATH_MAP`: `/music/music=/mnt/media/music,...`, the libraries' paths as the
-/// database keeps them, mapped to where the files are here.
+/// database keeps them, mapped to where the files are here, and `LIBRARY_WEB`, the built web
+/// player served at `/app/`.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub data: PathBuf,
@@ -17,6 +18,7 @@ pub struct Config {
     pub path_map: Vec<(String, String)>,
     /// The language artist biographies are asked for in.
     pub deezer_language: String,
+    pub web: PathBuf,
 }
 
 impl Config {
@@ -28,6 +30,7 @@ impl Config {
             port: get("LIBRARY_PORT", "4533").parse().unwrap_or(4533),
             path_map: path_map(&get("LIBRARY_PATH_MAP", "")),
             deezer_language: get("LIBRARY_DEEZER_LANGUAGE", "en"),
+            web: PathBuf::from(get("LIBRARY_WEB", "/usr/local/share/music-web")),
         }
     }
 
@@ -130,6 +133,7 @@ mod tests {
             port: 4533,
             path_map: path_map("/music=/mnt/all,/music/my_music=/mnt/mine"),
             deezer_language: "en".into(),
+            web: PathBuf::new(),
         };
         assert_eq!(
             config.local_path("/music/my_music/A/b.flac"),

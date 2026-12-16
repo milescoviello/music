@@ -83,7 +83,9 @@ async fn json_of(response: Response) -> Result<Value, String> {
 pub async fn sign_in(username: &str, password: &str) -> Result<Session, String> {
     let init = RequestInit::new();
     init.set_method("POST");
-    init.set_body(&JsValue::from_str(&json!({"username": username, "password": password}).to_string()));
+    init.set_body(&JsValue::from_str(
+        &json!({"username": username, "password": password}).to_string(),
+    ));
     let request = Request::new_with_str_and_init("/auth/login", &init).map_err(|e| format!("{e:?}"))?;
     let _ = request.headers().set("Content-Type", "application/json");
     let response = fetch(request).await?;
@@ -107,13 +109,20 @@ pub async fn call(session: &Session, method: &str, params: &[(&str, &str)]) -> R
     if body["status"] == "ok" {
         Ok(body)
     } else {
-        Err(body["error"]["message"].as_str().unwrap_or("The server refused.").to_string())
+        Err(body["error"]["message"]
+            .as_str()
+            .unwrap_or("The server refused.")
+            .to_string())
     }
 }
 
 /// A cover's address at a size, in pixels.
 pub fn cover(session: &Session, id: &str, size: u32) -> String {
-    format!("/rest/getCoverArt?{}&{}", session.signature(), query(&[("id", id), ("size", &size.to_string())]))
+    format!(
+        "/rest/getCoverArt?{}&{}",
+        session.signature(),
+        query(&[("id", id), ("size", &size.to_string())])
+    )
 }
 
 /// A song's stream, as the file is.
@@ -135,7 +144,11 @@ mod tests {
         let answer = json!({"username": "test", "subsonicToken": "abc", "subsonicSalt": "x1", "token": "jwt"});
         assert_eq!(
             Session::from_login(&answer),
-            Some(Session { username: "test".into(), token: "abc".into(), salt: "x1".into() })
+            Some(Session {
+                username: "test".into(),
+                token: "abc".into(),
+                salt: "x1".into()
+            })
         );
         assert_eq!(Session::from_login(&json!({"username": "test"})), None);
         assert_eq!(list(&json!({"song": [1, 2]}), "song").len(), 2);

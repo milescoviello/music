@@ -5,8 +5,8 @@
 use std::cell::RefCell;
 
 use serde_json::Value;
-use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
+use wasm_bindgen::{JsCast, JsValue};
 use web_sys::HtmlAudioElement;
 
 use crate::api::{self, Session};
@@ -116,28 +116,58 @@ pub fn start() {
     on("play", shell::show_playing);
     on("pause", shell::show_playing);
     on("loadedmetadata", shell::show_playing);
-    STATE.with(|s| *s.borrow_mut() = Some(State { audio, queue: Queue::default(), sent: false, started_at: 0.0 }));
+    STATE.with(|s| {
+        *s.borrow_mut() = Some(State {
+            audio,
+            queue: Queue::default(),
+            sent: false,
+            started_at: 0.0,
+        })
+    });
     media_keys();
 }
 
+/// The browser's media session (`navigator.mediaSession`), where it has one: web-sys offers it
+/// only behind its unstable APIs, so it is reached by name.
+fn media_session() -> Option<JsValue> {
+    let navigator = web_sys::window()?.navigator();
+    js_sys::Reflect::get(&navigator, &"mediaSession".into())
+        .ok()
+        .filter(|session| session.is_object())
+}
+
+fn method(target: &JsValue, name: &str) -> Option<js_sys::Function> {
+    js_sys::Reflect::get(target, &name.into()).ok()?.dyn_into().ok()
+}
+
 fn media_keys() {
-    let Some(session) = web_sys::window().map(|w| w.navigator().media_session()) else {
+    let Some(session) = media_session() else {
         return;
     };
-    let handle = |action: web_sys::MediaSessionAction, f: fn()| {
-        let callback = Closure::<dyn FnMut()>::new(f);
-        session.set_action_handler(action, Some(callback.as_ref().unchecked_ref()));
-        callback.forget();
+    let Some(set) = method(&session, "setActionHandler") else {
+        return;
     };
-    handle(web_sys::MediaSessionAction::Play, toggle);
-    handle(web_sys::MediaSessionAction::Pause, toggle);
-    handle(web_sys::MediaSessionAction::Nexttrack, next);
-    handle(web_sys::MediaSessionAction::Previoustrack, previous);
+    let actions: [(&str, fn()); 4] = [
+        ("play", toggle),
+        ("pause", toggle),
+        ("nexttrack", next),
+        ("previoustrack", previous),
+    ];
+    for (action, f) in actions {
+        let callback = Closure::<dyn FnMut()>::new(f);
+        let _ = set.call2(&session, &action.into(), callback.as_ref());
+        callback.forget();
+    }
 }
 
 /// Plays these songs, from the one at `index`.
 pub fn play(songs: Vec<Value>, index: usize, shuffle: bool) {
-    let mut queue = Queue { songs, index, shuffle: false, repeat: with(|s| s.queue.repeat).flatten() };
+    let mut queue = Queue {
+        songs,
+        index,
+        shuffle: false,
+        repeat: with(|s| s.queue.repeat).flatten(),
+    };
     if shuffle {
         queue.index = 0;
         queue = queue.shuffled(random);
@@ -151,7 +181,11 @@ pub fn play(songs: Vec<Value>, index: usize, shuffle: bool) {
 /// Adds songs to play next, or at the end.
 pub fn add(songs: Vec<Value>, next: bool) {
     let empty = with(|s| {
-        let at = if next { (s.queue.index + 1).min(s.queue.songs.len()) } else { s.queue.songs.len() };
+        let at = if next {
+            (s.queue.index + 1).min(s.queue.songs.len())
+        } else {
+            s.queue.songs.len()
+        };
         let was_empty = s.queue.songs.is_empty();
         s.queue.songs.splice(at..at, songs);
         was_empty
@@ -173,7 +207,8 @@ fn load(autoplay: bool) {
         s.started_at = js_sys::Date::now();
         let song = s.queue.current().cloned();
         if let Some(song) = &song {
-            s.audio.set_src(&api::stream(&session, song["id"].as_str().unwrap_or("")));
+            s.audio
+                .set_src(&api::stream(&session, song["id"].as_str().unwrap_or("")));
             if autoplay {
                 let _ = s.audio.play();
             }
@@ -190,23 +225,27 @@ fn load(autoplay: bool) {
 }
 
 fn announce(session: &Session, song: &Value) {
-    let Some(media) = web_sys::window().map(|w| w.navigator().media_session()) else {
+    let (Some(media), Some(window)) = (media_session(), web_sys::window()) else {
         return;
     };
-    if let Ok(metadata) = web_sys::MediaMetadata::new() {
-        metadata.set_title(song["title"].as_str().unwrap_or(""));
-        metadata.set_artist(song["artist"].as_str().unwrap_or(""));
-        metadata.set_album(song["album"].as_str().unwrap_or(""));
-        let art = js_sys::Array::new();
-        let image = js_sys::Object::new();
-        let _ = js_sys::Reflect::set(
-            &image,
-            &"src".into(),
-            &api::cover(session, song["coverArt"].as_str().unwrap_or(""), 512).into(),
-        );
-        art.push(&image);
-        metadata.set_artwork(&art);
-        media.set_metadata(Some(&metadata));
+    let Some(metadata_class) = method(&window, "MediaMetadata") else {
+        return;
+    };
+    let text = |key: &str| JsValue::from_str(song[key].as_str().unwrap_or(""));
+    let image = js_sys::Object::new();
+    let cover = api::cover(session, song["coverArt"].as_str().unwrap_or(""), 512);
+    let _ = js_sys::Reflect::set(&image, &"src".into(), &cover.into());
+    let fields = js_sys::Object::new();
+    for (key, value) in [
+        ("title", text("title")),
+        ("artist", text("artist")),
+        ("album", text("album")),
+        ("artwork", js_sys::Array::of1(&image).into()),
+    ] {
+        let _ = js_sys::Reflect::set(&fields, &key.into(), &value);
+    }
+    if let Ok(metadata) = js_sys::Reflect::construct(&metadata_class, &js_sys::Array::of1(&fields)) {
+        let _ = js_sys::Reflect::set(&media, &"metadata".into(), &metadata);
     }
 }
 
@@ -215,7 +254,13 @@ fn scrobble(session: &Session, song: &Value, submission: bool) {
     let time = format!("{}", js_sys::Date::now() as i64);
     wasm_bindgen_futures::spawn_local(async move {
         let flag = if submission { "true" } else { "false" };
-        if let Err(why) = api::call(&session, "scrobble", &[("id", &id), ("submission", flag), ("time", &time)]).await {
+        if let Err(why) = api::call(
+            &session,
+            "scrobble",
+            &[("id", &id), ("submission", flag), ("time", &time)],
+        )
+        .await
+        {
             web_sys::console::warn_1(&format!("scrobble {id}: {why}").into());
         }
     });
@@ -293,10 +338,6 @@ pub fn set_volume(volume: f64) {
     with(|s| s.audio.set_volume(volume.clamp(0.0, 1.0)));
 }
 
-pub fn volume() -> f64 {
-    with(|s| s.audio.volume()).unwrap_or(1.0)
-}
-
 pub fn toggle_shuffle() {
     with(|s| {
         if s.queue.shuffle {
@@ -326,7 +367,12 @@ mod tests {
     use serde_json::json;
 
     fn queue(count: usize, index: usize, repeat: Repeat) -> Queue {
-        Queue { songs: (0..count).map(|i| json!({"id": i.to_string()})).collect(), index, shuffle: false, repeat: Some(repeat) }
+        Queue {
+            songs: (0..count).map(|i| json!({"id": i.to_string()})).collect(),
+            index,
+            shuffle: false,
+            repeat: Some(repeat),
+        }
     }
 
     #[test]
@@ -343,7 +389,11 @@ mod tests {
     fn shuffling_keeps_the_playing_song_and_every_song() {
         let shuffled = queue(6, 2, Repeat::Off).shuffled(|n| n - 1);
         assert_eq!(shuffled.songs[2]["id"], "2");
-        let mut ids: Vec<String> = shuffled.songs.iter().map(|s| s["id"].as_str().unwrap().to_string()).collect();
+        let mut ids: Vec<String> = shuffled
+            .songs
+            .iter()
+            .map(|s| s["id"].as_str().unwrap().to_string())
+            .collect();
         ids.sort();
         assert_eq!(ids, ["0", "1", "2", "3", "4", "5"]);
         assert!(shuffled.shuffle);

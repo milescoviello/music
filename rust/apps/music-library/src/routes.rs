@@ -1,6 +1,6 @@
 //! The routes: Subsonic under `/rest/` (`name` or `name.view`, GET or a form POST, JSON with
 //! `f=json` and XML otherwise; failures are answered with status 200 and an error, as Subsonic
-//! does) and the web API under `/auth` and `/api`.
+//! does), the web API under `/auth` and `/api`, and the web player under `/app/`.
 
 use std::process::Stdio;
 use std::sync::Arc;
@@ -9,12 +9,12 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Request, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{any, get, post, put};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tower::ServiceExt;
-use tower_http::services::ServeFile;
+use tower_http::services::{ServeDir, ServeFile};
 
 use crate::auth::Users;
 use crate::browse::{self, Answer};
@@ -466,7 +466,10 @@ async fn api_move(
 }
 
 pub fn router(server: Arc<Server>) -> Router {
+    let web = ServeDir::new(&server.state.config.web);
     Router::new()
+        .route("/", get(|| async { Redirect::to("/app/") }))
+        .nest_service("/app", web)
         .route("/rest/{name}", any(rest))
         .route("/auth/login", post(login))
         .route("/api/song", get(api_songs))

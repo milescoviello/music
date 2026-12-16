@@ -2633,6 +2633,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "music-web"
+version = "0.2.0"
+dependencies = [
+ "js-sys",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "ndarray"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
