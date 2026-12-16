@@ -26,6 +26,8 @@ hmac = "0.12"
 base64 = "0.22"
 rand = "0.9"
 form_urlencoded = "1"
+# Artist information from Deezer.
+ureq = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [dev-dependencies]

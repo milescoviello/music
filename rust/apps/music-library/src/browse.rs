@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 use crate::catalogue::{Context, marks};
 use crate::database::Record;
 use crate::envelope::SubsonicError;
+use crate::{artist_info, times};
 
 pub type Answer = Result<Map<String, Value>, SubsonicError>;
 
@@ -272,7 +273,25 @@ fn images(context: &Context, shape: &mut Map<String, Value>, kind: &str, id: &st
 }
 
 pub fn artist_info(context: &Context) -> Answer {
-    let row = context.artist_row(&context.query.required("id")?)?;
+    let mut row = context.artist_row(&context.query.required("id")?)?;
+    let artist = row.text("id");
+    // Never looked up: now. Looked up more than a day ago: again, in the background.
+    match row
+        .opt_text("external_info_updated_at")
+        .and_then(|t| times::nanoseconds(&t))
+    {
+        None => {
+            let info = &context.state.info;
+            if let Err(why) =
+                artist_info::refresh(context.library, info, &artist, &context.state.config.deezer_language)
+            {
+                eprintln!("music-library: artist info for {artist}: {why}");
+            }
+            row = context.artist_row(&artist)?;
+        }
+        Some(at) if context.now - at as f64 / 1e9 > artist_info::KEPT => context.state.info.ask(&artist),
+        Some(_) => {}
+    }
     let count = context.query.number("count", 20, 0, 100)? as usize;
     let similar_ids: Vec<String> = serde_json::from_str::<Vec<Value>>(&row.text("similar_artists"))
         .unwrap_or_default()

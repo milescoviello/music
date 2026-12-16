@@ -2583,6 +2583,7 @@ dependencies = [
  "tokio",
  "tower",
  "tower-http",
+ "ureq",
 ]
 
 [[package]]

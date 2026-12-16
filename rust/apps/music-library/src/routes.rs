@@ -111,6 +111,7 @@ pub fn scan_now(server: &Server, full: bool) {
         Ok(_) => {}
         Err(error) => eprintln!("music-library: the scan failed: {error}"),
     }
+    server.state.info.want_pictures();
     server.state.end_scan();
 }
 
