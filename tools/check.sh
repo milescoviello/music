@@ -17,7 +17,13 @@ step "clippy, warnings as errors"
 (cd cli && cargo clippy --locked --all-targets -- -D warnings)
 
 step "tests"
-(cd rust && cargo test --locked --workspace)
+# The desktop app's tests use GTK, which needs a display: a virtual one where there is none.
+display=""
+if [ "$(uname)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    command -v xvfb-run >/dev/null || { echo "The desktop app's tests need a display: install xvfb (xvfb-run)."; exit 1; }
+    display="xvfb-run -a"
+fi
+(cd rust && $display cargo test --locked --workspace)
 (cd cli && cargo test --locked)
 
 if [ "$(uname)" = Darwin ] && [ "${CHECK_IOS:-1}" = 1 ]; then

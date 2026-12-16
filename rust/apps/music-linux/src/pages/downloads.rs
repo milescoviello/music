@@ -277,16 +277,16 @@ pub fn make(env: &Env) -> Page {
 
 fn section(env: &Env, title: &str, folders: &[Folder]) -> gtk::Widget {
     let list = gtk::ListBox::new();
+    let actions = crate::row_actions::RowActions::on(&list);
     list.add_css_class("boxed-list");
     list.set_selection_mode(gtk::SelectionMode::None);
     for folder in folders {
         let item = gtk::ListBoxRow::new();
         item.set_child(Some(&folder_row(env, folder)));
         let (e, id) = (env.clone(), folder.id.clone());
-        item.connect_activate(move |_| e.open(Destination::DownloadFolder(id.clone())));
+        actions.add(&item, move || e.open(Destination::DownloadFolder(id.clone())));
         list.append(&item);
     }
-    list.connect_row_activated(|_, row| row.emit_activate());
     let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
     column.append(&label(title, &["heading"]));
     column.append(&list);
@@ -617,6 +617,7 @@ fn folder_content(env: &Env, folder: &Folder) -> gtk::Widget {
                     body.append(&label(&format!("Disc {disc}"), &["heading"]));
                 }
                 let list = gtk::ListBox::new();
+                let actions = crate::row_actions::RowActions::on(&list);
                 list.add_css_class("boxed-list");
                 list.set_selection_mode(gtk::SelectionMode::None);
                 for index in indices {
@@ -631,10 +632,9 @@ fn folder_content(env: &Env, folder: &Folder) -> gtk::Widget {
                     let item = gtk::ListBoxRow::new();
                     item.set_child(Some(&row.root));
                     let (e, s, n) = (env.clone(), songs.clone(), folder.name.clone());
-                    item.connect_activate(move |_| e.play(s.to_vec(), index, &n, false));
+                    actions.add(&item, move || e.play(s.to_vec(), index, &n, false));
                     list.append(&item);
                 }
-                list.connect_row_activated(|_, row| row.emit_activate());
                 body.append(&list);
             }
         }

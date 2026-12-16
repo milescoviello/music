@@ -1,6 +1,7 @@
 //! The charts of most played, by span and period. (Swift: `ChartsPage.section`.)
 
 use super::*;
+use crate::row_actions::RowActions;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ChartKind {
@@ -80,6 +81,7 @@ pub fn charts_section(env: &Env, only: Option<ChartKind>) -> gtk::Box {
     measures.add_css_class("linked");
     measures.set_halign(gtk::Align::Center);
     let list = gtk::ListBox::new();
+    let actions = RowActions::on(&list);
     list.add_css_class("boxed-list");
     list.set_selection_mode(gtk::SelectionMode::None);
     let combo_group = adw::PreferencesGroup::new();
@@ -96,7 +98,7 @@ pub fn charts_section(env: &Env, only: Option<ChartKind>) -> gtk::Box {
     };
     let refresh: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
     let f: Rc<dyn Fn()> = {
-        let (env, span, limit, hemisphere, measure, kind, generation, title, forward, period_row, list, shown) = (
+        let (env, span, limit, hemisphere, measure, kind, generation, title, forward, period_row, list, shown, actions) = (
             env.clone(),
             span.clone(),
             limit.clone(),
@@ -109,6 +111,7 @@ pub fn charts_section(env: &Env, only: Option<ChartKind>) -> gtk::Box {
             period_row.clone(),
             list.clone(),
             shown.clone(),
+            actions.clone(),
         );
         Rc::new(move || {
             let current = shown();
@@ -118,13 +121,18 @@ pub fn charts_section(env: &Env, only: Option<ChartKind>) -> gtk::Box {
             generation.set(generation.get() + 1);
             let mine = generation.get();
             let (k, l, m, sp) = (kind.get(), limit.get(), measure.get(), span.get());
-            let (env2, list, generation, hemisphere) =
-                (env.clone(), list.clone(), generation.clone(), hemisphere.clone());
+            let (env2, list, actions, generation, hemisphere) = (
+                env.clone(),
+                list.clone(),
+                actions.clone(),
+                generation.clone(),
+                hemisphere.clone(),
+            );
             let show = move |rows: Vec<ChartRow>| {
                 if generation.get() != mine {
                     return;
                 }
-                show_chart(&env2, &list, rows, k, m, sp, current.title(hemisphere.get()));
+                show_chart(&env2, &list, &actions, rows, k, m, sp, current.title(hemisphere.get()));
             };
             // All time too from the whole play log: the server's album counts were one copy's,
             // and only what was scrobbled to it.
@@ -261,6 +269,7 @@ pub fn charts_section(env: &Env, only: Option<ChartKind>) -> gtk::Box {
 fn show_chart(
     env: &Env,
     list: &gtk::ListBox,
+    actions: &RowActions,
     rows: Vec<ChartRow>,
     kind: ChartKind,
     measure: ChartMeasure,
@@ -270,6 +279,7 @@ fn show_chart(
     while let Some(c) = list.first_child() {
         list.remove(&c);
     }
+    actions.clear();
     if rows.is_empty() {
         let l = label(
             &if span == ChartSpan::All {
@@ -337,7 +347,7 @@ fn show_chart(
         let item = gtk::ListBoxRow::new();
         item.set_child(Some(&line));
         let (e, r) = (env.clone(), row.clone());
-        item.connect_activate(move |_| {
+        actions.add(&item, move || {
             e.open(Destination::Listening(Box::new(match kind {
                 ChartKind::Tracks => song_subject(&r, None),
                 ChartKind::Albums => album_subject(&r),
@@ -346,5 +356,4 @@ fn show_chart(
         });
         list.append(&item);
     }
-    list.connect_row_activated(|_, row| row.emit_activate());
 }

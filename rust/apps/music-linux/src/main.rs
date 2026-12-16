@@ -33,6 +33,7 @@ mod reactive;
 mod record_about;
 mod remote;
 mod remote_session;
+mod row_actions;
 mod screen_awake;
 mod seek_bar;
 mod selection;

@@ -649,6 +649,7 @@ fn numbered_list(
     selection: &TrackSelection,
 ) -> gtk::Widget {
     let list = gtk::ListBox::new();
+    let actions = crate::row_actions::RowActions::on(&list);
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("track-list");
     let all = Rc::new(all.to_vec());
@@ -665,10 +666,11 @@ fn numbered_list(
             source.to_string(),
         );
         let index = all.iter().position(|x| x.id == song.id).unwrap_or(0);
-        item.connect_activate(move |_| sel.activate(&s, || e.play(all.to_vec(), index, &source, false)));
+        actions.add(&item, move || {
+            sel.activate(&s, || e.play(all.to_vec(), index, &source, false))
+        });
         list.append(&item);
     }
-    list.connect_row_activated(|_, row| row.emit_activate());
     list.upcast()
 }
 

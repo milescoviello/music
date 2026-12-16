@@ -308,6 +308,7 @@ fn content(
         body.append(&scroller);
     } else {
         let list = gtk::ListBox::new();
+        let actions = crate::row_actions::RowActions::on(&list);
         list.add_css_class("boxed-list");
         list.set_selection_mode(gtk::SelectionMode::None);
         for (index, song) in songs.iter().enumerate() {
@@ -342,10 +343,11 @@ fn content(
                 song.clone(),
                 playlist.name.clone(),
             );
-            item.connect_activate(move |_| sel.activate(&song, || e.play(s.to_vec(), index, &name, false)));
+            actions.add(&item, move || {
+                sel.activate(&song, || e.play(s.to_vec(), index, &name, false))
+            });
             list.append(&item);
         }
-        list.connect_row_activated(|_, row| row.emit_activate());
         if songs.is_empty() {
             let empty = label("This playlist is empty.", &["dim"]);
             {

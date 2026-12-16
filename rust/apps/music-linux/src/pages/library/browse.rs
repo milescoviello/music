@@ -127,6 +127,7 @@ pub fn folder_page(env: &Env, folder: Option<(String, String)>) -> Page {
                 let songs = directory.songs();
                 if !folders.is_empty() {
                     let list = boxed_list();
+                    let actions = crate::row_actions::RowActions::on(&list);
                     for child in folders {
                         let artwork = ArtworkView::new(Some(40), Shape::Thumb);
                         artwork.show(&e, child.song.cover_art.as_deref(), Size::Thumb, &child.song.title);
@@ -140,10 +141,11 @@ pub fn folder_page(env: &Env, folder: Option<(String, String)>) -> Page {
                         let row = gtk::ListBoxRow::new();
                         row.set_child(Some(&line));
                         let (e2, id, n) = (e.clone(), child.song.id.clone(), child.song.title.clone());
-                        row.connect_activate(move |_| e2.open(Destination::Folder(Some((id.clone(), n.clone())))));
+                        actions.add(&row, move || {
+                            e2.open(Destination::Folder(Some((id.clone(), n.clone()))))
+                        });
                         list.append(&row);
                     }
-                    list.connect_row_activated(|_, row| row.emit_activate());
                     body.append(&list);
                 }
                 if !songs.is_empty() {
