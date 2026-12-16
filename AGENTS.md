@@ -18,6 +18,7 @@ library. Both run the same Rust core and player. `server/` is the music server, 
   fingerprint, voice, MusiCNN); `rust/apps/music-analyse` runs it on the server.
 - `rust/crates/music-ffi`: the UniFFI bridge the iPhone app calls; `tools/ios-core/build.sh` builds it.
 - `rust/apps/music-linux`: the desktop app. `App/`: the iPhone app.
+- `rust/apps/music-library`: the library server (the Subsonic and web APIs, from its own library database).
 
 ## Before every push
 
