@@ -1,4 +1,3 @@
-import Darwin
 import XCTest
 @testable import Music
 
@@ -18,94 +17,25 @@ final class RemoteSessionTests: XCTestCase {
             undelivered = command
             handedBack.fulfill()
         }
-        let watch = MainThreadWatch()
-        watch.start()
         var song = Song(id: "a", title: "Song A")
         song.artist = "Test Artist"
         session.send(.playSongs([song], from: 0, source: "Album"))
-        // Two failed tries 0.7 s apart are enough, but the host app's launch can hold the main
-        // actor for most of a minute on a busy build machine (over 30 s, seen 12-09). The test
-        // ends as soon as the play is handed back; the limit only says when to give up.
-        let outcome = await XCTWaiter().fulfillment(of: [handedBack], timeout: 120)
-        let held = watch.stop()
-        if outcome != .completed {
-            XCTFail("not handed back in 120 s; \(held)")
-        }
+        // Two refused tries 0.7 s apart, or a refused one and one that times out (10 s): the
+        // system has been seen to report a refused connection late, so the second times out.
+        await fulfillment(of: [handedBack], timeout: 60)
         XCTAssertEqual(undelivered?.action, .playSongs)
         session.stop()
     }
-}
 
-/// Room for the main thread's frames, made before any signal: the handler must not allocate.
-nonisolated(unsafe) private let mainFrames = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 128)
-
-/// Runs on the main thread when signalled: its frames to standard error, which the test log keeps.
-private func printMainThreadFrames(_: Int32) {
-    let count = backtrace(mainFrames, 128)
-    backtrace_symbols_fd(mainFrames, count, STDERR_FILENO)
-}
-
-/// The longest the main thread, and Swift's shared threads, went without running what was
-/// queued on them, and when that began: what holds back a hand-back that is due, should it
-/// be late (#160). A request's answer comes back on the shared threads before it reaches the
-/// main actor, so either being held stops it. Held for 5 s and again for 30 s, the main
-/// thread is signalled to print where it is.
-private final class MainThreadWatch: @unchecked Sendable {
-    private let lock = NSLock()
-    private let started = Date.now
-    private let mainThread = pthread_self()
-    private var running = true
-    private var answered = Date.now
-    private var longest: TimeInterval = 0
-    private var longestFrom: TimeInterval = 0
-    private var sharedLongest: TimeInterval = 0
-    private var sharedLongestFrom: TimeInterval = 0
-
-    @MainActor
-    func start() {
-        signal(SIGUSR2, printMainThreadFrames)
-        Thread.detachNewThread { [self] in
-            var printedAt: [TimeInterval] = []
-            while lock.withLock({ running }) {
-                let asked = Date.now
-                DispatchQueue.main.async { [self] in
-                    let waited = Date.now.timeIntervalSince(asked)
-                    lock.withLock {
-                        answered = .now
-                        if waited > longest {
-                            longest = waited
-                            longestFrom = asked.timeIntervalSince(started)
-                        }
-                    }
-                }
-                Task.detached(priority: .userInitiated) { [self] in
-                    let waited = Date.now.timeIntervalSince(asked)
-                    lock.withLock {
-                        if waited > sharedLongest {
-                            sharedLongest = waited
-                            sharedLongestFrom = asked.timeIntervalSince(started)
-                        }
-                    }
-                }
-                let held = Date.now.timeIntervalSince(lock.withLock { answered })
-                if let due = [5.0, 30.0].first(where: { held >= $0 && !printedAt.contains($0) }) {
-                    printedAt.append(due)
-                    FileHandle.standardError.write(Data("RemoteSessionTests: the main thread has not answered for \(Int(held)) s; where it is:\n".utf8))
-                    pthread_kill(mainThread, SIGUSR2)
-                }
-                Thread.sleep(forTimeInterval: 0.1)
-            }
-        }
-    }
-
-    func stop() -> String {
-        signal(SIGUSR2, SIG_DFL)
-        return lock.withLock {
-            running = false
-            return String(
-                format: "the main thread's longest wait was %.1f s, from %.1f s into the test; the shared threads' was %.1f s, from %.1f s",
-                longest, longestFrom, sharedLongest, sharedLongestFrom
-            )
-        }
+    /// A command that times out while the computer is silent is handed back: it was given up
+    /// on without a word before, and the play went nowhere (#160).
+    func testWhatACommandNeedsAfterEachTry() {
+        typealias Session = RemoteSession
+        XCTAssertEqual(Session.next(after: .delivered, tries: 1, heardSinceSent: false), .done)
+        XCTAssertEqual(Session.next(after: .unreachable, tries: 1, heardSinceSent: false), .retry)
+        XCTAssertEqual(Session.next(after: .unreachable, tries: 2, heardSinceSent: false), .handBack)
+        XCTAssertEqual(Session.next(after: .unknown, tries: 2, heardSinceSent: false), .handBack)
+        XCTAssertEqual(Session.next(after: .unknown, tries: 1, heardSinceSent: false), .handBack)
+        XCTAssertEqual(Session.next(after: .unknown, tries: 1, heardSinceSent: true), .done)
     }
 }
