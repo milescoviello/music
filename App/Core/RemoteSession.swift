@@ -9,10 +9,11 @@ import Observation
 ///
 /// The stream is retried, sooner at first and every ten seconds after that, so a computer
 /// that drops off Wi-Fi for a moment comes back by itself. One silent for longer than
-/// `patience`, or one a command cannot reach at all, is given up on (`onLost`): the phone
-/// goes back to playing itself rather than sending every press to a computer whose app
-/// was closed. Between events the elapsed time is moved on here, four times a second, the
-/// way the phone's own output ticks.
+/// `patience`, or one a command cannot reach, or one silent while a command to it times out,
+/// is given up on (`onLost`): the phone goes back to playing itself, the command with it,
+/// rather than sending every press to a computer whose app was closed or which is asleep.
+/// Between events the elapsed time is moved on here, four times a second, the way the
+/// phone's own output ticks.
 @MainActor
 @Observable
 final class RemoteSession: RemotePlayerLink {
@@ -172,11 +173,37 @@ final class RemoteSession: RemotePlayerLink {
         sending = Task { [weak self] in
             await previous?.value
             guard let self, !isLost else { return }
-            guard await post(translated) == .unreachable else { return }
-            // Once more after a moment: a blip is not a computer gone.
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !isLost, await post(translated) == .unreachable else { return }
-            lose(command)
+            let sent = Date.now
+            var tries = 0
+            while !isLost {
+                tries += 1
+                let delivery = await post(translated)
+                switch Self.next(after: delivery, tries: tries, heardSinceSent: lastHeard >= sent) {
+                case .done: return
+                case .handBack:
+                    lose(command)
+                    return
+                case .retry:
+                    try? await Task.sleep(for: .milliseconds(700))
+                }
+            }
+        }
+    }
+
+    /// What a command needs after a try: nothing more, another try, or doing it on this device.
+    enum Next: Equatable { case done, retry, handBack }
+
+    /// After a try: delivered is done. One that never left (refused, no network) is tried once
+    /// more after a moment, a blip not being a computer gone, then handed back. One that timed
+    /// out may have arrived: if the computer has been heard from since it was sent (its stream
+    /// pings while it is there), it is left to the computer; if not, nothing shows it arrived
+    /// and the computer is not answering (asleep, off the network), so it is handed back
+    /// rather than lost.
+    static func next(after delivery: Delivery, tries: Int, heardSinceSent: Bool) -> Next {
+        switch delivery {
+        case .delivered: .done
+        case .unreachable: tries < 2 ? .retry : .handBack
+        case .unknown: heardSinceSent ? .done : .handBack
         }
     }
 
@@ -213,7 +240,7 @@ final class RemoteSession: RemotePlayerLink {
 
     /// How a command went: there, or never left for want of a way to the computer (its app
     /// closed, the network gone), or not known (it timed out, perhaps after arriving).
-    private enum Delivery { case delivered, unreachable, unknown }
+    enum Delivery { case delivered, unreachable, unknown }
 
     @discardableResult
     private func post(_ command: RemoteCommand) async -> Delivery {
