@@ -167,32 +167,57 @@ struct VisualizerLoudnessTests {
 struct VisualizerPaletteTests {
     typealias RGB = VisualizerPalette.RGB
 
-    @Test func hslMatchesColorConvert() {
+    /// An invented cover: each quarter one colour.
+    static func quarters(_ width: Int, _ height: Int, _ colours: [(UInt8, UInt8, UInt8)]) -> [UInt8] {
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let quarter = switch (x < width / 2, y < height / 2) {
+                case (true, true): 0
+                case (false, true): 1
+                case (false, false): 2
+                case (true, false): 3
+                }
+                let (r, g, b) = colours[quarter]
+                pixels.replaceSubrange((y * width + x) * 4..<(y * width + x) * 4 + 4, with: [r, g, b, 255])
+            }
+        }
+        return pixels
+    }
+
+    @Test func hslRoundTrips() {
         let red = VisualizerPalette.HSL(RGB(255, 0, 0))
         #expect(red.h == 0 && red.s == 100 && red.l == 50)
         let teal = VisualizerPalette.HSL(RGB(0, 128, 128))
         #expect(abs(teal.h - 180) < 1e-9)
-        let back = teal.rgb.rounded
-        #expect(back == RGB(0, 128, 128))
+        #expect(teal.rgb.rounded == RGB(0, 128, 128))
     }
 
-    @Test func fourPicksAllAtPlexampsLightness() {
-        let palette = (0..<20).map { (index: Int) -> RGB in
+    @Test func eachChoiceIsDarkened() {
+        let colours = (0..<20).map { (index: Int) -> RGB in
             let step = Double(index)
             return RGB(step * 12, 255 - step * 12, 80 + step * 5)
         }
-        let picked = VisualizerPalette.pickCircularGradientColours(palette)
-        #expect(picked.count == 4)
-        for colour in picked {
+        let four = VisualizerPalette.chooseFour(colours)
+        #expect(four.count == 4)
+        for colour in four {
+            // 30 or 33, give or take a pair pushed apart and rounding to whole channels.
             let lightness = VisualizerPalette.HSL(colour).l
-            // 30 or 33, give or take the stretch apart and rounding to bytes.
             #expect(lightness > 18 && lightness < 45)
         }
     }
 
+    @Test func theFirstCornerTakesItsFirstColourfulColour() {
+        let red = RGB(220, 30, 30)
+        let blue = RGB(30, 30, 220)
+        let black = RGB(0, 0, 0)
+        let colours = [red, blue, black, black, black] + [RGB](repeating: RGB(30, 200, 30), count: 15)
+        let first = VisualizerPalette.HSL(VisualizerPalette.chooseFour(colours)[0])
+        #expect(first.h < 1 || first.h > 359)
+    }
+
     @Test func theGradientIsThirtyTwoFromTheFourReversed() {
-        let palette = [RGB](repeating: RGB(40, 120, 200), count: 20)
-        let gradient = VisualizerPalette.gradient(fromQuadrantColours: palette)
+        let gradient = VisualizerPalette.gradient(fromCornerColours: [RGB](repeating: RGB(40, 120, 200), count: 20))
         #expect(gradient.count == VisualizerPalette.size)
         // One colour four times is too samey, so each pair is pushed 10 points apart in
         // lightness: the ends differ, though the hue is the same throughout.
@@ -200,35 +225,14 @@ struct VisualizerPaletteTests {
         #expect(gradient.allSatisfy { $0.b > $0.g && $0.g > $0.r })
     }
 
-    @Test func interpolationTruncatesLikeTheOriginal() {
-        let out = VisualizerPalette.interpolate([RGB(0, 0, 0), RGB(255, 255, 255)], count: 3)
-        #expect(out.count == 3)
-        #expect(out[0] == RGB(0, 0, 0))
-        #expect(out[1].r == 127)
-        #expect(out[2] == RGB(255, 255, 255))
+    @Test func theGradientCutsEachStepToWholeNumbers() {
+        let gradient = VisualizerPalette.gradient(fromCornerColours: [RGB](repeating: RGB(200, 60, 140), count: 20))
+        #expect(gradient.allSatisfy { $0.r == $0.r.rounded(.down) && $0.g == $0.g.rounded(.down) && $0.b == $0.b.rounded(.down) })
     }
 
-    @Test func colorCubeFindsEachCornersColour() {
-        let width = 20
-        let height = 20
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        for y in 0..<height {
-            for x in 0..<width {
-                let offset = (y * width + x) * 4
-                let colour: (UInt8, UInt8, UInt8) = switch (x < width / 2, y < height / 2) {
-                case (true, true): (200, 40, 40)
-                case (false, true): (40, 200, 40)
-                case (false, false): (40, 40, 200)
-                case (true, false): (200, 200, 40)
-                }
-                pixels[offset] = colour.0
-                pixels[offset + 1] = colour.1
-                pixels[offset + 2] = colour.2
-                pixels[offset + 3] = 255
-            }
-        }
-
-        let colours = ColorCube.quadrantColours(pixels: pixels, width: width, height: height)
+    @Test func eachCornerGivesItsColourFiveTimes() {
+        let pixels = Self.quarters(20, 20, [(200, 40, 40), (40, 200, 40), (40, 40, 200), (200, 200, 40)])
+        let colours = VisualizerPalette.cornerColours(pixels: pixels, width: 20, height: 20)
         #expect(colours.count == 20)
         // Clockwise from the top left, five each, a lone colour repeated.
         #expect(colours[0] == RGB(200, 40, 40))
@@ -238,10 +242,14 @@ struct VisualizerPaletteTests {
         #expect(colours[15] == RGB(200, 200, 40))
     }
 
-    @Test func aBlackCornerFallsBackToUnfiltered() {
-        let pixels = [UInt8](repeating: 0, count: 10 * 10 * 4)
-        let colours = ColorCube.quadrantColours(pixels: pixels, width: 10, height: 10)
+    @Test func aBlackCornerGivesBlack() {
+        let colours = VisualizerPalette.cornerColours(pixels: [UInt8](repeating: 0, count: 10 * 10 * 4), width: 10, height: 10)
         #expect(colours.count == 20)
         #expect(colours.allSatisfy { $0 == RGB(0, 0, 0) })
+    }
+
+    @Test func tooFewPixelsGiveNothing() {
+        #expect(VisualizerPalette.cornerColours(pixels: [UInt8](repeating: 0, count: 12), width: 2, height: 2).isEmpty)
+        #expect(VisualizerPalette.cornerColours(pixels: [], width: 0, height: 0).isEmpty)
     }
 }

@@ -1,7 +1,6 @@
-//! Ports of `VisualizerHostTests.swift`: the frame-by-frame host state, the crossfade,
-//! the loudness texels, the palette picker and ColorCube.
+//! Ports of `VisualizerHostTests.swift`: the frame-by-frame host state, the crossfade and
+//! the loudness texels.
 
-use music_player::palette::{self, Rgb};
 use music_player::viz::{self, Crossfade, HostState, VisualizerData};
 
 fn all_data() -> VisualizerData {
@@ -150,94 +149,4 @@ fn quiet_is_silence_and_the_loudest_is_normalised() {
 fn interpolation_keeps_both_ends() {
     let out = viz::interpolate(&[0.0, 1.0], 5);
     assert_eq!(out, vec![0.0, 0.25, 0.5, 0.75, 1.0]);
-}
-
-// MARK: - The palette
-
-#[test]
-fn hsl_matches_color_convert() {
-    let red = music_player::palette::Hsl::from_rgb(Rgb::new(255.0, 0.0, 0.0));
-    assert_eq!(red.h, 0.0);
-    assert_eq!(red.s, 100.0);
-    assert_eq!(red.l, 50.0);
-    let teal = music_player::palette::Hsl::from_rgb(Rgb::new(0.0, 128.0, 128.0));
-    assert!((teal.h - 180.0).abs() < 1e-9);
-    let back = teal.to_rgb().rounded();
-    assert_eq!(back, Rgb::new(0.0, 128.0, 128.0));
-}
-
-#[test]
-fn four_picks_all_at_plexamps_lightness() {
-    let input: Vec<Rgb> = (0..20)
-        .map(|index| {
-            let step = index as f64;
-            Rgb::new(step * 12.0, 255.0 - step * 12.0, 80.0 + step * 5.0)
-        })
-        .collect();
-    let picked = palette::pick_circular_gradient_colours(&input);
-    assert_eq!(picked.len(), 4);
-    for colour in &picked {
-        let lightness = music_player::palette::Hsl::from_rgb(*colour).l;
-        // 30 or 33, give or take the stretch apart and rounding to bytes.
-        assert!(lightness > 18.0 && lightness < 45.0, "lightness {lightness}");
-    }
-}
-
-#[test]
-fn the_gradient_is_thirty_two_from_the_four_reversed() {
-    let palette = vec![Rgb::new(40.0, 120.0, 200.0); 20];
-    let gradient = palette::gradient(&palette);
-    assert_eq!(gradient.len(), palette::SIZE);
-    // One colour four times is too samey, so each pair is pushed 10 points apart in
-    // lightness: the ends differ, though the hue is the same throughout.
-    assert_ne!(gradient.first(), gradient.last());
-    assert!(gradient.iter().all(|c| c.b > c.g && c.g > c.r));
-}
-
-#[test]
-fn interpolation_truncates_like_the_original() {
-    let out = palette::interpolate(&[Rgb::new(0.0, 0.0, 0.0), Rgb::new(255.0, 255.0, 255.0)], 3);
-    assert_eq!(out.len(), 3);
-    assert_eq!(out[0], Rgb::new(0.0, 0.0, 0.0));
-    assert_eq!(out[1].r, 127.0);
-    assert_eq!(out[2], Rgb::new(255.0, 255.0, 255.0));
-}
-
-#[test]
-fn color_cube_finds_each_corners_colour() {
-    let width = 20;
-    let height = 20;
-    let mut pixels = vec![0u8; width * height * 4];
-    for y in 0..height {
-        for x in 0..width {
-            let offset = (y * width + x) * 4;
-            let colour: (u8, u8, u8) = match (x < width / 2, y < height / 2) {
-                (true, true) => (200, 40, 40),
-                (false, true) => (40, 200, 40),
-                (false, false) => (40, 40, 200),
-                (true, false) => (200, 200, 40),
-            };
-            pixels[offset] = colour.0;
-            pixels[offset + 1] = colour.1;
-            pixels[offset + 2] = colour.2;
-            pixels[offset + 3] = 255;
-        }
-    }
-
-    let colours = palette::quadrant_colours(&pixels, width, height, 5);
-    assert_eq!(colours.len(), 20);
-    // Clockwise from the top left, five each, a lone colour repeated.
-    assert_eq!(colours[0], Rgb::new(200.0, 40.0, 40.0));
-    assert_eq!(colours[4], Rgb::new(200.0, 40.0, 40.0));
-    assert_eq!(colours[5], Rgb::new(40.0, 200.0, 40.0));
-    assert_eq!(colours[10], Rgb::new(40.0, 40.0, 200.0));
-    assert_eq!(colours[15], Rgb::new(200.0, 200.0, 40.0));
-}
-
-#[test]
-fn a_black_corner_falls_back_to_unfiltered() {
-    let pixels = vec![0u8; 10 * 10 * 4];
-    let colours = palette::quadrant_colours(&pixels, 10, 10, 5);
-    assert_eq!(colours.len(), 20);
-    assert!(colours.iter().all(|c| *c == Rgb::new(0.0, 0.0, 0.0)));
 }
