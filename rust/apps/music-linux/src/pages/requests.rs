@@ -804,7 +804,7 @@ fn downloads_section(
 fn imports_section(env: &Env, monitor: &SlskdMonitor, content: &gtk::Box, now: f64) {
     let group = adw::PreferencesGroup::new();
     group.set_title("Imports");
-    group.set_description(Some("A finished download is checked for fake or broken files, copied into the library, and listed once Navidrome has it."));
+    group.set_description(Some("A finished download is checked for fake or broken files, copied into the library, and listed once the server has it."));
     if monitor.imports.is_empty() {
         let empty = line("Nothing imported this week.", &["caption", "dim"]);
         empty.set_margin_top(6);

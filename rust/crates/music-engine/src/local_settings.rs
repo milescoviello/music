@@ -926,7 +926,7 @@ fn capitalized(text: &str) -> String {
 
 fn sign_in_page(app: &Arc<App>) -> Value {
     let mut p = page("signin", "Sign In");
-    p["sections"] = json!([{ "style": "text", "text": "Sign in to your Navidrome server: its address (host and port; http:// is assumed unless you type https://), your user name and password." }]);
+    p["sections"] = json!([{ "style": "text", "text": "Sign in to your music server: its address (host and port; http:// is assumed unless you type https://), your user name and password." }]);
     p["actions"] = json!([action_asked(
         "Sign In",
         "signIn",

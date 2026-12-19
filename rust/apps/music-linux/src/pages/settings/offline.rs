@@ -82,7 +82,7 @@ pub fn offline(env: &Env) -> Page {
     // The library: a rescan, the tracks it knows and when it last looked.
     let library = adw::PreferencesGroup::new();
     library.set_title("Library");
-    library.set_description(Some("Navidrome only notices new files when it scans. Requested music can sit on the server unseen until then, so this is how you make it show up now."));
+    library.set_description(Some("The server only notices new files when it scans. Requested music can sit there unseen until then, so this is how you make it show up now."));
     let rescan = action_row("Rescan Library", None);
     rescan.set_activatable(true);
     let scanning = components::spinner(16);
