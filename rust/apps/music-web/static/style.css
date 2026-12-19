@@ -201,6 +201,21 @@ input[type=range] { accent-color: #ffffff; height: 4px; }
 .np-lines { text-align: center; max-width: 440px; }
 .np-title { font-weight: 700; font-size: 20px; }
 .np-album, .np-artist { font-size: 15px; }
+.np-codec { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 6px; font-size: 11px; font-weight: 300; }
+.signal-light { width: 20px; height: 20px; padding: 6px; border: 0; border-radius: 99px; background: transparent; cursor: pointer; }
+.signal-light::before { content: ""; display: block; width: 8px; height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.3); }
+.signal-light.lossless::before { background: #a98bff; }
+.signal-light.lossy::before { background: #ec8b62; }
+.signal-panel { display: none; text-align: left; margin: 10px auto 0; padding: 12px 14px; max-width: 360px; border-radius: 12px; background: rgba(0, 0, 0, 0.35); }
+.signal-panel.open { display: block; }
+.signal-heading { font-size: 10px; font-weight: 700; color: rgba(255, 255, 255, 0.55); text-transform: uppercase; margin-bottom: 8px; }
+.signal-summary { display: inline-block; color: #10101a; background: rgba(255, 255, 255, 0.6); border-radius: 6px; padding: 3px 8px; font-weight: 600; font-size: 12px; margin-bottom: 10px; }
+.signal-summary.lossless { background: #a98bff; }
+.signal-summary.lossy { background: #ec8b62; }
+.signal-step { border-left: 2px solid rgba(255, 255, 255, 0.35); padding: 2px 0 8px 10px; font-size: 12px; }
+.signal-step.changes { border-left-color: #a98bff; }
+.signal-step.loses { border-left-color: #ec8b62; }
+.signal-step-title { font-weight: 600; font-size: 13px; }
 .np-seek { max-width: 440px; }
 .player-pane { overflow-y: auto; padding: 24px 8px; mask-image: linear-gradient(transparent, black 8%, black 92%, transparent); }
 .lyric { font-size: 1.5em; font-weight: 800; opacity: 0.35; margin: 10px 0; transition: opacity 0.2s; }

@@ -213,6 +213,7 @@ pub fn act(action: &str, argument: &str) {
         "open-player" => shell::open_player(true),
         "close-player" => shell::open_player(false),
         "pane" => shell::pane(argument),
+        "signal" => crate::now_playing::toggle_signal(),
         "star" => star(argument),
         "sign-in" => sign_in_submit(),
         "sign-out" => {

@@ -429,6 +429,11 @@ pub fn seek(fraction: f64) {
     });
 }
 
+/// Whether the server's FLAC conversion plays, and the page's volume: for the signal path.
+pub fn signal_inputs() -> (bool, f64) {
+    with(|s| (s.converted, s.audio.volume())).unwrap_or((false, 1.0))
+}
+
 pub fn set_volume(volume: f64) {
     with(|s| s.audio.set_volume(volume.clamp(0.0, 1.0)));
 }
