@@ -128,16 +128,16 @@ impl NavidromeClient {
             .await
             .map_err(|e| ClientError::from_request_error(&e))?;
         if answer.status().as_u16() != 200 {
-            return Err(ClientError::Server("Navidrome rejected the login.".into()));
+            return Err(ClientError::Server("The server rejected the login.".into()));
         }
         let body: serde_json::Value = answer
             .json()
             .await
-            .map_err(|_| ClientError::Server("Navidrome rejected the login.".into()))?;
+            .map_err(|_| ClientError::Server("The server rejected the login.".into()))?;
         let token = body
             .get("token")
             .and_then(|t| t.as_str())
-            .ok_or_else(|| ClientError::Server("Navidrome rejected the login.".into()))?
+            .ok_or_else(|| ClientError::Server("The server rejected the login.".into()))?
             .to_string();
         *self.token.lock().unwrap() = Some(token.clone());
         Ok(token)
@@ -180,7 +180,7 @@ impl NavidromeClient {
                 continue;
             }
             if status != 200 {
-                return Err(ClientError::Server(format!("Navidrome replied {status}.")));
+                return Err(ClientError::Server(format!("The server replied {status}.")));
             }
             if let Some(refreshed) = answer.headers().get("x-nd-authorization").and_then(|h| h.to_str().ok())
                 && !refreshed.is_empty()
@@ -198,7 +198,7 @@ impl NavidromeClient {
                 serde_json::from_slice(&bytes).map_err(|e| ClientError::Server(format!("unreadable answer: {e}")))?;
             return Ok((decoded, total));
         }
-        Err(ClientError::Server("Navidrome would not authenticate.".into()))
+        Err(ClientError::Server("The server would not authenticate.".into()))
     }
 
     pub async fn songs(
@@ -378,11 +378,11 @@ impl NavidromeClient {
                 continue;
             }
             if !(200..300).contains(&status) {
-                return Err(ClientError::Server(format!("Navidrome replied {status}.")));
+                return Err(ClientError::Server(format!("The server replied {status}.")));
             }
             return Ok(());
         }
-        Err(ClientError::Server("Navidrome would not authenticate.".into()))
+        Err(ClientError::Server("The server would not authenticate.".into()))
     }
 }
 

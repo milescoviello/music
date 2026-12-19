@@ -205,12 +205,12 @@ actor NavidromeClient {
                 continue
             }
             guard (200...299).contains(status) else {
-                throw SubsonicClient.ClientError.server("Navidrome replied \(status).")
+                throw SubsonicClient.ClientError.server("The server replied \(status).")
             }
             return
         }
 
-        throw SubsonicClient.ClientError.server("Navidrome would not authenticate.")
+        throw SubsonicClient.ClientError.server("The server would not authenticate.")
     }
 
     // MARK: - Plumbing
@@ -233,7 +233,7 @@ actor NavidromeClient {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let token = object["token"] as? String
         else {
-            throw SubsonicClient.ClientError.server("Navidrome rejected the login.")
+            throw SubsonicClient.ClientError.server("The server rejected the login.")
         }
 
         self.token = token
@@ -350,7 +350,7 @@ actor NavidromeClient {
             let (data, response) = try await session.fetch(request)
             await SubsonicClient.recordIfSlow(path, bytes: data.count, since: started)
             guard let http = response as? HTTPURLResponse else {
-                throw SubsonicClient.ClientError.transport("No response from Navidrome.")
+                throw SubsonicClient.ClientError.transport("No response from the server.")
             }
 
             if http.statusCode == 401, attempt == 0 {
@@ -359,7 +359,7 @@ actor NavidromeClient {
             }
 
             guard http.statusCode == 200 else {
-                throw SubsonicClient.ClientError.server("Navidrome replied \(http.statusCode).")
+                throw SubsonicClient.ClientError.server("The server replied \(http.statusCode).")
             }
 
             // Every response carries a freshly issued JWT. Adopting it means a long-lived
@@ -372,7 +372,7 @@ actor NavidromeClient {
             return (try decoder.decode(T.self, from: data), http)
         }
 
-        throw SubsonicClient.ClientError.server("Navidrome would not authenticate.")
+        throw SubsonicClient.ClientError.server("The server would not authenticate.")
     }
 }
 

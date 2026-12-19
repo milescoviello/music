@@ -25,7 +25,7 @@ struct ServerSetupView: View {
                     SecureField("Password", text: $password)
                         .textContentType(.password)
                 } header: {
-                    Text("Navidrome server")
+                    Text("Music server")
                 } footer: {
                     Text("Host and port. http:// is assumed unless you type https://.")
                 }

@@ -53,7 +53,7 @@ pub fn make(env: &Env) -> gtk::Widget {
     connect.set_sensitive(false);
 
     let group = adw::PreferencesGroup::new();
-    group.set_title("Navidrome Server");
+    group.set_title("Music Server");
     group.set_description(Some("Host and port. http:// is assumed unless you type https://."));
     group.add(&address);
     group.add(&username);
@@ -146,7 +146,7 @@ pub fn make(env: &Env) -> gtk::Widget {
 
     let title = gtk::Label::new(Some("Sonic"));
     title.add_css_class("title-1");
-    let description = crate::components::label("Sign in to your Navidrome server.", &["dim"]);
+    let description = crate::components::label("Sign in to your music server.", &["dim"]);
     let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
     column.append(&title);
     column.append(&description);

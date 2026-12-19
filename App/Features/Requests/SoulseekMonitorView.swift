@@ -144,7 +144,7 @@ struct SoulseekMonitorView: View {
         } header: {
             Text("Imports")
         } footer: {
-            Text("A finished download is checked for fake or broken files, copied into the library, and listed once Navidrome has it.")
+            Text("A finished download is checked for fake or broken files, copied into the library, and listed once the server has it.")
         }
     }
 

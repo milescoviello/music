@@ -3,7 +3,7 @@ import Foundation
 
 struct PlayPlaylistIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Play Playlist"
-    static let description = IntentDescription("Plays one of your Navidrome playlists.")
+    static let description = IntentDescription("Plays one of your playlists.")
 
     @Parameter(title: "Playlist", description: "The name of the playlist.")
     var playlist: String

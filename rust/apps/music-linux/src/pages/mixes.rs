@@ -474,7 +474,7 @@ pub fn adventure_page(env: &Env, start: &music_core::models::Song) -> crate::pag
     body.append(&components::label("From", &["heading"]));
     body.append(&from_list);
     let note = components::label(
-        "Plexamp walks a map of how tracks sound. Navidrome has no such map, so the way is found through what your server considers related to each end: tracks near the start, then near both, then near the destination.",
+        "Plexamp walks a map of how tracks sound. This server has no such map, so the way is found through what it considers related to each end: tracks near the start, then near both, then near the destination.",
         &["caption", "dim"],
     );
     note.set_wrap(true);
