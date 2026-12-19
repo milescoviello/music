@@ -4,18 +4,20 @@
 // circumference by the spectrum, found by marching rays into it and lit by one point light
 // with a sharp highlight; each bump is coloured by how high it stands.
 
-// How far the skin is raised at `p`: two grids of bumps moving at their own speeds, scaled
-// by the spectrum read round the ball.
-static float wafflesRaise(float3 p, VIZ_INPUTS) {
+// How far the skin is raised at `p` at `time`: two grids of bumps moving at their own
+// speeds, scaled by the spectrum read round the ball. The time comes in as a value rather
+// than from `u`: read from `u` here, the compiler orders the sums differently and the
+// march lands on other pixels.
+static float wafflesRaise(float3 p, float time, VIZ_INPUTS) {
     float round = mod((atan2(p.x + 0.5, p.z) + 3.14159265358) / 3.14159265358 / 2., 1.0);
     float level = spectrumSmooth(round, 0.) + 0.03;
-    return -(level * 8. * (0.5 + sin(p.x * 16. + u.time * 0.57) * cos(p.y * 16. + u.time * 2.17) * sin(p.z * 16. - u.time * 1.31)
-                           + 0.5 * sin(p.x * 32. + u.time * 0.07) * cos(p.y * 32. + u.time * 2.11) * sin(p.z * 32. - u.time * 1.23)));
+    return -(level * 8. * (0.5 + sin(p.x * 16. + time * 0.57) * cos(p.y * 16. + time * 2.17) * sin(p.z * 16. - time * 1.31)
+                           + 0.5 * sin(p.x * 32. + time * 0.07) * cos(p.y * 32. + time * 2.11) * sin(p.z * 32. - time * 1.23)));
 }
 
 // How far `p` is from the skin: a ball of radius 2.4 at depth 3, with the bumps on it.
 static float wafflesDistance(float3 p, VIZ_INPUTS) {
-    return (length(p - float3(0., 0., 3.)) - 2.4) + 0.04 * wafflesRaise(p, VIZ_PASS);
+    return (length(p - float3(0., 0., 3.)) - 2.4) + 0.04 * wafflesRaise(p, u.time, VIZ_PASS);
 }
 
 static float3 wafflesFacing(float3 p, VIZ_INPUTS) {
@@ -64,7 +66,7 @@ VIZ_FRAGMENT(viz_waffles) {
     float lightDistance = length(toLight);
     toLight /= lightDistance;
     float falloff = min(1.0 / (0.25 * lightDistance * lightDistance), 1.0);
-    float3 tint = paletteColour(clamp(abs(wafflesRaise(surface, VIZ_PASS) / 4.0), 0., 1.)).rgb;
+    float3 tint = paletteColour(clamp(abs(wafflesRaise(surface, u.time, VIZ_PASS) / 4.0), 0., 1.)).rgb;
     float diffuse = max(0.0, dot(facing, toLight));
     float highlight = pow(max(0.0, dot(reflect(-toLight, facing), normalize(camera - surface))), 75.0);
 

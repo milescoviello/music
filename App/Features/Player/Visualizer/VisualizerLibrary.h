@@ -106,11 +106,11 @@ inline float vizSpectrumPeak(texture2d<float> frequencies, float x) {
 // compiler folds it into the caller's arithmetic and rounds differently.
 inline float vizSpectrumSmooth(texture2d<float> frequencies, float x, float row) {
     float2 texel = float2(x, row) * float2(64., 2.) - 0.5;
-    float band = floor(texel).x;
-    float between = fract(texel).x;
-    float below = frequencies.sample(vizLinear, float2((band + 0.5) / 64., row)).r;
-    float above = frequencies.sample(vizLinear, float2((band + 1.5) / 64., row)).r;
-    return mix(below, above, between);
+    float2 band = floor(texel);
+    float2 between = fract(texel);
+    float below = frequencies.sample(vizLinear, float2((band.x + 0.5) / 64., row)).r;
+    float above = frequencies.sample(vizLinear, float2((band.x + 1.5) / 64., row)).r;
+    return mix(below, above, between.x);
 }
 
 inline float4 vizPaletteColour(texture2d<float> palette, float crossfade, float x) {
