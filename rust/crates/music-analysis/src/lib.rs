@@ -9,6 +9,7 @@
 //! frontend. Nothing holds the whole decoded track.
 
 mod band_edge;
+pub mod bandwidth;
 mod detail;
 pub mod document;
 pub mod duplicates;
