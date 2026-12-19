@@ -5,8 +5,9 @@ all of it is written as project text: neutral and about the code. No names of so
 a real library; no device names, host names, addresses, keys or tokens; nothing addressed to a person. Fixtures use
 invented names ("Song A", "Test Artist"). **Reread this file at the start of every task and again before every push.**
 
-Sonic is an iPhone app (SwiftUI screens over a Rust core) and a Linux desktop app (GTK 4, Rust) for a Navidrome
-library. Both run the same Rust core and player. `server/` is the music server, `cli/` the terminal client (mcli).
+Sonic is an iPhone app (SwiftUI screens over a Rust core), a Linux desktop app (GTK 4, Rust) and a web player, with
+the library server they play from. Both apps run the same Rust core and player. `server/` is the companion service
+and music API, `cli/` the terminal client (mcli).
 
 ## Layout
 
