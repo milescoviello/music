@@ -62,8 +62,9 @@ struct RepeatButton: View {
     }
 }
 
-/// The quiet line Plexamp gets right: what you are actually hearing, and where you are
-/// in the queue. Every part is omitted when unknown rather than shown as a placeholder.
+/// The quiet line under the title: what you are actually hearing, the signal path's light
+/// first, and where you are in the queue. Every part is omitted when unknown rather than
+/// shown as a placeholder.
 ///
 /// Its own view because of everything it reads: the downloads catalog, the stream cache,
 /// the network, the sleep timer, the Guest DJ. Inside the player's body, a download
@@ -86,6 +87,7 @@ struct PlayerDetailLine: View {
         let parts = qualityText(song).components(separatedBy: " · ")
         HStack(spacing: 6) {
             Spacer(minLength: 0)
+            SignalPathLight()
             Text(parts.first ?? "")
             ScoreButton(song: song)
             FavoriteButton(id: song.id, kind: .song, serverValue: song.isFavorite)
