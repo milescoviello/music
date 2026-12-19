@@ -253,8 +253,40 @@ impl AnalysisStore {
         }
     }
 
+    /// The copies kept with downloads, in Application Support: never trimmed, and only
+    /// the downloads' (`keep_only`).
+    pub fn for_downloads(analyses: &Path, base_url: &str) -> Self {
+        let server = Md5::digest(base_url.as_bytes());
+        AnalysisStore {
+            folder: analyses.join(format!("{server:x}")),
+            most_bytes: u64::MAX,
+        }
+    }
+
     fn file(&self, id: &str) -> PathBuf {
         self.folder.join(format!("{:x}.json", Md5::digest(id.as_bytes())))
+    }
+
+    pub fn has(&self, id: &str) -> bool {
+        self.file(id).exists()
+    }
+
+    /// Removes the copies of every track but `ids`.
+    pub fn keep_only<'a>(&self, ids: impl IntoIterator<Item = &'a str>) {
+        let wanted: std::collections::HashSet<PathBuf> = ids.into_iter().map(|id| self.file(id)).collect();
+        let Ok(entries) = std::fs::read_dir(&self.folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "json") && !wanted.contains(&path) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+
+    pub fn forget_all(&self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
     }
 
     /// The copy kept, if it reads.
@@ -402,6 +434,21 @@ mod tests {
         assert_eq!(store.kept("t1"), None);
         assert_eq!(store.kept("t2"), Some(sample()));
         assert_eq!(store.kept("t3"), Some(sample()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copies_kept_with_downloads_are_never_trimmed_and_only_the_downloads_stay() {
+        let dir = std::env::temp_dir().join(format!("analysis-downloads-{}", std::process::id()));
+        let store = AnalysisStore::for_downloads(&dir, "http://one.invalid");
+        for id in ["t1", "t2", "t3"] {
+            store.keep(id, &sample()).unwrap();
+        }
+        assert!(["t1", "t2", "t3"].iter().all(|id| store.has(id)));
+        store.keep_only(["t1", "t3"]);
+        assert!(store.has("t1") && !store.has("t2") && store.has("t3"));
+        store.forget_all();
+        assert!(!store.has("t1"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -17,6 +17,8 @@ pub struct Paths {
     pub artwork: PathBuf,
     pub outbox: PathBuf,
     pub lyrics: PathBuf,
+    /// Downloads' analyses, apart from the copies in Caches.
+    pub analyses: PathBuf,
     pub metadata: PathBuf,
     pub caches: PathBuf,
     pub stream_cache: PathBuf,
@@ -52,6 +54,7 @@ impl Paths {
             artwork: root.join("Artwork"),
             outbox: root.join("Outbox"),
             lyrics: root.join("Lyrics"),
+            analyses: root.join("Analyses"),
             metadata: root.join("Metadata"),
             stream_cache: caches.join("Streams"),
             track_shapes: caches.join("Shapes"),
