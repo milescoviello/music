@@ -148,17 +148,61 @@ impl SonicService {
         SonicClient::with_route(self.configuration(), Some(app.route.clone()))
     }
 
-    /// A track's analysis: the server's, kept for next time; the copy kept when the server
-    /// cannot be asked; `NotYet` before the server has analysed it.
+    /// A track's analysis: the server's, kept for next time (with the download, if the track
+    /// is downloaded); the copy kept when the server cannot be asked; `NotYet` before the
+    /// server has analysed it.
     pub async fn analysis(
         &self,
         app: &App,
         song_id: &str,
     ) -> Result<music_core::analysis::Fetched, music_core::sonic::SonicError> {
         let client = self.client(app);
-        let store =
-            music_core::analysis::AnalysisStore::for_server(&app.paths.caches, client.configuration.base_url.as_str());
-        store.fetch(&client, song_id).await
+        let (shelf, other) = self.shelves(app, song_id);
+        // Downloaded since it was kept in Caches, or no longer downloaded: moved first, so a
+        // server out of reach still finds it.
+        if !shelf.has(song_id)
+            && let Some(analysis) = other.kept(song_id)
+            && shelf.keep(song_id, &analysis).is_ok()
+        {
+            other.forget(song_id);
+        }
+        shelf.fetch(&client, song_id).await
+    }
+
+    /// Whether a copy of the track's analysis is kept where it belongs: with its download,
+    /// or in Caches.
+    pub fn has_analysis(&self, app: &App, song_id: &str) -> bool {
+        self.shelves(app, song_id).0.has(song_id)
+    }
+
+    /// A copy of the track's analysis kept on this device, wherever it is.
+    pub fn kept_analysis(&self, app: &App, song_id: &str) -> Option<music_core::analysis::Analysis> {
+        let (shelf, other) = self.shelves(app, song_id);
+        shelf.kept(song_id).or_else(|| other.kept(song_id))
+    }
+
+    /// The downloads' analyses.
+    pub fn downloads_analyses(&self, app: &App) -> music_core::analysis::AnalysisStore {
+        music_core::analysis::AnalysisStore::for_downloads(&app.paths.analyses, &self.base_url())
+    }
+
+    /// Where the track's analysis belongs, then the other place.
+    fn shelves(
+        &self,
+        app: &App,
+        song_id: &str,
+    ) -> (music_core::analysis::AnalysisStore, music_core::analysis::AnalysisStore) {
+        let downloads = self.downloads_analyses(app);
+        let caches = music_core::analysis::AnalysisStore::for_server(&app.paths.caches, &self.base_url());
+        if app.downloads_center.is_downloaded_id(app, song_id) {
+            (downloads, caches)
+        } else {
+            (caches, downloads)
+        }
+    }
+
+    fn base_url(&self) -> String {
+        self.configuration().base_url.as_str().to_string()
     }
 
     /// The analyses made on this device for tracks this server had not analysed.

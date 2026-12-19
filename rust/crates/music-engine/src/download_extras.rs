@@ -1,7 +1,7 @@
 //! What a download keeps besides its audio, so the song works offline as it does online:
 //! its lyrics, the server's translation of them with its notes, when each word is sung,
-//! the desktop's readings for a script it has no tokenizer of its own for, and the covers
-//! (Swift: `DownloadExtras`, `DownloadLyrics`, `ArtworkStore.persistAll`).
+//! the desktop's readings for a script it has no tokenizer of its own for, its analysis,
+//! and the covers (Swift: `DownloadExtras`, `DownloadLyrics`, `ArtworkStore.persistAll`).
 //!
 //! Every download is swept for what it lacks -- at launch, back in the foreground, when
 //! the network returns -- and each piece is asked for until it is kept, or the server says
@@ -40,13 +40,14 @@ struct Tally {
     translations: usize,
     readings: usize,
     abouts: usize,
+    analyses: usize,
     /// Of the songs above, how many the stream cache holds rather than Downloads.
     cached: usize,
 }
 
 impl Tally {
     fn is_empty(&self) -> bool {
-        self.lyrics + self.no_lyrics + self.words + self.translations + self.readings + self.abouts == 0
+        self.lyrics + self.no_lyrics + self.words + self.translations + self.readings + self.abouts + self.analyses == 0
     }
 }
 
@@ -186,14 +187,22 @@ impl DownloadExtras {
         // thread, one at a time so the marks stay honest.
         let mut lacking = Vec::new();
         for song in &candidates {
-            if !app
-                .lyrics
-                .wants(app, &song.id, reads_on_server(), SystemTime::now(), Place::Download)
-                .await
-                .is_empty()
+            if !app.sonic.has_analysis(app, &song.id)
+                || !app
+                    .lyrics
+                    .wants(app, &song.id, reads_on_server(), SystemTime::now(), Place::Download)
+                    .await
+                    .is_empty()
             {
                 lacking.push(song.clone());
             }
+        }
+        // The analyses of songs no longer downloaded go (an empty list could be a catalog
+        // that did not read, so nothing goes then).
+        if !songs.is_empty() {
+            app.sonic
+                .downloads_analyses(app)
+                .keep_only(songs.iter().map(|song| song.id.as_str()));
         }
         {
             let lacking_ids: HashSet<String> = lacking.iter().map(|s| s.id.clone()).collect();
@@ -213,7 +222,7 @@ impl DownloadExtras {
             app.log(
                 "downloads",
                 &format!(
-                    "{} of {} downloads lack lyrics, their translation or word timing: fetching them",
+                    "{} of {} downloads lack their analysis, lyrics, translation or word timing: fetching them",
                     lacking.len(),
                     songs.len()
                 ),
@@ -354,8 +363,8 @@ impl DownloadExtras {
         app.log(
             "downloads",
             &format!(
-                "kept with downloads: lyrics for {} ({} with none on the server), word timing for {}, {} translations{readings}, About for {}{cached}",
-                done.lyrics, done.no_lyrics, done.words, done.translations, done.abouts
+                "kept with downloads: lyrics for {} ({} with none on the server), word timing for {}, {} translations{readings}, About for {}, analyses for {}{cached}",
+                done.lyrics, done.no_lyrics, done.words, done.translations, done.abouts, done.analyses
             ),
         );
     }
@@ -406,6 +415,9 @@ impl DownloadExtras {
             return Outcome::Partly;
         }
         let mut outcome = Outcome::Kept;
+        if !Self::keep_analysis(app, &id).await {
+            outcome = Outcome::Partly;
+        }
         if place == Place::Download && !Self::keep_about(app, song).await {
             outcome = Outcome::Partly;
         }
@@ -498,6 +510,23 @@ impl DownloadExtras {
     /// (`stored_only`: nothing looked up for this). Kept where the About sheet and the
     /// album page look when the service can't be reached. False when the service could not
     /// answer.
+    /// The song's analysis, kept beside its audio (with the download, never trimmed, or in
+    /// Caches with the cached audio). False when the server could not be asked; a song the
+    /// server has not analysed yet is asked again by a later sweep.
+    async fn keep_analysis(app: &Arc<App>, id: &str) -> bool {
+        if app.sonic.has_analysis(app, id) {
+            return true;
+        }
+        match app.sonic.analysis(app, id).await {
+            Ok(music_core::analysis::Fetched::Server(_)) => {
+                app.download_extras.state.lock().unwrap().tally.analyses += 1;
+                true
+            }
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+
     async fn keep_about(app: &Arc<App>, song: &Song) -> bool {
         let song_key = CacheKey::about("song", &song.id);
         let result: Result<bool, music_core::sonic::SonicError> = async {

@@ -566,6 +566,7 @@ impl DownloadCenter {
     pub fn remove_all(app: &App) {
         app.downloads_center.state.lock().unwrap().progress.clear();
         app.downloads.lock().unwrap().remove_all();
+        app.sonic.downloads_analyses(app).forget_all();
         app.downloads_center.refresh_copies(app);
         app.emit(Event::Downloads);
     }

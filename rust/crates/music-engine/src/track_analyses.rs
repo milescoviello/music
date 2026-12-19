@@ -1,7 +1,8 @@
 //! Each track's analysis for the screens that show it: the Analysis pane, and the seek
-//! bar's sections and beats. Asked of the server once per track while the app runs (the
-//! store keeps the last copy on disk, which is what shows when the server cannot be
-//! reached); a track the server has not analysed yet is asked again after ten minutes.
+//! bar's sections and beats. Asked of the server once per track while the app runs (a copy
+//! is kept on disk, with the download for a downloaded track); a track the server has not
+//! analysed yet is asked again after ten minutes. With the server out of reach, the copy
+//! kept shows, or one made here before, or one is made now from the audio on this device.
 //! The last few are held in memory. Emits `TrackAnalysis` when one arrives.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -53,11 +54,16 @@ impl TrackAnalyses {
                 .asked_at
                 .get(song_id)
                 .is_some_and(|at| now.duration_since(*at) < NOT_YET_RETRY);
-            if known == Some(true)
-                || (known.is_some() && recently)
-                || state.in_flight.contains(song_id)
-                || state.unreachable_until.is_some_and(|u| now < u)
-            {
+            if known == Some(true) || (known.is_some() && recently) || state.in_flight.contains(song_id) {
+                return;
+            }
+            if state.unreachable_until.is_some_and(|u| now < u) {
+                // Once per track while it is out of reach: asking again changes nothing.
+                let settled = state.found.contains_key(song_id) || state.failed.contains(song_id);
+                drop(state);
+                if !settled {
+                    Self::without_server(app, song_id);
+                }
                 return;
             }
             state.in_flight.insert(song_id.to_string());
@@ -94,10 +100,9 @@ impl TrackAnalyses {
                     }
                     Err(error) => {
                         state.unreachable_until = Some(Instant::now() + UNREACHABLE_RETRY);
-                        state.failed.insert(id.clone());
                         drop(state);
                         app.log("analysis", &format!("{id}: could not ask for its analysis: {error}"));
-                        app.emit(Event::TrackAnalysis);
+                        Self::without_server(&app, &id);
                     }
                 }
             }
@@ -106,13 +111,41 @@ impl TrackAnalyses {
 }
 
 impl TrackAnalyses {
+    /// The server out of reach: the copy kept on this device, one made here before, or else
+    /// one made now from the track's audio here (`local_analysis` says when it can be).
+    fn without_server(app: &Arc<App>, song_id: &str) {
+        let found = app
+            .sonic
+            .kept_analysis(app, song_id)
+            .map(Fetched::Kept)
+            .or_else(|| app.sonic.made_here(app).kept(song_id).map(Fetched::Here));
+        {
+            let mut state = app.track_analyses.0.lock().unwrap();
+            match found {
+                Some(fetched) => {
+                    state.failed.remove(song_id);
+                    state.hold(song_id.to_string(), fetched);
+                }
+                None => {
+                    state.failed.insert(song_id.to_string());
+                }
+            }
+        }
+        if !app.track_analyses.has(song_id) {
+            crate::local_analysis::fill(app, song_id);
+        }
+        app.emit(Event::TrackAnalysis);
+    }
+
+    fn has(&self, song_id: &str) -> bool {
+        self.0.lock().unwrap().found.contains_key(song_id)
+    }
+
     /// An analysis made here, held as the track's until the server's comes.
     pub fn hold_here(app: &App, song_id: &str, analysis: music_core::analysis::Analysis) {
-        app.track_analyses
-            .0
-            .lock()
-            .unwrap()
-            .hold(song_id.to_string(), Fetched::Here(analysis));
+        let mut state = app.track_analyses.0.lock().unwrap();
+        state.failed.remove(song_id);
+        state.hold(song_id.to_string(), Fetched::Here(analysis));
     }
 }
 
