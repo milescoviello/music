@@ -72,6 +72,7 @@ pub mod signal_path;
 pub mod similar_lists;
 pub mod smart_shuffle;
 pub mod sonic_service;
+pub mod spectrum_checks;
 pub mod station_service;
 pub mod taste_sync;
 pub mod track_analyses;

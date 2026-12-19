@@ -96,6 +96,17 @@ gridview > child:hover { background-color: alpha(currentColor, 0.06); }
 .now-playing .np-title { font-weight: 700; }
 .now-playing .np-album { color: alpha(#ffffff, 0.6); }
 .now-playing .np-codec { font-size: 10.5px; font-weight: 300; color: alpha(#ffffff, 0.6); }
+.signal-button { min-width: 0; min-height: 0; padding: 4px; }
+.signal-light { min-width: 8px; min-height: 8px; border-radius: 99px; background: alpha(#ffffff, 0.3); }
+.signal-light.bit-perfect, .signal-summary.bit-perfect { background: #59d9a0; }
+.signal-light.lossless, .signal-summary.lossless { background: #a98bff; }
+.signal-light.lossy-source, .signal-summary.lossy-source { background: #f2b65c; }
+.signal-light.lossy, .signal-summary.lossy { background: #ec8b62; }
+.signal-summary { color: #10101a; border-radius: 6px; padding: 4px 8px; font-weight: 600; }
+.signal-tag { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 99px; background: alpha(#a98bff, 0.25); }
+.signal-step { font-weight: 600; }
+.signal-changes { color: #a98bff; }
+.signal-loses { color: #ec8b62; }
 .now-playing .np-star { font-size: 11px; min-width: 0; min-height: 0; padding: 0 1px; color: alpha(#ffffff, 0.6); }
 .now-playing .np-star.filled { color: var(--accent-color); }
 .now-playing .np-score { font-size: 11px; min-width: 0; min-height: 0; padding: 0 4px; color: alpha(#ffffff, 0.6); }

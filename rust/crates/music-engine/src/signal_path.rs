@@ -495,5 +495,38 @@ fn list(names: &[String]) -> String {
     }
 }
 
+impl crate::app::App {
+    /// The signal path of what plays now, starting the spectrum check of a track not yet
+    /// checked. `route` is the output as the platform reports it (on the desktop, the sound
+    /// server's sink when `None`); `equalizer_name` the preset's name where the platform keeps
+    /// it (the phone's settings are its own).
+    pub fn signal_path(
+        self: &std::sync::Arc<Self>,
+        route: Option<OutputRoute>,
+        equalizer_name: Option<String>,
+    ) -> SignalPath {
+        let snapshot = self.engine().map(|engine| engine.snapshot()).unwrap_or_default();
+        let dsp = self.audio.dsp.current();
+        let audio = self.audio.state();
+        let route = route.or_else(|| audio.output.as_ref().map(|d| OutputRoute::from_sink(&d.id, &d.name)));
+        let equalizer_name = equalizer_name.or_else(|| audio.equalizer.then(|| audio.preset_name.clone()));
+        let fallback = Song::default();
+        let song = snapshot.current.as_ref().unwrap_or(&fallback);
+        if snapshot.playing_format.is_some() {
+            crate::spectrum_checks::SpectrumChecks::request(self, song);
+        }
+        build(&Inputs {
+            song,
+            format: snapshot.playing_format.as_ref(),
+            delivery: snapshot.delivery,
+            dsp: &dsp,
+            equalizer_name: equalizer_name.as_deref(),
+            route: route.as_ref(),
+            reach: self.spectrum_checks.get(self, &song.id).flatten(),
+            checking: self.spectrum_checks.is_running(&song.id),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests;
