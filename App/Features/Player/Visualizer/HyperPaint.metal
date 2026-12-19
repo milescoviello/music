@@ -1,50 +1,27 @@
-#include "VisualizerShaders.h"
+#include "VisualizerLibrary.h"
 
-// Hyper Paint: the palette swirled round the centre like paint on a spinning wheel —
-// bass swells the swirl, mids twist and jitter it, treble tightens the ripples and
-// brightens everything — fading out under a round vignette.
+// Hyper Paint: the palette swirled round the centre like paint on a spinning wheel. Bass
+// swells the swirl, mids twist and jitter it, treble tightens the ripples and brightens
+// everything; it fades out under a round vignette.
 
 VIZ_FRAGMENT(viz_hyper_paint) {
-    float2 fragCoord = vizFragCoord(in, u);
-    // Normalize to centered square [-0.5,0.5].
-    float2 uv = fragCoord / u.resolution - 0.5;
-    uv.x *= u.resolution.x / u.resolution.y;
+    float2 at = vizPixel(in, u) / u.resolution - 0.5;
+    at.x *= u.resolution.x / u.resolution.y;
+    float bass = spectrum(0.2);
+    float mids = spectrum(0.5);
+    float treble = spectrum(0.8);
 
-    // Sample frequency bands.
-    float low = getFrequencyValue(frequencies, 0.2, FREQ_AMPLITUDE);
-    float mid = getFrequencyValue(frequencies, 0.5, FREQ_AMPLITUDE);
-    float high = getFrequencyValue(frequencies, 0.8, FREQ_AMPLITUDE);
+    float radius = length(at);
+    float angle = atan2(at.y, at.x);
+    float swollen = radius * (1.0 + bass * 0.5);
+    angle += sin(swollen * (6.0 + treble * 20.0) - u.time * 2.0 + mids * 5.0) * (0.5 + treble * 2.0);
+    float2 swirled = float2(cos(angle), sin(angle)) * swollen;
+    swirled += float2(sin(angle * 5.0 + u.time * 4.0), cos(angle * 5.0 - u.time * 4.0)) * mids * 0.1;
 
-    // Convert to polar coordinates.
-    float r = length(uv);
-    float a = atan2(uv.y, uv.x);
-
-    // Amplify radial pulsation.
-    float pulsedR = r * (1.0 + low * 0.5);
-
-    // Swirl the angle based on radius, time, and mid/high frequencies.
-    a += sin(pulsedR * (6.0 + high * 20.0) - u.time * 2.0 + mid * 5.0) * (0.5 + high * 2.0);
-
-    // Reconstruct UV after swirl.
-    float2 swirlUV = float2(cos(a), sin(a)) * pulsedR;
-
-    // Mid-band jitter for extra motion.
-    swirlUV += float2(sin(a * 5.0 + u.time * 4.0), cos(a * 5.0 - u.time * 4.0)) * mid * 0.1;
-
-    // Dynamic color index from angle, time, and low frequency.
-    float colorIdx = fract(a / (2.0 * PI) + u.time * 0.1 + low * 0.2 + mid * 0.2);
-    float3 baseColor = getTweenedTexture(palette, colorIdx, u.crossfade).rgb;
-
-    // Add dancing ribbons via a sine-wave distortion, driven by mid frequency.
-    float wave = sin((swirlUV.x + swirlUV.y) * (10.0 + high * 40.0) + u.time * (3.0 + high * 10.0)) * 0.5 + 0.5;
-    baseColor *= mix(0.8, 1.2, wave * mid);
-
-    // Boost peak brightness.
-    baseColor *= 1.0 + high * 1.0;
-
-    // Vignette to fade edges.
-    float vignette = smoothstep(0.8, 0.4, r);
-    baseColor *= vignette;
-
-    return vizOutput(float4(baseColor, 1.0));
+    float3 colour = paletteColour(fract(angle / (2.0 * 3.14159265358) + u.time * 0.1 + bass * 0.2 + mids * 0.2)).rgb;
+    float ribbon = sin((swirled.x + swirled.y) * (10.0 + treble * 40.0) + u.time * (3.0 + treble * 10.0)) * 0.5 + 0.5;
+    colour *= mix(0.8, 1.2, ribbon * mids);
+    colour *= 1.0 + treble * 1.0;
+    colour *= ease(0.8, 0.4, radius);
+    return toScreen(float4(colour, 1.0));
 }

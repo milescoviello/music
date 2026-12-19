@@ -1,64 +1,41 @@
-#include "VisualizerShaders.h"
+#include "VisualizerLibrary.h"
 
-// Soundprint: the whole track's loudness as a ring of a hundred spokes, start at the
-// top and clockwise to the end, with a pale spoke past the rim marking how far through
-// it is. It reads no spectrum at all, which is why it carries on while paused.
+// Soundprint: the whole track's loudness as a ring of a hundred spokes, from the top round
+// clockwise to the end, with a pale spoke beyond the rim marking how far through it is. It
+// reads no spectrum, which is why it carries on while paused.
 
-#define INNER_RADIUS 0.05
-#define NUM_SPOKES 100.
-#define ANGLE_OFFSET (1. / NUM_SPOKES)
-#define ANTIALIAS 0.0025
-#define STROKE_WIDTH 0.0025
-
-static float soundprintArc(float2 uv, float innerRadius, float outerRadius, float angle, float startAngle) {
-    // Limit the arc from inside to outside.
-    float dist = length(uv);
-    float val = smoothstep(innerRadius - ANTIALIAS * 2., innerRadius, dist) -
-                smoothstep(outerRadius - ANTIALIAS * 2., outerRadius, dist);
-
-    // Limit the arc from edge to edge.
-    float endAngle = startAngle + ANGLE_OFFSET + STROKE_WIDTH;
-    val *= smoothstep(startAngle, startAngle + ANTIALIAS, angle) -
-           smoothstep(endAngle - ANTIALIAS, endAngle, angle);
-
-    return val;
+// A spoke from `inner` to `outer`, from `start` round by one spoke's width and a stroke.
+static float soundprintSpoke(float2 at, float inner, float outer, float around, float start, VIZ_INPUTS) {
+    float distance = length(at);
+    float lit = ease(inner - 0.0025 * 2., inner, distance) - ease(outer - 0.0025 * 2., outer, distance);
+    float end = start + (1. / 100.) + 0.0025;
+    lit *= ease(start, start + 0.0025, around) - ease(end - 0.0025, end, around);
+    return lit;
 }
 
 VIZ_FRAGMENT(viz_soundprint) {
-    float2 fragCoord = vizFragCoord(in, u);
+    float2 at = vizPixel(in, u) / u.resolution;
+    at.x *= u.resolution.x / u.resolution.y;
+    at.y -= 0.5;
+    at.x -= 0.5 * (u.resolution.x / u.resolution.y);
+    at.x *= -1.;
+    // 0 at the top, round to 1.
+    float around = mod(atan2(at.y, at.x) / (2. * 3.14159265358) - 0.25, 1.);
 
-    // Center on 0, 0.
-    float2 uv = fragCoord / u.resolution;
-    uv.x *= u.resolution.x / u.resolution.y;
-    uv.y -= 0.5;
-    uv.x -= 0.5 * (u.resolution.x / u.resolution.y);
-    uv.x *= -1.;
-
-    // Convert angle to number between [0, 1], with 0 being at "noon".
-    float angle = mod(atan2(uv.y, uv.x) / (2. * PI) - 0.25, 1.);
-
-    // GLSL leaves this unset unless a spoke below matches; drivers start it at zero.
-    float progressRadius = 0.;
-    float progressAngle = ceil(u.progress * NUM_SPOKES / 100.);
-
-    float4 color = float4(0.);
-    for (float i = -0.2; i < NUM_SPOKES; i += 1.) {
-        float segmentedAngle = 1. / NUM_SPOKES * i;
-        // Only process the segment if we're in the area.
-        if (angle > segmentedAngle - 2. / NUM_SPOKES && angle < segmentedAngle + 2. / NUM_SPOKES) {
-            float level = max(0.01, getTweenedLoudness(loudness, segmentedAngle, u.crossfade));
-            float4 tint = float4(getTweenedTexture(palette, level * 1.2, u.crossfade).rgb, 0.8);
-            float radius = INNER_RADIUS + level / 1.9;
-            color += soundprintArc(uv, INNER_RADIUS, radius, angle, ANGLE_OFFSET * i) * tint;
-
-            if (i + 0.2 == progressAngle) {
-                progressRadius = radius;
+    float progressReach = 0.;
+    float progressSpoke = ceil(u.progress * 100. / 100.);
+    float4 colour = float4(0.);
+    for (float i = -0.2; i < 100.; i += 1.) {
+        float spoke = 1. / 100. * i;
+        if (around > spoke - 2. / 100. && around < spoke + 2. / 100.) {
+            float level = max(0.01, loudnessAt(spoke));
+            float reach = 0.05 + level / 1.9;
+            colour += soundprintSpoke(at, 0.05, reach, around, (1. / 100.) * i, VIZ_PASS) * float4(paletteColour(level * 1.2).rgb, 0.8);
+            if (i + 0.2 == progressSpoke) {
+                progressReach = reach;
             }
         }
     }
-
-    // Progress bar.
-    color = color + soundprintArc(uv, progressRadius, 2., angle + 0.2 / NUM_SPOKES, ANGLE_OFFSET * progressAngle) * float4(0.5);
-
-    return vizOutput(color);
+    colour = colour + soundprintSpoke(at, progressReach, 2., around + 0.2 / 100., (1. / 100.) * progressSpoke, VIZ_PASS) * float4(0.5);
+    return toScreen(colour);
 }

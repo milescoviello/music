@@ -2,7 +2,7 @@ import MetalKit
 import QuartzCore
 import SwiftUI
 
-/// Field for field with `VisualizerUniforms` in VisualizerShaders.h: 32 bytes.
+/// Field for field with `VisualizerUniforms` in VisualizerLibrary.h: 32 bytes.
 struct VisualizerUniforms {
     var resolution: SIMD2<Float>
     var time: Float

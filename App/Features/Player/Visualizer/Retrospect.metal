@@ -1,46 +1,31 @@
-#include "VisualizerShaders.h"
+#include "VisualizerLibrary.h"
 
-// Retrospect: a grid of round dots, lit from the bottom up to each column's level, like
-// an LED meter. Columns run along the spectrum; the colour comes from height, so the
-// top of a tall column reaches further along the palette.
+// Retrospect: a grid of round lights, a column for each slice of the spectrum, lit from the
+// bottom up to the column's level like an LED meter. A lit light takes its colour from its
+// height, so tall columns reach further along the palette; an unlit one stays a dim grey,
+// so the grid shows in silence.
 
-#define BASE_BARS 24.0
-#define SCALE 2.0
-#define COLOR_SCALE 1.7
-#define ALPHA 0.5
-
-static float retrospectCircle(float2 center, float2 point, float radius) {
-    float2 dist = point - center;
-    return 1. - smoothstep(radius - 0.05, radius + 0.05, dot(dist, dist) * 3.);
+static float retrospectLight(float2 inCell, VIZ_INPUTS) {
+    float2 fromMiddle = inCell - float2(.5);
+    return 1. - ease(.5 - 0.05, .5 + 0.05, dot(fromMiddle, fromMiddle) * 3.);
 }
 
-static float4 retrospectColor(float NUM_BARS, float2 uv, float scale, float2 resolution,
-                              texture2d<float> palette, texture2d<float> frequencies,
-                              float crossfade) {
-    float2 intUV = floor(uv * NUM_BARS) / NUM_BARS;
-    float height = getFrequencyValue(frequencies, intUV.x * (resolution.y / resolution.x), FREQ_AMPLITUDE) * scale;
-
-    if (height > max(intUV.y, 0.05)) {
-        return float4(getTweenedTexture(palette, intUV.y * COLOR_SCALE, crossfade).rgb, 1.0);
+static float3 retrospectShade(float2 at, float columns, float reach, VIZ_INPUTS) {
+    float2 cell = floor(at * columns) / columns;
+    float level = spectrum(cell.x * (u.resolution.y / u.resolution.x)) * reach;
+    if (level > max(cell.y, 0.05)) {
+        return paletteColour(cell.y * 1.7).rgb;
     }
-
-    // Unlit dots: a dim grey, which is what makes the grid visible in silence.
-    return float4(float3(.1), 0.0);
+    return float3(.1);
 }
 
 VIZ_FRAGMENT(viz_retrospect) {
-    float2 fragCoord = vizFragCoord(in, u);
-
-    // Adjust for landscape.
-    float NUM_BARS = floor(BASE_BARS * u.resolution.x / u.resolution.y);
-
-    // Adjust scaling.
-    float scale = SCALE * u.resolution.y / u.resolution.x;
-
-    float2 uv = fragCoord / u.resolution;
-    uv.y *= u.resolution.y / u.resolution.x;
-    float2 tiledUV = float2(fract(uv.x * NUM_BARS), fract(uv.y * NUM_BARS));
-    float4 colour = float4(float3(retrospectCircle(float2(.5), tiledUV, .5)), ALPHA);
-    colour *= float4(retrospectColor(NUM_BARS, uv, scale, u.resolution, palette, frequencies, u.crossfade).rgb, 1.0);
-    return vizOutput(colour);
+    float columns = floor(24.0 * u.resolution.x / u.resolution.y);
+    float reach = 2.0 * u.resolution.y / u.resolution.x;
+    float2 at = vizPixel(in, u) / u.resolution;
+    at.y *= u.resolution.y / u.resolution.x;
+    float2 inCell = float2(fract(at.x * columns), fract(at.y * columns));
+    float4 colour = float4(float3(retrospectLight(inCell, VIZ_PASS)), 0.5);
+    colour *= float4(retrospectShade(at, columns, reach, VIZ_PASS), 1.0);
+    return toScreen(colour);
 }

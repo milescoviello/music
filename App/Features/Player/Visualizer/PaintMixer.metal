@@ -1,41 +1,33 @@
-#include "VisualizerShaders.h"
+#include "VisualizerLibrary.h"
 
-// Paint Mixer: a field of swirling, folded colour, like paint being stirred, flowing
-// toward the viewer; the spectrum pushes every step of the march, so the music bends
-// the folds. Its colours are the palette looked up by the field's brightness.
+// Paint Mixer: a field of folded colour, like paint being stirred, flowing toward the
+// viewer. Each step of the march into it is pushed by the spectrum, so the music bends the
+// folds; the colour is the palette looked up by the field's brightness, with a little of
+// the field's own colour kept.
 
-#define ITERATIONS 32
-
-static float paintField(float3 p, float time) {
-    p.y += 1.5 * sin(p.x + time * 2.);
-    p.z += 2. * time;
+static float paintDepth(float3 p, VIZ_INPUTS) {
+    p.y += 1.5 * sin(p.x + u.time * 2.);
+    p.z += 2. * u.time;
     return length(.1 * sin(p.x / 1.5 + p.y) + cos(p.zzx / 4.)) - .9;
 }
 
-static float3 paintRgb2hsv(float3 c) {
-    float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
-    float4 p = mix(float4(c.bg, K.wz), float4(c.gb, K.xy), step(c.b, c.g));
+// The largest of the three channels, the brightness of a colour in HSV.
+static float paintBrightness(float3 c, VIZ_INPUTS) {
+    float4 k = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    float4 p = mix(float4(c.bg, k.wz), float4(c.gb, k.xy), step(c.b, c.g));
     float4 q = mix(float4(p.xyw, c.r), float4(c.r, p.yzx), step(p.x, c.r));
-
-    float d = q.x - min(q.w, q.y);
-    float e = 1.0e-10;
-    return float3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+    return q.x;
 }
 
 VIZ_FRAGMENT(viz_paint_mixer) {
-    float2 fragCoord = vizFragCoord(in, u);
-    float3 d = .9 - float3(fragCoord / .65, 0) / u.resolution.x;
-    float3 o = d;
-
-    for (int i = 0; i < ITERATIONS; i++) {
-        // Plexamp reads `.x` here, the first byte of its packed float, not the value.
-        o += paintField(o, u.time) * d + vizHighByte(frequencies, float2(float(i) / float(ITERATIONS), 0)) / 1.2;
+    float3 ray = .9 - float3(vizPixel(in, u) / .65, 0) / u.resolution.x;
+    float3 at = ray;
+    for (int i = 0; i < 32; i++) {
+        at += paintDepth(at, VIZ_PASS) * ray + firstByte(frequencies, float2(float(i) / float(32), 0)) / 1.2;
     }
-
-    float3 rgb = abs(paintField(o * 1.8, u.time) * float3(.3 + sin(o.x) / 3., .1, .1)
-                     + paintField(o * .5, u.time) * float3(.1, .05, 0)) * (9. - o.y / 3.);
-    float3 hsv = paintRgb2hsv(rgb);
-    float3 colour = getTweenedTexture(palette, hsv.z, u.crossfade).rgb;
-    colour = colour * 0.7 + rgb * 0.3;
-    return vizOutput(float4(colour, 1.));
+    float3 field = abs(paintDepth(at * 1.8, VIZ_PASS) * float3(.3 + sin(at.x) / 3., .1, .1)
+                     + paintDepth(at * .5, VIZ_PASS) * float3(.1, .05, 0)) * (9. - at.y / 3.);
+    float3 colour = paletteColour(paintBrightness(field, VIZ_PASS)).rgb;
+    colour = colour * 0.7 + field * 0.3;
+    return toScreen(float4(colour, 1.));
 }
