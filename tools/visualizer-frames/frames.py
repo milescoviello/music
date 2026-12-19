@@ -7,7 +7,8 @@ app's formats and filters, the same uniforms. Headless, through EGL.
     frames.py render SHADERS OUT              each program's frames as PNG
     frames.py compare REFERENCE SHADERS       every frame of every program, pixel by pixel
 
-SHADERS is a folder with prelude.glsl, vertex.glsl and the viz_*.glsl programs, or
+SHADERS is a folder with vertex.glsl, the viz_*.glsl programs and what goes before each
+(prelude.glsl, or library.glsl and legacy.glsl, as the app joins them), or
 `git:REV` for that folder as it is at REV. `compare` prints, per program, how many pixels
 of its frames differ and by how much, and fails when any does.
 """
@@ -34,7 +35,8 @@ CASES = [
 
 
 def read_shaders(source):
-    """The preamble, the vertex shader and each program's text, by program name."""
+    """What goes before each program (the old preamble, or the library and what is left of
+    the old names), the vertex shader, and each program's text, by program name."""
     if source.startswith("git:"):
         rev = source[4:]
         root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()
@@ -49,7 +51,11 @@ def read_shaders(source):
         def text(name):
             return (folder / name).read_text()
     programs = {n[:-5]: text(n) for n in sorted(names) if n.startswith("viz_") and n.endswith(".glsl")}
-    return text("prelude.glsl"), text("vertex.glsl"), programs
+    if "prelude.glsl" in names:
+        before = text("prelude.glsl")
+    else:
+        before = "\n".join(text(n) for n in ("library.glsl", "legacy.glsl") if n in names)
+    return before, text("vertex.glsl"), programs
 
 
 def inputs(time, crossfade):
