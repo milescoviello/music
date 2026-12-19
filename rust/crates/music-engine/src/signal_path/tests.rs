@@ -1,0 +1,296 @@
+use music_core::models::ReplayGain;
+use music_player::decode::SourceFormat;
+
+use super::*;
+use crate::context::Network;
+
+fn song() -> Song {
+    Song {
+        id: "song-a".to_string(),
+        title: "Song A".to_string(),
+        bit_rate: Some(1411),
+        ..Song::default()
+    }
+}
+
+fn flac(rate: u32, bits: u32) -> PlayingFormat {
+    PlayingFormat {
+        source: SourceFormat {
+            codec: "flac".to_string(),
+            lossless: true,
+            sample_rate: rate,
+            bits: Some(bits),
+            channels: 2,
+        },
+        converted: false,
+        output_rate: rate,
+        latency: 0.032,
+        crossfading: false,
+        fade_planned: None,
+        speed: 1.0,
+        volume: 1.0,
+    }
+}
+
+/// Leveling, the limiter and the EQ all off.
+fn untouched() -> DspParameters {
+    DspParameters {
+        loudness_leveling: false,
+        limiter: false,
+        equalizer: false,
+        ..DspParameters::default()
+    }
+}
+
+fn path(
+    song: &Song,
+    format: &PlayingFormat,
+    dsp: &DspParameters,
+    route: Option<&OutputRoute>,
+    reach: Option<Reach>,
+) -> SignalPath {
+    build(&Inputs {
+        song,
+        format: Some(format),
+        delivery: Some(Delivery::Download),
+        dsp,
+        equalizer_name: None,
+        route,
+        reach,
+        checking: false,
+    })
+}
+
+fn wired() -> OutputRoute {
+    OutputRoute {
+        name: "Headphones".to_string(),
+        kind: OutputKind::Wired,
+        rate: None,
+    }
+}
+
+#[test]
+fn nothing_touched_is_bit_perfect() {
+    let made = path(
+        &song(),
+        &flac(44_100, 16),
+        &untouched(),
+        Some(&wired()),
+        Some(Reach::Full),
+    );
+    assert_eq!(made.verdict, Verdict::BitPerfect);
+    assert!(!made.high_resolution);
+    let kinds: Vec<StepKind> = made.steps.iter().map(|s| s.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            StepKind::Source,
+            StepKind::Delivery,
+            StepKind::Decoder,
+            StepKind::Output
+        ]
+    );
+    assert_eq!(
+        made.steps[0].detail.lines().next(),
+        Some("FLAC · 1,411 kbps · 44.1 kHz / 16-bit / Stereo")
+    );
+    assert_eq!(made.steps[2].detail, "16-bit integer › 32-bit float");
+    assert_eq!(made.steps[3].detail, "Headphones · 44.1 kHz / Stereo · 32 ms");
+}
+
+#[test]
+fn high_resolution_kept_to_the_output() {
+    let made = path(
+        &song(),
+        &flac(96_000, 24),
+        &untouched(),
+        Some(&wired()),
+        Some(Reach::Full),
+    );
+    assert_eq!(made.verdict, Verdict::BitPerfect);
+    assert!(made.high_resolution);
+    let upsampled = path(
+        &song(),
+        &flac(96_000, 24),
+        &untouched(),
+        Some(&wired()),
+        Some(Reach::Upsampled { cutoff_hz: 22_050.0 }),
+    );
+    assert!(!upsampled.high_resolution);
+    assert!(
+        upsampled.steps[0]
+            .detail
+            .contains("probably made from a 44.1 or 48 kHz master")
+    );
+}
+
+#[test]
+fn resampling_leveling_and_the_eq_leave_it_lossless_and_named() {
+    let mut format = flac(44_100, 16);
+    format.output_rate = 48_000;
+    let song = Song {
+        replay_gain: Some(ReplayGain {
+            track_gain: None,
+            album_gain: Some(-6.0),
+            track_peak: None,
+            album_peak: None,
+            base_gain: None,
+        }),
+        ..song()
+    };
+    let mut dsp = DspParameters {
+        equalizer: true,
+        ..DspParameters::default()
+    };
+    dsp.bands[0] = 3.0;
+    let made = build(&Inputs {
+        song: &song,
+        format: Some(&format),
+        delivery: Some(Delivery::Download),
+        dsp: &dsp,
+        equalizer_name: Some("Bass Boost"),
+        route: Some(&wired()),
+        reach: Some(Reach::Full),
+        checking: false,
+    });
+    assert_eq!(made.verdict, Verdict::Lossless);
+    assert_eq!(
+        made.summary,
+        "Lossless, changed by resampler, volume leveling, equalizer and limiter"
+    );
+    let resampler = made.steps.iter().find(|s| s.kind == StepKind::Resampler).unwrap();
+    assert_eq!(resampler.detail, "44.1 kHz › 48 kHz, the output's rate");
+    let eq = made.steps.iter().find(|s| s.kind == StepKind::Equalizer).unwrap();
+    assert_eq!(eq.detail, "Bass Boost");
+}
+
+#[test]
+fn leveling_at_nothing_or_without_tags_keeps_the_samples() {
+    let dsp = DspParameters {
+        limiter: false,
+        preamp: 0.0,
+        ..DspParameters::default()
+    };
+    let no_tags = path(&song(), &flac(44_100, 16), &dsp, Some(&wired()), None);
+    assert_eq!(no_tags.verdict, Verdict::BitPerfect);
+    let leveling = no_tags.steps.iter().find(|s| s.kind == StepKind::Leveling).unwrap();
+    assert_eq!(leveling.detail, "No ReplayGain in the file: left as it is");
+}
+
+#[test]
+fn a_lossy_codec_bluetooth_or_a_conversion_is_lossy_and_says_why() {
+    let mut mp3 = flac(44_100, 16);
+    mp3.source = SourceFormat {
+        codec: "mp3".to_string(),
+        lossless: false,
+        sample_rate: 44_100,
+        bits: None,
+        channels: 2,
+    };
+    let made = path(&song(), &mp3, &untouched(), Some(&wired()), None);
+    assert_eq!(made.verdict, Verdict::Lossy);
+    assert_eq!(made.summary, "Lossy: MP3 source");
+    assert_eq!(made.steps[2].detail, "MP3 › 32-bit float");
+
+    let earbuds = OutputRoute {
+        name: "Earbuds".to_string(),
+        kind: OutputKind::Bluetooth,
+        rate: None,
+    };
+    let made = path(
+        &song(),
+        &flac(44_100, 16),
+        &untouched(),
+        Some(&earbuds),
+        Some(Reach::Full),
+    );
+    assert_eq!(made.summary, "Lossy: Bluetooth");
+
+    let made = build(&Inputs {
+        song: &song(),
+        format: Some(&mp3),
+        delivery: Some(Delivery::Stream(Variant::Mp3, Network::Cellular)),
+        dsp: &untouched(),
+        equalizer_name: None,
+        route: Some(&wired()),
+        reach: None,
+        checking: false,
+    });
+    let delivery = made.steps.iter().find(|s| s.kind == StepKind::Delivery).unwrap();
+    assert_eq!(delivery.detail, "Converted to MP3 by the server, over cellular");
+    assert_eq!(delivery.effect, Effect::Lossy);
+}
+
+#[test]
+fn a_lossless_file_cut_like_a_lossy_one_says_so() {
+    let made = path(
+        &song(),
+        &flac(44_100, 16),
+        &untouched(),
+        Some(&wired()),
+        Some(Reach::LossySource { cutoff_hz: 16_597.0 }),
+    );
+    assert_eq!(made.verdict, Verdict::LossySource);
+    assert!(made.steps[0].detail.contains("stops at 16.6 kHz"));
+}
+
+#[test]
+fn airplay_keeps_cd_quality_and_changes_more() {
+    let airplay = OutputRoute {
+        name: "Speaker".to_string(),
+        kind: OutputKind::AirPlay,
+        rate: Some(44_100),
+    };
+    assert_eq!(
+        path(
+            &song(),
+            &flac(44_100, 16),
+            &untouched(),
+            Some(&airplay),
+            Some(Reach::Full)
+        )
+        .verdict,
+        Verdict::BitPerfect
+    );
+    let made = path(
+        &song(),
+        &flac(96_000, 24),
+        &untouched(),
+        Some(&airplay),
+        Some(Reach::Full),
+    );
+    assert_eq!(made.verdict, Verdict::Lossless);
+    assert!(!made.high_resolution);
+}
+
+#[test]
+fn nothing_open_is_not_playing() {
+    let made = build(&Inputs {
+        song: &song(),
+        format: None,
+        delivery: None,
+        dsp: &untouched(),
+        equalizer_name: None,
+        route: None,
+        reach: None,
+        checking: false,
+    });
+    assert_eq!(made.verdict, Verdict::NotPlaying);
+    assert!(made.steps.is_empty());
+}
+
+#[test]
+fn a_sinks_name_says_what_kind_of_output_it_is() {
+    assert_eq!(
+        OutputRoute::from_sink("bluez_output.00_11.1", "Earbuds").kind,
+        OutputKind::Bluetooth
+    );
+    assert_eq!(
+        OutputRoute::from_sink("alsa_output.usb-Maker_DAC-00.analog-stereo", "DAC").kind,
+        OutputKind::Usb
+    );
+    assert_eq!(
+        OutputRoute::from_sink("alsa_output.pci-0000_00_1f.3.analog-stereo", "Speakers").kind,
+        OutputKind::BuiltIn
+    );
+}

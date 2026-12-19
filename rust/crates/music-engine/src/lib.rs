@@ -68,6 +68,7 @@ pub mod same_recordings;
 pub mod search_service;
 pub mod seekbar_levels;
 pub mod server_link;
+pub mod signal_path;
 pub mod similar_lists;
 pub mod smart_shuffle;
 pub mod sonic_service;

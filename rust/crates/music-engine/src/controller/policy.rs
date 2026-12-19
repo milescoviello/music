@@ -9,15 +9,15 @@ use music_player::dsp::DspChain;
 use music_player::output::{Fade, Policy};
 use music_player::track::MediaLocation;
 
-use crate::context::{AppContext, Network, Variant};
+use crate::context::{AppContext, Delivery, Network, Variant};
 
 /// The answers the player asks for, from any thread: where a song's bytes are, its chain,
 /// and how a transition should sound. Shared with the controller, which reads `sources` for
 /// the log.
 pub struct PlaybackPolicy {
     app: Arc<dyn AppContext>,
-    /// Where each track was found when the output asked, for the log.
-    sources: Mutex<HashMap<String, String>>,
+    /// Where each track was found when the output asked, for the log and the signal path.
+    sources: Mutex<HashMap<String, Delivery>>,
     /// The last pair whose fade was logged: once a pair is enough unless the answer changes.
     last_fade_note: Mutex<String>,
 }
@@ -32,10 +32,14 @@ impl PlaybackPolicy {
     }
 
     pub fn source_of(&self, song_id: &str) -> Option<String> {
-        self.sources.lock().unwrap().get(song_id).cloned()
+        self.delivery_of(song_id).map(|delivery| delivery.to_string())
     }
 
-    fn located(&self, song: &Song, from: String, location: MediaLocation) -> MediaLocation {
+    pub fn delivery_of(&self, song_id: &str) -> Option<Delivery> {
+        self.sources.lock().unwrap().get(song_id).copied()
+    }
+
+    fn located(&self, song: &Song, from: Delivery, location: MediaLocation) -> MediaLocation {
         let mut sources = self.sources.lock().unwrap();
         if sources.len() > 100 {
             sources.clear();
@@ -90,22 +94,19 @@ impl Policy for PlaybackPolicy {
         let variant = app.variant(song, network);
         let mut is_conversion = false;
         let (from, location) = if let Some(path) = download.clone().filter(|_| app.uses_download(network)) {
-            ("the download".to_string(), file(path))
+            (Delivery::Download, file(path))
         } else if let Some(cached) = app.cached_file(&song.id, variant) {
-            ("the cache".to_string(), file(cached))
+            (Delivery::Cache, file(cached))
         } else if network != Network::Offline
             && app.is_server_silent()
             && download.is_none()
             && let Some(peer) = app.peer_url(song)
         {
-            (
-                "a download on another device".to_string(),
-                stream(peer, original_mime(song)),
-            )
+            (Delivery::Peer, stream(peer, original_mime(song)))
         } else if network == Network::Offline
             && let Some(local) = download.or_else(|| app.any_cached_file(&song.id))
         {
-            ("a copy kept for offline".to_string(), file(local))
+            (Delivery::Offline, file(local))
         } else {
             let url = app.stream_url(song, variant)?;
             is_conversion = variant == Variant::Mp3;
@@ -114,10 +115,7 @@ impl Policy for PlaybackPolicy {
             } else {
                 original_mime(song)
             };
-            (
-                format!("a stream, {}, on {network}", variant.label()),
-                stream(url, mime),
-            )
+            (Delivery::Stream(variant, network), stream(url, mime))
         };
         let fallback = if is_conversion || network == Network::Offline || app.is_server_silent() {
             None

@@ -70,6 +70,13 @@ pub struct PlaybackSnapshot {
     /// When the local queue was last written to disk, in unix seconds: what QueueSync and
     /// Handoff compare a remote queue against.
     pub last_saved_at: Option<f64>,
+    /// How the playing track reaches the speaker, once it has opened: the signal path's
+    /// source, rates and what acts on the samples now (`SignalPath` is what screens show).
+    #[serde(skip)]
+    pub playing_format: Option<music_player::output::PlayingFormat>,
+    /// Where the current song's bytes were found.
+    #[serde(skip)]
+    pub delivery: Option<crate::context::Delivery>,
 }
 
 impl PlaybackSnapshot {
@@ -100,6 +107,8 @@ impl PlaybackSnapshot {
             is_streaming: p.is_streaming(),
             is_opening: p.output().unopened().is_some(),
             last_saved_at: p.last_saved_at.map(|d| d.unix()),
+            playing_format: p.output().playing_format(),
+            delivery: p.current_delivery(),
         }
     }
 }

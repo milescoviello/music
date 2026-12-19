@@ -27,7 +27,7 @@ use music_core::models::Song;
 use crate::backend::Backend;
 use crate::log;
 use crate::mixer::{FadePlan, MixerState, Voice};
-use crate::output::{AudioOutput, Fade, PlayerEvent, Policy};
+use crate::output::{AudioOutput, Fade, PlayerEvent, PlayingFormat, Policy};
 use crate::sample_buffer::SampleBuffer;
 use crate::source::TrackSource;
 
@@ -664,6 +664,23 @@ impl AudioOutput for QueueOutput {
                 .as_ref()
                 .and_then(|v| v.sources.first())
                 .map(|s| s.start_report())
+        })
+    }
+
+    fn playing_format(&self) -> Option<PlayingFormat> {
+        let latency = self.core.backend.latency();
+        self.core.with_mixer(|m| {
+            let (source, converted) = m.active.as_ref()?.sources.first()?.format()?;
+            Some(PlayingFormat {
+                source,
+                converted,
+                output_rate: m.rate,
+                latency,
+                crossfading: !m.fading.is_empty(),
+                fade_planned: m.plan.as_ref().map(|plan| plan.overlap),
+                speed: m.speed,
+                volume: m.volume,
+            })
         })
     }
 

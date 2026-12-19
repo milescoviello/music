@@ -299,12 +299,12 @@ impl PlaybackController {
 
     /// Whether what is playing comes over the network right now.
     pub fn is_streaming(&self) -> bool {
-        self.is_playing
-            && self
-                .current_song
-                .as_ref()
-                .and_then(|s| self.policy.source_of(&s.id))
-                .is_some_and(|source| source.starts_with("a stream"))
+        self.is_playing && matches!(self.current_delivery(), Some(crate::context::Delivery::Stream(..)))
+    }
+
+    /// Where the current song's bytes were found when the player asked.
+    pub fn current_delivery(&self) -> Option<crate::context::Delivery> {
+        self.current_song.as_ref().and_then(|s| self.policy.delivery_of(&s.id))
     }
 
     pub fn is_time_moving(&self) -> bool {

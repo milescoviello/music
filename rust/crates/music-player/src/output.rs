@@ -68,6 +68,26 @@ pub struct Unopened {
     pub since: SystemTime,
 }
 
+/// How the playing track reaches the speaker, as the output knows it: what the file held,
+/// the rate the stream runs at, and what is acting on the samples now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayingFormat {
+    pub source: crate::decode::SourceFormat,
+    /// The server's conversion is playing, the song's own bytes having failed to open.
+    pub converted: bool,
+    pub output_rate: u32,
+    /// Seconds between a sample being written and being heard.
+    pub latency: f64,
+    /// The previous track is still fading out under this one.
+    pub crossfading: bool,
+    /// A fade into the next track is planned, and how long.
+    pub fade_planned: Option<f64>,
+    /// Playback speed, pitch preserved; 1 is normal.
+    pub speed: f64,
+    /// The sleep timer's fade, 1 when there is none.
+    pub volume: f32,
+}
+
 /// The one output: what the controller drives, and what it reads back.
 pub trait AudioOutput: Send {
     /// Seconds into the current track.
@@ -97,6 +117,11 @@ pub trait AudioOutput: Send {
     /// How the playing track got to sound, counted back from now: when it was made,
     /// ready, processed and started. For the log's line on a slow start.
     fn start_report(&self) -> Option<String> {
+        None
+    }
+
+    /// How the playing track reaches the speaker, once it has opened.
+    fn playing_format(&self) -> Option<PlayingFormat> {
         None
     }
 

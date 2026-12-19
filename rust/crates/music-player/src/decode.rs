@@ -249,6 +249,38 @@ fn source_rate(header: Option<u32>, decoder: u32) -> Result<u32, DecodeFailure> 
         .ok_or_else(|| DecodeFailure::Codec(format!("no sample rate: the header says {header:?}")))
 }
 
+/// What a track's file holds, as its decoder found it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceFormat {
+    /// The codec's short name: "flac", "alac", "mp3", "aac", "vorbis", "pcm_s16le"...
+    pub codec: String,
+    /// Whether the codec keeps every sample as it was recorded.
+    pub lossless: bool,
+    pub sample_rate: u32,
+    /// Bits a sample; `None` for a lossy codec, which has no such thing.
+    pub bits: Option<u32>,
+    pub channels: usize,
+}
+
+impl SourceFormat {
+    fn of(params: &symphonia::core::codecs::CodecParameters, sample_rate: u32) -> Self {
+        let codec = symphonia::default::get_codecs()
+            .get_codec(params.codec)
+            .map(|d| d.short_name.to_string())
+            .unwrap_or_else(|| "unknown".to_string());
+        let lossless = codec.starts_with("pcm") || matches!(codec.as_str(), "flac" | "alac" | "wavpack");
+        SourceFormat {
+            lossless,
+            sample_rate,
+            bits: lossless
+                .then(|| params.bits_per_sample.or(params.bits_per_coded_sample))
+                .flatten(),
+            channels: params.channels.map(|c| c.count()).unwrap_or(2),
+            codec,
+        }
+    }
+}
+
 pub struct Decoder {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn symphonia::core::codecs::Decoder>,
@@ -256,6 +288,7 @@ pub struct Decoder {
     time_base: Option<TimeBase>,
     source_rate: u32,
     output_rate: u32,
+    source: SourceFormat,
     /// 1 for a mono source, else 2 (more than two are folded to the front pair).
     source_channels: usize,
     duration: Option<f64>,
@@ -335,6 +368,7 @@ impl Decoder {
             }
             _ => None,
         };
+        let source = SourceFormat::of(&params, source_rate);
         let resample = if source_rate != output_rate {
             Some(
                 Resample::new(source_rate, output_rate, source_channels)
@@ -350,6 +384,7 @@ impl Decoder {
             time_base,
             source_rate,
             output_rate,
+            source,
             source_channels,
             duration,
             resample,
@@ -369,6 +404,10 @@ impl Decoder {
     /// Seconds, from the container when it says; `None` for a stream that does not.
     pub fn duration(&self) -> Option<f64> {
         self.duration
+    }
+
+    pub fn source_format(&self) -> &SourceFormat {
+        &self.source
     }
 
     pub fn source_rate(&self) -> u32 {
