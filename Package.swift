@@ -79,6 +79,7 @@ func logicPackage() -> Package {
                     "MainGenre.swift",
                     "PlayMerge.swift",
                     "WordTiming.swift",
+                    "WordTimingSession.swift",
                     "LyricsStore.swift",
                     "LyricsCleanup.swift",
                     "LyricTranslationStore.swift",

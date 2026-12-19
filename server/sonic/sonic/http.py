@@ -352,6 +352,8 @@ def make_handler(service):
                 return self._words(path)
             if path == "/v1/lyrics/save":
                 return self._save_lyrics()
+            if path == "/v1/lyrics/words/save":
+                return self._save_words()
             if path == "/v1/lyrics/find":
                 return self._find_lyrics()
             if path == "/v1/about/flag":
@@ -525,6 +527,20 @@ def make_handler(service):
             except Exception as error:  # noqa: BLE001
                 log.exception("could not save lyrics")
                 return self._send(500, {"error": f"Couldn't save the lyrics: {error}"})
+
+        def _save_words(self):
+            """Words timed by hand in the apps, kept before LRCLIB's: see `wordsync`."""
+            try:
+                body = self._body(limit=1024 * 1024)
+            except ValueError as error:
+                return self._send(400, {"error": str(error)})
+            try:
+                return self._send(200, service.save_words(body))
+            except Refused as refused:
+                return self._send(refused.status, {"error": refused.message})
+            except Exception as error:  # noqa: BLE001
+                log.exception("could not save word timing")
+                return self._send(500, {"error": f"Couldn't save the word timing: {error}"})
 
         def _find_lyrics(self):
             """LRCLIB's lyrics for a song with none, beside it as a `.lrc`: see `lrclib`."""

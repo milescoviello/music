@@ -76,6 +76,11 @@ final class WordTimingCache {
         return WordTiming.align(lines, with: kept[songID] ?? [])
     }
 
+    /// Words just timed by hand, in place of what was kept for the song.
+    func replace(_ songID: String, with lines: [SonicClient.WordLine]) {
+        remember(songID, lines)
+    }
+
     private func remember(_ songID: String, _ lines: [SonicClient.WordLine]) {
         kept[songID] = lines
         failedAt[songID] = nil

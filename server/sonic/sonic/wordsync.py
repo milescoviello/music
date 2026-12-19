@@ -6,6 +6,9 @@ of the file's length, as `lrclib` takes lyrics, and kept in `data/word-timings.d
 it has none for is asked about again after a month. Nothing is written into the music:
 the apps line these words up against the lyrics they show, which stay the files' own, so a
 timing fixed by hand is kept (`WordTiming.align`, in the apps).
+
+Words timed by hand in the apps are kept apart (`manual`), each line marked `"source":
+"manual"`, and answered before LRCLIB's: what someone timed by ear wins over what was found.
 """
 
 from __future__ import annotations
@@ -54,13 +57,24 @@ class WordTimings:
         self._lock = threading.Lock()
         with self._db() as db:
             db.execute("create table if not exists words (id text primary key, at real not null, lines text)")
+            db.execute("create table if not exists manual (id text primary key, at real not null, lines text not null)")
 
     def _db(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
 
+    def save_manual(self, track_id: str, lines: list[dict]) -> None:
+        """Words timed by hand, each line marked so, in place of any timed by hand before."""
+        marked = [{**line, "source": "manual"} for line in lines]
+        with self._lock, self._db() as db:
+            db.execute("insert or replace into manual (id, at, lines) values (?, ?, ?)",
+                       (track_id, self._clock(), json.dumps(marked, ensure_ascii=False)))
+
     def answer(self, track_id: str, title: str, artist: str, duration: float) -> list[dict] | None:
         with self._db() as db:
+            manual = db.execute("select lines from manual where id = ?", (track_id,)).fetchone()
             row = db.execute("select at, lines from words where id = ?", (track_id,)).fetchone()
+        if manual:
+            return json.loads(manual[0])
         if row and (row[1] is not None or self._clock() - row[0] < RETRY_AFTER):
             return json.loads(row[1]) if row[1] else None
         lines = self._find(title, artist, duration)
@@ -81,3 +95,37 @@ class WordTimings:
                 if lines:
                     return lines
         return None
+
+
+def checked(lines) -> list[dict]:
+    """Lines of words timed by hand as the apps send them, each time a whole number of
+    milliseconds and every word within its song; raises `lyricsfile.Refused` otherwise."""
+    from .lyricsfile import Refused
+
+    def time(value) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 24 * 3_600_000:
+            raise Refused(400, "times must be whole milliseconds")
+        return value
+
+    if not isinstance(lines, list) or not 0 < len(lines) <= 2000:
+        raise Refused(400, "lines must be a list of up to 2000 lines")
+    kept = []
+    for line in lines:
+        if not isinstance(line, dict) or not isinstance(line.get("text"), str) or not isinstance(line.get("words"), list):
+            raise Refused(400, "each line needs text and words")
+        words = []
+        for word in line["words"]:
+            if not isinstance(word, dict) or not isinstance(word.get("text"), str):
+                raise Refused(400, "each word needs text and a start")
+            entry = {"start": time(word.get("start")), "text": word["text"]}
+            if word.get("end") is not None:
+                entry["end"] = time(word["end"])
+            words.append(entry)
+        if not words:
+            continue
+        kept.append({"start": time(line.get("start")), "end": time(line.get("end")), "text": line["text"],
+                     "words": words})
+    if not kept:
+        raise Refused(400, "no timed words")
+    return kept
+

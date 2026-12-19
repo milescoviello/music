@@ -612,6 +612,18 @@ final class AppState {
         return saved
     }
 
+    /// Words timed by hand (`WordTimingSession`), kept by the sonic service before any it
+    /// found, and as the song's kept word timing, so the read-along lights them at once.
+    func saveWords(_ session: WordTimingSession, songID: String) async throws {
+        let signIn = try sonicSignIn()
+        let lines = session.saved()
+        try await SonicClient(configuration: sonic.configuration).saveWords(songID: songID, lines: lines, signIn: signIn)
+        let shown = lines.map(\.wordLine)
+        await LyricsStore.shared.saveWords(shown, for: songID, in: downloads.isDownloaded(songID) ? .download : .cache)
+        wordTimings.replace(songID, with: shown)
+        await Diagnostics.shared.record("lyrics", "saved \(session.timedCount) words timed by hand for \(songID)")
+    }
+
     /// LRCLIB's lyrics for a song with none, saved beside it on the server by the sonic
     /// service, and with the download when the song is one.
     func findLyrics(songID: String) async throws -> SonicClient.FoundLyrics {

@@ -24,6 +24,7 @@ struct NowPlayingView: View {
     @State private var similarTo: Song?
     @State private var aboutSong: Song?
     @State private var showsVisualizerPicker = false
+    @State private var timingWords: Song?
     /// Change Video, for this song.
     @State private var changingVideo: Song?
     @State private var showsFullScreenVideo = false
@@ -113,6 +114,9 @@ struct NowPlayingView: View {
         }
         .sheet(item: $aboutSong) { song in
             SongAboutView(song: song)
+        }
+        .fullScreenCover(item: $timingWords) { song in
+            WordTimingView(song: song)
         }
         .sheet(isPresented: $showsVisualizerPicker) {
             // Choosing one from the artwork shows it, as in Plexamp.
@@ -496,6 +500,9 @@ struct NowPlayingView: View {
                 }
                 Button("Show Similar Tracks", systemImage: "wand.and.stars") {
                     similarTo = song
+                }
+                Button("Time Words…", systemImage: "text.word.spacing") {
+                    timingWords = song
                 }
                 Button("Sonic Adventure…", systemImage: Station.adventure(fromID: "", toID: "").symbol) {
                     appState.navigator.open(.sonicAdventure(song))
