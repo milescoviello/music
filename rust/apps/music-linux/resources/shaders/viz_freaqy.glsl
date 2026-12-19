@@ -1,50 +1,30 @@
-// Freaqy: the spectrum wrapped into a circle, a solid rosette whose radius at each
-// angle is that band's level, with a faint halo at the rim. The ends of the spectrum
-// are blended where they meet at the top so the seam does not jump.
+// Freaqy: the spectrum wrapped into a circle, a solid rosette whose radius at each angle is
+// that slice's level, with a faint halo at its rim. The two ends of the spectrum meet at
+// the top, blended there so the seam does not jump.
 
-float freaqyWrapped(sampler2D frequencies, float val) {
-    if (val > 0.9) {
-        return mix(getFrequencyValue(frequencies, val, FREQ_AMPLITUDE),
-                                     getFrequencyValue(frequencies, 1. - val, FREQ_AMPLITUDE), (val - 0.9) * 5.);
-    } else if (val < 0.1) {
-        return mix(getFrequencyValue(frequencies, val, FREQ_AMPLITUDE),
-                                     getFrequencyValue(frequencies, 1. - val, FREQ_AMPLITUDE), (0.1 - val) * 5.);
+// The spectrum at `x`, its last and first tenths each blended with the other end.
+float freaqyAround(float x) {
+    if (x > 0.9) {
+        return mix(spectrum(x), spectrum(1. - x), (x - 0.9) * 5.);
+    } else if (x < 0.1) {
+        return mix(spectrum(x), spectrum(1. - x), (0.1 - x) * 5.);
     }
-
-    return getFrequencyValue(frequencies, val, FREQ_AMPLITUDE);
-}
-
-vec4 freaqySpoke(vec2 line, float angle, sampler2D palette,
-                 sampler2D frequencies, float crossfade) {
-    float len = 0.01 + freaqyWrapped(frequencies, 1. - angle) * 1.4;
-    float lineLength = length(line);
-
-    vec4 color = vec4(0);
-    color += smoothstep(len + 0.005, len - 0.005, lineLength);
-    color *= getTweenedTexture(palette, len * 2.7, crossfade);
-
-    float spread = 0.03;
-    color += (smoothstep(len - spread, len, lineLength - 0.01) - smoothstep(len, len + spread, lineLength - 0.01))
-        * getTweenedTexture(palette, .2, crossfade) * 0.1;
-
-    // Clamp alpha.
-    if (color.a < 0.1) {
-        color.a = 0.0;
-    }
-
-    return color;
+    return spectrum(x);
 }
 
 vec4 vizMain() {
-    vec2 fragCoord = gl_FragCoord.xy;
-    vec2 uv = fragCoord / u.resolution;
-    uv.x *= u.resolution.x / u.resolution.y;
-    vec2 line = vec2(0.5 * u.resolution.x / u.resolution.y, 0.5) - uv;
-    float angle = mod(atan(line.y, line.x) / TWO_PI + 0.25, 1.);
+    vec2 at = gl_FragCoord.xy / u.resolution;
+    at.x *= u.resolution.x / u.resolution.y;
+    vec2 fromCentre = vec2(0.5 * u.resolution.x / u.resolution.y, 0.5) - at;
+    float around = mod(atan(fromCentre.y, fromCentre.x) / TAU + 0.25, 1.);
 
-    // Mix two spokes slightly offset for antialiasing (at a weight of 0, as Plexamp has it).
-    vec4 colour = mix(freaqySpoke(line, angle, palette, frequencies, u.crossfade),
-                      freaqySpoke(line, angle + 0.0005, palette, frequencies, u.crossfade), 0.);
+    float reach = 0.01 + freaqyAround(1. - around) * 1.4;
+    float distance = length(fromCentre);
+    vec4 colour = vec4(0);
+    colour += ease(reach + 0.005, reach - 0.005, distance);
+    colour *= paletteColour(reach * 2.7);
+    colour += (ease(reach - 0.03, reach, distance - 0.01) - ease(reach, reach + 0.03, distance - 0.01))
+        * paletteColour(.2) * 0.1;
     colour.a = sqrt(length(colour.rgb));
-    return vizOutput(colour);
+    return toScreen(colour);
 }
