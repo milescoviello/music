@@ -306,3 +306,5 @@ tools           ios-core (the phone's Rust core), linux-release (packing), phone
 
 `Music.xcodeproj` uses a file-system synchronized group, so new Swift files
 under `App/` are picked up without editing the project file.
+
+More projects: [milescoviello.com](https://milescoviello.com)
