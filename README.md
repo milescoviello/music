@@ -1,13 +1,14 @@
 # Sonic
 
-A music player for a self-hosted [Navidrome](https://www.navidrome.org/) server: an
-iPhone app and a Linux desktop app that share one core, and an optional service that
-runs next to the server. It aims at what Plexamp does for a Plex library, for a
-Navidrome one.
+A self-hosted music player, from the files to the speakers: an iPhone app, a Linux desktop
+app, a web player and a terminal client, with the library server they play from and a
+service that analyses every song. The iPhone and Linux apps share one core and one player,
+in Rust. It aims at what Plexamp does for a Plex library, with no Plex and no Navidrome.
 
 Play counts, ratings, favourites, playlists and the play queue all live on the
-Navidrome server and go through the Subsonic API, so any other client on the same
-server -- desktop Feishin, say -- stays in step. Neither app keeps that state to itself.
+[library server](#the-library-server) and go through the Subsonic API, so any other
+Subsonic client on the same server -- desktop Feishin, say -- stays in step. No app keeps
+that state to itself.
 
 ## What it does
 
@@ -72,9 +73,14 @@ server -- desktop Feishin, say -- stays in step. Neither app keeps that state to
   to the library the same way as above. A video shrinks into the mini player and plays on
   while the app is browsed, and floats as Picture in Picture when the app is left. No ads:
   the video plays in the app's own player, through `server/sonic`.
+- **In a browser**: the web player has the desktop app's look and pages, with search, the
+  queue, timed lyrics and media keys. The library server serves it, and every file plays as
+  it is, or as lossless FLAC where the browser cannot decode it.
+- **In a terminal**: `mcli` has every screen of the desktop app and drives the same engine,
+  so both can be open on one queue ([README](cli/README.md)).
 - **Sonic features**, with `server/sonic` running: sonically similar tracks, albums and
   artists, Sonic Adventure, sonic radio, the loudness-shaped seekbar, and instant lyric
-  search. Without it, the app falls back to what Navidrome offers.
+  search. Without it, the apps fall back to what the library server offers.
 
 Both apps run on one core and one player written in Rust (`rust/`): the queue, the
 playback controller, history, mixes, Autoplay, downloads, lyrics, remote control and the
@@ -90,7 +96,8 @@ take as many columns as fit. The Linux app is GTK 4 and libadwaita, in Rust.
 | | |
 |---|---|
 | `App/` | The iPhone app: SwiftUI screens over the Rust core (`App/Generated/MusicFFI` is its generated bridge) |
-| `rust/` | The core, the player and the Linux app, in Rust (see [Rust](#rust)) |
+| `rust/` | The core, the player, the Linux app, the library server, the web player and the song analysis, in Rust (see [Rust](#rust)) |
+| `cli/` | `mcli`, the terminal client ([README](cli/README.md)) |
 | `Linux/` | The Linux installer, launcher entry, icons and typeface |
 | `server/sonic/` | The companion service and music API: sonic analysis, lyric search, keys, devices, history, events, MCP ([README](server/sonic/README.md)) |
 | `server/homeassistant/` | The Home Assistant integration ([README](server/homeassistant/README.md)) |
@@ -188,12 +195,14 @@ redrawn that did not change.
 
 | Crate | |
 |---|---|
-| `rust/crates/music-core` | Models, the Subsonic and Navidrome clients, the sonic service client, settings, caches, downloads catalog, the library search and its vocabulary, lyrics (cleanup, language, romanization, word timing) |
+| `rust/crates/music-core` | Models, the clients for the library server's two APIs, the sonic service client, settings, caches, downloads catalog, the library search and its vocabulary, lyrics (cleanup, language, romanization, word timing) |
 | `rust/crates/music-player` | The one player: decoding, resampling, the mixer with gapless, Sweet Fades and beat-matched fades, leveling, the equaliser, the visualisers' data, and the music videos' decoder on the desktop |
 | `rust/crates/music-engine` | The app's hub: the playback controller and its engine thread, the queue, history, charts, daily mixes, stations, Autoplay, Guest DJs, opinions, playlists, downloads, lyrics and translations, audio settings, queue sync, music videos, remote control, the local API `mcli` drives |
 | `rust/crates/music-ffi` | The iPhone's bridge (UniFFI): the engine and the player behind Swift functions |
 | `rust/apps/music-linux` | The Linux app in GTK 4 and libadwaita: every page, Settings, the full player with its three layouts, the queue, lyrics, each song's analysis, Plexamp's visualisers in GL, music video, Play On and the desktop's media controls |
+| `rust/crates/music-analysis` | A song's analysis in one pass: loudness, spectrogram, rhythm, key, chords, sections, fingerprint, voice and tags; `rust/apps/music-analyse` runs it on the server |
 | `rust/apps/music-library` | The library server: the Subsonic API and the web API the apps use, from its own library database (see [The library server](#the-library-server)) |
+| `rust/apps/music-web` | The web player, as WebAssembly, served by the library server at `/app/` |
 
 ```sh
 cd rust
@@ -206,7 +215,8 @@ writes to the server: no plays, favourites, playlist edits or queue uploads.
 
 ## The library server
 
-`rust/apps/music-library` answers the Subsonic calls the apps and other Subsonic clients make
+`rust/apps/music-library` is the music server: it took Navidrome's place, and the apps need no
+other. It answers the Subsonic calls the apps and other Subsonic clients make
 (browsing, search, lists, lyrics, stars, ratings, plays, playlists including smart ones, the
 play queue, bookmarks, streams with ranges and ffmpeg conversions, cover art) and the web API's
 sign-in, songs, albums and playlist moves, in JSON and XML. Its library database keeps
@@ -235,19 +245,22 @@ LIBRARY_DATA=data LIBRARY_PORT=4533 LIBRARY_PATH_MAP=/music=/mnt/music music-lib
 LIBRARY_DATA=data LIBRARY_PATH_MAP=/music=/mnt/music music-library scan
 ```
 
+For now a library starts from a Navidrome database, through `copy`; nothing needs Navidrome
+after that. [server/sonic/README.md](server/sonic/README.md#moving-from-navidrome) has the steps.
+
 ## Your devices, together
 
 The iPhone and the computers signed in to the same account work as one system
 (the design is [docs/CONNECT.md](docs/CONNECT.md)):
 
-- **Nothing to pair.** Every app signed in to the same Navidrome account is one
+- **Nothing to pair.** Every app signed in to the same library account is one
   of its owner's devices and can reach the others, using a token each one works
   out from the account's sign-in (`App/Core/AccountTrust.swift`). A computer
   signed in as someone else still pairs with a six-digit code, as before.
 - **Press play anywhere** and it carries on from the device that was playing, at
   the same second. If another device is still playing, it asks first: **Move It
   Here**, or **Play Here Separately**. Paused everywhere, it carries on from the
-  newest of the devices, the home server's shared queue and Navidrome's saved one.
+  newest of the devices, the home server's shared queue and the library server's saved one.
 - **Play On**, in the player, plays on any of your devices and shows it here:
   albums and playlists started here play there, and the player, queue, lyrics
   and mini player show what it plays.
@@ -296,7 +309,8 @@ listening-time sensors from `server/homeassistant`
 ```
 App/Core        Subsonic client, models, playback, queue, downloads, search, stores
 App/Features    One directory per screen
-rust            The core, player, engine and iPhone bridge (crates/) and the Linux app (apps/music-linux)
+rust            The core, player, engine, analysis and iPhone bridge (crates/); the Linux app, library server and web player (apps/)
+cli             mcli, the terminal client
 Linux           install.sh, get.sh and the launcher entry, icons and fonts (Resources/)
 server/sonic    The companion service and music API (Python: Essentia, FastAPI, MCP), Docker Compose
 server/homeassistant  The Home Assistant integration (custom_components/music_server)

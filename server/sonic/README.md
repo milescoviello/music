@@ -1,4 +1,4 @@
-# sonic — Plex's sonic analysis, for Navidrome
+# sonic — Plex's sonic analysis, for Sonic's library server
 
 The service behind the app's sonic features: Sonically Similar tracks, albums and
 artists, Sonic Adventure, the sonic Guest DJs, track radio, mood stations, the seekbar's
