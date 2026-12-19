@@ -102,10 +102,12 @@ inline float vizSpectrumPeak(texture2d<float> frequencies, float x) {
 }
 
 // Row `row` between the two nearest bands, mixed by hand from two reads at their centres.
+// The position is found on the texture's both axes at once: written for x alone, the
+// compiler folds it into the caller's arithmetic and rounds differently.
 inline float vizSpectrumSmooth(texture2d<float> frequencies, float x, float row) {
-    float position = x * 64. - 0.5;
-    float band = floor(position);
-    float between = fract(position);
+    float2 texel = float2(x, row) * float2(64., 2.) - 0.5;
+    float band = floor(texel).x;
+    float between = fract(texel).x;
     float below = frequencies.sample(vizLinear, float2((band + 0.5) / 64., row)).r;
     float above = frequencies.sample(vizLinear, float2((band + 1.5) / 64., row)).r;
     return mix(below, above, between);

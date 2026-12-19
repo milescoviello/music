@@ -20,7 +20,8 @@ VIZ_FRAGMENT(viz_vertigo) {
     float2 at = (2. * vizPixel(in, u) - u.resolution) / u.resolution.y;
     float3 colour = float3(0.0);
     for (float i = 0.0; i < 30.0; i++) {
-        colour += vertigoOutline(at, 1.05 + sin(u.time + i * 0.15), i / 50., VIZ_PASS) * paletteColour(i / 29.).rgb;
+        float3 shade = paletteColour(i / 29.).rgb;
+        colour += vertigoOutline(at, 1.05 + sin(u.time + i * 0.15), i / 50., VIZ_PASS) * shade;
     }
     return toScreen(float4(colour, sqrt(length(colour))));
 }
