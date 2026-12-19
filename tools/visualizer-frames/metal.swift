@@ -62,12 +62,16 @@ func inputs(time t: Float) -> [MTLTexture] {
     var palette = [UInt8](repeating: 0, count: 2 * paletteSize * 4)
     for row in 0..<2 {
         for i in 0..<paletteSize {
-            let x = Double(i) / Double(paletteSize - 1)
-            let r = Double(row)
+            let x: Double = Double(i) / Double(paletteSize - 1)
+            let r: Double = Double(row)
             let base = (row * paletteSize + i) * 4
-            palette[base] = UInt8(255 * (0.5 + 0.5 * sin(6.28 * x + r * 1.3)))
-            palette[base + 1] = UInt8(255 * (0.5 + 0.5 * sin(6.28 * x + 2.1 + r)))
-            palette[base + 2] = UInt8(255 * (0.5 + 0.5 * sin(6.28 * x + 4.2 - r)))
+            let angle: Double = 6.28 * x
+            let red: Double = 0.5 + 0.5 * sin(angle + r * 1.3)
+            let green: Double = 0.5 + 0.5 * sin(angle + 2.1 + r)
+            let blue: Double = 0.5 + 0.5 * sin(angle + 4.2 - r)
+            palette[base] = UInt8(255 * red)
+            palette[base + 1] = UInt8(255 * green)
+            palette[base + 2] = UInt8(255 * blue)
             palette[base + 3] = 255
         }
     }
@@ -76,17 +80,26 @@ func inputs(time t: Float) -> [MTLTexture] {
         paletteTexture.replace(region: MTLRegionMake2D(0, 0, paletteSize, 2), mipmapLevel: 0,
                                withBytes: bytes.baseAddress!, bytesPerRow: paletteSize * 4)
     }
-    let amplitude = (0..<bands).map { b in 0.5 + 0.45 * sin(Float(b) * 0.37 + t * 1.9) * exp(-Float(b) / 70.0) }
-    let peaks = amplitude.enumerated().map { b, a in min(1.0, a + 0.08 + 0.05 * cos(Float(b) * 0.21 + t)) }
+    let amplitude: [Float] = (0..<bands).map { b in
+        let band = Float(b)
+        let wave: Float = sin(band * 0.37 + t * 1.9) * exp(-band / 70.0)
+        return 0.5 + 0.45 * wave
+    }
+    let peaks: [Float] = amplitude.enumerated().map { b, a in
+        let lift: Float = 0.08 + 0.05 * cos(Float(b) * 0.21 + t)
+        return min(1.0, a + lift)
+    }
     let frequencies = texture(.r16Float, bands, 2)
     fill(frequencies, halves: amplitude + peaks, width: bands, height: 2)
-    let loud = (0..<loudnessTexels).map { x in 0.5 + 0.4 * sin(Float(x) * 0.11 + t * 0.7) }
-        + (0..<loudnessTexels).map { x in 0.5 + 0.4 * sin(Float(x) * 0.13 + t * 0.5 + 1.0) }
+    let now: [Float] = (0..<loudnessTexels).map { x in 0.5 + 0.4 * sin(Float(x) * 0.11 + t * 0.7) }
+    let before: [Float] = (0..<loudnessTexels).map { x in 0.5 + 0.4 * sin(Float(x) * 0.13 + t * 0.5 + 1.0) }
+    let loud = now + before
     let loudness = texture(.r16Float, loudnessTexels, 2)
     fill(loudness, halves: loud, width: loudnessTexels, height: 2)
     var rows: [Float] = []
     for row in 0..<historyRows {
-        rows += (0..<bands).map { b in 0.5 + 0.45 * sin(Float(b) * 0.37 + (t - Float(row) * 0.05) * 1.9) }
+        let when: Float = t - Float(row) * 0.05
+        rows += (0..<bands).map { b in 0.5 + 0.45 * sin(Float(b) * 0.37 + when * 1.9) }
     }
     let history = texture(.r16Float, bands, historyRows)
     fill(history, halves: rows, width: bands, height: historyRows)
