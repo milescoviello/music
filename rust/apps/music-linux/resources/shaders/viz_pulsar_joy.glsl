@@ -1,35 +1,23 @@
-// Pulsar Joy: the last second of spectrum as stacked white lines, nearest at the
-// bottom, each humped in the middle like the pulsar plot on Unknown Pleasures. A
-// nearer line hides the ones behind it.
-
-#define BOOST 3.
-#define STEPS 32.
-#define THICKNESS .005
+// Pulsar Joy: the last half second of spectrum as thirty-one stacked white lines, the
+// newest at the bottom, each humped in the middle, the farther ones dimmer; a nearer line
+// hides what is behind it.
 
 vec4 vizMain() {
-    vec2 fragCoord = gl_FragCoord.xy;
-    vec2 uv = fragCoord / u.resolution;
-    uv.y /= u.resolution.x / u.resolution.y;
-
-    vec4 color = vec4(0.);
-    bool drawn = false;
-
-    for (float i = 0.; i < STEPS - 1.; i += 1.) {
-        float dim = 1.0 - (i / STEPS / 1.2);
-        float offset = i / STEPS * 0.7 + 0.01 - 0.003 * i;
-
-        if (!drawn) {
-            float row = mod(u.frequencyHistoryIndex - i, STEPS) / STEPS;
-            float level = texture(history, vec2(uv.x, row)).r;
-            float vol = level * pow(0.5 - abs(uv.x - 0.5), 1.7) * BOOST;
-            float line = offset + vol;
-            float linePct = smoothstep(line - THICKNESS, line, uv.y) - smoothstep(line, line + THICKNESS, uv.y);
-
-            color = vec4(linePct);
-            color.a = color.a * dim;
-            drawn = uv.y < (offset + vol + THICKNESS);
+    vec2 at = gl_FragCoord.xy / u.resolution;
+    at.y /= u.resolution.x / u.resolution.y;
+    vec4 colour = vec4(0.);
+    bool hidden = false;
+    for (float i = 0.; i < 32. - 1.; i += 1.) {
+        float dim = 1.0 - (i / 32. / 1.2);
+        float base = i / 32. * 0.7 + 0.01 - 0.003 * i;
+        if (!hidden) {
+            float row = mod(u.frequencyHistoryIndex - i, 32.) / 32.;
+            float hump = texture(history, vec2(at.x, row)).r * pow(0.5 - abs(at.x - 0.5), 1.7) * 3.;
+            float line = base + hump;
+            colour = vec4(ease(line - .005, line, at.y) - ease(line, line + .005, at.y));
+            colour.a = colour.a * dim;
+            hidden = at.y < (base + hump + .005);
         }
     }
-
-    return vizOutput(color);
+    return toScreen(colour);
 }

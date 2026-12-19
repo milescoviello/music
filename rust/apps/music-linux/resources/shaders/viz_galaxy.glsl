@@ -1,138 +1,91 @@
-// Galaxy: seventy-two out-of-focus discs flung outward from the centre by their bands,
-// and twelve beams of light from the middle, seen by a camera circling the whole.
+// Galaxy: seventy-two out-of-focus discs flung outward from the centre by their slices of
+// the spectrum, and twelve beams of light from the middle, seen by a camera circling it all.
 
-// Precise sine, as in Plexamp's `highp` hash: a fast sine's error times 43758 would
-// scatter the discs somewhere else.
-float galaxyHash(float n) {
-    float a = 12.9898;
-    float b = 78.233;
-    float c = 43758.5453;
-    float dt = dot(vec2(n, n), vec2(a, b));
-    float sn = mod(dt, 3.14);
-    return fract(sin(sn) * c);
+// A steady pseudo-random number from `n`. A precise sine: the large factor would carry a
+// fast sine's error into where every disc is placed.
+float galaxyScatter(float n) {
+    float folded = mod(dot(vec2(n, n), vec2(12.9898, 78.233)), 3.14);
+    return fract(sin(folded) * 43758.5453);
 }
 
-vec3 galaxyClosestPointFromLineToLine(vec3 l1Start, vec3 l1End, vec3 l2Start, vec3 l2End,
-                                      out float dist) {
-    vec3 u = l1End - l1Start;
-    vec3 v = l2End - l1Start;
-    vec3 w = l1Start - l2Start;
-    float a = dot(u, u);
-    float b = dot(u, v);
-    float c = dot(v, v);
-    float d = dot(u, w);
-    float e = dot(v, w);
-    float D = a * c - b * b;
-    float sc, tc;
-
-    if (D < 0.001) {
-        sc = 0.0;
-        tc = (b > c ? d / b : e / c);
+// The point on the beam from `beamStart` to `beamEnd` nearest the ray from `rayStart` to
+// `rayEnd`, and in `gap` how far apart they are there (1000 behind the beam's start). The
+// beam's direction is taken from the ray's start, as the pictures were made with.
+vec3 galaxyNearest(vec3 rayStart, vec3 rayEnd, vec3 beamStart, vec3 beamEnd, out float gap) {
+    vec3 along = rayEnd - rayStart;
+    vec3 beam = beamEnd - rayStart;
+    vec3 between = rayStart - beamStart;
+    float aa = dot(along, along);
+    float ab = dot(along, beam);
+    float bb = dot(beam, beam);
+    float aw = dot(along, between);
+    float bw = dot(beam, between);
+    float det = aa * bb - ab * ab;
+    float onRay, onBeam;
+    if (det < 0.001) {
+        onRay = 0.0;
+        onBeam = (ab > bb ? aw / ab : bw / bb);
     } else {
-        sc = (b * e - c * d) / D;
-        tc = (a * e - b * d) / D;
+        onRay = (ab * bw - bb * aw) / det;
+        onBeam = (aa * bw - ab * aw) / det;
     }
-
-    vec3 closestPoint = (tc * v);
-    vec3 dP = w + (sc * u) - closestPoint;
-    dist = length(dP);
-
-    // Make sure we're not following the line the wrong direction.
-    if (dot(closestPoint - l2Start, l2End - l2Start) < 0.) {
-        dist = 1000.;
+    vec3 nearest = (onBeam * beam);
+    gap = length(between + (onRay * along) - nearest);
+    if (dot(nearest - beamStart, beamEnd - beamStart) < 0.) {
+        gap = 1000.;
     }
-
-    return closestPoint;
+    return nearest;
 }
 
-float galaxyBokehRing(vec3 ro, vec3 rd, vec3 p, float size, float blur) {
-    float dist = length(cross(p - ro, rd));
-    float m = smoothstep(size, size * (1. - blur), dist);
-    m *= mix(.25, 1., smoothstep(.95 * size, size, dist));
-    return m;
+// A blurred disc of radius `size` at `p`, brighter at its rim, as seen along `ray`.
+float galaxyBlurred(vec3 camera, vec3 ray, vec3 p, float size, float blur) {
+    float fromRay = length(cross(p - camera, ray));
+    float lit = ease(size, size * (1. - blur), fromRay);
+    lit *= mix(.25, 1., ease(.95 * size, size, fromRay));
+    return lit;
 }
 
-vec3 galaxyDisc(vec3 cameraPos, vec3 rd, vec3 p, sampler2D palette, float crossfade) {
-    float distanceFromOrigin = length(p);
-
-    // Focus is on a plane from origin.
-    float distanceFromFocalPlane = abs(15. - length(p - cameraPos));
-    float blur = (distanceFromFocalPlane < 4.) ? 0.05 : min(distanceFromFocalPlane / 2., .5);
-    float m = galaxyBokehRing(cameraPos, rd, p, .55, blur);
-
-    // Fade out as we get closer to origin.
-    float brightness = min(distanceFromOrigin / 1.7, 3.);
-
-    return m * brightness * getTweenedTexture(palette, length(p - vec3(0, 0, 0)) / 7.0, crossfade).rgb;
+vec3 galaxyDisc(vec3 camera, vec3 ray, vec3 p) {
+    float fromFocus = abs(15. - length(p - camera));
+    float blur = (fromFocus < 4.) ? 0.05 : min(fromFocus / 2., .5);
+    float lit = galaxyBlurred(camera, ray, p, .55, blur);
+    float brightness = min(length(p) / 1.7, 3.);
+    return lit * brightness * paletteColour(length(p - vec3(0, 0, 0)) / 7.0).rgb;
 }
 
-vec3 galaxyLine(vec3 cameraPos, vec3 rayDirection, vec3 lineOrigin, vec3 lineDirection, vec3 color) {
-    float dist;
-    vec3 closestPoint = galaxyClosestPointFromLineToLine(cameraPos, cameraPos + rayDirection * 100.,
-                                                         lineOrigin, lineOrigin + lineDirection * 100., dist);
-    float distFromOrigin = length(closestPoint - vec3(0));
-    float distFromCamera = length(cameraPos - closestPoint);
-
-    return color * (1. - smoothstep(0., 0.03 + distFromOrigin / 7., dist)) / (1.5 * distFromCamera / 2.0);
+vec3 galaxyBeam(vec3 camera, vec3 ray, vec3 start, vec3 direction, vec3 tint) {
+    float gap;
+    vec3 nearest = galaxyNearest(camera, camera + ray * 100., start, start + direction * 100., gap);
+    float fromCentre = length(nearest - vec3(0));
+    float fromCamera = length(camera - nearest);
+    return tint * (1. - ease(0., 0.03 + fromCentre / 7., gap)) / (1.5 * fromCamera / 2.0);
 }
-
-vec3 galaxyCreateRay(vec2 uvOrig, vec3 cameraPos, vec3 lookAt, vec2 resolution) {
-    vec2 uv = uvOrig;
-    uv -= .5;
-    uv.x *= resolution.x / resolution.y;
-
-    vec3 rayOrigin = cameraPos;
-    vec3 forward = normalize(lookAt - rayOrigin);
-    vec3 right = cross(vec3(0, 1, 0), forward);
-    vec3 up = cross(forward, right);
-    vec3 center = rayOrigin + forward;
-    vec3 intersect = center + (uv.x * right) + (uv.y * up);
-
-    return normalize(intersect - rayOrigin);
-}
-
-#define BALL_SETS 3.
-#define NUM_RAYS 12.
 
 vec4 vizMain() {
-    vec2 fragCoord = gl_FragCoord.xy;
+    vec3 camera = vec3(sin(u.time) * 10., 0., -10. * cos(u.time));
+    vec2 at = gl_FragCoord.xy / u.resolution;
+    at -= .5;
+    at.x *= u.resolution.x / u.resolution.y;
+    vec3 forward = normalize(vec3(0, 0, 0) - camera);
+    vec3 right = cross(vec3(0, 1, 0), forward);
+    vec3 up = cross(forward, right);
+    vec3 ray = normalize(camera + forward + (at.x * right) + (at.y * up) - camera);
 
-    // Create normalized coord system centered on 0,0.
-    vec2 uv = fragCoord / u.resolution;
-
-    vec3 cameraPos = vec3(sin(u.time) * 10., 0., -10. * cos(u.time));
-    vec3 lookAt = vec3(0, 0, 0);
-    vec3 ray = galaxyCreateRay(uv, cameraPos, lookAt, u.resolution);
-    vec3 col = vec3(0.);
-
-    // Render the discs.
-    for (float j = 0.; j < 24. * BALL_SETS; j += 1.) {
-        float i = mod(j, 24.);
-        float zeroToOne = i / 23.;
-        float vol = getFrequencyValue(frequencies, zeroToOne, FREQ_AMPLITUDE);
-        vec3 ballRay = normalize(vec3(galaxyHash(j) - 0.5, galaxyHash(j * 3.) - 0.5, galaxyHash(j * 5.) - 0.5));
-
-        col += galaxyDisc(cameraPos, ray, ballRay * vol * 15., palette, u.crossfade);
+    vec3 colour = vec3(0.);
+    for (float j = 0.; j < 24. * 3.; j += 1.) {
+        float level = spectrum(mod(j, 24.) / 23.);
+        vec3 outward = normalize(vec3(galaxyScatter(j) - 0.5, galaxyScatter(j * 3.) - 0.5, galaxyScatter(j * 5.) - 0.5));
+        colour += galaxyDisc(camera, ray, outward * level * 15.);
     }
-
-    // Render the rays.
-    for (float j = 0.; j < NUM_RAYS; j += 1.) {
-        float vol = getFrequencyValue(frequencies, j / (NUM_RAYS - 1.), FREQ_AMPLITUDE);
-        vec3 color = getTweenedTexture(palette, vol + 0.1, u.crossfade).rgb;
-        vol /= 4.;
-
-        // Pick a semi-random direction.
-        float random = galaxyHash(j);
-        vec3 lightDir = normalize(vec3(sin(j + random + vol) + .1, cos(j + vol) + cos(u.time / 100.) / 3. - .1, random));
-
-        // Turn down brightness if it's pointing towards us, avoids flashes.
-        float dotRay = dot(lightDir, ray);
-        float brightness = 1. - smoothstep(-0.1, -0.9, dotRay);
-
-        // Offset the origin just a tiny bit in the right direction so they don't overlap on origin.
-        vec3 lightOrigin = vec3(0.) + 0.01 * lightDir;
-        col += brightness * galaxyLine(cameraPos, ray, lightOrigin, lightDir, color) * 1.5;
+    for (float j = 0.; j < 12.; j += 1.) {
+        float level = spectrum(j / (12. - 1.));
+        vec3 tint = paletteColour(level + 0.1).rgb;
+        level /= 4.;
+        float wander = galaxyScatter(j);
+        vec3 direction = normalize(vec3(sin(j + wander + level) + .1, cos(j + level) + cos(u.time / 100.) / 3. - .1, wander));
+        // Dimmed when it points at the camera, so it does not flash.
+        float facing = 1. - ease(-0.1, -0.9, dot(direction, ray));
+        colour += facing * galaxyBeam(camera, ray, vec3(0.) + 0.01 * direction, direction, tint) * 1.5;
     }
-
-    return vizOutput(vec4(col, length(col)));
+    return toScreen(vec4(colour, length(colour)));
 }

@@ -1,40 +1,25 @@
-// Neutrona: twelve glowing lines stacked and rippling, each one riding on the one below
-// it, wobbling faster the louder its pair of bands.
+// Neutrona: twelve glowing lines stacked up the screen and rippling, each riding on the
+// one below it, wobbling faster the louder its own pair of bands.
 
-#define LINE_COUNT 12
-
-float neutronaWeight(sampler2D frequencies, int i) {
-    float ret = 0.0;
-    float delta = 1.0 / (float(LINE_COUNT) * 2.);
-    float index = float(i + 1) / float(LINE_COUNT + 1);
-    ret += getFrequencyValue(frequencies, index, FREQ_AMPLITUDE);
-    ret += getFrequencyValue(frequencies, index + delta, FREQ_AMPLITUDE);
-    return ret;
-}
-
-float neutronaGlow(float x) {
-    return clamp(0.15 / pow(x, 0.5), 0., 1.);
+// Line `line`'s pair of bands, added.
+float neutronaLoudness(int line) {
+    float sum = 0.0;
+    float step = 1.0 / (float(12) * 2.);
+    float where = float(line + 1) / float(12 + 1);
+    sum += spectrum(where);
+    sum += spectrum(where + step);
+    return sum;
 }
 
 vec4 vizMain() {
-    vec2 fragCoord = gl_FragCoord.xy;
-    vec2 uvTrue = fragCoord / u.resolution * 2.0;
-    vec2 uv = -3.0 + 3.0 * uvTrue;
-    vec3 color = vec3(0.0);
-
-    for (int index = 0; index < LINE_COUNT; index++) {
-        float i = float(index);
-
-        // Figure out amplitude of segment.
-        float amplitude = neutronaWeight(frequencies, index);
-
-        // Offset each wave from each other, and add in a harmonic component based on frequency.
-        uv.y += (0.15 * sin(uv.x + i / float(LINE_COUNT - 1) - u.time * 0.8)) + 0.1 * sin(uv.x * 7.0 * amplitude);
-
-        // Move the wave up based on amplitude.
-        float glow = neutronaGlow(abs(uv.y));
-        color = max(color, glow * getTweenedTexture(palette, float(i) / float(LINE_COUNT), u.crossfade).rgb);
+    vec2 at = -3.0 + 3.0 * (gl_FragCoord.xy / u.resolution * 2.0);
+    vec3 colour = vec3(0.0);
+    for (int line = 0; line < 12; line++) {
+        float i = float(line);
+        float loud = neutronaLoudness(line);
+        at.y += (0.15 * sin(at.x + i / float(12 - 1) - u.time * 0.8)) + 0.1 * sin(at.x * 7.0 * loud);
+        float glow = clamp(0.15 / pow(abs(at.y), 0.5), 0., 1.);
+        colour = max(colour, glow * paletteColour(float(i) / float(12)).rgb);
     }
-
-    return vizOutput(vec4(color, length(color)));
+    return toScreen(vec4(colour, length(colour)));
 }

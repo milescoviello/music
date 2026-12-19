@@ -1,0 +1,41 @@
+# The visualiser programs drawn as they are on main and as a pull request has them, pixel
+# by pixel: the phone's Metal programs on a Mac, the desktop's GLSL ones on Mesa's software
+# renderer (tools/visualizer-frames). Any pixel that differs fails.
+name: Visualiser frames
+
+on:
+    pull_request:
+        paths:
+            - "App/Features/Player/Visualizer/**"
+            - "rust/apps/music-linux/resources/shaders/**"
+            - "tools/visualizer-frames/**"
+            - ".github/workflows/visualizer.yml"
+
+jobs:
+    metal:
+        runs-on: macos-15
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  fetch-depth: 0
+            - name: The phone's programs, main against this
+              run: |
+                  mkdir -p "$RUNNER_TEMP/main"
+                  git archive origin/main App/Features/Player/Visualizer | tar -x -C "$RUNNER_TEMP/main"
+                  sh tools/visualizer-frames/compare.sh "$RUNNER_TEMP/main/App/Features/Player/Visualizer" App/Features/Player/Visualizer
+
+    glsl:
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  fetch-depth: 0
+            - name: Mesa and the harness's Python
+              run: |
+                  sudo apt-get update -qq
+                  sudo apt-get install -y -qq --no-install-recommends libegl1 libgl1 libgl1-mesa-dri >/dev/null
+                  pip install -q moderngl numpy pillow
+            - name: The desktop's programs, main against this
+              run: python3 tools/visualizer-frames/frames.py compare git:origin/main rust/apps/music-linux/resources/shaders

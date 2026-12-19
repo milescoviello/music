@@ -284,7 +284,7 @@ fn proc_address(name: &str) -> *const std::ffi::c_void {
     std::ptr::null()
 }
 
-const PRELUDE: &str = include_str!("../resources/shaders/prelude.glsl");
+const LIBRARY: &str = include_str!("../resources/shaders/library.glsl");
 const VERTEX: &str = include_str!("../resources/shaders/vertex.glsl");
 
 fn fragment(function: &str) -> Option<&'static str> {
@@ -465,7 +465,7 @@ impl Gl {
         };
         let (Some(vertex), Some(frag)) = (
             compile(glow::VERTEX_SHADER, format!("{version}{VERTEX}")),
-            compile(glow::FRAGMENT_SHADER, format!("{version}{PRELUDE}\n{source}")),
+            compile(glow::FRAGMENT_SHADER, format!("{version}{LIBRARY}\n{source}")),
         ) else {
             self.broken.insert(function);
             return None;
