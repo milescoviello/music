@@ -33,6 +33,7 @@ from .radar import Radar
 from .search_meanings import SearchMeanings
 from .shows import Shows
 from .spectrogram import Spectrograms
+from . import wordsync
 from .wordsync import WordTimings
 from .store import Store
 from .taste import TasteStore
@@ -248,6 +249,22 @@ class Service:
             lyricsfile.ask_scan(self.config.navidrome_url, fix.auth)
         self._index_lyrics(fix.track_id, song, lyricsfile.lrc(fix.lines))
         return {"ok": True, "changed": changed}
+
+    def save_words(self, body: dict) -> dict:
+        """`POST /v1/lyrics/words/save {id, lines, auth}`: words timed by hand in the apps, kept
+        before LRCLIB's (`wordsync`). Each line `{start, end, text, words: [{start, end, text}]}`,
+        in milliseconds from the song's start. Raises `lyricsfile.Refused`."""
+        track_id = body.get("id")
+        if not isinstance(track_id, str) or not 0 < len(track_id) <= 64:
+            raise lyricsfile.Refused(400, "id must be a song id")
+        auth = body.get("auth")
+        if not isinstance(auth, dict) or not all(isinstance(auth.get(key), str) and auth.get(key) for key in "uts"):
+            raise lyricsfile.Refused(401, "Sign in to the server to save word timing.")
+        lines = wordsync.checked(body.get("lines"))
+        lyricsfile.check_admin(self.config.navidrome_url, {key: auth[key] for key in "uts"})
+        self.word_timings.save_manual(track_id, lines)
+        log.info("word timing by hand saved for %s: %d lines", track_id, len(lines))
+        return {"ok": True, "lines": len(lines)}
 
     def find_lyrics(self, body: dict) -> dict:
         """`POST /v1/lyrics/find {id, auth}`: LRCLIB's lyrics for a song with none, written

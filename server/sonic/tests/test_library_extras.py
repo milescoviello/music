@@ -103,5 +103,38 @@ class Words(unittest.TestCase):
         self.assertEqual(len(asked), 2)
 
 
+class ManualWords(unittest.TestCase):
+    LINES = [{"start": 900, "end": 2100, "text": "First light",
+              "words": [{"start": 900, "end": 1400, "text": "First"}, {"start": 1450, "end": 2100, "text": "light"}]}]
+
+    def test_words_timed_by_hand_come_before_lrclib_and_say_so(self):
+        asked = []
+
+        def ask(query):
+            asked.append(query)
+            return [{"hasWordSync": True, "duration": 240.0, "lyricsfile": WORDS}]
+
+        timings = WordTimings(Path(tempfile.mkdtemp()) / "words.db", ask=ask)
+        self.assertEqual(timings.answer("s1", "Glass Harbor", "The Lanterns", 240.0)[0]["start"], 1000)
+        timings.save_manual("s1", self.LINES)
+        found = timings.answer("s1", "Glass Harbor", "The Lanterns", 240.0)
+        self.assertEqual(found[0]["start"], 900)
+        self.assertEqual(found[0]["source"], "manual")
+        self.assertEqual(found[0]["words"][1]["end"], 2100)
+        # LRCLIB asked again later still loses to the hand-timed words.
+        timings.answer("s2", "Glass Harbor", "The Lanterns", 240.0)
+        self.assertEqual(timings.answer("s1", "Glass Harbor", "The Lanterns", 240.0)[0]["source"], "manual")
+
+    def test_hand_timed_lines_are_checked(self):
+        from sonic.lyricsfile import Refused
+        from sonic.wordsync import checked
+
+        self.assertEqual(checked(self.LINES)[0]["words"][0], {"start": 900, "end": 1400, "text": "First"})
+        for bad in ([], "lines", [{"text": "x"}], [{"start": -1, "end": 5, "text": "x", "words": [{"start": 1, "text": "x"}]}],
+                    [{"start": 1.5, "end": 5, "text": "x", "words": [{"start": 1, "text": "x"}]}]):
+            with self.assertRaises(Refused):
+                checked(bad)
+
+
 if __name__ == "__main__":
     unittest.main()
