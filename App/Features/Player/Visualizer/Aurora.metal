@@ -1,60 +1,36 @@
-#include "VisualizerShaders.h"
+#include "VisualizerLibrary.h"
 
-// Aurora: 64 radial bars round a circle, each a ring segment pushed out by its band,
-// with a thinner peak ring beyond it, the colours turning slowly round the palette.
+// Aurora: 64 bars round a circle, each a short ring segment pushed out by its slice of the
+// spectrum and thicker the louder it is, with a thinner ring beyond it at the slice's
+// peak; the colours turn slowly round the palette.
 
-static float auroraEase(float x) {
+// A soft ring of half-width `width` at radius `ring`, edged over one pixel.
+static float auroraRing(float radius, float ring, float width, VIZ_INPUTS) {
+    float pixel = 1.0 / u.resolution.x;
+    return ease(width + pixel, width - pixel, abs(radius - ring));
+}
+
+static float auroraCurve(float x, VIZ_INPUTS) {
     return x * x * (3.0 - 2.0 * x);
 }
 
-// Draw a single smooth bar.
-static float auroraBar(float x, float t, float w, float2 resolution) {
-    float d = abs(x - t);
-    // Approximate anti-aliasing without fwidth.
-    float aa = 1.0 / resolution.x;
-    return smoothstep(w + aa, w - aa, d);
-}
-
 VIZ_FRAGMENT(viz_aurora) {
-    float2 fragCoord = vizFragCoord(in, u);
-    float2 uv = fragCoord / u.resolution;
-    float2 cent = uv - 0.5;
-    cent.x *= u.resolution.x / u.resolution.y;
+    float2 at = vizPixel(in, u) / u.resolution - 0.5;
+    at.x *= u.resolution.x / u.resolution.y;
+    float angle = atan2(at.y, at.x);
+    float radius = length(at);
+    float slice = (floor((angle + 3.14159265358) / (2.0 * 3.14159265358) * 64.0) + 0.5) / 64.0;
+    float level = spectrum(slice);
+    float peak = spectrumPeak(slice);
 
-    // Number of bars around a circle.
-    float BARS = 64.0;
-    float angle = atan2(cent.y, cent.x);
-    float radius = length(cent);
-    float barIdx = floor((angle + PI) / (2.0 * PI) * BARS);
-    float t = (barIdx + 0.5) / BARS;
+    float levelRing = mix(0.10, 0.85, auroraCurve(level, VIZ_PASS));
+    float peakRing = mix(0.10, 0.95, auroraCurve(peak, VIZ_PASS));
+    float width = 3.0 / 64.0 * 0.8;
+    float levelMask = auroraRing(radius, levelRing, width * (0.5 + level * 0.5), VIZ_PASS);
+    float peakMask = auroraRing(radius, peakRing, width * (0.3 + peak * 0.2), VIZ_PASS) * step(levelRing + 0.02, peakRing);
 
-    // Sample amplitude and peak.
-    float amp = getFrequencyValue(frequencies, t, FREQ_AMPLITUDE);
-    float peak = getFrequencyValue(frequencies, t, FREQ_PEAKS);
-
-    // Radial bar height mapped to radius; peaks extend slightly beyond the main maximum.
-    float minR = 0.10;
-    float maxR = 0.85;
-    float maxPeakR = 0.95;
-    float r0 = mix(minR, maxR, auroraEase(amp));
-    float r1 = mix(minR, maxPeakR, auroraEase(peak));
-
-    // Vary bar thickness between half and full base width; the peak ring is thinner.
-    float baseWidth = 3.0 / BARS * 0.8;
-    float barWidth = baseWidth * (0.5 + amp * 0.5);
-    float peakWidth = baseWidth * (0.3 + peak * 0.2);
-
-    float mask = auroraBar(radius, r0, barWidth, u.resolution);
-    float peakMask = auroraBar(radius, r1, peakWidth, u.resolution) * step(r0 + 0.02, r1);
-
-    // Color for this bar from palette.
-    float hue = fract(t + u.time * 0.05);
-    float3 colMain = getTweenedTexture(palette, hue, u.crossfade).rgb;
-    float3 colPeak = getTweenedTexture(palette, fract(hue + 0.3), u.crossfade).rgb;
-
-    float3 col = float3(0, 0, 0);
-    col = mix(col, colMain, mask);
-    col = mix(col, colPeak, peakMask);
-
-    return vizOutput(float4(col, sqrt(length(col))));
+    float hue = fract(slice + u.time * 0.05);
+    float3 colour = mix(float3(0, 0, 0), paletteColour(hue).rgb, levelMask);
+    colour = mix(colour, paletteColour(fract(hue + 0.3)).rgb, peakMask);
+    return toScreen(float4(colour, sqrt(length(colour))));
 }

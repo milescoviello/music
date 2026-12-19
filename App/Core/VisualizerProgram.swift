@@ -8,7 +8,7 @@ import Foundation
 struct VisualizerProgram: Identifiable, Hashable, Sendable {
     let name: String
     /// The shader's entry point: a function in the app's Metal library on the phone, the
-    /// key of its GLSL in `VisualizerShaders` on Linux.
+    /// name of its GLSL file (`resources/shaders/<function>.glsl`) on Linux.
     let function: String
     let data: VisualizerData
     let pixels: Int

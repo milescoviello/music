@@ -1,111 +1,75 @@
-#include "VisualizerShaders.h"
+#include "VisualizerLibrary.h"
 
-// Waffles: a raymarched ball whose skin is a grid of moving bumps, waffle-like, raised
-// round its circumference by the spectrum, lit by a point light with a sharp specular
-// and coloured by how high each bump stands.
+// Waffles: a ball whose skin is a grid of moving bumps, like a waffle, raised round its
+// circumference by the spectrum, found by marching rays into it and lit by one point light
+// with a sharp highlight; each bump is coloured by how high it stands.
 
-constant float eps = 0.005;
-constant int maxIterations = 128;
-constant float stepScale = 0.5;
-constant float stopThreshold = 0.005;
-
-static float wafflesSphere(float3 p, float3 centerPos, float radius) {
-    return length(p - centerPos) - radius;
+// How far the skin is raised at `p`: two grids of bumps moving at their own speeds, scaled
+// by the spectrum read round the ball.
+static float wafflesRaise(float3 p, VIZ_INPUTS) {
+    float round = mod((atan2(p.x + 0.5, p.z) + 3.14159265358) / 3.14159265358 / 2., 1.0);
+    float level = spectrumSmooth(round, 0.) + 0.03;
+    return -(level * 8. * (0.5 + sin(p.x * 16. + u.time * 0.57) * cos(p.y * 16. + u.time * 2.17) * sin(p.z * 16. - u.time * 1.31)
+                           + 0.5 * sin(p.x * 32. + u.time * 0.07) * cos(p.y * 32. + u.time * 2.11) * sin(p.z * 32. - u.time * 1.23)));
 }
 
-static float wafflesBumps(float3 p, float time, texture2d<float> frequencies) {
-    float samplePoint = mod((atan2(p.x + 0.5, p.z) + PI) / PI / 2., 1.0);
-    float vol = getFrequencyValueBilinear(frequencies, samplePoint, FREQ_AMPLITUDE) + 0.03;
-    return -(vol * 8. * (0.5 + sin(p.x * 16. + time * 0.57) * cos(p.y * 16. + time * 2.17) * sin(p.z * 16. - time * 1.31)
-                         + 0.5 * sin(p.x * 32. + time * 0.07) * cos(p.y * 32. + time * 2.11) * sin(p.z * 32. - time * 1.23)));
+// How far `p` is from the skin: a ball of radius 2.4 at depth 3, with the bumps on it.
+static float wafflesDistance(float3 p, VIZ_INPUTS) {
+    return (length(p - float3(0., 0., 3.)) - 2.4) + 0.04 * wafflesRaise(p, VIZ_PASS);
 }
 
-static float wafflesScene(float3 p, float time, texture2d<float> frequencies) {
-    return wafflesSphere(p, float3(0., 0., 3.), 2.4) + 0.04 * wafflesBumps(p, time, frequencies);
-}
-
-static float3 wafflesNormal(float3 p, float time, texture2d<float> frequencies) {
-    // 6-tap normalization. Probably the most accurate, but a bit of a cycle waster.
+static float3 wafflesFacing(float3 p, VIZ_INPUTS) {
     return normalize(float3(
-        wafflesScene(float3(p.x + eps, p.y, p.z), time, frequencies) - wafflesScene(float3(p.x - eps, p.y, p.z), time, frequencies),
-        wafflesScene(float3(p.x, p.y + eps, p.z), time, frequencies) - wafflesScene(float3(p.x, p.y - eps, p.z), time, frequencies),
-        wafflesScene(float3(p.x, p.y, p.z + eps), time, frequencies) - wafflesScene(float3(p.x, p.y, p.z - eps), time, frequencies)
+        wafflesDistance(float3(p.x + 0.005, p.y, p.z), VIZ_PASS) - wafflesDistance(float3(p.x - 0.005, p.y, p.z), VIZ_PASS),
+        wafflesDistance(float3(p.x, p.y + 0.005, p.z), VIZ_PASS) - wafflesDistance(float3(p.x, p.y - 0.005, p.z), VIZ_PASS),
+        wafflesDistance(float3(p.x, p.y, p.z + 0.005), VIZ_PASS) - wafflesDistance(float3(p.x, p.y, p.z - 0.005), VIZ_PASS)
     ));
 }
 
-static float wafflesMarch(float3 origin, float3 dir, float start, float end, float time, texture2d<float> frequencies) {
-    float sceneDist = 1e4;
-    float rayDepth = start;
-    for (int i = 0; i < maxIterations; i++) {
-        sceneDist = wafflesScene(origin + dir * rayDepth, time, frequencies);
-        if ((sceneDist < stopThreshold) || (rayDepth >= end)) {
+// How far along `ray` the skin is, or `far` when the ray misses it.
+static float wafflesReach(float3 origin, float3 ray, float far, VIZ_INPUTS) {
+    float gap = 1e4;
+    float depth = 0.0;
+    for (int i = 0; i < 128; i++) {
+        gap = wafflesDistance(origin + ray * depth, VIZ_PASS);
+        if ((gap < 0.005) || (depth >= far)) {
             break;
         }
-        rayDepth += sceneDist * stepScale;
+        depth += gap * 0.5;
     }
-
-    if (sceneDist >= stopThreshold) {
-        rayDepth = end;
+    if (gap >= 0.005) {
+        depth = far;
     } else {
-        rayDepth += sceneDist;
+        depth += gap;
     }
-
-    return rayDepth;
+    return depth;
 }
 
 VIZ_FRAGMENT(viz_waffles) {
-    float2 fragCoord = vizFragCoord(in, u);
-    float2 aspect = float2(u.resolution.x / u.resolution.y, 1.0);
-    float2 screenCoords = (2.0 * fragCoord / u.resolution - 1.0) * aspect;
-
-    float3 lookAt = float3(0., 0., 0.);
-    float3 camPos = float3(0., 0., -0.8);
-
-    // Camera setup.
-    float3 forward = normalize(lookAt - camPos);
+    float2 screen = (2.0 * vizPixel(in, u) / u.resolution - 1.0) * float2(u.resolution.x / u.resolution.y, 1.0);
+    float3 camera = float3(0., 0., -0.8);
+    float3 forward = normalize(float3(0., 0., 0.) - camera);
     float3 right = normalize(float3(forward.z, 0., -forward.x));
     float3 up = normalize(cross(forward, right));
-    float FOV = 0.5;
+    float3 ray = normalize(forward + 0.5 * screen.x * right + 0.5 * screen.y * up);
 
-    float3 ro = camPos;
-    float3 rd = normalize(forward + FOV * screenCoords.x * right + FOV * screenCoords.y * up);
-
-    // Ray marching.
-    const float clipNear = 0.0;
-    const float clipFar = 10.0;
-    float dist = wafflesMarch(ro, rd, clipNear, clipFar, u.time, frequencies);
-    if (dist >= clipFar) {
-        return vizOutput(float4(0.));
+    float depth = wafflesReach(camera, ray, 10.0, VIZ_PASS);
+    if (depth >= 10.0) {
+        return toScreen(float4(0.));
     }
+    float3 surface = camera + ray * depth;
+    float3 facing = wafflesFacing(surface, VIZ_PASS);
 
-    // Surface position, and its normal.
-    float3 sp = ro + rd * dist;
-    float3 surfNormal = wafflesNormal(sp, u.time, frequencies);
+    float3 toLight = float3(0.5, 0.5, -1.) - surface;
+    float lightDistance = length(toLight);
+    toLight /= lightDistance;
+    float falloff = min(1.0 / (0.25 * lightDistance * lightDistance), 1.0);
+    float3 tint = paletteColour(clamp(abs(wafflesRaise(surface, VIZ_PASS) / 4.0), 0., 1.)).rgb;
+    float diffuse = max(0.0, dot(facing, toLight));
+    float highlight = pow(max(0.0, dot(reflect(-toLight, facing), normalize(camera - surface))), 75.0);
 
-    // Light position and direction.
-    float3 lp = float3(0.5, 0.5, -1.);
-    float3 ld = lp - sp;
-    float3 lightColor = float3(1., 0.97, 0.92);
-
-    float len = length(ld);
-    ld /= len;
-    float lightAtten = min(1.0 / (0.25 * len * len), 1.0);
-    float3 ref = reflect(-ld, surfNormal);
-
-    float3 sceneColor = float3(1) * surfNormal.y * 0.1;
-
-    float bumps = wafflesBumps(sp, u.time, frequencies);
-    float3 objColor = getTweenedTexture(palette, clamp(abs(bumps / 4.0), 0., 1.), u.crossfade).rgb;
-
-    float ambient = .5;
-    float specularPower = 75.0;
-    float diffuse = max(0.0, dot(surfNormal, ld));
-    float specular = max(0.0, dot(ref, normalize(camPos - sp)));
-    specular = pow(specular, specularPower);
-
-    // Bringing all the lighting components together to color the screen pixel.
-    sceneColor += (objColor * (diffuse * 0.8 + ambient) + specular * 0.4) * lightColor * lightAtten;
-    sceneColor = clamp(sceneColor, 0.0, 1.0);
-
-    return vizOutput(float4(sceneColor, sqrt(length(sceneColor))));
+    float3 colour = float3(1) * facing.y * 0.1;
+    colour += (tint * (diffuse * 0.8 + .5) + highlight * 0.4) * float3(1., 0.97, 0.92) * falloff;
+    colour = clamp(colour, 0.0, 1.0);
+    return toScreen(float4(colour, sqrt(length(colour))));
 }

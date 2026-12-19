@@ -1,25 +1,14 @@
-#include "VisualizerShaders.h"
+#include "VisualizerLibrary.h"
 
-// Rothko: the palette as soft horizontal bands, like the paintings, brightened in
-// vertical stripes where the spectrum is loud and nudged upward by it, under a heavy
-// vignette and a ghostly alpha that thins where the music is loudest.
+// Rothko: the palette laid in soft horizontal bands, lifted where the spectrum is loud so
+// each band climbs a little, brighter in the loud slices, all under a deep vignette, and
+// more see-through the louder it gets.
 
 VIZ_FRAGMENT(viz_rothko) {
-    float2 fragCoord = vizFragCoord(in, u);
-    float2 uv = fragCoord / u.resolution;
-    float color = 0.;
-
-    // Use the volume to make some vertical lines on the background.
-    float vol = getFrequencyValue(frequencies, uv.x, FREQ_AMPLITUDE);
-    float bgMultiplier = (.8 - color + 1.5 * vol);
-
-    // Distort the background a little with the volume, just to make it more interesting.
-    float4 colour = bgMultiplier * float4(getTweenedTexture(palette, uv.y - vol / 4.0, u.crossfade).rgb, 1.0);
-
-    // Now give everything a really vignetted overlay.
-    colour *= 5.0 * sqrt(uv.x * uv.y * (1. - uv.x) * (1. - uv.y));
-
-    // And use some alpha to make it more ghostly and enhance the vertical patterns a bit.
-    colour.a = 0.65 - vol / 2.;
-    return vizOutput(colour);
+    float2 at = vizPixel(in, u) / u.resolution;
+    float level = spectrum(at.x);
+    float4 colour = (0.8 + 1.5 * level) * float4(paletteColour(at.y - level / 4.0).rgb, 1.0);
+    colour *= 5.0 * sqrt(at.x * at.y * (1. - at.x) * (1. - at.y));
+    colour.a = 0.65 - level / 2.;
+    return toScreen(colour);
 }
