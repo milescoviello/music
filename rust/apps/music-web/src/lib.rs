@@ -14,6 +14,7 @@ mod now_playing;
 mod pages;
 mod player;
 mod shell;
+mod signal;
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;

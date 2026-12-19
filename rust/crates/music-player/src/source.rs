@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use music_core::models::Song;
 
-use crate::decode::{DecodeFailure, Decoder};
+use crate::decode::{DecodeFailure, Decoder, SourceFormat};
 use crate::dsp::DspChain;
 use crate::log;
 use crate::stretch::Stretcher;
@@ -55,6 +55,9 @@ struct Ring {
     stretch_latency: f64,
     opened_at: Option<Instant>,
     first_pull_at: Option<Instant>,
+    /// What the file held, once opened, and whether it was the server's conversion that
+    /// opened rather than the song's own bytes.
+    format: Option<(SourceFormat, bool)>,
 }
 
 struct Shared {
@@ -118,6 +121,7 @@ impl TrackSource {
                     stretch_latency: 0.0,
                     opened_at: None,
                     first_pull_at: None,
+                    format: None,
                 }),
                 changed: Condvar::new(),
                 cancelled: Arc::new(AtomicBool::new(false)),
@@ -236,6 +240,11 @@ impl TrackSource {
     }
 
     /// Made, opened and first heard, counted back from now: the log's line on a slow start.
+    /// What the file held and whether the server's conversion played instead, once opened.
+    pub fn format(&self) -> Option<(SourceFormat, bool)> {
+        self.shared.ring.lock().unwrap().format.clone()
+    }
+
     pub fn start_report(&self) -> String {
         let ring = self.shared.ring.lock().unwrap();
         let now = Instant::now();
@@ -445,7 +454,7 @@ fn open(shared: &Arc<Shared>, location: &MediaLocation, rate: u32, title: &str) 
         return None;
     }
     let failure = match Decoder::open(location, rate, shared.cancelled.clone()) {
-        Ok(decoder) => return Some((opened(shared, decoder), location.clone())),
+        Ok(decoder) => return Some((opened(shared, decoder, false), location.clone())),
         Err(failure) => failure,
     };
     let Some(fallback) = location.fallback.as_deref().filter(|_| is_the_bytes(&failure)) else {
@@ -457,7 +466,7 @@ fn open(shared: &Arc<Shared>, location: &MediaLocation, rate: u32, title: &str) 
         &format!("{title}: could not open: {failure}: playing the server's conversion instead"),
     );
     match Decoder::open(fallback, rate, shared.cancelled.clone()) {
-        Ok(decoder) => Some((opened(shared, decoder), fallback.clone())),
+        Ok(decoder) => Some((opened(shared, decoder, true), fallback.clone())),
         Err(DecodeFailure::Cancelled) => {
             failed(shared, DecodeFailure::Cancelled, title);
             None
@@ -483,9 +492,10 @@ fn is_the_bytes(failure: &DecodeFailure) -> bool {
     )
 }
 
-fn opened(shared: &Shared, decoder: Decoder) -> Decoder {
+fn opened(shared: &Shared, decoder: Decoder, converted: bool) -> Decoder {
     let mut ring = shared.ring.lock().unwrap();
     ring.decoded_duration = decoder.duration();
+    ring.format = Some((decoder.source_format().clone(), converted));
     ring.opened = true;
     ring.opened_at = Some(Instant::now());
     shared.changed.notify_all();

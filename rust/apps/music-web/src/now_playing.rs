@@ -12,7 +12,7 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::{HtmlElement, HtmlImageElement};
 
 use crate::dom::{self, El, by_id, div, el, icon};
-use crate::{api, app, colours, player};
+use crate::{api, app, colours, player, signal};
 
 /// The lyrics of the song showing: its id, and each line with its start in seconds when timed.
 #[derive(Default)]
@@ -81,6 +81,15 @@ pub fn overlay() -> El {
                     div("np-artist dim").attr("id", "np-artist"),
                     div("np-title").attr("id", "np-title"),
                     div("np-album dim").attr("id", "np-album"),
+                    div("np-codec").children([
+                        el("button")
+                            .class("signal-light")
+                            .attr("id", "np-signal")
+                            .attr("aria-label", "Signal path")
+                            .act("signal", ""),
+                        el("span").class("dim").attr("id", "np-format"),
+                    ]),
+                    div("signal-panel").attr("id", "np-signal-path"),
                 ]),
                 div("np-seek").children([
                     el("span").class("numeric dim").attr("id", "np-elapsed").text("0:00"),
@@ -101,6 +110,58 @@ pub fn overlay() -> El {
     ])
 }
 
+/// The light's colour and the format beside it, and the steps when the panel is open.
+fn show_signal(song: Option<&Value>) {
+    let (converted, volume) = player::signal_inputs();
+    let path = signal::path(song, converted, volume);
+    let document = dom::document();
+    if let Some(light) = document.get_element_by_id("np-signal") {
+        let classes = light.class_list();
+        let _ = classes.toggle_with_force("lossless", path.verdict == signal::Verdict::Lossless);
+        let _ = classes.toggle_with_force("lossy", path.verdict == signal::Verdict::Lossy);
+        let _ = light.set_attribute("title", &path.summary);
+    }
+    set("np-format", path.steps.first().map(|s| s.detail.as_str()).unwrap_or(""));
+    let Some(panel) = document.get_element_by_id("np-signal-path") else {
+        return;
+    };
+    if !panel.class_list().contains("open") {
+        return;
+    }
+    let verdict = match path.verdict {
+        signal::Verdict::Lossless => "signal-summary lossless",
+        signal::Verdict::Lossy => "signal-summary lossy",
+        signal::Verdict::NotPlaying => "signal-summary",
+    };
+    let steps = path.steps.iter().map(|step| {
+        div(match step.effect {
+            signal::Effect::Keeps => "signal-step",
+            signal::Effect::Changes => "signal-step changes",
+            signal::Effect::Lossy => "signal-step loses",
+        })
+        .children([div("signal-step-title").text(step.title), div("dim").text(&step.detail)])
+    });
+    dom::replace(
+        &panel,
+        [
+            div("signal-heading").text("Signal path"),
+            div(verdict).text(&path.summary),
+        ]
+        .into_iter()
+        .chain(steps),
+    );
+}
+
+/// Opens or closes the signal path's panel under the codec line.
+pub fn toggle_signal() {
+    let Some(panel) = dom::document().get_element_by_id("np-signal-path") else {
+        return;
+    };
+    let _ = panel.class_list().toggle("open");
+    let song = player::queue().current().cloned();
+    show_signal(song.as_ref());
+}
+
 fn set(id: &str, text: &str) {
     if let Some(element) = dom::document().get_element_by_id(id) {
         element.set_text_content(Some(text));
@@ -113,6 +174,7 @@ pub fn show(song: Option<&Value>, playing: bool, cover: &str) {
     set("np-title", &text("title"));
     set("np-artist", &text("artist"));
     set("np-album", &text("album"));
+    show_signal(song);
     if let Some(image) = dom::document()
         .get_element_by_id("np-cover")
         .and_then(|e| e.dyn_into::<HtmlImageElement>().ok())

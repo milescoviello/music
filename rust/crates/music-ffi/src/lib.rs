@@ -9,6 +9,7 @@ uniffi::setup_scaffolding!();
 mod analysis;
 mod local_analysis;
 mod phone;
+mod signal_path;
 mod transport;
 pub use analysis::*;
 pub use local_analysis::*;

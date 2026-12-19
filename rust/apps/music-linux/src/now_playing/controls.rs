@@ -245,8 +245,8 @@ pub(super) fn title_block(env: &Env) -> gtk::Box {
     block
 }
 
-/// Plexamp's codec line: the format on the left of the track's score, the rate and depth on
-/// the right, then what else is worth knowing.
+/// The codec line: the signal path's light and the format on the left of the track's score,
+/// the rate and depth on the right, then what else is worth knowing.
 pub(super) fn codec_row(env: &Env) -> gtk::Widget {
     let format = gtk::Label::new(None);
     format.add_css_class("np-codec");
@@ -269,7 +269,12 @@ pub(super) fn codec_row(env: &Env) -> gtk::Widget {
         }
     });
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    row.append(&format);
+    let format_side = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    format_side.set_hexpand(true);
+    format_side.set_halign(gtk::Align::End);
+    format_side.append(&super::signal_path::light(env));
+    format_side.append(&format);
+    row.append(&format_side);
     row.append(&stars);
     row.append(&heart);
     row.append(&detail);

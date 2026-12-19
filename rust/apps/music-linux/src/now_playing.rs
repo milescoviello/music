@@ -35,6 +35,7 @@ mod backdrop;
 mod controls;
 mod layout;
 mod menu;
+mod signal_path;
 
 use backdrop::*;
 pub use controls::repeat_tooltip;

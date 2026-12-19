@@ -39,6 +39,29 @@ impl std::fmt::Display for Network {
     }
 }
 
+/// Where a song's bytes were found when the player asked: its download, the stream cache, a
+/// download on another device, a copy kept for offline, or a stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Download,
+    Cache,
+    Peer,
+    Offline,
+    Stream(Variant, Network),
+}
+
+impl std::fmt::Display for Delivery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Delivery::Download => f.write_str("the download"),
+            Delivery::Cache => f.write_str("the cache"),
+            Delivery::Peer => f.write_str("a download on another device"),
+            Delivery::Offline => f.write_str("a copy kept for offline"),
+            Delivery::Stream(variant, network) => write!(f, "a stream, {}, on {network}", variant.label()),
+        }
+    }
+}
+
 /// A copy of a song the stream cache keeps, or the stream asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Variant {
