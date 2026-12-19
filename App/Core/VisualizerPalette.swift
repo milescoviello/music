@@ -1,22 +1,20 @@
 import Foundation
 
-/// The 32 colours every visualiser draws with, from the album art, the way Plexamp
-/// derives them. Three steps, each a port:
+/// The 32 colours the visualisers draw with, taken from the cover.
 ///
-/// 1. **ColorCube** over the cover at 150 px (`ColorCube::extractQuadrantColorsFromImage`
-///    in Plexamp's native engine): five colours from each corner, clockwise from the top
-///    left, so twenty in all.
-/// 2. **Pick four** of those (`pickBestCircularGradientColors` in Plexamp's JS): one per
-///    corner, preferring colourful over grey and different hues over similar ones, then
-///    every one set to 30–33 % lightness. That darkening is why Plexamp's visualisers
-///    glow rather than glare.
-/// 3. **Stretch to 32** (`ColorCube::InterpolateRgb`): the four, reversed, interpolated
-///    linearly per channel.
+/// Each corner of the cover, two fifths of it on a side, gives the five colours it has most
+/// of, leaving out near black, near white and colours too like one already found. From each
+/// corner's five one is chosen: a colourful one before a grey one, and one whose hue is well
+/// away from the previous corner's. The four are set to a low lightness, so they glow on a
+/// dark screen rather than glare, and spread over 32 steps, the last corner first.
+///
+/// The desktop works the same numbers in the same order
+/// (`rust/crates/music-player/src/palette.rs`), so a cover gets the same colours on both, to
+/// the bit. That is why single and double precision are mixed where they are below.
 enum VisualizerPalette {
     static let size = 32
 
-    /// 0...255 per channel. Doubles, because the JS colour library Plexamp uses keeps
-    /// unrounded values between its conversions and only rounds when writing hex.
+    /// A colour, 0 to 255 per channel, unrounded until the last step.
     struct RGB: Sendable, Equatable {
         var r: Double
         var g: Double
@@ -28,129 +26,10 @@ enum VisualizerPalette {
             self.b = b
         }
 
-        init(hex: Int) {
-            self.init(Double((hex >> 16) & 0xFF), Double((hex >> 8) & 0xFF), Double(hex & 0xFF))
-        }
-
-        /// What `color.hex()` gives back, parsed again: each channel rounded.
         var rounded: RGB { RGB(r.rounded(), g.rounded(), b.rounded()) }
     }
 
-    /// Steps 2 and 3, from ColorCube's twenty colours to the texture's thirty-two.
-    static func gradient(fromQuadrantColours colours: [RGB]) -> [RGB] {
-        interpolate(Array(pickCircularGradientColours(colours).reversed()), count: size)
-    }
-
-    // MARK: - Picking four
-
-    /// `pickBestCircularGradientColors`: one colour per group of five, each chosen
-    /// against the one before so neighbouring corners differ in hue.
-    static func pickCircularGradientColours(_ palette: [RGB]) -> [RGB] {
-        var palette = palette
-        if palette.count < 20 {
-            palette += Array(repeating: RGB(0xDD, 0xDD, 0xDD), count: 20 - palette.count)
-        }
-        let candidates = palette.prefix(20).map(Candidate.init)
-
-        let first = boringFiltered(Array(candidates[0..<5]), after: nil)
-        let second = boringFiltered(Array(candidates[5..<10]), after: first)
-        let third = boringFiltered(Array(candidates[10..<15]), after: second)
-        let fourth = boringFiltered(Array(candidates[15..<20]), after: third)
-
-        var picked = [first, second, third, fourth].map { candidate -> HSL in
-            let hsl = HSL(candidate.colour)
-            return hsl.withLightness(hsl.s > 80 ? 30 : 33)
-        }
-
-        if percentageDifferent(picked[0].rgb, picked[1].rgb) < 15 {
-            stretchLightness(&picked, 0, 1, by: 10)
-        }
-        if percentageDifferent(picked[2].rgb, picked[3].rgb) < 15 {
-            stretchLightness(&picked, 2, 3, by: 10)
-        }
-
-        return picked.map { $0.rgb.rounded }
-    }
-
-    /// A colour with the two measures the picker filters on. Both are HSV-style:
-    /// "lum" is the brightest channel and "sat" its spread, in percent.
-    private struct Candidate {
-        let colour: RGB
-        let lum: Double
-        let sat: Double
-        let hue: Double
-
-        init(_ colour: RGB) {
-            self.colour = colour
-            let high = max(colour.r, colour.g, colour.b) / 255
-            let low = min(colour.r, colour.g, colour.b) / 255
-            lum = high * 100
-            sat = high > 0 ? (high - low) / high * 100 : 0
-            hue = HSL(colour).h
-        }
-
-        func within(sat: ClosedRange<Double>, lum: ClosedRange<Double>) -> Bool {
-            sat.contains(self.sat) && lum.contains(self.lum)
-        }
-    }
-
-    /// `dropBoringColorsInStages`: the first of these that finds anything wins.
-    private static func boringFiltered(_ group: [Candidate], after previous: Candidate?) -> Candidate {
-        func keep(_ from: [Candidate], sat: ClosedRange<Double>, lum: ClosedRange<Double>) -> [Candidate]? {
-            let kept = from.filter { $0.within(sat: sat, lum: lum) }
-            return kept.isEmpty ? nil : kept
-        }
-
-        let rest = Array(group.dropFirst())
-        let stages: [() -> [Candidate]?] = [
-            { mostDifferent(keep(group, sat: 15...100, lum: 20...99), from: previous) },
-            { mostDifferent(keep(Array(group.prefix(2)), sat: 2...40, lum: 30...95), from: previous) },
-            { keep([group[1]], sat: 2...40, lum: 60...95) },
-            { mostDifferent(keep(rest, sat: 30...100, lum: 25...100), from: previous) },
-            { mostDifferent(keep(rest, sat: 15...100, lum: 25...100), from: previous) },
-            { mostDifferent(keep(group, sat: 5...90, lum: 5...90), from: previous) },
-        ]
-        for stage in stages {
-            if let found = stage(), let first = found.first { return first }
-        }
-        return group[0]
-    }
-
-    /// `getMostDifferentColor`: the first candidate more than 20° of hue from the last
-    /// pick, or failing that the furthest.
-    private static func mostDifferent(_ candidates: [Candidate]?, from previous: Candidate?) -> [Candidate]? {
-        guard let candidates, candidates.count >= 2, let previous else { return candidates }
-        var best: Candidate?
-        var bestDistance = -1.0
-        for candidate in candidates {
-            let raw = abs(previous.hue - candidate.hue)
-            let distance = min(raw, 360 - raw)
-            if distance > bestDistance {
-                bestDistance = distance
-                best = candidate
-            }
-            if distance > 20 { return [candidate] }
-        }
-        return best.map { [$0] }
-    }
-
-    /// Mean channel difference, in percent.
-    static func percentageDifferent(_ a: RGB, _ b: RGB) -> Double {
-        (abs(a.r - b.r) / 255 + abs(a.g - b.g) / 255 + abs(a.b - b.b) / 255) / 3 * 100
-    }
-
-    /// `stretchColorPair` on lightness: push the lighter one up and the darker one down.
-    private static func stretchLightness(_ colours: inout [HSL], _ first: Int, _ second: Int, by amount: Double) {
-        if colours[first].l > colours[second].l {
-            colours[first] = colours[first].withLightness(colours[first].l + amount)
-            colours[second] = colours[second].withLightness(colours[second].l - amount)
-        } else {
-            colours[first] = colours[first].withLightness(colours[first].l - amount)
-            colours[second] = colours[second].withLightness(colours[second].l + amount)
-        }
-    }
-
-    /// HSL as the `color-convert` package computes it, unrounded, in degrees and percent.
+    /// Hue in degrees, saturation and lightness in percent, unrounded.
     struct HSL: Sendable, Equatable {
         var h: Double
         var s: Double
@@ -163,272 +42,354 @@ enum VisualizerPalette {
         }
 
         init(_ colour: RGB) {
-            let r = colour.r / 255
-            let g = colour.g / 255
-            let b = colour.b / 255
-            let low = min(r, g, b)
+            let (r, g, b) = (colour.r / 255, colour.g / 255, colour.b / 255)
             let high = max(r, g, b)
-            let delta = high - low
-
-            var hue: Double
-            if high == low {
-                hue = 0
-            } else if r == high {
-                hue = (g - b) / delta
-            } else if g == high {
-                hue = 2 + (b - r) / delta
-            } else {
-                hue = 4 + (r - g) / delta
-            }
-            hue = min(hue * 60, 360)
-            if hue < 0 { hue += 360 }
-
+            let low = min(r, g, b)
             let lightness = (low + high) / 2
-            let saturation: Double
-            if high == low {
-                saturation = 0
-            } else if lightness <= 0.5 {
-                saturation = delta / (high + low)
-            } else {
-                saturation = delta / (2 - high - low)
+            guard high != low else {
+                self.init(h: 0, s: 0, l: lightness * 100)
+                return
             }
-            self.init(h: hue, s: saturation * 100, l: lightness * 100)
-        }
-
-        /// The colour library's setter, which clamps to 0...100.
-        func withLightness(_ value: Double) -> HSL {
-            HSL(h: h, s: s, l: min(max(value, 0), 100))
+            let spread = high - low
+            let sector: Double
+            if r == high {
+                sector = (g - b) / spread
+            } else if g == high {
+                sector = 2 + (b - r) / spread
+            } else {
+                sector = 4 + (r - g) / spread
+            }
+            var h = min(sector * 60, 360)
+            if h < 0 { h += 360 }
+            let s = lightness <= 0.5 ? spread / (high + low) : spread / (2 - high - low)
+            self.init(h: h, s: s * 100, l: lightness * 100)
         }
 
         var rgb: RGB {
-            let h = self.h / 360
-            let s = self.s / 100
-            let l = self.l / 100
-            if s == 0 {
-                return RGB(l * 255, l * 255, l * 255)
-            }
-            let t2 = l < 0.5 ? l * (1 + s) : l + s - l * s
-            let t1 = 2 * l - t2
-            var channels = [0.0, 0.0, 0.0]
-            for index in 0..<3 {
-                var t3 = h + 1 / 3 * -Double(index - 1)
-                if t3 < 0 { t3 += 1 }
-                if t3 > 1 { t3 -= 1 }
-                let value: Double
-                if 6 * t3 < 1 {
-                    value = t1 + (t2 - t1) * 6 * t3
-                } else if 2 * t3 < 1 {
-                    value = t2
-                } else if 3 * t3 < 2 {
-                    value = t1 + (t2 - t1) * (2 / 3 - t3) * 6
+            let (h, s, l) = (self.h / 360, self.s / 100, self.l / 100)
+            if s == 0 { return RGB(l * 255, l * 255, l * 255) }
+            let high = l < 0.5 ? l * (1 + s) : l + s - l * s
+            let low = 2 * l - high
+            func channel(_ start: Double) -> Double {
+                var at = start
+                if at < 0 { at += 1 }
+                if at > 1 { at -= 1 }
+                let level: Double
+                if 6 * at < 1 {
+                    level = low + (high - low) * 6 * at
+                } else if 2 * at < 1 {
+                    level = high
+                } else if 3 * at < 2 {
+                    level = low + (high - low) * (2.0 / 3.0 - at) * 6
                 } else {
-                    value = t1
+                    level = low
                 }
-                channels[index] = value * 255
+                return level * 255
             }
-            return RGB(channels[0], channels[1], channels[2])
+            return RGB(channel(h + 1.0 / 3.0), channel(h), channel(h - 1.0 / 3.0))
+        }
+
+        func withLightness(_ value: Double) -> HSL {
+            HSL(h: h, s: s, l: min(max(value, 0), 100))
         }
     }
 
-    // MARK: - Stretching to 32
-
-    /// `ColorCube::InterpolateRgb`: each channel through `Utils::Interpolate`, in Float
-    /// as the original does, and truncated back to bytes. Thirty-two or more colours are
-    /// taken as they are.
-    static func interpolate(_ colours: [RGB], count: Int) -> [RGB] {
-        guard !colours.isEmpty else { return [] }
-        if colours.count >= count { return Array(colours.prefix(count)) }
-
-        func channel(_ value: (RGB) -> Double) -> [Float] {
-            VisualizerLoudness.interpolate(colours.map { Float(value($0)) / 255 }, count: count)
-        }
-        func byte(_ value: Float) -> Double {
-            Double(Int(Double(value) * 255))
-        }
-        let reds = channel(\.r)
-        let greens = channel(\.g)
-        let blues = channel(\.b)
-        var gradient: [RGB] = []
-        gradient.reserveCapacity(count)
-        for index in 0..<count {
-            gradient.append(RGB(byte(reds[index]), byte(greens[index]), byte(blues[index])))
-        }
-        return gradient
+    /// The visualiser's colours from a corner list (`cornerColours`): one chosen per corner,
+    /// last corner first, spread over `size`.
+    static func gradient(fromCornerColours colours: [RGB]) -> [RGB] {
+        spread(Array(chooseFour(colours).reversed()))
     }
-}
 
-/// Ole Krause-Sparmann's ColorCube (MIT), as Plexamp's native engine runs it: a
-/// 30×30×30 histogram of a region's colours, its local maxima in order of how many
-/// pixels landed there, minus anything near black or white, thinned until distinct.
-enum ColorCube {
-    private static let resolution = 30
+    // MARK: - Choosing one colour per corner
 
-    /// Twenty colours: five per corner region, each region 40 % of the image on a side,
-    /// clockwise from the top left. A region that yields fewer than five repeats its first;
-    /// one that yields none (a black or white corner) is tried again unfiltered.
-    ///
-    /// `pixels` is 8-bit RGBA, rows top to bottom.
-    static func quadrantColours(pixels: [UInt8], width: Int, height: Int, perRegion count: Int = 5) -> [VisualizerPalette.RGB] {
+    private static let perCorner = 5
+    private static let cornerCount = 4
+
+    /// What a missing corner colour counts as.
+    private static let pad = RGB(221, 221, 221)
+
+    /// One of five for each corner of `colours`, five per corner in corner order (missing
+    /// ones count as light grey), each at 30 % lightness if it is strongly saturated and
+    /// 33 % if not, whole numbers per channel.
+    static func chooseFour(_ colours: [RGB]) -> [RGB] {
+        let wanted = perCorner * cornerCount
+        let padded = colours.count < wanted ? colours + Array(repeating: pad, count: wanted - colours.count) : colours
+        let rated = padded.prefix(wanted).map(Rated.init)
+        var previous: Rated?
+        var four: [HSL] = stride(from: 0, to: wanted, by: perCorner).map { start in
+            let chosen = choose(Array(rated[start..<start + perCorner]), after: previous)
+            previous = chosen
+            let hsl = HSL(chosen.colour)
+            return hsl.withLightness(hsl.s > 80 ? 30 : 33)
+        }
+        for (first, second) in [(0, 1), (2, 3)] where difference(four[first].rgb, four[second].rgb) < 15 {
+            pushApart(&four, first, second)
+        }
+        return four.map { $0.rgb.rounded }
+    }
+
+    /// A colour with what choosing goes by: its brightest channel and how far its dimmest
+    /// falls short of that (HSV's value and saturation), both in percent, and its hue.
+    private struct Rated {
+        let colour: RGB
+        let brightness: Double
+        let colourfulness: Double
+        let hue: Double
+
+        init(_ colour: RGB) {
+            self.colour = colour
+            let high = max(colour.r, colour.g, colour.b) / 255
+            let low = min(colour.r, colour.g, colour.b) / 255
+            brightness = high * 100
+            colourfulness = high > 0 ? (high - low) / high * 100 : 0
+            hue = HSL(colour).h
+        }
+
+        func hue(from other: Rated) -> Double {
+            let apart = abs(other.hue - hue)
+            return min(apart, 360 - apart)
+        }
+    }
+
+    /// Which of a corner's five a round looks at.
+    private enum Among {
+        case all, firstTwo, second, allButFirst
+    }
+
+    /// One round of choosing: the colours it looks at and the colourfulness and brightness
+    /// they need, inclusive, in percent.
+    private struct Round {
+        let among: Among
+        let colourfulness: ClosedRange<Double>
+        let brightness: ClosedRange<Double>
+
+        func candidates(_ corner: [Rated]) -> ArraySlice<Rated> {
+            switch among {
+            case .all: corner[...]
+            case .firstTwo: corner[..<2]
+            case .second: corner[1..<2]
+            case .allButFirst: corner[1...]
+            }
+        }
+
+        func passes(_ colour: Rated) -> Bool {
+            colourfulness.contains(colour.colourfulness) && brightness.contains(colour.brightness)
+        }
+    }
+
+    /// Colourful first, then the corner's first two if mildly coloured, then muted but
+    /// light, then colourful again among all but the first, and at last anything not extreme.
+    private static let rounds = [
+        Round(among: .all, colourfulness: 15...100, brightness: 20...99),
+        Round(among: .firstTwo, colourfulness: 2...40, brightness: 30...95),
+        Round(among: .second, colourfulness: 2...40, brightness: 60...95),
+        Round(among: .allButFirst, colourfulness: 30...100, brightness: 25...100),
+        Round(among: .allButFirst, colourfulness: 15...100, brightness: 25...100),
+        Round(among: .all, colourfulness: 5...90, brightness: 5...90),
+    ]
+
+    /// The first round that any colour passes decides: of those that pass, the first more
+    /// than 20° of hue from the previous corner's choice, or failing that the furthest. With
+    /// no previous choice, the first that passes. No round passed: the corner's first colour.
+    private static func choose(_ corner: [Rated], after previous: Rated?) -> Rated {
+        for round in rounds {
+            let passing = round.candidates(corner).filter(round.passes)
+            guard let first = passing.first else { continue }
+            guard let previous else { return first }
+            return furthestInHue(passing, from: previous)
+        }
+        return corner[0]
+    }
+
+    private static func furthestInHue(_ passing: [Rated], from previous: Rated) -> Rated {
+        var furthest = passing[0]
+        var most = -1.0
+        for candidate in passing {
+            let apart = candidate.hue(from: previous)
+            if apart > 20 { return candidate }
+            if apart > most {
+                most = apart
+                furthest = candidate
+            }
+        }
+        return furthest
+    }
+
+    /// The mean difference of the channels, in percent.
+    private static func difference(_ a: RGB, _ b: RGB) -> Double {
+        (abs(a.r - b.r) / 255 + abs(a.g - b.g) / 255 + abs(a.b - b.b) / 255) / 3 * 100
+    }
+
+    /// Ten points of lightness more for the lighter of the two and ten less for the other
+    /// (the first counts as the darker when they are level).
+    private static func pushApart(_ colours: inout [HSL], _ first: Int, _ second: Int) {
+        let (lighter, darker) = colours[first].l > colours[second].l ? (first, second) : (second, first)
+        colours[lighter] = colours[lighter].withLightness(colours[lighter].l + 10)
+        colours[darker] = colours[darker].withLightness(colours[darker].l - 10)
+    }
+
+    /// `stops` evenly over `size` colours, both ends exact: each channel worked in single
+    /// precision between its two nearest stops, then cut to a whole number.
+    private static func spread(_ stops: [RGB]) -> [RGB] {
+        func channel(_ of: (RGB) -> Double) -> [Double] {
+            let at = stops.map { Float(of($0) / 255) }
+            let last = size - 1
+            let step = Float(at.count - 1) / Float(last)
+            return (0..<size).map { index in
+                let level: Float
+                if index == 0 {
+                    level = at[0]
+                } else if index == last {
+                    level = at[at.count - 1]
+                } else {
+                    let position = Float(index) * step
+                    let below = position.rounded(.down)
+                    let above = position.rounded(.up)
+                    level = (position - below) * (at[Int(above)] - at[Int(below)]) + at[Int(below)]
+                }
+                return Double(Int(Double(level) * 255))
+            }
+        }
+        let (reds, greens, blues) = (channel(\.r), channel(\.g), channel(\.b))
+        return (0..<size).map { RGB(reds[$0], greens[$0], blues[$0]) }
+    }
+
+    // MARK: - The corners' colours
+
+    /// Cells per channel of the colour histogram.
+    private static let steps = 30
+
+    /// Five colours from each corner of the cover, clockwise from the top left: the corner's
+    /// commonest colours that are not near black or white, none too like one before it,
+    /// repeating its first if it has fewer than five. A corner with none but near black or
+    /// white gives its commonest colours as they are. `pixels` is 8-bit RGBA, rows top first;
+    /// empty if there are fewer than `width` × `height` of them.
+    static func cornerColours(pixels: [UInt8], width: Int, height: Int) -> [RGB] {
         guard width > 0, height > 0, pixels.count >= width * height * 4 else { return [] }
-
-        let fraction: Float = 0.4
-        let w = Float(width)
-        let h = Float(height)
-        let regions = [
-            Region(x0: 0, y0: 0, x1: Int(w * fraction), y1: Int(h * fraction)),
-            Region(x0: Int(w - fraction * w), y0: 0, x1: width, y1: Int(h * fraction)),
-            Region(x0: Int(w - fraction * w), y0: Int(h - fraction * h), x1: width, y1: height),
-            Region(x0: 0, y0: Int(h - fraction * h), x1: Int(w * fraction), y1: height),
-        ]
-
-        var colours: [VisualizerPalette.RGB] = []
-        for region in regions {
-            var found = regionColours(region, pixels: pixels, width: width, filtered: true, count: count)
-            if found.isEmpty {
-                found = regionColours(region, pixels: pixels, width: width, filtered: false, count: nil)
-            }
+        var colours: [RGB] = []
+        for corner in corners(width: width, height: height) {
+            let histogram = Histogram(pixels: pixels, width: width, corner: corner)
+            var found = histogram.commonest(filtered: true)
+            if found.isEmpty { found = histogram.commonest(filtered: false) }
             guard let first = found.first else { continue }
-            for index in 0..<count {
-                colours.append(index < found.count ? found[index] : first)
-            }
+            colours += (0..<perCorner).map { $0 < found.count ? found[$0] : first }
         }
         return colours
     }
 
-    private struct Region {
-        let x0: Int
-        let y0: Int
-        let x1: Int
-        let y1: Int
+    private struct Corner {
+        let x: Range<Int>
+        let y: Range<Int>
     }
 
-    private struct Maximum {
-        let hits: Int
-        let r: Double
-        let g: Double
-        let b: Double
+    private static func corners(width: Int, height: Int) -> [Corner] {
+        let (w, h) = (Float(width), Float(height))
+        let (left, top) = (Int(w * 0.4), Int(h * 0.4))
+        let (right, bottom) = (Int(w - 0.4 * w), Int(h - 0.4 * h))
+        return [
+            Corner(x: 0..<left, y: 0..<top),
+            Corner(x: right..<width, y: 0..<top),
+            Corner(x: right..<width, y: bottom..<height),
+            Corner(x: 0..<left, y: bottom..<height),
+        ]
+    }
+
+    /// A cluster of a corner's pixels: how many, and their mean colour, 0 to 1 per channel.
+    private struct Peak {
+        let count: Int
+        let colour: (Double, Double, Double)
 
         func distance(to other: (Double, Double, Double)) -> Double {
-            let dr = r - other.0
-            let dg = g - other.1
-            let db = b - other.2
+            let (dr, dg, db) = (colour.0 - other.0, colour.1 - other.1, colour.2 - other.2)
             return (dr * dr + dg * dg + db * db).squareRoot()
         }
     }
 
-    /// The colours as Plexamp hands them to JS: hex strings, each channel `Int(c × 255)`.
-    private static func regionColours(
-        _ region: Region,
-        pixels: [UInt8],
-        width: Int,
-        filtered: Bool,
-        count: Int?
-    ) -> [VisualizerPalette.RGB] {
-        var maxima = localMaxima(in: region, pixels: pixels, width: width)
-        if filtered {
-            maxima = maxima.filter { $0.distance(to: (0, 0, 0)) >= 0.25 }
-            maxima = maxima.filter { $0.distance(to: (1, 1, 1)) >= 0.25 }
-        }
-        if let count {
-            maxima = adaptivelyDistinct(maxima, count: count)
-        }
-        // Through Float first, as the original stores them: 200/255 as a Double times 255
-        // truncates to 199, as a Float to 200.
-        func byte(_ value: Double) -> Double { Double(Int(Double(Float(value)) * 255)) }
-        return maxima.map { VisualizerPalette.RGB(byte($0.r), byte($0.g), byte($0.b)) }
-    }
+    /// A corner's pixels counted into `steps`³ cells of colour, with each cell's channel sums.
+    private struct Histogram {
+        private var counts = [Int](repeating: 0, count: steps * steps * steps)
+        private var sums = [(Double, Double, Double)](repeating: (0, 0, 0), count: steps * steps * steps)
 
-    private static func localMaxima(in region: Region, pixels: [UInt8], width: Int) -> [Maximum] {
-        let size = resolution
-        let cellCount = size * size * size
-        var hits = [Int](repeating: 0, count: cellCount)
-        var sums = [Double](repeating: 0, count: cellCount * 3)
+        private static func cell(_ r: Int, _ g: Int, _ b: Int) -> Int {
+            r + g * steps + b * steps * steps
+        }
 
-        let scale = Double(size - 1)
-        if region.y0 < region.y1, region.x0 < region.x1 {
-            for y in region.y0..<region.y1 {
-                for x in region.x0..<region.x1 {
-                    let offset = (y * width + x) * 4
-                    let r = Double(pixels[offset]) / 255
-                    let g = Double(pixels[offset + 1]) / 255
-                    let b = Double(pixels[offset + 2]) / 255
-                    let cell = Int(r * scale) + Int(g * scale) * size + Int(b * scale) * size * size
-                    hits[cell] += 1
-                    sums[cell * 3] += r
-                    sums[cell * 3 + 1] += g
-                    sums[cell * 3 + 2] += b
+        init(pixels: [UInt8], width: Int, corner: Corner) {
+            let scale = Double(steps - 1)
+            for y in corner.y {
+                for x in corner.x {
+                    let at = (y * width + x) * 4
+                    let (r, g, b) = (Double(pixels[at]) / 255, Double(pixels[at + 1]) / 255, Double(pixels[at + 2]) / 255)
+                    let index = Self.cell(Int(r * scale), Int(g * scale), Int(b * scale))
+                    counts[index] += 1
+                    sums[index].0 += r
+                    sums[index].1 += g
+                    sums[index].2 += b
                 }
             }
         }
 
-        var maxima: [Maximum] = []
-        for r in 0..<size {
-            for g in 0..<size {
-                for b in 0..<size {
-                    let cell = r + g * size + b * size * size
-                    let local = hits[cell]
-                    guard local > 0 else { continue }
+        /// Up to five of the corner's commonest colours, as whole bytes. `filtered` leaves
+        /// out near black and near white and thins out colours too alike.
+        func commonest(filtered: Bool) -> [RGB] {
+            var peaks = peaks()
+            if filtered {
+                peaks = thinned(peaks.filter { $0.distance(to: (0, 0, 0)) >= 0.25 && $0.distance(to: (1, 1, 1)) >= 0.25 })
+            }
+            // Through single precision, as the colours were kept: 200/255 times 255
+            // truncates to 199 in double precision and to 200 through single.
+            func byte(_ value: Double) -> Double { Double(Int(Double(Float(value)) * 255)) }
+            return peaks.prefix(perCorner).map { RGB(byte($0.colour.0), byte($0.colour.1), byte($0.colour.2)) }
+        }
 
-                    var isMaximum = true
-                    neighbours: for dr in -1...1 {
-                        for dg in -1...1 {
-                            for db in -1...1 {
-                                let nr = r + dr
-                                let ng = g + dg
-                                let nb = b + db
-                                guard nr >= 0, ng >= 0, nb >= 0, nr < size, ng < size, nb < size else { continue }
-                                if hits[nr + ng * size + nb * size * size] > local {
-                                    isMaximum = false
-                                    break neighbours
-                                }
-                            }
-                        }
+        /// The cells no neighbour outnumbers, commonest first; equal counts in the order
+        /// red, then green, then blue, each from dark to light.
+        private func peaks() -> [Peak] {
+            var peaks: [Peak] = []
+            for r in 0..<steps {
+                for g in 0..<steps {
+                    for b in 0..<steps {
+                        let index = Self.cell(r, g, b)
+                        let count = counts[index]
+                        guard count > 0, !outnumbered(r, g, b, count) else { continue }
+                        let total = Double(count)
+                        let sum = sums[index]
+                        peaks.append(Peak(count: count, colour: (sum.0 / total, sum.1 / total, sum.2 / total)))
                     }
-                    guard isMaximum else { continue }
-
-                    let total = Double(local)
-                    maxima.append(Maximum(
-                        hits: local,
-                        r: sums[cell * 3] / total,
-                        g: sums[cell * 3 + 1] / total,
-                        b: sums[cell * 3 + 2] / total
-                    ))
                 }
             }
+            return peaks.enumerated()
+                .sorted { $0.element.count != $1.element.count ? $0.element.count > $1.element.count : $0.offset < $1.offset }
+                .map(\.element)
         }
 
-        // Stable, so equal counts keep cube order; the original's unstable sort leaves
-        // ties in no particular order, and this is one of the orders it could give.
-        return maxima.enumerated()
-            .sorted { $0.element.hits != $1.element.hits ? $0.element.hits > $1.element.hits : $0.offset < $1.offset }
-            .map(\.element)
-    }
-
-    /// More than `count`? Thin with a rising distinctness threshold, keeping the last
-    /// result that still had more than `count`, then take the first `count` of it.
-    private static func adaptivelyDistinct(_ maxima: [Maximum], count: Int) -> [Maximum] {
-        guard maxima.count > count else { return maxima }
-        var current = maxima
-        var threshold = Float(0.1)
-        for _ in 0..<10 {
-            let thinned = distinct(current, threshold: Double(threshold))
-            if thinned.count <= count { break }
-            current = thinned
-            threshold = Float(Double(threshold) + 0.05)
-        }
-        return Array(current.prefix(count))
-    }
-
-    /// Keeps a maximum only if no maximum before it in the list — kept or not — is
-    /// within `threshold`.
-    private static func distinct(_ maxima: [Maximum], threshold: Double) -> [Maximum] {
-        var kept: [Maximum] = []
-        for (index, candidate) in maxima.enumerated() {
-            let isDistinct = !maxima[..<index].contains {
-                candidate.distance(to: ($0.r, $0.g, $0.b)) < threshold
+        private func outnumbered(_ r: Int, _ g: Int, _ b: Int, _ count: Int) -> Bool {
+            func near(_ at: Int) -> ClosedRange<Int> { max(at - 1, 0)...min(at + 1, steps - 1) }
+            return near(r).contains { nr in
+                near(g).contains { ng in near(b).contains { nb in counts[Self.cell(nr, ng, nb)] > count } }
             }
-            if isDistinct { kept.append(candidate) }
+        }
+    }
+
+    /// More than five peaks: dropped, at a distance that grows by 0.05 a round from 0.1, are
+    /// those too near any peak before them, for as long as more than five would be left.
+    private static func thinned(_ peaks: [Peak]) -> [Peak] {
+        guard peaks.count > perCorner else { return peaks }
+        var kept = peaks
+        var distance = Float(0.1)
+        for _ in 0..<10 {
+            let apart = apart(kept, distance: Double(distance))
+            if apart.count <= perCorner { break }
+            kept = apart
+            distance = Float(Double(distance) + 0.05)
         }
         return kept
+    }
+
+    /// The peaks no earlier peak, kept or not, is within `distance` of.
+    private static func apart(_ peaks: [Peak], distance: Double) -> [Peak] {
+        peaks.enumerated()
+            .filter { index, peak in peaks[..<index].allSatisfy { peak.distance(to: $0.colour) >= distance } }
+            .map(\.element)
     }
 }

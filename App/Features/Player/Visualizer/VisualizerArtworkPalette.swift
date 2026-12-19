@@ -2,9 +2,8 @@ import UIKit
 
 /// A cover's 32 visualiser colours, worked out once per cover.
 ///
-/// Plexamp asks its server for the cover as a 150×150 PNG and runs ColorCube over that;
-/// this draws our thumb at the same size so the histogram sees the same pixels, give or
-/// take the resampler.
+/// The cover is drawn 150 pixels on its long side first: the corner histograms were tuned
+/// at that size, and the desktop draws its thumb to the same size.
 @MainActor
 enum VisualizerArtworkPalette {
     private static var cache: [String: [VisualizerPalette.RGB]] = [:]
@@ -21,7 +20,7 @@ enum VisualizerArtworkPalette {
         // A few milliseconds of histogram work: off the main actor, where a frame of
         // the visualiser is waiting.
         let colours = await Task.detached(priority: .utility) {
-            VisualizerPalette.gradient(fromQuadrantColours: ColorCube.quadrantColours(
+            VisualizerPalette.gradient(fromCornerColours: VisualizerPalette.cornerColours(
                 pixels: bitmap.pixels, width: bitmap.width, height: bitmap.height
             ))
         }.value

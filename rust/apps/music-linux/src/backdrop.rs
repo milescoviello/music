@@ -201,8 +201,7 @@ pub fn corners(env: &Env, cover: &str, then: impl FnOnce(Option<Vec<(f64, f64, f
         env2.load(
             async move {
                 let (pixels, w, h) = sampled(&raw, stride, width, height);
-                let quadrants = palette::quadrant_colours(&pixels, w, h, 5);
-                palette::pick_circular_gradient_colours(&quadrants)
+                palette::choose_four(&palette::corner_colours(&pixels, w, h))
                     .into_iter()
                     .map(|c: Rgb| (c.r, c.g, c.b))
                     .collect::<Vec<_>>()
@@ -246,8 +245,7 @@ pub fn colours(env: &Env, cover: &str, then: impl FnOnce(Option<Vec<(f64, f64, f
         env2.load(
             async move {
                 let (pixels, width, height) = sampled(&raw, stride, width, height);
-                let quadrants = palette::quadrant_colours(&pixels, width, height, 5);
-                palette::gradient(&quadrants)
+                palette::gradient(&palette::corner_colours(&pixels, width, height))
                     .into_iter()
                     .map(|c: Rgb| (c.r, c.g, c.b))
                     .collect::<Vec<_>>()
