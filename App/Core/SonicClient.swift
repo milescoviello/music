@@ -678,96 +678,6 @@ struct SonicClient: Sendable {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    // MARK: - Taste, shared between devices
-
-    /// A play or a skip as one device recorded it, for the others. Times are seconds since
-    /// 1970, so the service needs no date format.
-    struct TasteEvent: Codable, Sendable, Equatable {
-        var id: String
-        var kind: String
-        var at: Double
-        var songID: String
-        var title: String
-        var artist: String
-        var album: String?
-        var genre: String?
-        var duration: Int?
-        var position: Double?
-        var albumID: String?
-        var artistID: String?
-        var coverArt: String?
-    }
-
-    struct TastePage: Decodable, Sendable {
-        var events: [TasteEvent]
-        var seq: Int
-    }
-
-    private struct TasteBatch: Encodable {
-        var device: String
-        var events: [TasteEvent]
-    }
-
-    func pushTaste(device: String, events: [TasteEvent]) async throws {
-        guard !TestCopy.isOn else { return }
-        guard let url = url("v1/taste") else { throw SonicError.badURL }
-        var request = URLRequest(url: url, timeoutInterval: 30)
-        request.httpMethod = "POST"
-        request.httpBody = try JSONEncoder().encode(TasteBatch(device: device, events: events))
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        authorise(&request)
-        let (_, response) = try await session.fetch(request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200...299).contains(status) else { throw SonicError.status(status) }
-    }
-
-    /// The other devices' events after `since`.
-    func pullTaste(device: String, since: Int) async throws -> TastePage {
-        try await get("v1/taste", ["device": device, "since": String(since)], as: TastePage.self)
-    }
-
-    // MARK: - Release radar
-
-    struct RadarItem: Decodable, Sendable, Identifiable, Hashable {
-        var id: String
-        var artist: String
-        var title: String
-        var type: String
-        /// `yyyy-mm-dd`.
-        var date: String
-        var upcoming: Bool
-        var cover: URL?
-        /// The cover through the service, which fetches it from the archive once: the
-        /// archive's own address redirects to archive.org, which some networks refuse.
-        var coverPath: String?
-    }
-
-    struct Radar: Decodable, Sendable {
-        var items: [RadarItem]
-        var updated: Double?
-        var refreshing: Bool
-    }
-
-    func radar() async throws -> Radar {
-        try await get("v1/radar", as: Radar.self)
-    }
-
-    /// A release's cover image, through the service. Nil when it has none. Kept (`RadarCovers`):
-    /// asked for again on every Home page rebuild, each cover came four times over in a
-    /// desktop launch's first minute (12-04, read off the logs).
-    func radarCover(_ item: RadarItem) async -> Data? {
-        guard let path = item.coverPath, let url = url(path) else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: 30)
-        authorise(&request)
-        let session = session
-        return await RadarCovers.shared.cover(path) { [request] in
-            guard let (data, response) = try? await session.fetch(request) else { return .failed }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 404 { return .absent }
-            return status == 200 && !data.isEmpty ? .data(data) : .failed
-        }
-    }
-
     // MARK: - Plumbing
 
     func authorise(_ request: inout URLRequest) {
@@ -797,7 +707,7 @@ struct SonicClient: Sendable {
         try await getIfPresent(path, query, as: Items.self)?.items ?? []
     }
 
-    private func get<T: Decodable>(_ path: String, _ query: [String: String] = [:], as type: T.Type) async throws -> T {
+    func get<T: Decodable>(_ path: String, _ query: [String: String] = [:], as type: T.Type) async throws -> T {
         guard let value = try await getIfPresent(path, query, as: type) else {
             throw SonicError.notFound
         }
@@ -846,111 +756,6 @@ enum SonicError: Error, Equatable {
         case .badURL: return true
         case .notFound, .refused: return false
         case .status(let code): return code >= 500 || code == 401 || code == 403
-        }
-    }
-}
-
-/// Plexamp's seekbar shape, from loudness readings in LUFS to bar heights in points —
-/// `ProcessLoudnessData` in Plexamp's player, with its constants: readings floored at
-/// −35, squared for contrast, normalised, given a 1.2 power curve, and scaled so the
-/// loudest point is `maximumHeight` tall.
-enum SeekbarShape {
-    static let floor: Float = -35
-    static let maximumHeight: Float = 35
-
-    static func heights(fromLevels levels: [Float]) -> [Float] {
-        var values = levels.map { level -> Float in
-            var value = (max(level, floor) - floor) * (100 / -floor)
-            value *= value / 100 * 1.5
-            return value.isFinite ? value : 3
-        }
-        if let top = values.max(), top != 0 {
-            values = values.map { $0 * (90 / 2.2) / top }
-        }
-        let curved = values.map { pow($0, 1.2) / 2.4 }
-        guard let peak = curved.max(), peak != 0 else { return curved.map { _ in 0 } }
-        return curved.map { $0 * (maximumHeight / peak) }
-    }
-
-    /// Resamples to `count` points by linear interpolation, as Plexamp does before
-    /// drawing, so the curve has the same detail whatever the source had.
-    static func interpolate(_ values: [Float], to count: Int) -> [Float] {
-        guard count > 0, !values.isEmpty else { return [] }
-        guard values.count > 1, count > 1 else { return Array(repeating: values[0], count: count) }
-        return (0..<count).map { index in
-            let position = Float(index) * Float(values.count - 1) / Float(count - 1)
-            let lower = Int(position)
-            let upper = min(lower + 1, values.count - 1)
-            let fraction = position - Float(lower)
-            return values[lower] + (values[upper] - values[lower]) * fraction
-        }
-    }
-}
-
-extension TrackShape {
-    /// A track's shape from the sonic service's loudness readings rather than its file:
-    /// the first and last `SweetFades.analysedSeconds` of momentary loudness, and the
-    /// gated loudness of the whole track — better than the file measurement's, which only
-    /// sees the two ends. Nil for a track too short to have both.
-    static func fromLevels(_ levels: [Float], hop: Double) -> TrackShape? {
-        guard hop > 0, levels.count >= 2 else { return nil }
-        let span = max(1, min(levels.count, Int((SweetFades.analysedSeconds / hop).rounded())))
-        return TrackShape(
-            intro: LoudnessRamp(levels: Array(levels.prefix(span)), hop: hop),
-            outro: LoudnessRamp(levels: Array(levels.suffix(span).reversed()), hop: hop),
-            measuredLoudness: LoudnessMeter.integrated(levels)
-        )
-    }
-}
-
-
-/// Release Radar covers, fetched once each and kept for the app's life: whoever asks while one
-/// is on its way waits for that fetch rather than starting another. One the service has none
-/// for is not asked for again for ten minutes; one that failed is asked for again next time.
-actor RadarCovers {
-    enum Fetched: Sendable {
-        case data(Data)
-        case absent
-        case failed
-    }
-
-    static let shared = RadarCovers()
-
-    private var kept: [String: Data] = [:]
-    private var keptOrder: [String] = []
-    private var none: [String: Date] = [:]
-    private var coming: [String: Task<Fetched, Never>] = [:]
-    private let most: Int
-
-    init(most: Int = 150) {
-        self.most = most
-    }
-
-    func cover(_ path: String, fetch: @escaping @Sendable () async -> Fetched) async -> Data? {
-        if let data = kept[path] { return data }
-        if let since = none[path], Date.now.timeIntervalSince(since) < 600 { return nil }
-        let task: Task<Fetched, Never>
-        if let already = coming[path] {
-            task = already
-        } else {
-            task = Task { await fetch() }
-            coming[path] = task
-        }
-        let fetched = await task.value
-        coming[path] = nil
-        switch fetched {
-        case let .data(data):
-            if kept[path] == nil {
-                kept[path] = data
-                keptOrder.append(path)
-                if keptOrder.count > most { kept[keptOrder.removeFirst()] = nil }
-            }
-            return data
-        case .absent:
-            none[path] = .now
-            return nil
-        case .failed:
-            return nil
         }
     }
 }

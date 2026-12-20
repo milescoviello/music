@@ -17,6 +17,7 @@ pub mod navidrome;
 pub mod outbox;
 pub mod paths;
 pub mod search;
+pub mod seekbar_shape;
 pub mod server_date;
 pub mod server_route;
 pub mod server_text;

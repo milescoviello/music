@@ -90,3 +90,19 @@ enum TransitionPlanner {
         )
     }
 }
+
+extension TrackShape {
+    /// A track's shape from the sonic service's loudness readings rather than its file:
+    /// the first and last `SweetFades.analysedSeconds` of momentary loudness, and the
+    /// gated loudness of the whole track — better than the file measurement's, which only
+    /// sees the two ends. Nil for a track too short to have both.
+    static func fromLevels(_ levels: [Float], hop: Double) -> TrackShape? {
+        guard hop > 0, levels.count >= 2 else { return nil }
+        let span = max(1, min(levels.count, Int((SweetFades.analysedSeconds / hop).rounded())))
+        return TrackShape(
+            intro: LoudnessRamp(levels: Array(levels.prefix(span)), hop: hop),
+            outro: LoudnessRamp(levels: Array(levels.suffix(span).reversed()), hop: hop),
+            measuredLoudness: LoudnessMeter.integrated(levels)
+        )
+    }
+}
