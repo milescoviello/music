@@ -12,7 +12,7 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::{HtmlElement, HtmlImageElement};
 
 use crate::dom::{self, El, by_id, div, el, icon};
-use crate::{api, app, colours, player, signal};
+use crate::{api, app, colours, player, signal, spectrum};
 
 /// The lyrics of the song showing: its id, and each line with its start in seconds when timed.
 #[derive(Default)]
@@ -113,11 +113,22 @@ pub fn overlay() -> El {
 /// The light's colour and the format beside it, and the steps when the panel is open.
 fn show_signal(song: Option<&Value>) {
     let (converted, volume) = player::signal_inputs();
-    let path = signal::path(song, converted, volume);
+    let id = song.and_then(|s| s["id"].as_str());
+    if let Some(id) = id {
+        spectrum::ask(id, refresh_signal);
+    }
+    let inputs = signal::Inputs {
+        converted,
+        volume,
+        output_rate: spectrum::output_rate(),
+        reach: id.and_then(spectrum::known),
+    };
+    let path = signal::path(song, inputs);
     let document = dom::document();
     if let Some(light) = document.get_element_by_id("np-signal") {
         let classes = light.class_list();
         let _ = classes.toggle_with_force("lossless", path.verdict == signal::Verdict::Lossless);
+        let _ = classes.toggle_with_force("lossy-source", path.verdict == signal::Verdict::LossySource);
         let _ = classes.toggle_with_force("lossy", path.verdict == signal::Verdict::Lossy);
         let _ = light.set_attribute("title", &path.summary);
     }
@@ -130,6 +141,7 @@ fn show_signal(song: Option<&Value>) {
     }
     let verdict = match path.verdict {
         signal::Verdict::Lossless => "signal-summary lossless",
+        signal::Verdict::LossySource => "signal-summary lossy-source",
         signal::Verdict::Lossy => "signal-summary lossy",
         signal::Verdict::NotPlaying => "signal-summary",
     };
@@ -158,6 +170,10 @@ pub fn toggle_signal() {
         return;
     };
     let _ = panel.class_list().toggle("open");
+    refresh_signal();
+}
+
+fn refresh_signal() {
     let song = player::queue().current().cloned();
     show_signal(song.as_ref());
 }

@@ -124,3 +124,30 @@ class ErrorRetryTests(unittest.TestCase):
         self.store._db.execute("update tracks set version = ? where id = 'failed'", (ANALYSIS_VERSION - 1,))
         self.assertEqual([job[0] for job in self.store.pending()], ["failed"])
 
+
+
+class BandwidthTests(unittest.TestCase):
+    """The spectrum check: kept from a new analysis's document, checked once for the older
+    ones, and served only when it said something."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = Store(Path(folder.name) / "sonic.db")
+        self.store.sync([track("old"), track("new"), track("waiting")])
+        self.store.save({**result("old", [-40, -12]), "analysis": b"doc"})
+        self.store.save({**result("new", [-40, -12]), "analysis": b"doc", "bandwidth": '{"reach":{"kind":"full"}}'})
+
+    def test_only_analysed_tracks_without_a_check_are_listed(self):
+        self.assertEqual(self.store.bandwidth_missing(10), [("old", "/music/old.flac")])
+        self.store.set_bandwidth([('{"reach":null}', "old")])
+        self.assertEqual(self.store.bandwidth_missing(10), [])
+        self.assertEqual(self.store.bandwidth("new"), '{"reach":{"kind":"full"}}')
+
+    def test_the_workers_lines_become_rows(self):
+        from sonic.service import bandwidth_rows
+
+        rows = bandwidth_rows('{"id":"a","bandwidth":{"reach":{"kind":"lossySource","cutoff_hz":16000.0}}}\n'
+                              '{"id":"b","error":"unreadable"}\nnot json\n{"error":"unreadable job"}\n')
+        self.assertEqual(rows, [('{"reach":{"kind":"lossySource","cutoff_hz":16000.0}}', "a"),
+                                ('{"error":"unreadable"}', "b")])

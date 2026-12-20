@@ -70,7 +70,7 @@ class DetailedSpectrograms(unittest.TestCase):
             analysis=lambda track_id: {"spectrogram": dict(coarse)},
             store=SimpleNamespace(path=lambda track_id: "/music/a.flac", loudness_average=lambda: -10.0,
                                   copies=lambda track_id: []),
-            spectrograms=self.pictures, _loudness=None,
+            spectrograms=self.pictures, _loudness=None, bandwidth=lambda track_id: None,
         )
         self.assertEqual(Service.served_analysis(fake, "song-a")["spectrogram"], coarse)
         self.assertEqual(Service.served_analysis(fake, "song-a", detail=True)["spectrogram"]["bands"], 192)

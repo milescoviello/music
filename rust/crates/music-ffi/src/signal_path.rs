@@ -77,6 +77,7 @@ pub fn signal_path(
         name: output_name,
         kind: kind(output_kind),
         rate: output_rate,
+        shared: None,
     };
     Some(info(app.signal_path(Some(route), equalizer_name)))
 }

@@ -122,6 +122,7 @@ def make_handler(service):
         (re.compile(r"^/v1/library/duplicates$"), lambda match, q: service.duplicate_albums()),
         (re.compile(r"^/v1/lyrics/([^/]+)/words$"), lambda match, q: service.words(match[1])),
         (re.compile(r"^/v1/lyrics/([^/]+)/timing$"), lambda match, q: service.timing_sources(match[1])),
+        (re.compile(r"^/v1/tracks/([^/]+)/bandwidth$"), lambda match, q: service.bandwidth(match[1])),
         (re.compile(r"^/v1/tracks/([^/]+)/about$"),
          lambda match, q: service.about(match[1], _flag(q, "refresh"), _flag(q, "stored"))),
         (re.compile(r"^/v1/albums/([^/]+)/about$"),

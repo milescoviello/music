@@ -145,6 +145,8 @@ class Service:
         picture = self.spectrograms.detail(track_id, path) if path else None
         if picture is not None:
             document["spectrogram"] = picture
+        if "bandwidth" not in document and (check := self.bandwidth(track_id)) is not None:
+            document["bandwidth"] = {"reach": check["reach"]}
         if self._loudness is None or time.time() - self._loudness[0] > 600:
             self._loudness = (time.time(), self.store.loudness_average())
         document["library"] = {
@@ -170,6 +172,40 @@ class Service:
         if done:
             log.info("fingerprints taken from %d stored analyses", done)
             self.find_same_recordings()
+        done = self.check_bandwidth()
+        if done:
+            log.info("spectrum checked for %d tracks analysed before the check", done)
+
+    def check_bandwidth(self) -> int:
+        """The spectrum check (`music-analyse bandwidth`) for the tracks analysed before it was
+        part of the analysis, a batch at a time at the lowest CPU priority; returns how many
+        were checked. One the worker cannot read is kept with its error, not tried again."""
+        done = 0
+        while rows := self.store.bandwidth_missing(200):
+            lines = "".join(json.dumps({"id": track_id, "path": path}) + "\n" for track_id, path in rows)
+            try:
+                finished = subprocess.run([str(self.config.analyser), "bandwidth", str(self.config.workers)],
+                                          input=lines, capture_output=True, text=True, timeout=3600,
+                                          preexec_fn=_lowest_priority, check=True)
+            except (OSError, subprocess.SubprocessError) as error:
+                log.warning("could not check the spectrum of %d tracks: %s", len(rows), error)
+                return done
+            checked = bandwidth_rows(finished.stdout)
+            answered = {track_id for _, track_id in checked}
+            checked += [(json.dumps({"error": "no answer from the worker"}), track_id)
+                        for track_id, _ in rows if track_id not in answered]
+            self.store.set_bandwidth(checked)
+            done += len(checked)
+        return done
+
+    def bandwidth(self, track_id: str) -> dict | None:
+        """`GET /v1/tracks/<id>/bandwidth`: `{id, reach}`, where the track's spectrum stops; None
+        until it has been checked, or when its file could not be read."""
+        stored = self.store.bandwidth(track_id)
+        check = json.loads(stored) if stored else None
+        if not isinstance(check, dict) or "reach" not in check:
+            return None
+        return {"id": track_id, "reach": check["reach"]}
 
     def find_same_recordings(self) -> None:
         """The copies of one recording across the library, by their fingerprints
@@ -567,8 +603,26 @@ def stored_result(result: dict) -> dict:
     if out.get("analysis") is not None:
         out["voice"], out["instrumental"] = voice_of(out["analysis"])
         out["print"] = print_of(out["analysis"])
+        if isinstance(out["analysis"].get("bandwidth"), dict):
+            out["bandwidth"] = json.dumps(out["analysis"]["bandwidth"], separators=(",", ":"))
         out["analysis"] = zlib.compress(json.dumps(out["analysis"], separators=(",", ":")).encode(), 6)
     return out
+
+
+def bandwidth_rows(output: str) -> list[tuple[str, str]]:
+    """The worker's `bandwidth` lines as (the check as JSON, id); a line without an id is
+    left out."""
+    rows = []
+    for line in output.splitlines():
+        try:
+            answer = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(answer, dict) or not isinstance(answer.get("id"), str):
+            continue
+        check = answer["bandwidth"] if isinstance(answer.get("bandwidth"), dict) else {"error": str(answer.get("error"))}
+        rows.append((json.dumps(check, separators=(",", ":")), answer["id"]))
+    return rows
 
 
 def backfill_voices(store) -> int:

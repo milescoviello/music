@@ -16,7 +16,6 @@ use std::sync::atomic::AtomicBool;
 use music_player::decode::Decoder;
 use music_player::track::MediaLocation;
 use realfft::RealFftPlanner;
-use serde::{Deserialize, Serialize};
 
 use crate::pass::Failure;
 
@@ -36,17 +35,7 @@ const CONVERTER_HZ: f32 = 1_500.0;
 const CD_RATE_BY_HZ: f32 = 24_500.0;
 
 /// Where a recording's spectrum stops.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "kind")]
-pub enum Reach {
-    /// Up to half the sample rate, or falling away there as a recording does.
-    Full,
-    /// Cut at a shelf at 21 kHz or below, well under half the rate: probably from a lossy
-    /// file.
-    LossySource { cutoff_hz: f32 },
-    /// A high-resolution file with nothing above a CD rate's half: probably made from one.
-    Upsampled { cutoff_hz: f32 },
-}
+pub use music_core::analysis::Reach;
 
 /// A file's reach, decoded at its own rate. `None` when it is too quiet throughout to say.
 pub fn reach_of(location: &MediaLocation) -> Result<Option<Reach>, Failure> {
@@ -63,6 +52,15 @@ pub fn reach_of(location: &MediaLocation) -> Result<Option<Reach>, Failure> {
     Ok(spectrum.reach())
 }
 
+pub fn reach_of_file(path: &std::path::Path) -> Result<Option<Reach>, Failure> {
+    reach_of(&MediaLocation {
+        url: path.to_string_lossy().into_owned(),
+        mime_type: None,
+        is_local: true,
+        fallback: None,
+    })
+}
+
 /// Samples in hand, as for the tests.
 pub fn reach_of_samples(left: &[f32], right: &[f32], rate: u32) -> Option<Reach> {
     let mut spectrum = Spectrum::new(rate, Some(left.len()));
@@ -72,7 +70,7 @@ pub fn reach_of_samples(left: &[f32], right: &[f32], rate: u32) -> Option<Reach>
     spectrum.reach()
 }
 
-struct Spectrum {
+pub(crate) struct Spectrum {
     rate: u32,
     /// Samples between the starts of two windows read.
     hop: usize,
@@ -87,7 +85,7 @@ struct Spectrum {
 }
 
 impl Spectrum {
-    fn new(rate: u32, total: Option<usize>) -> Self {
+    pub(crate) fn new(rate: u32, total: Option<usize>) -> Self {
         let hop = total.map_or(SIZE, |t| (t / WINDOWS).max(SIZE / 2));
         let window = (0..SIZE)
             .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / SIZE as f32).cos())
@@ -104,7 +102,7 @@ impl Spectrum {
         }
     }
 
-    fn push(&mut self, left: &[f32], right: &[f32]) {
+    pub(crate) fn push(&mut self, left: &[f32], right: &[f32]) {
         for (l, r) in left.iter().zip(right) {
             if self.skip > 0 {
                 self.skip -= 1;
@@ -135,7 +133,7 @@ impl Spectrum {
         self.read += 1;
     }
 
-    fn reach(&self) -> Option<Reach> {
+    pub(crate) fn reach(&self) -> Option<Reach> {
         if self.read == 0 {
             return None;
         }

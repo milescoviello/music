@@ -57,6 +57,9 @@ COLUMNS = {
     "instrumental": "integer",
     # The fingerprint's words (little-endian u32), for finding copies of one recording.
     "print": "blob",
+    # The spectrum check as JSON, `{"reach"}` (the document's `bandwidth`), or `{"error"}`
+    # for a file it could not read; null until checked.
+    "bandwidth": "text",
 }
 
 
@@ -143,13 +146,13 @@ class Store:
                 self._db.execute(
                     "update tracks set vector=?, levels=?, loudness=?, lra=?, heard=?, analysed_at=?, "
                     "version=?, error=null, bpm=?, beat_confidence=?, beats=?, key=?, scale=?, key_strength=?, "
-                    "analysis=?, voice=?, instrumental=?, print=? where id=?",
+                    "analysis=?, voice=?, instrumental=?, print=?, bandwidth=? where id=?",
                     (result["vector"], result["levels"], result["loudness"], result["lra"],
                      result["duration"], time.time(), ANALYSIS_VERSION,
                      result.get("bpm"), result.get("beat_confidence"), result.get("beats"),
                      result.get("key"), result.get("scale"), result.get("key_strength"),
                      result.get("analysis"), result.get("voice"), result.get("instrumental"), result.get("print"),
-                     result["id"]),
+                     result.get("bandwidth"), result["id"]),
                 )
             self._db.commit()
 
@@ -286,6 +289,25 @@ class Store:
                 ):
                     found[row[0]] = tuple(row[1:])
         return found
+
+    def bandwidth_missing(self, limit: int) -> list[tuple[str, str]]:
+        """(id, path) of analysed tracks whose spectrum was never checked."""
+        with self._lock:
+            return list(self._db.execute(
+                "select id, path from tracks where analysis is not null and bandwidth is null order by id limit ?",
+                (limit,),
+            ))
+
+    def set_bandwidth(self, rows: list[tuple[str, str]]) -> None:
+        """(the check as JSON, id) for each track checked."""
+        with self._lock:
+            self._db.executemany("update tracks set bandwidth = ? where id = ?", rows)
+            self._db.commit()
+
+    def bandwidth(self, track_id: str) -> str | None:
+        with self._lock:
+            row = self._db.execute("select bandwidth from tracks where id = ?", (track_id,)).fetchone()
+            return row[0] if row else None
 
     def analysis(self, track_id: str) -> bytes | None:
         with self._lock:
