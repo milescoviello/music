@@ -43,6 +43,28 @@ pub fn label(count: i64) -> String {
     }
 }
 
+/// What decides whether the next few may download now, read from the device.
+#[derive(Debug, Clone, Copy)]
+struct Conditions {
+    charging: bool,
+    /// The bytes free where downloads go; 0 when the platform cannot say.
+    free_bytes: i64,
+    /// Music streams now, and downloads would compete with it.
+    streaming: bool,
+    online: bool,
+}
+
+impl Conditions {
+    fn now(app: &App) -> Self {
+        Conditions {
+            charging: is_charging(),
+            free_bytes: app.paths.available_bytes(),
+            streaming: app.stream_cache.fetching_song_id().is_some(),
+            online: app.network() != crate::context::Network::Offline,
+        }
+    }
+}
+
 /// Whether the device is on a charger. Downloading hundreds of lossless songs is for then.
 pub fn is_charging() -> bool {
     #[cfg(target_os = "linux")]
@@ -187,6 +209,10 @@ impl MostPlayed {
     /// Takes out what fell out of the top, files songs already downloaded for something
     /// else under this too, and lists what is left to fetch.
     pub fn reconcile(app: &Arc<App>) {
+        Self::reconcile_with(app, Conditions::now(app));
+    }
+
+    fn reconcile_with(app: &Arc<App>, conditions: Conditions) {
         let wanted = Self::wanted(app);
         let (members, here, pending): (HashSet<String>, HashSet<String>, HashSet<String>) = {
             let mut store = app.downloads.lock().unwrap();
@@ -235,13 +261,17 @@ impl MostPlayed {
             .cloned()
             .collect();
         *app.most_played.missing.lock().unwrap() = missing;
-        Self::advance(app);
+        Self::advance_with(app, conditions);
     }
 
     /// Queues the next few, if now is a good time. Called when a download finishes, a
     /// track starts, the charger is plugged in, and on a timer where there is no
     /// notification for that.
     pub fn advance(app: &Arc<App>) {
+        Self::advance_with(app, Conditions::now(app));
+    }
+
+    fn advance_with(app: &Arc<App>, conditions: Conditions) {
         let count = Self::count(app);
         if count == 0 {
             return;
@@ -261,20 +291,19 @@ impl MostPlayed {
         if in_flight >= BATCH / 2 {
             return;
         }
-        if !is_charging() {
+        if !conditions.charging {
             Self::hold(app, Some("waiting for a charger"));
             return;
         }
-        if app.stream_cache.fetching_song_id().is_some() {
+        if conditions.streaming {
             Self::hold(app, Some("waiting while music streams"));
             return;
         }
-        let free = app.paths.available_bytes();
-        if free != 0 && free <= KEEP_FREE {
+        if conditions.free_bytes != 0 && conditions.free_bytes <= KEEP_FREE {
             Self::hold(app, Some("stopped: less than 8 GB free"));
             return;
         }
-        if app.network() == crate::context::Network::Offline {
+        if !conditions.online {
             Self::hold(app, Some("waiting for a network"));
             return;
         }
@@ -349,6 +378,35 @@ mod tests {
         App::with(Paths::new(Some(dir), None), Settings::memory())
     }
 
+    /// On a charger, the space unknown, nothing streaming, online: downloads may go on,
+    /// whatever the machine the tests run on.
+    fn ready() -> Conditions {
+        Conditions {
+            charging: true,
+            free_bytes: 0,
+            streaming: false,
+            online: true,
+        }
+    }
+
+    #[test]
+    fn little_space_left_holds_the_downloads() {
+        let a = app("space");
+        a.settings.set_strings(KEY_WANTED, &["s1".to_string()]);
+        MostPlayed::reconcile_with(
+            &a,
+            Conditions {
+                free_bytes: 1 << 30,
+                ..ready()
+            },
+        );
+        assert_eq!(*a.most_played.missing.lock().unwrap(), ["s1".to_string()]);
+        assert_eq!(
+            a.most_played.last_hold.lock().unwrap().as_deref(),
+            Some("stopped: less than 8 GB free")
+        );
+    }
+
     fn song(id: &str) -> Song {
         serde_json::from_str(&format!("{{\"id\":\"{id}\",\"title\":\"Song {id}\"}}")).unwrap()
     }
@@ -391,7 +449,7 @@ mod tests {
         }
         a.settings
             .set_strings(KEY_WANTED, &["s1".to_string(), "s2".to_string()]);
-        MostPlayed::reconcile(&a);
+        MostPlayed::reconcile_with(&a, ready());
         {
             let mut store = a.downloads.lock().unwrap();
             let catalog = store.catalog();
@@ -404,7 +462,7 @@ mod tests {
         );
         // Now it falls out: the group takes it off, and its file goes.
         a.settings.set_strings(KEY_WANTED, &["s2".to_string()]);
-        MostPlayed::reconcile(&a);
+        MostPlayed::reconcile_with(&a, ready());
         let mut store = a.downloads.lock().unwrap();
         let catalog = store.catalog();
         assert!(!catalog.entries.contains_key("s1"), "removed with the group");
