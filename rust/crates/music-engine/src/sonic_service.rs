@@ -181,6 +181,19 @@ impl SonicService {
         shelf.kept(song_id).or_else(|| other.kept(song_id))
     }
 
+    /// The copies kept in Caches for songs not downloaded: a sixteenth of the stream cache's
+    /// size (an analysis is about a megabyte, a song's audio tens), and each goes with its
+    /// song's audio when the stream cache makes room (`forget_cached_analysis`).
+    fn cached_analyses(&self, app: &App) -> music_core::analysis::AnalysisStore {
+        let limit = (app.stream_cache.max_bytes() / 16).max(0) as u64;
+        music_core::analysis::AnalysisStore::for_server(&app.paths.caches, &self.base_url()).limited_to(limit)
+    }
+
+    /// A song's audio left the stream cache: its analysis kept in Caches goes too.
+    pub fn forget_cached_analysis(&self, app: &App, song_id: &str) {
+        self.cached_analyses(app).forget(song_id);
+    }
+
     /// The downloads' analyses.
     pub fn downloads_analyses(&self, app: &App) -> music_core::analysis::AnalysisStore {
         music_core::analysis::AnalysisStore::for_downloads(&app.paths.analyses, &self.base_url())
@@ -193,7 +206,7 @@ impl SonicService {
         song_id: &str,
     ) -> (music_core::analysis::AnalysisStore, music_core::analysis::AnalysisStore) {
         let downloads = self.downloads_analyses(app);
-        let caches = music_core::analysis::AnalysisStore::for_server(&app.paths.caches, &self.base_url());
+        let caches = self.cached_analyses(app);
         if app.downloads_center.is_downloaded_id(app, song_id) {
             (downloads, caches)
         } else {

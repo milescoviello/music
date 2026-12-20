@@ -31,6 +31,7 @@ pub struct Request {
 
 type Cached = Arc<dyn Fn(&Song, &PathBuf) + Send + Sync>;
 type Log = Arc<dyn Fn(&str) + Send + Sync>;
+type Evicted = Arc<dyn Fn(&str) + Send + Sync>;
 
 struct State {
     index: StreamCacheIndex,
@@ -50,6 +51,7 @@ pub struct StreamCache {
     state: Mutex<State>,
     on_cached: Mutex<Option<Cached>>,
     log: Mutex<Option<Log>>,
+    on_evicted: Mutex<Option<Evicted>>,
 }
 
 impl StreamCache {
@@ -84,6 +86,7 @@ impl StreamCache {
             }),
             on_cached: Mutex::new(None),
             log: Mutex::new(None),
+            on_evicted: Mutex::new(None),
         });
         cache.load();
         cache
@@ -92,6 +95,11 @@ impl StreamCache {
     /// Told when a song lands: the player swaps a waiting stream for the file.
     pub fn set_on_cached(&self, callback: impl Fn(&Song, &PathBuf) + Send + Sync + 'static) {
         *self.on_cached.lock().unwrap() = Some(Arc::new(callback));
+    }
+
+    /// Told the song id of each copy taken out to make room, for what is kept beside it.
+    pub fn set_on_evicted(&self, callback: impl Fn(&str) + Send + Sync + 'static) {
+        *self.on_evicted.lock().unwrap() = Some(Arc::new(callback));
     }
 
     pub fn set_log(&self, log: impl Fn(&str) + Send + Sync + 'static) {
@@ -112,6 +120,10 @@ impl StreamCache {
 
     pub fn total_bytes(&self) -> i64 {
         self.state.lock().unwrap().index.total_bytes()
+    }
+
+    pub fn max_bytes(&self) -> i64 {
+        self.state.lock().unwrap().max_bytes
     }
 
     pub fn set_max_bytes(&self, bytes: i64) {
@@ -376,10 +388,14 @@ impl StreamCache {
 
     fn evict(&self, state: &mut State) {
         let evictions = state.index.evictions(state.max_bytes, &state.protected);
+        let told = self.on_evicted.lock().unwrap().clone();
         for entry in evictions {
             let _ = std::fs::remove_file(self.directory.join(&entry.file_name));
             state.index.remove(&entry.song_id);
             state.dirty = true;
+            if let Some(told) = &told {
+                told(&entry.song_id);
+            }
         }
     }
 
@@ -435,5 +451,42 @@ impl StreamCache {
         if std::fs::write(&temporary, data).is_ok() {
             let _ = std::fs::rename(&temporary, self.index_path());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_copy_taken_out_to_make_room_is_told() {
+        let dir = std::env::temp_dir().join(format!("stream-cache-evicted-{}", std::process::id()));
+        let paths = Paths::new(Some(dir.join("data")), Some(dir.join("caches")));
+        std::fs::create_dir_all(&paths.stream_cache).unwrap();
+        let mut index = StreamCacheIndex::default();
+        for (n, id) in ["s1", "s2", "s3"].iter().enumerate() {
+            let name = format!("{id}.flac");
+            std::fs::write(paths.stream_cache.join(&name), vec![0u8; 100]).unwrap();
+            index.insert(CacheEntry {
+                song_id: id.to_string(),
+                variant: StreamVariant::Original,
+                file_name: name,
+                bytes: 100,
+                last_used: n as f64,
+            });
+        }
+        std::fs::write(
+            paths.stream_cache.join("index.json"),
+            serde_json::to_vec(&index).unwrap(),
+        )
+        .unwrap();
+        let cache = StreamCache::new(paths);
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let t = told.clone();
+        cache.set_on_evicted(move |id| t.lock().unwrap().push(id.to_string()));
+        cache.set_max_bytes(150);
+        assert_eq!(*told.lock().unwrap(), ["s1".to_string(), "s2".to_string()]);
+        assert!(cache.any_file("s3").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

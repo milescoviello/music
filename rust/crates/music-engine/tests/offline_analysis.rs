@@ -151,3 +151,27 @@ async fn out_of_reach_a_copy_made_here_before_stands_in() {
     assert!(!app.track_analyses.failed("song-c"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn the_servers_analysis_replaces_one_made_here() {
+    let (app, dir) = app();
+    let (online, _serving) = service().await;
+    point_at(&app, &online);
+    let analysis = serde_json::from_str(ANALYSIS).unwrap();
+    app.sonic.made_here(&app).keep("song-d", &analysis).unwrap();
+    TrackAnalyses::hold_here(&app, "song-d", analysis);
+    TrackAnalyses::request(&app, "song-d");
+    let mut waited = Duration::ZERO;
+    while !app
+        .track_analyses
+        .get("song-d")
+        .is_some_and(|held| matches!(*held, Fetched::Server(_)))
+        && waited < Duration::from_secs(10)
+    {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        waited += Duration::from_millis(50);
+    }
+    let held = app.track_analyses.get("song-d").expect("held");
+    assert!(matches!(*held, Fetched::Server(_)), "still the one made here");
+    let _ = std::fs::remove_dir_all(dir);
+}
