@@ -131,8 +131,8 @@ pub fn make(env: &Env, sections: Sections) -> gtk::Widget {
         let (s, e, c) = (state.clone(), env.clone(), canvas.clone());
         Rc::new(move |id: Option<&str>| {
             let heights = id.and_then(|id| e.app.seekbar_levels.levels(id)).map(|levels| {
-                use music_core::sonic::SeekbarShape;
-                SeekbarShape::interpolate(&SeekbarShape::heights(&levels), 128)
+                use music_core::seekbar_shape;
+                seekbar_shape::resampled(&seekbar_shape::heights(&levels), 128)
             });
             *s.heights.borrow_mut() = heights.unwrap_or_default();
             c.queue_draw();

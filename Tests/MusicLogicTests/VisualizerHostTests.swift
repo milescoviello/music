@@ -35,15 +35,15 @@ struct VisualizerSpectrumTests {
         #expect(!lit.isEmpty)
         #expect(lit.count < 6)
         // 20·log10(w × 0.1 × 2.5) + 61, over 129, with w the 468 gain near 1.7 kHz.
-        let expected = (20 * log10f(VisualizerSpectrum.weighting(1722) * 0.25) + 61) / 129
+        let expected = (20 * log10f(VisualizerSpectrum.loudnessGain(1722) * 0.25) + 61) / 129
         #expect(lit.contains { abs(bands[$0] - expected) < 0.01 })
     }
 
     @Test func the468CurveIsUnityAtOneKilohertzAndPeaksNearSix() {
-        #expect(abs(VisualizerSpectrum.weighting(1000) - 1) < 0.02)
-        let peak = 20 * log10(Double(VisualizerSpectrum.weighting(6300)))
+        #expect(abs(VisualizerSpectrum.loudnessGain(1000) - 1) < 0.02)
+        let peak = 20 * log10(Double(VisualizerSpectrum.loudnessGain(6300)))
         #expect(abs(peak - 12.2) < 0.3)
-        #expect(VisualizerSpectrum.weighting(31) < VisualizerSpectrum.weighting(1000))
+        #expect(VisualizerSpectrum.loudnessGain(31) < VisualizerSpectrum.loudnessGain(1000))
     }
 }
 
