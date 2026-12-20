@@ -298,6 +298,9 @@ final class AudioSessionCoordinator {
         }
     }
 
+    /// The play state as last told, which an interruption's start latches.
+    var toldPlaying: Bool { isPlaying }
+
     func noteIsPlaying(_ isPlaying: Bool) {
         self.isPlaying = isPlaying
         // So the next launch can say whether this run ended mid-music (`ExitReports`).

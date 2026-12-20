@@ -131,7 +131,7 @@ final class RustPlaybackController {
 
     /// This device's own sound: headphones pulled out, a call. The engine's pause and
     /// play are the same ones the screens make.
-    @ObservationIgnored private let session = AudioSessionCoordinator()
+    @ObservationIgnored let session = AudioSessionCoordinator()
 
     /// The snapshot's shape, as the engine writes it (camelCase; the engine's dedup is
     /// the only dedup, so every snapshot is a changed one).
@@ -281,7 +281,7 @@ final class RustPlaybackController {
         let wasSongID = currentSong?.id
         let wasPlaying = isPlaying
         let wasElapsed = elapsed
-        isPlaying = snapshot.isPlaying
+        setPlaying(snapshot.isPlaying)
         isBuffering = snapshot.isBuffering
         isTimeMoving = snapshot.isTimeMoving
         elapsed = snapshot.elapsed
@@ -719,12 +719,21 @@ final class RustPlaybackController {
         videoFinishedEngine()
     }
 
+    /// The play state, and the audio session told of every change: it latches it when an
+    /// interruption begins and resumes afterwards only if it was playing. Untold, every
+    /// interruption looked like one of paused music and nothing ever resumed.
+    private func setPlaying(_ playing: Bool) {
+        guard playing != isPlaying else { return }
+        isPlaying = playing
+        session.noteIsPlaying(playing)
+    }
+
     /// A video's place mirrored in from the video engine. Each value is assigned only
     /// when it differs: this runs four times a second, and a property assigned its own
     /// value still redraws whatever reads it. The engine carries the followed place.
     func mirrorVideo(elapsed newElapsed: Double, duration length: Double, isPlaying playing: Bool, isBuffering buffering: Bool) {
         elapsed = newElapsed
-        isPlaying = playing
+        setPlaying(playing)
         isBuffering = buffering
         mirrorVideoEngine(elapsed: newElapsed, duration: length, playing: playing, buffering: buffering)
     }
