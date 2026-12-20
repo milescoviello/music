@@ -80,6 +80,7 @@ pub mod updater;
 pub mod user_state;
 pub mod video_service;
 pub mod voices;
+pub mod word_timing_save;
 
 #[cfg(feature = "mpris")]
 pub mod mpris;

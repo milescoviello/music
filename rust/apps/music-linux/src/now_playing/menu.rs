@@ -39,6 +39,10 @@ impl NowPlaying {
             crate::similar_tracks::present(&e, &s)
         }));
         let (e, s) = (env.clone(), song.clone());
+        jumps.push(menus::action("Time Words\u{2026}", move || {
+            crate::word_timing_window::present(&e, &s)
+        }));
+        let (e, s) = (env.clone(), song.clone());
         jumps.push(menus::action("Sonic Adventure…", move || {
             e.shows_player.set(false);
             e.open(Destination::SonicAdventure(Box::new(s.clone())));
