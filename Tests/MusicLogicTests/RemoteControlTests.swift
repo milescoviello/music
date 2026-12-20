@@ -25,6 +25,24 @@ struct RemoteControlTests {
         #expect(object["seconds"] as? Double == 42)
     }
 
+    @Test func theSignalPathComesWithTheStateInTheEnginesWords() throws {
+        var state = RemoteState()
+        state.signalPath = RemoteSignalPath(
+            verdict: "bitPerfect", highResolution: true, summary: "Bit-perfect",
+            steps: [.init(kind: "source", title: "Source", detail: "FLAC, 24-bit, 96 kHz", effect: "keeps")]
+        )
+        let data = try JSONEncoder().encode(state)
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let path = try #require(json["signalPath"] as? [String: Any])
+        #expect(path["verdict"] as? String == "bitPerfect")
+        #expect(path["highResolution"] as? Bool == true)
+        #expect((path["steps"] as? [[String: Any]])?.first?["effect"] as? String == "keeps")
+        #expect(try JSONDecoder().decode(RemoteState.self, from: data) == state)
+        let older = try JSONEncoder().encode(RemoteState())
+        #expect(!String(decoding: older, as: UTF8.self).contains("signalPath"))
+        #expect(try JSONDecoder().decode(RemoteState.self, from: older).signalPath == nil)
+    }
+
     @Test func aTypedCommandDecodes() throws {
         let typed = #"{"action": "move", "index": 3, "to": 7}"#
         let command = try JSONDecoder().decode(RemoteCommand.self, from: Data(typed.utf8))

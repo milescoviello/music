@@ -3,10 +3,13 @@ import SwiftUI
 
 /// The light at the start of the player's codec line, its colour the signal path's verdict,
 /// and the sheet it opens: each step from the file to the speaker. The engine builds the path
-/// (`signalPath`); this phone adds its audio route and its equaliser preset.
+/// (`signalPath`); this phone adds its audio route and its equaliser preset. Playing to a
+/// computer, the path is the one it sends with its state, marked as its.
 struct SignalPathLight: View {
     @Environment(AppState.self) private var appState
+    @Environment(RemotePlayers.self) private var remotes
     @State private var path: SignalPathInfo?
+    @State private var device: String?
     @State private var showing = false
 
     var body: some View {
@@ -18,7 +21,7 @@ struct SignalPathLight: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(path?.summary ?? "Signal path")
+        .accessibilityLabel(spoken)
         // Once a second while it shows: a fade, a route change or a finished spectrum check
         // all change it, and building it is a few comparisons.
         .task {
@@ -28,22 +31,45 @@ struct SignalPathLight: View {
             }
         }
         .sheet(isPresented: $showing) {
-            SignalPathSheet(path: path)
+            SignalPathSheet(path: path, device: device)
                 .presentationDetents([.medium, .large])
         }
     }
 
+    private var spoken: String {
+        guard let path else { return "Signal path" }
+        guard let device else { return path.summary }
+        return "\(path.summary), on \(device)"
+    }
+
     private func refresh() {
+        let fresh: SignalPathInfo?
+        if let remote = remotes.session {
+            fresh = remote.mirror.state.signalPath.flatMap(\.info) ?? Self.unsent
+            if device != remote.computer.name { device = remote.computer.name }
+        } else {
+            fresh = Self.local(appState)
+            if device != nil { device = nil }
+        }
+        if fresh != path { path = fresh }
+    }
+
+    /// This phone's path: its audio route and its equaliser preset added to the engine's.
+    static func local(_ appState: AppState) -> SignalPathInfo? {
         let session = AVAudioSession.sharedInstance()
         let port = session.currentRoute.outputs.first
-        let fresh = signalPath(
+        return signalPath(
             outputName: port?.portName ?? "",
-            outputKind: Self.kind(port?.portType),
+            outputKind: kind(port?.portType),
             outputRate: session.sampleRate > 0 ? UInt32(session.sampleRate) : nil,
             equalizerName: appState.audio.equalizer ? appState.audio.presetName : nil
         )
-        if fresh != path { path = fresh }
     }
+
+    private static let unsent = SignalPathInfo(
+        verdict: .notPlaying, highResolution: false,
+        summary: "The computer doesn't send its signal path: update its app.", steps: []
+    )
 
     static func kind(_ port: AVAudioSession.Port?) -> AudioPortKind {
         switch port {
@@ -73,6 +99,8 @@ struct SignalPathLight: View {
 /// changed by lossless processing, or with something lost.
 struct SignalPathSheet: View {
     let path: SignalPathInfo?
+    /// The computer it is on, when not this phone.
+    var device: String?
 
     var body: some View {
         NavigationStack {
@@ -115,7 +143,7 @@ struct SignalPathSheet: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Signal path")
+            .navigationTitle(device.map { "Signal path on \($0)" } ?? "Signal path")
             .navigationBarTitleDisplayMode(.inline)
         }
     }

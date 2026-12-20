@@ -484,6 +484,8 @@ struct RemoteState: Codable, Equatable, Sendable {
     var atUptime: Double?
     var rate: Double?
     var outputLatency: Double?
+    /// The signal path of what plays there, for a device controlling it to show.
+    var signalPath: RemoteSignalPath?
 
     /// Where playback has got to, `interval` seconds after this was read.
     func elapsed(after interval: TimeInterval) -> Double {
