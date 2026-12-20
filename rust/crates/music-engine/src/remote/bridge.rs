@@ -11,6 +11,7 @@ use crate::dates::Date;
 use crate::models::Song;
 use crate::queue::PlaybackQueue;
 use crate::runtime::EngineHandle;
+use crate::signal_path::SignalPath;
 use crate::stations::Station;
 
 use super::{RemoteState, server::Player};
@@ -21,6 +22,7 @@ pub struct EnginePlayer {
     /// -- and so the app's own slider keeps this mirror current.
     volume: Arc<Mutex<f64>>,
     set_volume: Arc<dyn Fn(f64) + Send + Sync>,
+    signal_path: Option<Arc<dyn Fn() -> SignalPath + Send + Sync>>,
 }
 
 impl EnginePlayer {
@@ -29,7 +31,14 @@ impl EnginePlayer {
             engine,
             volume,
             set_volume,
+            signal_path: None,
         }
+    }
+
+    /// Sends the signal path of what plays with each state (`App::signal_path`).
+    pub fn with_signal_path(mut self, path: impl Fn() -> SignalPath + Send + Sync + 'static) -> Self {
+        self.signal_path = Some(Arc::new(path));
+        self
     }
 }
 
@@ -145,6 +154,7 @@ impl Player for EnginePlayer {
             at_uptime: None,
             rate: None,
             output_latency: None,
+            signal_path: self.signal_path.as_ref().map(|path| path()),
         }
     }
     /// When this device's queue last changed or moved: who listened last.

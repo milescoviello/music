@@ -11,12 +11,12 @@ use music_analysis::bandwidth::Reach;
 use music_core::models::Song;
 use music_player::dsp::{DspParameters, leveling_gain};
 use music_player::output::PlayingFormat;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::context::{Delivery, Variant};
 
 /// What a step does to the samples.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Effect {
     Keeps,
@@ -26,7 +26,7 @@ pub enum Effect {
     Lossy,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StepKind {
     Source,
@@ -42,7 +42,7 @@ pub enum StepKind {
     Output,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Step {
     pub kind: StepKind,
     pub title: String,
@@ -50,7 +50,7 @@ pub struct Step {
     pub effect: Effect,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Verdict {
     /// Nothing has opened yet.
@@ -65,7 +65,7 @@ pub enum Verdict {
     Lossy,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignalPath {
     pub verdict: Verdict,

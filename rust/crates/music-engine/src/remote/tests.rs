@@ -435,3 +435,34 @@ fn content_types() {
     assert_eq!(media::content_type("opus"), "audio/ogg");
     assert_eq!(media::content_type("xyz"), "application/octet-stream");
 }
+
+// MARK: - Signal path
+
+#[test]
+fn the_signal_path_goes_with_the_state_in_the_phones_words() {
+    use crate::signal_path::{Effect, SignalPath, Step, StepKind, Verdict};
+    let state = RemoteState {
+        signal_path: Some(SignalPath {
+            verdict: Verdict::BitPerfect,
+            high_resolution: true,
+            summary: "Bit-perfect".into(),
+            steps: vec![Step {
+                kind: StepKind::Source,
+                title: "Source".into(),
+                detail: "FLAC, 24-bit, 96 kHz".into(),
+                effect: Effect::Keeps,
+            }],
+        }),
+        ..Default::default()
+    };
+    let json = serde_json::to_value(&state).unwrap();
+    assert_eq!(json["signalPath"]["verdict"], "bitPerfect");
+    assert_eq!(json["signalPath"]["highResolution"], true);
+    assert_eq!(json["signalPath"]["steps"][0]["kind"], "source");
+    assert_eq!(json["signalPath"]["steps"][0]["effect"], "keeps");
+    let back: RemoteState = serde_json::from_value(json).unwrap();
+    assert_eq!(back, state);
+    let older: RemoteState = serde_json::from_str(r#"{"isPlaying":true}"#).unwrap();
+    assert_eq!(older.signal_path, None);
+    assert!(!serde_json::to_string(&older).unwrap().contains("signalPath"));
+}

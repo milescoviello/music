@@ -89,6 +89,7 @@ func logicPackage() -> Package {
                     "DownloadLyrics.swift",
                     "OvernightWindow.swift",
                     "RemoteControl.swift",
+                    "RemoteSignalPath.swift",
                     "RemoteCar.swift",
                     "RemoteCarNav.swift",
                     "QRCode.swift",

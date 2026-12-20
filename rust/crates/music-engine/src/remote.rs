@@ -400,6 +400,9 @@ pub struct RemoteState {
     pub rate: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_latency: Option<f64>,
+    /// The signal path of what plays there, for a device controlling it to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal_path: Option<crate::signal_path::SignalPath>,
 }
 
 impl Default for RemoteState {
@@ -419,6 +422,7 @@ impl Default for RemoteState {
             at_uptime: None,
             rate: None,
             output_latency: None,
+            signal_path: None,
         }
     }
 }

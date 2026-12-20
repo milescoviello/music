@@ -216,7 +216,11 @@ pub fn start(
     // visualiser replaces it with its own while it is on screen, and neither stops
     // being fed. (Swift: `AppState`'s `spectrumBuffer`.)
     engine.send(|e| e.playback.set_spectrum_sink(Some(music_engine::local_spectrum::ring())));
-    let player = Arc::new(EnginePlayer::new(engine.clone(), volume, set_volume));
+    let path_app = app.clone();
+    let player = Arc::new(
+        EnginePlayer::new(engine.clone(), volume, set_volume)
+            .with_signal_path(move || path_app.signal_path(None, None)),
+    );
     let devices = app.paths.root.join(".remote-devices.json");
     let mut loaded = ServerState::load(&devices);
     loaded.account_token = account_token(app);

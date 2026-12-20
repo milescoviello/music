@@ -1,5 +1,6 @@
 //! The light at the start of the codec line, its colour the signal path's verdict, and the
-//! popover it opens: each step from the file to the speaker (`App::signal_path`).
+//! popover it opens: each step from the file to the speaker (`App::signal_path`). Playing to
+//! another computer, the path is the one it sends with its state, marked as its.
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -23,16 +24,20 @@ pub(super) fn light(env: &Env) -> gtk::MenuButton {
     let refresh = {
         let (env, dot, button, popover) = (env.clone(), dot.clone(), button.clone(), popover.clone());
         move || {
-            let path = env.app.signal_path(None, None);
+            let (path, device) = shown(&env);
             for verdict in ["bit-perfect", "lossless", "lossy-source", "lossy"] {
                 dot.remove_css_class(verdict);
             }
             if let Some(class) = class(path.verdict) {
                 dot.add_css_class(class);
             }
-            button.set_tooltip_text(Some(&path.summary));
+            let tooltip = match &device {
+                Some(name) => format!("{} (on {name})", path.summary),
+                None => path.summary.clone(),
+            };
+            button.set_tooltip_text(Some(&tooltip));
             if popover.is_visible() {
-                popover.set_child(Some(&steps(&path)));
+                popover.set_child(Some(&steps(&path, device.as_deref())));
             }
         }
     };
@@ -42,6 +47,21 @@ pub(super) fn light(env: &Env) -> gtk::MenuButton {
     env.playback.watch(&button, move |_, _| r());
     env.hub.watch(&button, move |_, _| refresh());
     button
+}
+
+/// This computer's path, or, playing to another, the one that computer sent and its name.
+fn shown(env: &Env) -> (SignalPath, Option<String>) {
+    let Some(session) = env.remote.as_ref().and_then(|r| r.session()) else {
+        return (env.app.signal_path(None, None), None);
+    };
+    let sent = session.mirror.lock().unwrap().state().signal_path.clone();
+    let path = sent.unwrap_or_else(|| SignalPath {
+        verdict: Verdict::NotPlaying,
+        high_resolution: false,
+        summary: "The other computer doesn't send its signal path: update its app.".into(),
+        steps: Vec::new(),
+    });
+    (path, Some(session.computer.name.clone()))
 }
 
 fn class(verdict: Verdict) -> Option<&'static str> {
@@ -54,7 +74,7 @@ fn class(verdict: Verdict) -> Option<&'static str> {
     }
 }
 
-fn steps(path: &SignalPath) -> gtk::Widget {
+fn steps(path: &SignalPath, device: Option<&str>) -> gtk::Widget {
     let list = gtk::Box::new(gtk::Orientation::Vertical, 10);
     list.set_margin_top(10);
     list.set_margin_bottom(10);
@@ -62,7 +82,10 @@ fn steps(path: &SignalPath) -> gtk::Widget {
     list.set_margin_end(12);
 
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let title = gtk::Label::new(Some("Signal path"));
+    let title = gtk::Label::new(Some(&match device {
+        Some(name) => format!("Signal path on {name}"),
+        None => "Signal path".to_string(),
+    }));
     title.add_css_class("heading");
     title.set_xalign(0.0);
     title.set_hexpand(true);
