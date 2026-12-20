@@ -1,9 +1,12 @@
 //! Words timed by hand (`music_core::word_timing`), saved to the sonic service, which keeps
-//! them before any timing it found, and kept as the song's word timing at once.
+//! them before any timing it found, and kept as the song's word timing at once. Each line
+//! timed then starts with its first word: the lyrics saved with the lines moved.
 
 use std::time::Duration;
 
-use music_core::word_timing::{SavedLine, WordTimingSession};
+use music_core::lyrics::LyricsTiming;
+use music_core::models::StructuredLyrics;
+use music_core::word_timing::{SavedLine, TimingSources, WordTimingSession};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
@@ -28,7 +31,13 @@ struct Refusal {
     error: Option<String>,
 }
 
-pub async fn save(app: &App, song_id: &str, session: &WordTimingSession) -> Result<(), String> {
+/// `lyrics`: the set the session was made from.
+pub async fn save(
+    app: &App,
+    song_id: &str,
+    session: &WordTimingSession,
+    lyrics: &StructuredLyrics,
+) -> Result<(), String> {
     let lines = session.saved();
     if lines.is_empty() {
         return Err("Time at least one word first.".into());
@@ -77,5 +86,26 @@ pub async fn save(app: &App, song_id: &str, session: &WordTimingSession) -> Resu
         "lyrics",
         &format!("saved {} words timed by hand for {song_id}", session.timed_count()),
     );
-    Ok(())
+    let mut timing = LyricsTiming::new(lyrics);
+    timing.follow(&session.line_starts());
+    if !timing.has_changes() {
+        return Ok(());
+    }
+    if !timing.can_save() {
+        return Err("The words are saved; the line starts couldn't follow them, as a line has no time.".into());
+    }
+    app.lyrics
+        .save_timed(app, &timing, lyrics, song_id)
+        .await
+        .map(|_| ())
+        .map_err(|why| format!("The words are saved; the line starts couldn't follow them: {why}"))
+}
+
+/// Where the song's line and word timing came from (`GET v1/lyrics/<id>/timing`).
+pub async fn sources(app: &App, song_id: &str) -> Result<TimingSources, String> {
+    app.sonic
+        .client(app)
+        .get(&format!("v1/lyrics/{song_id}/timing"), &[], Duration::from_secs(10))
+        .await
+        .map_err(|e| e.to_string())
 }

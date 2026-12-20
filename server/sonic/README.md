@@ -145,6 +145,19 @@ taken only for a recording within 3 seconds of the file's length, kept in
 none. Nothing is written into the music; the apps line the words up against the lyrics they
 show (`WordTiming.align`), so a timing fixed by hand is kept.
 
+`POST /v1/lyrics/words/save` `{id, lines: [{start, end, text, words: [{start, end, text}]}],
+auth}` keeps words timed by hand in the apps (Time Words), with the same admin check; they
+are answered by `/words` before LRCLIB's, each line marked `"source": "manual"`. The apps
+then save the lyrics through `/v1/lyrics/save` with each timed line starting at its first
+word.
+
+`GET /v1/lyrics/{id}/timing` is where the song's timing came from: `{id, lines, words}`, each
+`"manual"` (timed by hand in the apps), `"lrclib"` or, for lines, `"aligner"` (timed against
+the audio by a tool that records it in the `line_timing` table of `data/word-timings.db`), or
+null when the service doesn't know (lines: the file's own; words: none found). Lines saved
+timed through `/v1/lyrics/save` count as timed by hand, which an aligner is to leave alone.
+The apps' lyrics menus say when a song was timed by hand.
+
 `python -m sonic fill-lyrics [--limit N] [--delay S]` (`sonic/fill.py`) is Find Lyrics for
 the whole library: every recording with no lyrics asked about once, a second apart, its
 `.lrc` written beside every copy. What each run did is in `data/lyrics-fill.json`; a miss is

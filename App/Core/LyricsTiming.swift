@@ -105,6 +105,25 @@ struct LyricsTiming: Equatable, Sendable {
         next = lines.indices.first { $0 > index && !Self.isBlank(lines[$0].value) }
     }
 
+    /// Each line in `starts`, by index, starts when its first word timed by hand does
+    /// (`WordTimingSession.lineStarts`); the lines around it stay in order.
+    mutating func follow(_ starts: [Int: Int]) {
+        let moves = starts
+            .map { (index: $0.key, time: max(0, $0.value)) }
+            .filter { lines.indices.contains($0.index) && lines[$0.index].start != $0.time }
+            .sorted { $0.index < $1.index }
+        guard !moves.isEmpty else { return }
+        remember()
+        for move in moves {
+            lines[move.index].start = move.time
+            for other in lines.indices where other != move.index {
+                guard let start = lines[other].start else { continue }
+                if other < move.index, start > move.time { lines[other].start = move.time }
+                if other > move.index, start < move.time { lines[other].start = move.time }
+            }
+        }
+    }
+
     /// The line's words, changed. Its time stays.
     mutating func edit(_ index: Int, to text: String) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)

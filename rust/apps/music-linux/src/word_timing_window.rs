@@ -1,7 +1,8 @@
 //! Timing a song's words by hand, in a dialog over the player (`music_core::word_timing`):
 //! the line being sung, large, the word to time next lit; Space, or the big button, held
 //! while each word is sung; Back a Word (Backspace) and Back a Line (Shift+Backspace) clear
-//! from there and play from two seconds before; Save sends the words to the sonic service.
+//! from there and play from two seconds before; Undo (Ctrl+Z) takes back the last of those;
+//! Save sends the words to the sonic service.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -11,7 +12,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 
 use music_core::lyrics;
-use music_core::models::{LyricLine, Song};
+use music_core::models::{LyricLine, Song, StructuredLyrics};
 use music_core::word_timing::WordTimingSession;
 use music_engine::lyrics_service::LyricsService;
 
@@ -20,6 +21,7 @@ use crate::env::Env;
 struct Timing {
     env: Env,
     song: Song,
+    lyrics: StructuredLyrics,
     session: RefCell<WordTimingSession>,
     count: gtk::Label,
     before: gtk::Label,
@@ -27,6 +29,7 @@ struct Timing {
     after: gtk::Label,
     hold: gtk::Button,
     save: gtk::Button,
+    undo: gtk::Button,
     note: gtk::Label,
 }
 
@@ -84,6 +87,7 @@ pub fn present(env: &Env, song: &Song) {
     let timing = Rc::new(Timing {
         env: env.clone(),
         song: song.clone(),
+        lyrics: shown.clone(),
         session: RefCell::new(session),
         count: label(&["dim-label", "numeric"]),
         before: label(&["dim-label"]),
@@ -91,6 +95,7 @@ pub fn present(env: &Env, song: &Song) {
         after: label(&["dim-label"]),
         hold: gtk::Button::with_label("Hold as the Word Starts (Space)"),
         save: gtk::Button::with_label("Save"),
+        undo: gtk::Button::with_label("Undo"),
         note: label(&["warning"]),
     });
     let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
@@ -116,6 +121,7 @@ pub fn present(env: &Env, song: &Song) {
     buttons.set_homogeneous(true);
     let back_line = gtk::Button::with_label("Back a Line");
     let back_word = gtk::Button::with_label("Back a Word");
+    buttons.append(&timing.undo);
     buttons.append(&back_line);
     buttons.append(&back_word);
     buttons.append(&timing.save);
@@ -136,12 +142,18 @@ pub fn present(env: &Env, song: &Song) {
     back_word.connect_clicked(move |_| t.back(false));
     let t = timing.clone();
     back_line.connect_clicked(move |_| t.back(true));
+    let t = timing.clone();
+    timing.undo.connect_clicked(move |_| t.undo());
 
     let keys = gtk::EventControllerKey::new();
     let t = timing.clone();
     keys.connect_key_pressed(move |_, key, _, modifiers| match key {
         gtk::gdk::Key::space => {
             t.press();
+            glib::Propagation::Stop
+        }
+        gtk::gdk::Key::z if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) => {
+            t.undo();
             glib::Propagation::Stop
         }
         gtk::gdk::Key::BackSpace => {
@@ -204,13 +216,18 @@ impl Timing {
         self.refresh();
     }
 
+    fn undo(&self) {
+        self.session.borrow_mut().undo();
+        self.refresh();
+    }
+
     fn save(&self, dialog: &libadwaita::Dialog) {
         let session = self.session.borrow().clone();
-        let (app, id) = (self.env.app.clone(), self.song.id.clone());
+        let (app, id, lyrics) = (self.env.app.clone(), self.song.id.clone(), self.lyrics.clone());
         self.save.set_sensitive(false);
         let (note, button, dialog) = (self.note.clone(), self.save.clone(), dialog.clone());
         self.env.load(
-            async move { music_engine::word_timing_save::save(&app, &id, &session).await },
+            async move { music_engine::word_timing_save::save(&app, &id, &session, &lyrics).await },
             move |saved| match saved {
                 Ok(()) => {
                     libadwaita::prelude::AdwDialogExt::close(&dialog);
@@ -266,6 +283,7 @@ impl Timing {
         });
         self.hold.set_sensitive(self.is_playing_it() && !session.is_complete());
         self.save.set_sensitive(session.can_save());
+        self.undo.set_sensitive(session.can_undo());
         if !self.is_playing_it() && self.note.text().is_empty() {
             self.note.set_text("Play this song to time its words.");
         }

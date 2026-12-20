@@ -24,6 +24,15 @@ struct LyricsTimingTests {
         #expect(timing.hasChanges)
     }
 
+    @Test func linesFollowTheirFirstWordsTimedByHand() {
+        var timing = LyricsTiming(synced([1_000, 5_000, 5_200, 9_000]))
+        timing.follow([0: 1_100, 1: 5_400, 7: 1])
+        #expect(starts(timing) == [1_100, 5_400, 5_400, 9_000])
+        #expect(timing.canSave)
+        timing.undo()
+        #expect(!timing.hasChanges)
+    }
+
     @Test func theSetsOffsetGoesIntoTheLines() {
         // Positive comes sooner.
         let timing = LyricsTiming(synced([1_000, 3_000], offset: 400))

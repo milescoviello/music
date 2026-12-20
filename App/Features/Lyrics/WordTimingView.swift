@@ -12,6 +12,7 @@ struct WordTimingView: View {
     let song: Song
 
     @State private var session: WordTimingSession?
+    @State private var lyrics: StructuredLyrics?
     @State private var problem: String?
     @State private var isSaving = false
     @State private var saveError: String?
@@ -89,6 +90,14 @@ struct WordTimingView: View {
             }
 
             HStack(spacing: 12) {
+                Button {
+                    self.session?.undo()
+                } label: {
+                    Label("Undo", systemImage: "arrow.uturn.backward.circle")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 44)
+                }
+                .disabled(!session.canUndo)
                 Button {
                     seek(self.session?.backLine())
                 } label: {
@@ -180,17 +189,18 @@ struct WordTimingView: View {
         if made.total == 0 {
             problem = "None of its lines has words to time."
         } else {
+            lyrics = shown
             session = made
         }
     }
 
     private func save() {
-        guard let session else { return }
+        guard let session, let lyrics else { return }
         isSaving = true
         saveError = nil
         Task {
             do {
-                try await appState.saveWords(session, songID: song.id)
+                try await appState.saveWords(session, from: lyrics, songID: song.id)
                 isSaving = false
                 dismiss()
             } catch {

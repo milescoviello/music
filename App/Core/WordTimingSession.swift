@@ -3,7 +3,8 @@ import Foundation
 /// The words of a song's timed lines being timed by hand: each word held while it is sung,
 /// pressed as it starts and let go as it ends, then the next. Going back a word or a line
 /// clears what was timed from there, to time it again; the screen plays from a little
-/// before it (`backWord`, `backLine` say from when).
+/// before it (`backWord`, `backLine` say from when). Undo takes back the last press or
+/// going back.
 struct WordTimingSession: Equatable, Sendable {
     struct Word: Equatable, Sendable {
         let text: String
@@ -12,6 +13,8 @@ struct WordTimingSession: Equatable, Sendable {
     }
 
     struct Line: Equatable, Sendable {
+        /// Where the line is in the lyrics the session was made from.
+        let index: Int
         /// When the line starts, as its lyrics are timed.
         let start: Int
         let text: String
@@ -45,13 +48,14 @@ struct WordTimingSession: Equatable, Sendable {
     private(set) var place: Place?
     /// When the word being held was pressed.
     private(set) var pressedAt: Int?
+    private var history: [(lines: [Line], place: Place?)] = []
 
     /// The timed lines' words, split at spaces; lines without a time, or words, are left out.
     init(lines: [LyricLine]) {
-        self.lines = lines.compactMap { line in
+        self.lines = lines.enumerated().compactMap { index, line in
             guard let start = line.start else { return nil }
             let words = line.value.split(whereSeparator: \.isWhitespace).map { Word(text: String($0)) }
-            return words.isEmpty ? nil : Line(start: start, text: line.value, words: words)
+            return words.isEmpty ? nil : Line(index: index, start: start, text: line.value, words: words)
         }
         place = self.lines.isEmpty ? nil : Place(line: 0, word: 0)
     }
@@ -61,6 +65,11 @@ struct WordTimingSession: Equatable, Sendable {
     var isHolding: Bool { pressedAt != nil }
     var isComplete: Bool { place == nil && total > 0 }
     var canSave: Bool { timedCount > 0 && !isHolding }
+    var canUndo: Bool { !history.isEmpty && !isHolding }
+
+    static func == (a: WordTimingSession, b: WordTimingSession) -> Bool {
+        a.lines == b.lines && a.place == b.place && a.pressedAt == b.pressedAt && a.history.count == b.history.count
+    }
 
     mutating func press(at milliseconds: Int) {
         guard let place, pressedAt == nil else { return }
@@ -71,6 +80,9 @@ struct WordTimingSession: Equatable, Sendable {
     mutating func release(at milliseconds: Int) {
         guard let place, let pressed = pressedAt else { return }
         pressedAt = nil
+        lines[place.line].words[place.word].start = nil
+        remember()
+        lines[place.line].words[place.word].start = pressed
         lines[place.line].words[place.word].end = max(milliseconds, pressed + 1)
         self.place = after(place)
     }
@@ -81,6 +93,7 @@ struct WordTimingSession: Equatable, Sendable {
         let target: Place? = if let place { before(place) ?? place } else { last }
         guard let target else { return nil }
         let from = lines[target.line].words[target.word].start ?? lines[target.line].start
+        remember()
         clear(from: target)
         return max(0, from - Self.runUp)
     }
@@ -90,8 +103,30 @@ struct WordTimingSession: Equatable, Sendable {
     mutating func backLine() -> Int? {
         let line: Int? = if let place { place.word > 0 ? place.line : max(0, place.line - 1) } else { last?.line }
         guard let line else { return nil }
+        remember()
         clear(from: Place(line: line, word: 0))
         return max(0, lines[line].start - Self.runUp)
+    }
+
+    /// Back to before the last press or going back.
+    mutating func undo() {
+        guard !isHolding, let last = history.popLast() else { return }
+        lines = last.lines
+        place = last.place
+    }
+
+    /// Each lyric line with a word timed, by its index in the lyrics the session was made
+    /// from, and when its first timed word starts: where the line's own start moves to.
+    func lineStarts() -> [Int: Int] {
+        var starts: [Int: Int] = [:]
+        for line in lines {
+            if let first = line.words.first(where: { $0.end != nil })?.start { starts[line.index] = first }
+        }
+        return starts
+    }
+
+    private mutating func remember() {
+        history.append((lines, place))
     }
 
     /// The timed words, line by line: a line from its first timed word's start to its last's
