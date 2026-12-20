@@ -45,6 +45,7 @@ mod style;
 mod video_window;
 mod visualizer_pane;
 mod widths;
+mod word_timing_window;
 
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -29,3 +29,4 @@ pub mod subsonic;
 pub mod video;
 pub mod vocabulary;
 pub mod voices;
+pub mod word_timing;
