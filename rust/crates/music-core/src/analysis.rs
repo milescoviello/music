@@ -267,6 +267,14 @@ impl AnalysisStore {
         self.folder.join(format!("{:x}.json", Md5::digest(id.as_bytes())))
     }
 
+    /// At most `bytes` of copies, the ones written longest ago going first.
+    pub fn limited_to(self, bytes: u64) -> Self {
+        AnalysisStore {
+            most_bytes: bytes,
+            ..self
+        }
+    }
+
     pub fn has(&self, id: &str) -> bool {
         self.file(id).exists()
     }

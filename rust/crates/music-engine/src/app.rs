@@ -398,6 +398,13 @@ impl App {
                     crate::download_extras::DownloadExtras::keep_cached(&app, song);
                 }
             });
+            // And taken out to make room: its analysis kept in Caches goes with it.
+            let weak = Arc::downgrade(&app);
+            app.stream_cache.set_on_evicted(move |song_id| {
+                if let Some(app) = weak.upgrade() {
+                    app.sonic.forget_cached_analysis(&app, song_id);
+                }
+            });
         }
         {
             let client = app.client.read().unwrap();
