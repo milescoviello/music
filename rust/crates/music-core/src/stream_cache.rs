@@ -130,9 +130,9 @@ impl StreamCache {
         let mut state = self.state.lock().unwrap();
         let lower = bytes < state.max_bytes;
         state.max_bytes = bytes;
-        if lower {
-            self.evict(&mut state);
-        }
+        let evicted = if lower { self.evict(&mut state) } else { Vec::new() };
+        drop(state);
+        self.tell_evicted(&evicted);
     }
 
     /// The copy of a song at least as good as `wanted`, if here.
@@ -361,8 +361,9 @@ impl StreamCache {
                     let _ = std::fs::remove_file(self.directory.join(previous.file_name));
                 }
                 state.dirty = true;
-                self.evict(&mut state);
+                let evicted = self.evict(&mut state);
                 drop(state);
+                self.tell_evicted(&evicted);
                 if let Some(callback) = self.on_cached.lock().unwrap().clone() {
                     callback(&request.song, &destination);
                 }
@@ -386,15 +387,27 @@ impl StreamCache {
         }
     }
 
-    fn evict(&self, state: &mut State) {
+    fn evict(&self, state: &mut State) -> Vec<String> {
         let evictions = state.index.evictions(state.max_bytes, &state.protected);
+        evictions
+            .into_iter()
+            .map(|entry| {
+                let _ = std::fs::remove_file(self.directory.join(&entry.file_name));
+                state.index.remove(&entry.song_id);
+                state.dirty = true;
+                entry.song_id
+            })
+            .collect()
+    }
+
+    fn tell_evicted(&self, evicted: &[String]) {
+        if evicted.is_empty() {
+            return;
+        }
         let told = self.on_evicted.lock().unwrap().clone();
-        for entry in evictions {
-            let _ = std::fs::remove_file(self.directory.join(&entry.file_name));
-            state.index.remove(&entry.song_id);
-            state.dirty = true;
-            if let Some(told) = &told {
-                told(&entry.song_id);
+        if let Some(told) = told {
+            for song_id in evicted {
+                told(song_id);
             }
         }
     }
@@ -482,10 +495,16 @@ mod tests {
         .unwrap();
         let cache = StreamCache::new(paths);
         let told = Arc::new(Mutex::new(Vec::new()));
-        let t = told.clone();
-        cache.set_on_evicted(move |id| t.lock().unwrap().push(id.to_string()));
+        let (t, weak) = (told.clone(), Arc::downgrade(&cache));
+        cache.set_on_evicted(move |id| {
+            let size = weak.upgrade().map(|cache| cache.max_bytes());
+            t.lock().unwrap().push((id.to_string(), size));
+        });
         cache.set_max_bytes(150);
-        assert_eq!(*told.lock().unwrap(), ["s1".to_string(), "s2".to_string()]);
+        assert_eq!(
+            *told.lock().unwrap(),
+            [("s1".to_string(), Some(150)), ("s2".to_string(), Some(150))]
+        );
         assert!(cache.any_file("s3").is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
