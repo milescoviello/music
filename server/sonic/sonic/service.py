@@ -248,6 +248,8 @@ class Service:
         if not any(name.endswith("beside the song") for name in changed):
             lyricsfile.ask_scan(self.config.navidrome_url, fix.auth)
         self._index_lyrics(fix.track_id, song, lyricsfile.lrc(fix.lines))
+        timed = bool(fix.lines) and all(line.start is not None for line in fix.lines)
+        self.word_timings.set_line_source(fix.track_id, "manual" if timed else None)
         return {"ok": True, "changed": changed}
 
     def save_words(self, body: dict) -> dict:
@@ -289,6 +291,7 @@ class Service:
             return {"found": False, "instrumental": True}
         log.info("lyrics for %s: %d lines from LRCLIB, %s", track_id, len(lines), "timed" if found.synced else "not timed")
         self._index_lyrics(track_id, song, found.text)
+        self.word_timings.set_line_source(track_id, "lrclib" if found.synced else None)
         return {
             "found": True,
             "synced": found.synced,
@@ -368,6 +371,11 @@ class Service:
             title, artist, duration = song.title, song.artist, song.duration
         lines = self.word_timings.answer(track_id, title, artist, duration)
         return None if lines is None else {"id": track_id, "lines": lines}
+
+    def timing_sources(self, track_id: str) -> dict:
+        """`GET /v1/lyrics/<id>/timing`: where the song's line and word timing came from
+        (`wordsync.WordTimings.sources`)."""
+        return {"id": track_id, **self.word_timings.sources(track_id)}
 
     def about(self, track_id: str, refresh: bool = False, stored_only: bool = False) -> dict | None:
         """What the song is about (`about`): quoted background, Genius's notes on lines, and the summary

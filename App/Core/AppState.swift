@@ -614,7 +614,9 @@ final class AppState {
 
     /// Words timed by hand (`WordTimingSession`), kept by the sonic service before any it
     /// found, and as the song's kept word timing, so the read-along lights them at once.
-    func saveWords(_ session: WordTimingSession, songID: String) async throws {
+    /// Each line timed then starts with its first word: `lyrics`, the set the session was
+    /// made from, saved with the lines moved.
+    func saveWords(_ session: WordTimingSession, from lyrics: StructuredLyrics, songID: String) async throws {
         let signIn = try sonicSignIn()
         let lines = session.saved()
         try await SonicClient(configuration: sonic.configuration).saveWords(songID: songID, lines: lines, signIn: signIn)
@@ -622,6 +624,17 @@ final class AppState {
         await LyricsStore.shared.saveWords(shown, for: songID, in: downloads.isDownloaded(songID) ? .download : .cache)
         wordTimings.replace(songID, with: shown)
         await Diagnostics.shared.record("lyrics", "saved \(session.timedCount) words timed by hand for \(songID)")
+        var timing = LyricsTiming(lyrics)
+        timing.follow(session.lineStarts())
+        guard timing.hasChanges else { return }
+        guard timing.canSave else {
+            throw LyricsSaveError(message: "The words are saved; the line starts couldn't follow them, as a line has no time.")
+        }
+        do {
+            _ = try await saveLyrics(timing, from: lyrics, songID: songID)
+        } catch {
+            throw LyricsSaveError(message: "The words are saved; the line starts couldn't follow them: \(error.localizedDescription)")
+        }
     }
 
     /// LRCLIB's lyrics for a song with none, saved beside it on the server by the sonic

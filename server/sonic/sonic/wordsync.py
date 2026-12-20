@@ -9,6 +9,10 @@ timing fixed by hand is kept (`WordTiming.align`, in the apps).
 
 Words timed by hand in the apps are kept apart (`manual`), each line marked `"source":
 "manual"`, and answered before LRCLIB's: what someone timed by ear wins over what was found.
+
+Where each song's line timing came from is kept too (`line_timing`): `manual` for lines timed
+in the apps, `lrclib` for lyrics found there, `aligner` for lines timed against the audio. A
+song with none kept has its file's own; the aligner leaves lines timed by hand alone.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from pathlib import Path
 from . import lrclib
 
 RETRY_AFTER = 30 * 86_400
+LINE_SOURCES = ("manual", "lrclib", "aligner")
 
 
 def parse(lyricsfile: str) -> list[dict] | None:
@@ -58,6 +63,7 @@ class WordTimings:
         with self._db() as db:
             db.execute("create table if not exists words (id text primary key, at real not null, lines text)")
             db.execute("create table if not exists manual (id text primary key, at real not null, lines text not null)")
+            db.execute("create table if not exists line_timing (id text primary key, at real not null, source text not null)")
 
     def _db(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
@@ -68,6 +74,27 @@ class WordTimings:
         with self._lock, self._db() as db:
             db.execute("insert or replace into manual (id, at, lines) values (?, ?, ?)",
                        (track_id, self._clock(), json.dumps(marked, ensure_ascii=False)))
+
+    def set_line_source(self, track_id: str, source: str | None) -> None:
+        """Where the song's line timing now comes from; None for lyrics saved untimed."""
+        if source is not None and source not in LINE_SOURCES:
+            raise ValueError(f"unknown line timing source {source!r}")
+        with self._lock, self._db() as db:
+            if source is None:
+                db.execute("delete from line_timing where id = ?", (track_id,))
+            else:
+                db.execute("insert or replace into line_timing (id, at, source) values (?, ?, ?)",
+                           (track_id, self._clock(), source))
+
+    def sources(self, track_id: str) -> dict:
+        """`{"lines", "words"}`: where the song's line and word timing came from, each None when
+        unknown here (lines: the file's own; words: none found yet)."""
+        with self._db() as db:
+            line = db.execute("select source from line_timing where id = ?", (track_id,)).fetchone()
+            manual = db.execute("select 1 from manual where id = ?", (track_id,)).fetchone()
+            found = db.execute("select 1 from words where id = ? and lines is not null", (track_id,)).fetchone()
+        return {"lines": line[0] if line else None,
+                "words": "manual" if manual else "lrclib" if found else None}
 
     def answer(self, track_id: str, title: str, artist: str, duration: float) -> list[dict] | None:
         with self._db() as db:

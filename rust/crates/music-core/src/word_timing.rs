@@ -1,9 +1,11 @@
 //! The words of a song's timed lines being timed by hand: each word held while it is sung,
 //! pressed as it starts and let go as it ends, then the next. Going back a word or a line
 //! clears what was timed from there, to time it again; the screen plays from a little
-//! before it. (Swift: `WordTimingSession`.)
+//! before it. Undo takes back the last press or going back. (Swift: `WordTimingSession`.)
 
-use serde::Serialize;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
 
 use crate::lyrics::{Word as ShownWord, WordLine};
 use crate::models::LyricLine;
@@ -20,6 +22,8 @@ pub struct Word {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
+    /// Where the line is in the lyrics the session was made from.
+    pub index: usize,
     /// When the line starts, as its lyrics are timed.
     pub start: i64,
     pub text: String,
@@ -67,11 +71,34 @@ impl SavedLine {
     }
 }
 
+/// Where a song's line and word timing came from, as the sonic service keeps it
+/// (`wordsync.py`): "manual" (timed by hand), "lrclib", "aligner"; `None` when it doesn't know
+/// (lines: the file's own). (Swift: `SonicClient.TimingSources`.)
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct TimingSources {
+    pub lines: Option<String>,
+    pub words: Option<String>,
+}
+
+impl TimingSources {
+    /// What the lyrics menu says of it: `None` when neither was timed by hand.
+    pub fn by_hand(&self) -> Option<&'static str> {
+        let manual = |source: &Option<String>| source.as_deref() == Some("manual");
+        match (manual(&self.lines), manual(&self.words)) {
+            (true, true) => Some("Lines and Words Timed by Hand"),
+            (true, false) => Some("Lines Timed by Hand"),
+            (false, true) => Some("Words Timed by Hand"),
+            (false, false) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct WordTimingSession {
     lines: Vec<Line>,
     place: Option<Place>,
     pressed_at: Option<i64>,
+    history: Vec<(Vec<Line>, Option<Place>)>,
 }
 
 impl WordTimingSession {
@@ -79,7 +106,8 @@ impl WordTimingSession {
     pub fn new(lines: &[LyricLine]) -> Self {
         let lines: Vec<Line> = lines
             .iter()
-            .filter_map(|line| {
+            .enumerate()
+            .filter_map(|(index, line)| {
                 let start = line.start?;
                 let words: Vec<Word> = line
                     .value
@@ -91,6 +119,7 @@ impl WordTimingSession {
                     })
                     .collect();
                 (!words.is_empty()).then(|| Line {
+                    index,
                     start,
                     text: line.value.clone(),
                     words,
@@ -102,6 +131,7 @@ impl WordTimingSession {
             lines,
             place,
             pressed_at: None,
+            history: Vec::new(),
         }
     }
 
@@ -130,6 +160,9 @@ impl WordTimingSession {
     pub fn can_save(&self) -> bool {
         self.timed_count() > 0 && !self.is_holding()
     }
+    pub fn can_undo(&self) -> bool {
+        !self.history.is_empty() && !self.is_holding()
+    }
 
     pub fn press(&mut self, milliseconds: i64) {
         let (Some(place), None) = (self.place, self.pressed_at) else {
@@ -144,7 +177,11 @@ impl WordTimingSession {
             return;
         };
         self.pressed_at = None;
-        self.lines[place.line].words[place.word].end = Some(milliseconds.max(pressed + 1));
+        self.lines[place.line].words[place.word].start = None;
+        self.remember();
+        let word = &mut self.lines[place.line].words[place.word];
+        word.start = Some(pressed);
+        word.end = Some(milliseconds.max(pressed + 1));
         self.place = self.after(place);
     }
 
@@ -157,6 +194,7 @@ impl WordTimingSession {
         }?;
         let word = &self.lines[target.line].words[target.word];
         let from = word.start.unwrap_or(self.lines[target.line].start);
+        self.remember();
         self.clear(target);
         Some((from - RUN_UP).max(0))
     }
@@ -169,8 +207,36 @@ impl WordTimingSession {
             Some(place) => place.line.saturating_sub(1),
             None => self.last()?.line,
         };
+        self.remember();
         self.clear(Place { line, word: 0 });
         Some((self.lines[line].start - RUN_UP).max(0))
+    }
+
+    /// Back to before the last press or going back.
+    pub fn undo(&mut self) {
+        if self.is_holding() {
+            return;
+        }
+        if let Some((lines, place)) = self.history.pop() {
+            self.lines = lines;
+            self.place = place;
+        }
+    }
+
+    /// Each lyric line with a word timed, by its index in the lyrics the session was made
+    /// from, and when its first timed word starts: where the line's own start moves to.
+    pub fn line_starts(&self) -> BTreeMap<usize, i64> {
+        self.lines
+            .iter()
+            .filter_map(|line| {
+                let first = line.words.iter().find(|w| w.end.is_some())?;
+                Some((line.index, first.start?))
+            })
+            .collect()
+    }
+
+    fn remember(&mut self) {
+        self.history.push((self.lines.clone(), self.place));
     }
 
     /// The timed words, line by line: a line from its first timed word's start to its last's
@@ -326,5 +392,60 @@ mod tests {
         assert!(session.is_complete());
         assert_eq!(session.back_word(), Some(0));
         assert!(!session.is_complete());
+    }
+
+    #[test]
+    fn undo_takes_back_the_last_press_then_the_going_back() {
+        let mut session = WordTimingSession::new(&lines());
+        assert!(!session.can_undo());
+        timed(&mut session, &[(10_100, 10_600), (10_700, 11_400)]);
+        session.back_line();
+        assert_eq!(session.timed_count(), 0);
+        session.undo();
+        assert_eq!(session.timed_count(), 2);
+        assert_eq!(session.place(), Some(Place { line: 1, word: 0 }));
+        session.undo();
+        assert_eq!(session.timed_count(), 1);
+        assert_eq!(session.place(), Some(Place { line: 0, word: 1 }));
+        assert_eq!(session.lines()[0].words[1].start, None);
+        session.undo();
+        assert_eq!(session.timed_count(), 0);
+        assert!(!session.can_undo());
+    }
+
+    #[test]
+    fn no_undo_while_a_word_is_held() {
+        let mut session = WordTimingSession::new(&lines());
+        timed(&mut session, &[(10_100, 10_600)]);
+        session.press(10_700);
+        assert!(!session.can_undo());
+        session.undo();
+        assert!(session.is_holding());
+        assert_eq!(session.timed_count(), 1);
+    }
+
+    #[test]
+    fn the_lyrics_menu_says_what_was_timed_by_hand() {
+        let sources = |lines: Option<&str>, words: Option<&str>| TimingSources {
+            lines: lines.map(str::to_string),
+            words: words.map(str::to_string),
+        };
+        assert_eq!(sources(Some("lrclib"), None).by_hand(), None);
+        assert_eq!(
+            sources(Some("manual"), Some("lrclib")).by_hand(),
+            Some("Lines Timed by Hand")
+        );
+        assert_eq!(sources(None, Some("manual")).by_hand(), Some("Words Timed by Hand"));
+        assert_eq!(
+            sources(Some("manual"), Some("manual")).by_hand(),
+            Some("Lines and Words Timed by Hand")
+        );
+    }
+
+    #[test]
+    fn each_line_starts_at_its_first_timed_word() {
+        let mut session = WordTimingSession::new(&lines());
+        timed(&mut session, &[(10_100, 10_600), (10_700, 11_400), (13_900, 14_500)]);
+        assert_eq!(session.line_starts(), BTreeMap::from([(0, 10_100), (2, 13_900)]));
     }
 }

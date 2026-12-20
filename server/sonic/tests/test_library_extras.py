@@ -125,6 +125,19 @@ class ManualWords(unittest.TestCase):
         timings.answer("s2", "Glass Harbor", "The Lanterns", 240.0)
         self.assertEqual(timings.answer("s1", "Glass Harbor", "The Lanterns", 240.0)[0]["source"], "manual")
 
+    def test_where_line_and_word_timing_came_from(self):
+        timings = WordTimings(Path(tempfile.mkdtemp()) / "words.db", ask=lambda query: [])
+        self.assertEqual(timings.sources("s1"), {"lines": None, "words": None})
+        timings.set_line_source("s1", "lrclib")
+        timings.save_manual("s1", self.LINES)
+        self.assertEqual(timings.sources("s1"), {"lines": "lrclib", "words": "manual"})
+        timings.set_line_source("s1", "manual")
+        self.assertEqual(timings.sources("s1")["lines"], "manual")
+        timings.set_line_source("s1", None)
+        self.assertEqual(timings.sources("s1")["lines"], None)
+        with self.assertRaises(ValueError):
+            timings.set_line_source("s1", "guessed")
+
     def test_hand_timed_lines_are_checked(self):
         from sonic.lyricsfile import Refused
         from sonic.wordsync import checked

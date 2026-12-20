@@ -64,6 +64,7 @@ func logicPackage() -> Package {
                     "RecentPlays.swift",
                     "SonicClient.swift",
                     "SonicClient+Taste.swift",
+                    "SonicClient+Words.swift",
                     "SeekbarShape.swift",
                     "RadarCovers.swift",
                     "SongAbout.swift",
