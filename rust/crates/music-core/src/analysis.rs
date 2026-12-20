@@ -39,10 +39,34 @@ pub struct Analysis {
     pub tags: Vec<Tag>,
     pub fingerprint: Fingerprint,
     pub summary: Summary,
+    /// Where the spectrum stops; `None` in a document made before the check was part of
+    /// the analysis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bandwidth: Option<Bandwidth>,
     /// What the server adds about the library around the track when it serves the document;
     /// not part of the analysis, and never in a document an analysis makes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library: Option<InLibrary>,
+}
+
+/// The check of where a track's spectrum stops (`music_analysis::bandwidth`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Bandwidth {
+    /// `None`: too quiet throughout to say.
+    pub reach: Option<Reach>,
+}
+
+/// What the top of a track's spectrum says of where it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Reach {
+    /// Up to half the sample rate, or falling away there as a recording does.
+    Full,
+    /// Cut at a shelf at 21 kHz or below, well under half the rate: probably from a lossy
+    /// file.
+    LossySource { cutoff_hz: f32 },
+    /// A high-resolution file with nothing above a CD rate's half: probably made from one.
+    Upsampled { cutoff_hz: f32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

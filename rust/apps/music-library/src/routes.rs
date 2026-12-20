@@ -82,6 +82,7 @@ fn handler(name: &str) -> Option<Handler> {
         "stream" => M(media::stream),
         "download" => M(media::download),
         "getCoverArt" => M(media::cover),
+        "getSpectrumCheck" => A(crate::spectrum::check),
         _ => return None,
     })
 }

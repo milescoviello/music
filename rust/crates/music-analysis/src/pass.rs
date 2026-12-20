@@ -9,7 +9,8 @@ use music_player::decode::{Decoder, Resample};
 use music_player::track::MediaLocation;
 
 use crate::band_edge::BandEdge;
-use crate::document::{self, Analysis, Fingerprint, Tag, Tempo};
+use crate::bandwidth::Spectrum;
+use crate::document::{self, Analysis, Bandwidth, Fingerprint, Tag, Tempo};
 use crate::features::{self, FRAME_RATE, Frames, TIMBRE};
 use crate::loudness::Meter;
 use crate::model::{self, Frontend, Model, TAGS};
@@ -58,6 +59,7 @@ struct Pass {
     frontend: Option<Frontend>,
     mono: Vec<f32>,
     scratch: Vec<f32>,
+    spectrum: Spectrum,
 }
 
 fn resampler(from: u32, to: u32) -> Result<Option<Resample>, Failure> {
@@ -70,7 +72,8 @@ fn resampler(from: u32, to: u32) -> Result<Option<Resample>, Failure> {
 }
 
 impl Pass {
-    fn new(rate: u32, with_network: bool) -> Result<Self, Failure> {
+    /// `total`: the samples expected, so the spectrum check's windows spread over them all.
+    fn new(rate: u32, total: Option<usize>, with_network: bool) -> Result<Self, Failure> {
         Ok(Pass {
             rate,
             frames: 0,
@@ -87,6 +90,7 @@ impl Pass {
             frontend: with_network.then(Frontend::default),
             mono: Vec::new(),
             scratch: Vec::new(),
+            spectrum: Spectrum::new(rate, total),
         })
     }
 
@@ -97,6 +101,7 @@ impl Pass {
     fn push(&mut self, left: &[f32], right: &[f32]) {
         self.frames += left.len() as u64;
         self.meter.push(left, right);
+        self.spectrum.push(left, right);
         self.mono.clear();
         for (l, r) in left.iter().zip(right) {
             let (mid, side) = ((l + r) * 0.5, (l - r) * 0.5);
@@ -163,6 +168,9 @@ impl Pass {
             self.mid_side,
             predictions.as_deref(),
             vector.as_deref(),
+            Bandwidth {
+                reach: self.spectrum.reach(),
+            },
         );
         Ok(Outcome { analysis, vector })
     }
@@ -206,6 +214,7 @@ fn assemble(
     mid_side: (f64, f64),
     predictions: Option<&[[f32; model::OUTPUTS]]>,
     vector: Option<&[f32]>,
+    bandwidth: Bandwidth,
 ) -> Analysis {
     let tuning = features::tuning(&frames.tuning);
     let chroma: Vec<[f32; 12]> = frames
@@ -325,6 +334,7 @@ fn assemble(
             data: document::encode_u32(&frames.print),
         },
         summary,
+        bandwidth: Some(bandwidth),
         library: None,
     }
 }
@@ -377,9 +387,10 @@ pub fn analyse_location(location: &MediaLocation, network: Option<&Model>) -> Re
     if probe.duration().is_some_and(|d| d > MAX_SECONDS) {
         return Err(Failure::TooLong);
     }
+    let total = probe.duration().map(|seconds| (seconds * rate as f64) as usize);
     drop(probe);
     let mut decoder = Decoder::open(location, rate, cancelled).map_err(|e| Failure::Unreadable(e.to_string()))?;
-    let mut pass = Pass::new(rate, network.is_some())?;
+    let mut pass = Pass::new(rate, total, network.is_some())?;
     while let Some(chunk) = decoder.next_chunk().map_err(|e| Failure::Unreadable(e.to_string()))? {
         pass.push(chunk.left, chunk.right);
         if pass.seconds() > MAX_SECONDS {
@@ -391,7 +402,7 @@ pub fn analyse_location(location: &MediaLocation, network: Option<&Model>) -> Re
 
 /// Samples already in hand (the tests, and an app's own decoded copy).
 pub fn analyse_samples(left: &[f32], right: &[f32], rate: u32, network: Option<&Model>) -> Result<Outcome, Failure> {
-    let mut pass = Pass::new(rate, network.is_some())?;
+    let mut pass = Pass::new(rate, Some(left.len()), network.is_some())?;
     for (l, r) in left.chunks(4096).zip(right.chunks(4096)) {
         pass.push(l, r);
     }

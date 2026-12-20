@@ -21,6 +21,12 @@
 //!
 //! reads one track a line, `{"id", "seconds", "fingerprint"}` (the document's base64
 //! words), and prints `{"groups": [[id, ...], ...]}`: the copies of one recording.
+//!
+//!     music-analyse bandwidth [THREADS]
+//!
+//! reads one job a line, `{"id", "path"}`, and writes `{"id", "bandwidth": {"reach"}}` (the
+//! document's spectrum check) or `{"id", "error"}` a line as each finishes: for tracks
+//! analysed before the check was part of the analysis.
 
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -28,7 +34,7 @@ use std::process::{Command, ExitCode};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
-use music_analysis::document::{encode, f32_bytes, levels_f16};
+use music_analysis::document::{Bandwidth, encode, f32_bytes, levels_f16};
 use music_analysis::{
     Failure, MAX_SECONDS, Model, Outcome, analyse_file, analyse_samples, detail_file, detail_samples,
 };
@@ -63,6 +69,13 @@ fn main() -> ExitCode {
                 .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
             serve(Path::new(&args[2]), threads.max(1))
         }
+        Some("bandwidth") => {
+            let threads = args
+                .get(2)
+                .and_then(|t| t.parse().ok())
+                .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+            bandwidth(threads.max(1))
+        }
         Some("duplicates") => {
             let threads = args
                 .get(2)
@@ -92,7 +105,7 @@ fn main() -> ExitCode {
         },
         _ => {
             eprintln!(
-                "usage: music-analyse serve MODEL.onnx [THREADS] | music-analyse detail FILE | music-analyse checksum FILE | music-analyse duplicates [THREADS]"
+                "usage: music-analyse serve MODEL.onnx [THREADS] | music-analyse detail FILE | music-analyse checksum FILE | music-analyse duplicates [THREADS] | music-analyse bandwidth [THREADS]"
             );
             ExitCode::from(2)
         }
@@ -157,6 +170,65 @@ fn serve(model_path: &Path, threads: usize) -> ExitCode {
         let _ = worker.join();
     }
     ExitCode::SUCCESS
+}
+
+fn bandwidth(threads: usize) -> ExitCode {
+    let (sender, receiver) = mpsc::channel::<Job>();
+    let receiver = Arc::new(Mutex::new(receiver));
+    let out = Arc::new(Mutex::new(std::io::stdout()));
+    let workers: Vec<_> = (0..threads)
+        .filter_map(|n| {
+            let (receiver, out) = (receiver.clone(), out.clone());
+            std::thread::Builder::new()
+                .name(format!("bandwidth {n}"))
+                .spawn(move || {
+                    loop {
+                        let job = receiver.lock().unwrap().recv();
+                        let Ok(job) = job else { break };
+                        let line = checked(&job).to_string();
+                        let mut out = out.lock().unwrap();
+                        if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .ok()
+        })
+        .collect();
+    if workers.is_empty() {
+        return ExitCode::FAILURE;
+    }
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<Job>(&line) {
+            Ok(job) => {
+                if sender.send(job).is_err() {
+                    break;
+                }
+            }
+            Err(why) => {
+                let mut out = out.lock().unwrap();
+                let _ = writeln!(out, "{}", json!({ "error": format!("unreadable job: {why}") }));
+            }
+        }
+    }
+    drop(sender);
+    for worker in workers {
+        let _ = worker.join();
+    }
+    ExitCode::SUCCESS
+}
+
+fn checked(job: &Job) -> Value {
+    let outcome = std::panic::catch_unwind(|| music_analysis::bandwidth::reach_of_file(Path::new(&job.path)));
+    match outcome {
+        Ok(Ok(reach)) => json!({ "id": job.id, "bandwidth": Bandwidth { reach } }),
+        Ok(Err(failure)) => json!({ "id": job.id, "error": failure.to_string() }),
+        Err(_) => json!({ "id": job.id, "error": "the spectrum check failed" }),
+    }
 }
 
 /// One job's line: the store's columns and the document, or why there are none.

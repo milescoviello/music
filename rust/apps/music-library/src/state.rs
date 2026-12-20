@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// `LIBRARY_NAVIDROME_DB` (the database a copy is made from), `LIBRARY_PORT`,
 /// `LIBRARY_PATH_MAP`: `/music/music=/mnt/media/music,...`, the libraries' paths as the
 /// database keeps them, mapped to where the files are here, and `LIBRARY_WEB`, the built web
-/// player served at `/app/`.
+/// player served at `/app/`, and `LIBRARY_SONIC_URL`, the sonic service.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub data: PathBuf,
@@ -19,6 +19,7 @@ pub struct Config {
     /// The language artist biographies are asked for in.
     pub deezer_language: String,
     pub web: PathBuf,
+    pub sonic_url: String,
 }
 
 impl Config {
@@ -31,6 +32,7 @@ impl Config {
             path_map: path_map(&get("LIBRARY_PATH_MAP", "")),
             deezer_language: get("LIBRARY_DEEZER_LANGUAGE", "en"),
             web: PathBuf::from(get("LIBRARY_WEB", "/usr/local/share/music-web")),
+            sonic_url: get("LIBRARY_SONIC_URL", "http://127.0.0.1:8650"),
         }
     }
 
@@ -134,6 +136,7 @@ mod tests {
             path_map: path_map("/music=/mnt/all,/music/my_music=/mnt/mine"),
             deezer_language: "en".into(),
             web: PathBuf::new(),
+            sonic_url: String::new(),
         };
         assert_eq!(
             config.local_path("/music/my_music/A/b.flac"),

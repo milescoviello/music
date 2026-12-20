@@ -15,6 +15,7 @@ mod pages;
 mod player;
 mod shell;
 mod signal;
+mod spectrum;
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;

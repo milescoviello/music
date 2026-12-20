@@ -46,6 +46,7 @@ mod scan;
 mod scanner;
 mod shapes;
 mod smart;
+mod spectrum;
 mod state;
 mod times;
 

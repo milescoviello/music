@@ -65,12 +65,18 @@ class SameRecordingTests(unittest.TestCase):
             self.store.save({**result(name, [-40, -12]), "loudness": loudness,
                              "analysis": zlib.compress(json.dumps(document()).encode())})
         self.store.set_same_recordings([["a", "c"]])
+        self.store.set_bandwidth([('{"reach":{"kind":"lossySource","cutoff_hz":16000.0}}', "a"),
+                                  ('{"error":"unreadable"}', "c")])
         fake = SimpleNamespace(store=self.store, _loudness=None)
         fake.analysis = lambda track_id: Service.analysis(fake, track_id)
+        fake.bandwidth = lambda track_id: Service.bandwidth(fake, track_id)
         served = Service.served_analysis(fake, "a")
         self.assertEqual(served["library"]["loudnessAverage"], -11.0)
         self.assertEqual(served["library"]["copies"],
                          [{"id": "c", "title": "c", "artist": "x", "album": "a", "format": "FLAC"}])
+        self.assertEqual(served["bandwidth"], {"reach": {"kind": "lossySource", "cutoff_hz": 16000.0}})
+        self.assertNotIn("bandwidth", Service.served_analysis(fake, "c"))
+        self.assertIsNone(Service.bandwidth(fake, "c"))
         self.assertIsNone(Service.served_analysis(fake, "missing"))
 
 if __name__ == "__main__":

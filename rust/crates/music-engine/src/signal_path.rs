@@ -97,6 +97,7 @@ pub struct OutputRoute {
     pub kind: OutputKind,
     /// The rate the device itself runs at, when the platform says.
     pub rate: Option<u32>,
+    pub shared: Option<bool>,
 }
 
 impl OutputRoute {
@@ -118,6 +119,7 @@ impl OutputRoute {
             name: name.to_string(),
             kind,
             rate: None,
+            shared: Some(true),
         }
     }
 }
@@ -354,6 +356,11 @@ fn output_step(inputs: &Inputs, format: &PlayingFormat) -> Step {
         (format.latency * 1000.0).round()
     );
     let mut effect = Effect::Keeps;
+    match route.and_then(|r| r.shared) {
+        Some(true) => detail.push_str("\nShared: the sound server mixes in any other app's sound"),
+        Some(false) => detail.push_str("\nExclusive: no other app's sound is mixed in"),
+        None => {}
+    }
     if rate != format.output_rate {
         detail.push_str(&format!(
             "\nThe system resamples from {}",

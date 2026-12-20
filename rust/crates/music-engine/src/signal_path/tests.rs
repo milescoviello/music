@@ -66,6 +66,7 @@ fn wired() -> OutputRoute {
         name: "Headphones".to_string(),
         kind: OutputKind::Wired,
         rate: None,
+        shared: None,
     }
 }
 
@@ -196,6 +197,7 @@ fn a_lossy_codec_bluetooth_or_a_conversion_is_lossy_and_says_why() {
         name: "Earbuds".to_string(),
         kind: OutputKind::Bluetooth,
         rate: None,
+        shared: None,
     };
     let made = path(
         &song(),
@@ -240,6 +242,7 @@ fn airplay_keeps_cd_quality_and_changes_more() {
         name: "Speaker".to_string(),
         kind: OutputKind::AirPlay,
         rate: Some(44_100),
+        shared: None,
     };
     assert_eq!(
         path(
@@ -293,4 +296,25 @@ fn a_sinks_name_says_what_kind_of_output_it_is() {
         OutputRoute::from_sink("alsa_output.pci-0000_00_1f.3.analog-stereo", "Speakers").kind,
         OutputKind::BuiltIn
     );
+}
+
+#[test]
+fn a_sound_servers_sink_is_said_to_be_shared() {
+    let speakers = OutputRoute::from_sink("alsa_output.pci-0000_00_1f.3.analog-stereo", "Speakers");
+    assert_eq!(speakers.shared, Some(true));
+    let made = path(
+        &song(),
+        &flac(44_100, 16),
+        &untouched(),
+        Some(&speakers),
+        Some(Reach::Full),
+    );
+    assert_eq!(made.verdict, Verdict::BitPerfect);
+    let output = made.steps.iter().find(|s| s.kind == StepKind::Output).unwrap();
+    assert!(
+        output
+            .detail
+            .contains("Shared: the sound server mixes in any other app's sound")
+    );
+    assert_eq!(output.effect, Effect::Keeps);
 }
