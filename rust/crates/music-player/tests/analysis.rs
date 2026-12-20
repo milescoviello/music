@@ -37,7 +37,7 @@ fn a_tone_lights_only_the_bands_around_it() {
     assert!(!lit.is_empty());
     assert!(lit.len() < 6, "lit: {lit:?}");
     // 20·log10(w × 0.1 × 2.5) + 61, over 129, with w the 468 gain near 1.7 kHz.
-    let expected = (20.0 * (spectrum::weighting(1722) * 0.25).log10() + 61.0) / 129.0;
+    let expected = (20.0 * (spectrum::loudness_gain(1722) * 0.25).log10() + 61.0) / 129.0;
     assert!(
         lit.iter().any(|i| (bands[*i] - expected).abs() < 0.01),
         "expected {expected}, got {:?}",
@@ -47,10 +47,10 @@ fn a_tone_lights_only_the_bands_around_it() {
 
 #[test]
 fn the_468_curve_is_unity_at_one_kilohertz_and_peaks_near_six() {
-    assert!((spectrum::weighting(1000) - 1.0).abs() < 0.02);
-    let peak = 20.0 * (spectrum::weighting(6300) as f64).log10();
+    assert!((spectrum::loudness_gain(1000) - 1.0).abs() < 0.02);
+    let peak = 20.0 * (spectrum::loudness_gain(6300) as f64).log10();
     assert!((peak - 12.2).abs() < 0.3, "peak {peak}");
-    assert!(spectrum::weighting(31) < spectrum::weighting(1000));
+    assert!(spectrum::loudness_gain(31) < spectrum::loudness_gain(1000));
 }
 
 #[test]
