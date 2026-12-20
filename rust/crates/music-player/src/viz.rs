@@ -1,12 +1,11 @@
-//! What a visualiser asks of the audio, and the frame-by-frame state behind the
-//! textures. (Swift: `VisualizerData`, `VisualizerHostState`, `VisualizerCrossfade`,
+//! What a visualiser asks of the audio, and the frame-by-frame state behind its textures.
+//! (Swift: `VisualizerData`, `VisualizerHostState`, `VisualizerCrossfade`,
 //! `VisualizerLoudness`.)
 
-/// What a visualiser asks of the audio, from its Plexamp config's `data` block.
+/// What a visualiser asks of the audio, from its program's settings.
 ///
-/// `alpha` is not opacity, whatever the name suggests: it is the smoothing weight each
-/// frame gives the new level against the old one. Plexamp's native host defaults it to
-/// 0.3 when a program's config leaves it out, which most do.
+/// `alpha` is the weight each frame gives the new level against the smoothed one, 0.3
+/// unless a program says otherwise.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VisualizerData {
     pub frequency_history: bool,
@@ -27,8 +26,8 @@ impl Default for VisualizerData {
 }
 
 impl VisualizerData {
-    /// Nothing at all is analysed for a program that asks for none of it (Soundprint
-    /// draws only the track's loudness, which is known in advance).
+    /// Whether the spectrum is read at all: a program that draws only the track's loudness
+    /// (known in advance) needs none.
     pub fn wants_spectrum(&self) -> bool {
         self.frequency_history || self.frequency || self.peaks
     }
@@ -37,229 +36,198 @@ impl VisualizerData {
 pub const BANDS: usize = 64;
 pub const HISTORY_ROWS: usize = 32;
 
-const HOLD_FRAMES: i32 = 100;
-const LEVEL_GRAVITY: f32 = 0.4;
-const PEAK_HOLD_FRAMES: i32 = 100;
-const PEAK_GRAVITY: f64 = 0.0001;
+/// Frames a fall lasts after a new high, for the levels and the peaks alike.
+const FALL_FRAMES: i32 = 100;
 
-/// The frame-by-frame state behind the textures, as Plexamp's `VisualizerHost` keeps it.
-///
-/// Three stages, every frame, in this order:
-///
-/// 1. **Level** per band, with gravity: a new high is taken at once; below it, the level
-///    falls by `t² × 0.4`, `t` being frames since that high. So it holds for exactly the
-///    frame after a rise and then meets the music. 100 frames after the last high the
-///    fall stops, and the level stays put until the music exceeds it again — which looks
-///    like an oversight in the original, and is kept, because it is how Plexamp moves.
-/// 2. **Smoothed** = level × alpha + smoothed × (1 − alpha). This is what row 0 of the
-///    frequency texture holds — the "amplitude" every shader reads.
-/// 3. **Peak** per band, the same hold-and-fall over the smoothed value but much slower
-///    (`t² × 0.00005`), in row 1. Only for programs that ask for peaks.
-///
-/// History, for the programs that want it, is the smoothed row written into a 32-row
-/// ring every second frame.
-///
-/// The original ticks once per `requestAnimationFrame`, so these rates are per 60 Hz
-/// frame; the renderer runs at 60 to match.
+/// A level after this frame's `value`: a new high is taken at once and starts a fall; while
+/// it lasts, the level drops `t² × 0.4` below where it was (`t` frames into the fall) but
+/// never below the music. When the fall has run its frames the level stays until the music
+/// passes it. In single precision.
+fn follow_level(level: &mut f32, frames_left: &mut i32, value: f32) {
+    if *level < value {
+        *level = value;
+        *frames_left = FALL_FRAMES;
+    } else if *frames_left > 0 {
+        let t = (FALL_FRAMES - *frames_left) as f32;
+        *level = value.max(*level - t * t * 0.4);
+        *frames_left -= 1;
+    }
+}
+
+/// A peak over the smoothed level, as `follow_level` but far slower (`t² × 0.00005`), the
+/// drop worked in double precision.
+fn follow_peak(peak: &mut f32, frames_left: &mut i32, smoothed: f32) {
+    if *peak < smoothed {
+        *peak = smoothed;
+        *frames_left = FALL_FRAMES;
+    } else if *frames_left > 0 {
+        let t = (FALL_FRAMES - *frames_left) as f64;
+        let dropped = (*peak as f64 - 0.0001 * 0.5 * t * t) as f32;
+        *peak = smoothed.max(dropped);
+        *frames_left -= 1;
+    }
+}
+
+/// The frame-by-frame state behind the textures: each band's level (`follow_level`), its
+/// smoothed value (level × alpha + smoothed × (1 − alpha), the frequency texture's first
+/// row, what every program reads), its peak (`follow_peak`, the second row, for programs
+/// that ask), and for programs that want history a ring of 32 smoothed rows, one written
+/// every second frame. Tuned per 60 Hz frame; the renderers run at 60.
 #[derive(Debug, Clone)]
 pub struct HostState {
     levels: Vec<f32>,
-    level_holds: Vec<i32>,
-    peak_holds: Vec<i32>,
-    /// 64 smoothed amplitudes then 64 peaks: the frequency texture's two rows, as-is.
+    level_falls: Vec<i32>,
+    peak_falls: Vec<i32>,
+    /// 64 smoothed levels then 64 peaks: the frequency texture's two rows, as they are.
     pub frequency_texels: Vec<f32>,
-    /// 32 rows of 64, the ring the history programs walk backwards through.
+    /// 32 rows of 64, the ring the history programs walk back through.
     pub history_texels: Vec<f32>,
     /// The row written last, or -1 before the first.
     pub history_index: i32,
-    history_ticks: i32,
+    /// Frames since history began, -1 before the first: a row is written on the even ones.
+    history_frames: i32,
 }
 
 impl Default for HostState {
     fn default() -> Self {
         Self {
             levels: vec![0.0; BANDS],
-            level_holds: vec![0; BANDS],
-            peak_holds: vec![0; BANDS],
+            level_falls: vec![0; BANDS],
+            peak_falls: vec![0; BANDS],
             frequency_texels: vec![0.0; BANDS * 2],
             history_texels: vec![0.0; BANDS * HISTORY_ROWS],
             history_index: -1,
-            history_ticks: -1,
+            history_frames: -1,
         }
     }
 }
 
 impl HostState {
-    /// What `VisualizerHost::setVisualizer` clears when a program is chosen: history for
-    /// a program without it, the levels for one that reads no spectrum. The smoothed
-    /// values and peaks carry over, as they do in Plexamp.
+    /// A program chosen: one without history starts its ring afresh; one with history but
+    /// no live spectrum starts its levels afresh. Smoothed values and peaks carry over.
     pub fn select(&mut self, data: &VisualizerData) {
         if !data.frequency_history {
-            self.history_texels.iter_mut().for_each(|t| *t = 0.0);
+            self.history_texels.fill(0.0);
             self.history_index = -1;
-            self.history_ticks = -1;
+            self.history_frames = -1;
         } else if !data.frequency {
-            self.levels.iter_mut().for_each(|l| *l = 0.0);
-            self.level_holds.iter_mut().for_each(|h| *h = 0);
+            self.levels.fill(0.0);
+            self.level_falls.fill(0);
         }
     }
 
-    /// One frame, given this frame's 64 band levels.
+    /// One frame, given this frame's band levels (`BANDS` of them).
     pub fn tick(&mut self, bands: &[f32], data: &VisualizerData) {
         if !data.wants_spectrum() || bands.len() != BANDS {
             return;
         }
-
-        for index in 0..BANDS {
-            let value = bands[index];
-            if self.levels[index] < value {
-                self.levels[index] = value;
-                self.level_holds[index] = HOLD_FRAMES;
-            } else if self.level_holds[index] > 0 {
-                let t = (HOLD_FRAMES - self.level_holds[index]) as f32;
-                self.levels[index] = value.max(self.levels[index] - t * t * LEVEL_GRAVITY);
-                self.level_holds[index] -= 1;
-            }
+        for ((level, falls), &value) in self.levels.iter_mut().zip(&mut self.level_falls).zip(bands) {
+            follow_level(level, falls, value);
         }
-
+        let (smoothed, peaks) = self.frequency_texels.split_at_mut(BANDS);
         let alpha = data.alpha;
-        for index in 0..BANDS {
-            self.frequency_texels[index] = ((self.levels[index] * alpha) as f64
-                + (self.frequency_texels[index] as f64) * (1.0 - alpha as f64))
-                as f32;
+        for (smooth, &level) in smoothed.iter_mut().zip(&self.levels) {
+            *smooth = ((level * alpha) as f64 + (*smooth as f64) * (1.0 - alpha as f64)) as f32;
         }
-
         if data.peaks {
-            for index in 0..BANDS {
-                let smoothed = self.frequency_texels[index];
-                let peak = BANDS + index;
-                if self.frequency_texels[peak] < smoothed {
-                    self.frequency_texels[peak] = smoothed;
-                    self.peak_holds[index] = PEAK_HOLD_FRAMES;
-                } else if self.peak_holds[index] > 0 {
-                    let t = (PEAK_HOLD_FRAMES - self.peak_holds[index]) as f64;
-                    let fallen = (self.frequency_texels[peak] as f64 - PEAK_GRAVITY * 0.5 * t * t) as f32;
-                    self.frequency_texels[peak] = smoothed.max(fallen);
-                    self.peak_holds[index] -= 1;
-                }
+            for ((peak, falls), &smooth) in peaks.iter_mut().zip(&mut self.peak_falls).zip(smoothed.iter()) {
+                follow_peak(peak, falls, smooth);
             }
         }
-
         if data.frequency_history {
-            self.history_ticks += 1;
-            if self.history_ticks & 1 == 0 {
+            self.history_frames += 1;
+            if self.history_frames & 1 == 0 {
                 self.history_index = (self.history_index + 1) % HISTORY_ROWS as i32;
                 let row = self.history_index as usize * BANDS;
-                for index in 0..BANDS {
-                    self.history_texels[row + index] = self.frequency_texels[index];
-                }
+                self.history_texels[row..row + BANDS].copy_from_slice(smoothed);
             }
         }
     }
 }
 
-/// The palette/loudness crossfade: 60 frames from the previous track's row to the new
-/// one, eased by the shaders with a cubic-out. 1 means "settled on the new row".
-#[derive(Debug, Clone)]
+/// The palette and loudness change after a track change: 60 frames from the previous
+/// track's row to the new one (the programs ease it). 1 when settled on the new row.
+#[derive(Debug, Clone, Default)]
 pub struct Crossfade {
-    /// -1 while settled; 0...60 while a fade runs.
-    frame: i32,
-}
-
-impl Default for Crossfade {
-    fn default() -> Self {
-        Self { frame: -1 }
-    }
+    /// The frame of the change running, 0 to 60; `None` when settled.
+    frame: Option<i32>,
 }
 
 impl Crossfade {
     const FRAMES: i32 = 60;
 
     pub fn value(&self) -> f32 {
-        if self.frame < 0 {
-            1.0
-        } else {
-            self.frame as f32 / Self::FRAMES as f32
+        match self.frame {
+            Some(frame) => frame as f32 / Self::FRAMES as f32,
+            None => 1.0,
         }
     }
 
-    /// A second start mid-fade is ignored, as in Plexamp: the fade already running
-    /// arrives at the newest row anyway.
+    /// Starts a change; one already running carries on, and reaches the newest row anyway.
     pub fn start(&mut self) {
-        if self.frame == -1 {
-            self.frame = 0;
+        if self.frame.is_none() {
+            self.frame = Some(0);
         }
     }
 
     pub fn advance(&mut self) {
-        if self.frame >= 0 {
-            self.frame = if self.frame == Self::FRAMES { -1 } else { self.frame + 1 };
+        if let Some(frame) = self.frame {
+            self.frame = (frame < Self::FRAMES).then_some(frame + 1);
         }
     }
 }
 
-/// The track's loudness over its length, for the visualisers that draw the whole track
-/// (Soundprint). A port of `VisualizerHost::ProcessLoudnessData` and `updateLoudness`.
+/// The track's loudness over its length, for the programs that draw the whole track.
 pub const LOUDNESS_TEXELS: usize = 128;
 
-/// LUFS-style readings in, 128 texels out, 0...~0.82.
-///
-/// Each reading below −35 counts as silence; above it, `x = (v + 35) × 20/7` is squared
-/// over 100 and scaled by 1.5, so the loud end is stretched. The result is normalised so
-/// the loudest point is 40.9, resampled to 128 when there are fewer, and divided by 50
-/// on the way into the texture.
+/// Loudness readings (LUFS-like) to [`LOUDNESS_TEXELS`] texels, 0 to about 0.82: below
+/// −35 is silence; above, `x = (reading + 35) × 2.857143` gives `x² / 100 × 1.5`, so the
+/// loud end stretches. The loudest becomes 40.90909, fewer readings than texels are
+/// spread over them, and each texel is a fiftieth.
 pub fn loudness_texels(readings: &[f32]) -> Vec<f32> {
     if readings.is_empty() {
         return Vec::new();
     }
-
-    let mut values: Vec<f32> = readings
-        .iter()
-        .map(|&reading| {
-            if reading < -35.0 {
-                0.0
-            } else {
-                let x = (reading + 35.0) * 2.857_143;
-                let value = x * (x / 100.0) * 1.5;
-                if value.is_nan() { 0.0 } else { value }
-            }
-        })
-        .collect();
-
-    let loudest = values.iter().fold(0.0f32, |a, b| a.max(*b));
+    let mut shaped: Vec<f32> = readings.iter().map(|&reading| stretched(reading)).collect();
+    let loudest = shaped.iter().fold(0.0f32, |a, b| a.max(*b));
     if loudest != 0.0 {
         let scale = 40.909_09 / loudest;
-        values.iter_mut().for_each(|v| *v *= scale);
+        shaped.iter_mut().for_each(|v| *v *= scale);
     }
-
-    if values.len() < LOUDNESS_TEXELS {
-        values = interpolate(&values, LOUDNESS_TEXELS);
+    if shaped.len() < LOUDNESS_TEXELS {
+        shaped = interpolate(&shaped, LOUDNESS_TEXELS);
     }
-
     let mut texels = vec![0.0f32; LOUDNESS_TEXELS];
-    for index in 0..values.len().min(LOUDNESS_TEXELS) {
-        texels[index] = values[index] / 50.0;
+    for (texel, value) in texels.iter_mut().zip(&shaped) {
+        *texel = value / 50.0;
     }
     texels
 }
 
-/// `Utils::Interpolate`: linear resampling that keeps both ends exactly. One value in
-/// gives zeros out — the original's quirk, harmless since a track has many.
+fn stretched(reading: f32) -> f32 {
+    if reading < -35.0 {
+        return 0.0;
+    }
+    let x = (reading + 35.0) * 2.857_143;
+    let value = x * (x / 100.0) * 1.5;
+    if value.is_nan() { 0.0 } else { value }
+}
+
+/// `values` spread evenly over `count`, both ends kept exactly, each in between on the line
+/// between its two nearest values. Fewer than two values give zeros.
 pub fn interpolate(values: &[f32], count: usize) -> Vec<f32> {
     let mut output = vec![0.0f32; count];
     if values.len() <= 1 || count == 0 {
         return output;
     }
-
-    output[0] = values[0];
     let last = count - 1;
+    output[0] = values[0];
     if last > 1 {
         let step = (values.len() - 1) as f32 / last as f32;
-        for index in 1..last {
+        for (index, slot) in output.iter_mut().enumerate().take(last).skip(1) {
             let position = index as f32 * step;
-            let low = position.floor() as usize;
-            let high = position.ceil() as usize;
-            output[index] = (position - low as f32) * (values[high] - values[low]) + values[low];
+            let (below, above) = (position.floor(), position.ceil());
+            *slot = (position - below) * (values[above as usize] - values[below as usize]) + values[below as usize];
         }
     }
     if last > 0 {
