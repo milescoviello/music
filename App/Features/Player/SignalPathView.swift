@@ -21,7 +21,7 @@ struct SignalPathLight: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(path.map { device.map { name in "\($0.summary), on \(name)" } ?? $0.summary } ?? "Signal path")
+        .accessibilityLabel(spoken)
         // Once a second while it shows: a fade, a route change or a finished spectrum check
         // all change it, and building it is a few comparisons.
         .task {
@@ -34,6 +34,12 @@ struct SignalPathLight: View {
             SignalPathSheet(path: path, device: device)
                 .presentationDetents([.medium, .large])
         }
+    }
+
+    private var spoken: String {
+        guard let path else { return "Signal path" }
+        guard let device else { return path.summary }
+        return "\(path.summary), on \(device)"
     }
 
     private func refresh() {
