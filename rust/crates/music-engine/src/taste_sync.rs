@@ -1,23 +1,9 @@
-//! The phone and the desktop learning together: each device's plays and skips, shared
-//! through the sonic service on the server (Swift: `TasteSync`).
-//!
-//! Every device kept its own play log and its own skips, and the mixes, radio, shuffle and
-//! stats read only those, so a song skipped twice on the desktop was still served on the
-//! phone. Now each device sends what it recorded and takes in what the others did. Records
-//! keep their own ids, so the same one arriving twice is recognised, and sending looks from
-//! a day before the last send, so nothing is missed at the edges. Of those, only the ones
-//! the server does not have yet go: every record sent or taken in is remembered by id for
-//! as long as the look-back can reach it.
-//!
-//! The server's own play log -- other players' and the import's -- is read through the
-//! service back to the first play; `merge` keeps every play once, so reading again only
-//! fills gaps.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use music_core::settings::Settings;
 use serde::{Deserialize, Serialize};
 
 use crate::dates::{Date, REF_EPOCH, SwiftUuid};
@@ -34,7 +20,6 @@ use crate::context::Network;
 /// build with room for them. `merge` keeps every play once, so reading again only fills gaps.
 pub const READ_AGAIN_VERSION: i64 = 1;
 
-/// One record, as it goes out and comes in. `at` in seconds since 1970, as Swift's is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TasteEvent {
@@ -75,7 +60,6 @@ pub struct TastePage {
     pub seq: i64,
 }
 
-/// A play in the music server's own log, read through sonic.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerPlay {
@@ -101,22 +85,17 @@ pub struct ServerPlay {
 #[serde(rename_all = "camelCase")]
 pub struct ServerPlays {
     pub plays: Vec<ServerPlay>,
-    /// The cursor for the next page: a row of the log, not a time.
     pub after: i64,
     pub more: bool,
 }
 
-/// The server's whole play log in a few numbers.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerPlaysSummary {
     pub plays: i64,
-    /// Every play's full length, as the server counts listening.
     pub seconds: i64,
-    /// Seconds since 1970.
     pub first: Option<f64>,
     pub last: Option<f64>,
-    /// The newest row: past it, the copy has not read yet.
     #[serde(rename = "lastRow")]
     pub last_row: i64,
 }
@@ -209,13 +188,22 @@ fn server_play(entry: &ServerPlay) -> Option<Play> {
     })
 }
 
-/// "Dec 7", as Swift's abbreviated date formats it.
 fn day(seconds_since_1970: f64) -> String {
     use chrono::{Local, TimeZone};
     match Local.timestamp_opt(seconds_since_1970 as i64, 0).single() {
         Some(at) => at.format("%b %-d").to_string(),
         None => "none".into(),
     }
+}
+
+const PUSHED_KEY: &str = "taste.pushedThrough";
+
+fn send_from(settings: &Settings) -> Option<f64> {
+    settings.double(PUSHED_KEY).map(|pushed| pushed - 86_400.0)
+}
+
+fn mark_sent(settings: &Settings, at: Date) {
+    settings.set(PUSHED_KEY, at.0);
 }
 
 impl TasteSync {
@@ -233,7 +221,6 @@ impl TasteSync {
             loop {
                 tokio::time::sleep(Duration::from_secs(15 * 60)).await;
                 Self::sync(&a).await;
-                // Once a day: plays that point at ids the server has replaced.
                 crate::history_repair::run_if_due(&a).await;
             }
         });
@@ -255,9 +242,7 @@ impl TasteSync {
         let sonic = app.sonic.client(app);
         let device = crate::opinion_store::taste_device(app);
 
-        // Out: what this device recorded since a day before the last send, less what the
-        // server already has.
-        let since: Option<f64> = app.settings.json::<f64>("taste.pushedThrough").map(|d| d - 86_400.0);
+        let since = send_from(&app.settings);
         let mut known: HashMap<String, f64> = app.settings.json("taste.knownIDs").unwrap_or_default();
         let plays: Vec<TasteEvent> = {
             let history = app.history.plays();
@@ -299,12 +284,11 @@ impl TasteSync {
                 }
             }
         }
-        app.settings.set("taste.pushedThrough", Date::now().0);
+        mark_sent(&app.settings, Date::now());
         for event in &outgoing {
             known.insert(event.id.clone(), event.at);
         }
 
-        // In: the other devices', a page at a time.
         let reads_again = app.settings.int("taste.readAgainVersion").unwrap_or(0) < READ_AGAIN_VERSION;
         if reads_again {
             Self::read_server_log_again(app);
@@ -390,10 +374,6 @@ impl TasteSync {
         }
     }
 
-    /// The music server's own play log, read through sonic: what other players (desktop
-    /// Feishin, the web page) and the Plex import recorded, back to the first play. A play
-    /// this app recorded is in it too, scrobbled with the same start time; `merge` keeps
-    /// that one once.
     async fn take_in_server_log(app: &Arc<App>) -> usize {
         let sonic = app.sonic.client(app);
         let user = app.sign_in_secret().map(|(username, _)| username).unwrap_or_default();
@@ -580,5 +560,13 @@ mod tests {
         assert!(json.get("coverArt").is_none(), "absent optionals stay absent");
         let again: TasteEvent = serde_json::from_value(json).unwrap();
         assert_eq!(again, event);
+    }
+
+    #[test]
+    fn the_next_send_looks_from_a_day_before_the_last() {
+        let settings = Settings::memory();
+        assert_eq!(send_from(&settings), None, "never sent: everything goes");
+        mark_sent(&settings, Date(1_000_000.0));
+        assert_eq!(send_from(&settings), Some(913_600.0));
     }
 }
