@@ -2,28 +2,18 @@ import AVFoundation
 import CallKit
 import Foundation
 
-/// Owns the `AVAudioSession` and the notifications that go with it.
-///
-/// The rules encoded here are the ones that produce "playback resumes but is
-/// silent" and "the app stole audio at launch" bugs when they are missed.
 @MainActor
 final class AudioSessionCoordinator {
-    /// Called when the system wants playback paused or resumed.
     var onPause: (() -> Void)?
     var onResume: (() -> Void)?
-    /// Where the sound goes now, at every route change and when asked (`reportOutput`):
-    /// the equaliser follows it (`AudioSettings.outputChanged`).
     var onOutputChange: ((OutputDevice) -> Void)?
 
     private var isActivated = false
-    /// Mirrors the controller's play state, kept current by `noteIsPlaying`.
     private var isPlaying = false
     /// Latched when an interruption arrives while playing, and the only thing that
     /// authorises an automatic resume.
     private var wasInterruptedWhilePlaying = false
-    /// When the interruption began, for how long it lasted.
     private var interruptedAt: Date?
-    /// The resume after an interruption, while it waits for iOS to give the session back.
     private var resumeRetry: Task<Void, Never>?
     /// Asked at an interruption whether a call is under way: the session itself says
     /// only that something else took the audio.
@@ -33,6 +23,7 @@ final class AudioSessionCoordinator {
     func configure() {
         setCategory()
         observeNotifications()
+        registerAudioSessionStarter(starter: SessionStarter())
     }
 
     private func setCategory() {
@@ -51,18 +42,15 @@ final class AudioSessionCoordinator {
         isActivated = false
     }
 
-    /// Activated lazily on the first play. Activating a `.playback` session at
-    /// launch silently stops whatever the user was already listening to.
-    /// A refusal is said and not taken for success: marked active after one, every later
-    /// press of play skipped the session and played to nothing. iOS refuses a background
-    /// app that starts its audio after the moment a lock-screen or headphone press gave it.
-    /// Whether the session is active now.
     @discardableResult
     func activate() -> Bool {
-        guard !isActivated else { return true }
+        isActivated = Self.startSession()
+        return isActivated
+    }
+
+    nonisolated static func startSession() -> Bool {
         do {
             try AVAudioSession.sharedInstance().setActive(true)
-            isActivated = true
             return true
         } catch {
             let line = "could not start the audio session: \(error.localizedDescription) (code \((error as NSError).code))"
@@ -189,9 +177,6 @@ final class AudioSessionCoordinator {
         }
     }
 
-    /// What took the audio, as near as iOS will say. A call is asked of CallKit; the
-    /// session's own reason covers a muted mic or a lost device; anything else is either
-    /// another app's sound, if one is playing, or Siri, an alarm or a system sound.
     private func cause(_ rawReason: UInt?) -> String {
         if calls.calls.contains(where: { !$0.hasEnded }) { return "a call" }
         if let rawReason, let reason = AVAudioSession.InterruptionReason(rawValue: rawReason) {
@@ -298,7 +283,6 @@ final class AudioSessionCoordinator {
         }
     }
 
-    /// The play state as last told, which an interruption's start latches.
     var toldPlaying: Bool { isPlaying }
 
     func noteIsPlaying(_ isPlaying: Bool) {
@@ -323,5 +307,11 @@ final class AudioSessionCoordinator {
             resumeRetry?.cancel()
             resumeRetry = nil
         }
+    }
+}
+
+private final class SessionStarter: AudioSessionStarter, @unchecked Sendable {
+    func activate() -> Bool {
+        AudioSessionCoordinator.startSession()
     }
 }

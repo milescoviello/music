@@ -1,9 +1,5 @@
-//! CoreAudio on the phone, through cpal: an output stream whose callback is the mixer's.
-//! The Swift side owns the audio session (category, interruptions, route changes); this
-//! only plays. Pausing stops the callback rather than feeding silence, so a paused phone
-//! does no audio work at all.
-
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -15,8 +11,62 @@ struct Shared {
 
 enum Command {
     Play(bool),
-    /// The system's audio services restarted: the stream is built again.
     Restart,
+}
+
+type SessionStarter = Box<dyn Fn() -> bool + Send + Sync>;
+
+fn session_starter() -> &'static Mutex<Option<SessionStarter>> {
+    static STARTER: OnceLock<Mutex<Option<SessionStarter>>> = OnceLock::new();
+    STARTER.get_or_init(Default::default)
+}
+
+static NON_FINITE: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_session_starter(starter: SessionStarter) {
+    *session_starter().lock().unwrap() = Some(starter);
+}
+
+fn start_session() -> bool {
+    session_starter().lock().unwrap().as_ref().is_none_or(|start| start())
+}
+
+fn start(stream: cpal::Stream, shared: &Arc<Mutex<Shared>>, rate: u32) -> Option<cpal::Stream> {
+    if !start_session() {
+        crate::log::record(
+            "audio",
+            "the audio session was refused: starting the output all the same",
+        );
+    }
+    let Err(error) = stream.play() else {
+        return Some(stream);
+    };
+    crate::log::record(
+        "audio",
+        &format!("the output did not start ({error}): building it again"),
+    );
+    drop(stream);
+    let Some((fresh, _)) = open(shared, Some(rate)) else {
+        crate::log::record("audio", "the output could not be built again");
+        return None;
+    };
+    if let Err(error) = fresh.play() {
+        crate::log::record(
+            "audio",
+            &format!("the output built again did not start either: {error}"),
+        );
+    }
+    Some(fresh)
+}
+
+fn report_non_finite() {
+    let silenced = NON_FINITE.swap(0, Ordering::Relaxed);
+    if silenced > 0 {
+        crate::log::record(
+            "audio",
+            &format!("silenced {silenced} samples from the mixer that were not numbers"),
+        );
+    }
 }
 
 pub struct AppleBackend {
@@ -27,10 +77,6 @@ pub struct AppleBackend {
     control: std::sync::mpsc::Sender<Command>,
 }
 
-/// An output stream on the default device, its callback the mixer's, paused. At `rate`
-/// when given (a stream built again keeps the rate everything was decoded for: CoreAudio
-/// converts to the device's), else at the device's own. None when there is no device or
-/// it refuses the stream.
 fn open(shared: &Arc<Mutex<Shared>>, rate: Option<u32>) -> Option<(cpal::Stream, u32)> {
     let device = cpal::default_host().default_output_device()?;
     let config = device.default_output_config().ok()?;
@@ -63,7 +109,13 @@ fn open(shared: &Arc<Mutex<Shared>>, rate: Option<u32>) -> Option<(cpal::Stream,
                 };
                 for f in 0..frames {
                     for c in 0..channels {
-                        data[f * channels + c] = if filled { stereo[f * 2 + c.min(1)] } else { 0.0 };
+                        let sample = if filled { stereo[f * 2 + c.min(1)] } else { 0.0 };
+                        data[f * channels + c] = if sample.is_finite() {
+                            sample
+                        } else {
+                            NON_FINITE.fetch_add(1, Ordering::Relaxed);
+                            0.0
+                        };
                     }
                 }
             },
@@ -95,9 +147,13 @@ impl AppleBackend {
                         Command::Play(play) => {
                             playing = play;
                             if play {
-                                let _ = stream.play();
+                                let Some(started) = start(stream, &for_thread, rate) else {
+                                    return;
+                                };
+                                stream = started;
                             } else {
                                 let _ = stream.pause();
+                                report_non_finite();
                             }
                         }
                         Command::Restart => {
@@ -109,7 +165,10 @@ impl AppleBackend {
                             };
                             stream = fresh;
                             if playing {
-                                let _ = stream.play();
+                                let Some(started) = start(stream, &for_thread, rate) else {
+                                    return;
+                                };
+                                stream = started;
                             }
                             crate::log::record(
                                 "audio",
@@ -144,8 +203,6 @@ impl Backend for AppleBackend {
     }
 
     fn latency(&self) -> f64 {
-        // CoreAudio's output latency on the phone is a few milliseconds; the Swift side can
-        // pass AVAudioSession.outputLatency in later if it matters.
         0.01
     }
 

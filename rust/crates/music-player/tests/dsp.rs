@@ -1,14 +1,10 @@
-//! Port of `Tests/MusicLogicTests/DSPTests.swift` and its migration suite.
-//!
 //! None of the audio chain can be heard from CI, so these pin it numerically: filters
 //! shaped as designed, gains as Plexamp computes them, a limiter that never lets a sample
 //! through above its ceiling, and Sweet Fades' overlap rule.
 
 use approx::assert_abs_diff_eq;
 use music_core::models::ReplayGain;
-use music_player::dsp::{
-    self, Biquad, DspChain, DspParameters, DspStore, FREQUENCIES, LoudnessRamp, MomentaryLoudness,
-};
+use music_player::dsp::{self, Biquad, DspChain, DspStore, FREQUENCIES, LoudnessRamp, MomentaryLoudness};
 
 fn none() -> ReplayGain {
     ReplayGain {
@@ -35,7 +31,6 @@ fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0f32, |m, s| m.max(s.abs()))
 }
 
-/// Runs one channel through a chain, in buffers the size a tap would deliver.
 fn run(chain: &mut DspChain, input: &[f32], buffer: usize) -> Vec<f32> {
     let mut samples = input.to_vec();
     let mut offset = 0;
@@ -54,8 +49,6 @@ fn run(chain: &mut DspChain, input: &[f32], buffer: usize) -> Vec<f32> {
 fn run_default(chain: &mut DspChain, input: &[f32]) -> Vec<f32> {
     run(chain, input, 512)
 }
-
-// MARK: - Loudness Leveling
 
 #[test]
 fn leveling_uses_album_gain_plus_preamp() {
@@ -113,8 +106,6 @@ fn loudness_is_recovered_from_the_gain() {
     assert_eq!(dsp::leveling_loudness(Some(&gain)), Some(-10.0));
 }
 
-// MARK: - Filters
-
 #[test]
 fn a_peaking_band_boosts_its_centre_by_its_gain_and_leaves_the_rest_alone() {
     let band = Biquad::peaking(1_000.0, 6.0, 1.0, 48_000.0);
@@ -140,8 +131,6 @@ fn a_band_past_nyquist_is_dropped_not_built() {
     assert!(band.is_identity());
     assert!(Biquad::peaking(1_000.0, 0.0, 1.0, 48_000.0).is_identity());
 }
-
-// MARK: - The chain
 
 #[test]
 fn a_flat_chain_with_no_gain_is_bit_transparent() {
@@ -190,7 +179,7 @@ fn an_eq_boost_raises_its_band() {
         p.loudness_leveling = false;
         p.limiter = false;
         p.equalizer = true;
-        p.bands[5] = 6.0; // 1 kHz
+        p.bands[5] = 6.0;
     });
     let mut chain = DspChain::new(None, settings);
     chain.prepare(48_000.0, 1);
@@ -198,6 +187,26 @@ fn an_eq_boost_raises_its_band() {
     let output = run_default(&mut chain, &sine_at(1_000.0, 0.25, 0.3));
     let gain = dsp::decibels::from_linear(peak(&output[9_600..]) as f64 / 0.25);
     assert!((gain - 6.0).abs() < 0.3, "got {gain}");
+}
+
+#[test]
+fn a_sample_that_is_not_a_number_does_not_silence_the_equalizer_for_good() {
+    let settings = std::sync::Arc::new(DspStore::new());
+    settings.update(|p| {
+        p.loudness_leveling = false;
+        p.limiter = false;
+        p.equalizer = true;
+        p.bands[5] = 6.0;
+    });
+    let mut chain = DspChain::new(None, settings);
+    chain.prepare(48_000.0, 1);
+
+    let mut input = sine_at(1_000.0, 0.25, 0.3);
+    input[100] = f32::NAN;
+    let output = run_default(&mut chain, &input);
+    let after = &output[1_024..];
+    assert!(after.iter().all(|s| s.is_finite()), "the filters stayed broken");
+    assert!(peak(after) > 0.25, "got {}", peak(after));
 }
 
 #[test]
@@ -258,8 +267,6 @@ fn a_settings_change_is_picked_up_mid_stream_and_ramped_not_stepped() {
     );
 }
 
-// MARK: - Loudness measurement
-
 #[test]
 fn a_full_scale_sine_measures_about_minus_three_lufs() {
     // BS.1770's own calibration point: a 0 dBFS 997 Hz sine in one channel reads -3.01.
@@ -303,7 +310,6 @@ fn a_track_fed_in_blocks_measures_the_same_as_in_one_piece() {
         block += 1;
     }
     assert_eq!(meter.finish(), whole);
-    // One reading per started hop.
     assert_eq!(whole.len(), ((left.len() as f64) / 4_410.0).ceil() as usize);
 }
 
@@ -324,8 +330,6 @@ fn integrated_loudness_ignores_silence() {
     // -20 dBFS sine, -3 dB for being one channel's worth: about -23, silence or not.
     assert!((integrated - -23.0).abs() < 0.6, "got {integrated}");
 }
-
-// MARK: - Ramps and Sweet Fades
 
 #[test]
 fn a_ramp_interpolates_between_measurements() {
@@ -369,8 +373,6 @@ fn nothing_measured_means_no_computed_overlap() {
         None
     );
 }
-
-// MARK: - Album order
 
 use music_core::models::Song;
 
@@ -433,8 +435,6 @@ fn album_order_is_gapless_and_anything_else_fades() {
     ));
 }
 
-// MARK: - The five-band migration
-
 #[test]
 fn a_five_band_curve_carries_over_to_ten() {
     let old = [6.0f32, 3.0, 0.0, 0.0, 0.0];
@@ -457,10 +457,4 @@ fn a_flat_curve_stays_flat_and_garbage_becomes_flat() {
             .all(|g| *g == 0.0)
     );
     assert!(dsp::resample(&[1.0, 2.0], &[60.0]).iter().all(|g| *g == 0.0));
-}
-
-// Keep the import list honest.
-#[allow(dead_code)]
-fn _unused(p: DspParameters) -> DspParameters {
-    p
 }
