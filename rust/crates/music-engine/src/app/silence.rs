@@ -1,11 +1,11 @@
-//! The server's silence and the network, and what is read or kept around them: the cached
-//! library, the library scope, skips, play origins and the outbox.
-
 use super::*;
 
-impl App {
-    // MARK: The server's silence
+#[cfg(not(test))]
+const FIRST_PROBE_SECONDS: f64 = 15.0;
+#[cfg(test)]
+const FIRST_PROBE_SECONDS: f64 = 0.05;
 
+impl App {
     pub fn network(&self) -> Network {
         *self.network.read().unwrap()
     }
@@ -14,12 +14,10 @@ impl App {
         self.server_silent_since.lock().unwrap().is_some()
     }
 
-    /// When the server went silent, on the wall clock: for a Send Logs report.
     pub fn server_silent_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
         *self.server_silent_at.lock().unwrap()
     }
 
-    /// No server to be had: no network at all, or one that reaches nothing.
     pub fn is_server_unreachable(&self) -> bool {
         self.is_server_silent() || *self.network.read().unwrap() == Network::Offline
     }
@@ -28,7 +26,6 @@ impl App {
         self.cached_data_since.lock().unwrap().is_some()
     }
 
-    /// Before a screen begins a round of loads: the "saved copies" flag reflects this pass.
     pub fn begin_load_pass(&self) {
         if self.cached_data_since.lock().unwrap().take().is_some() {
             self.emit(Event::CachedData);
@@ -40,13 +37,10 @@ impl App {
         self.emit(Event::CachedData);
     }
 
-    /// The server answered something (no request in hand: a quick question's answer).
     pub fn server_answered(&self) {
         self.server_answered_request(Instant::now());
     }
 
-    /// The server answered a request sent at `sent`. After a silence it is there again;
-    /// sent after the saved copies went up, the app stops saying otherwise.
     pub fn server_answered_request(&self, sent: Instant) {
         let was = self.server_silent_since.lock().unwrap().take();
         *self.server_silent_at.lock().unwrap() = None;
@@ -112,30 +106,25 @@ impl App {
         self.probe_while_silent();
     }
 
-    /// The smallest request there is, now and then while the server answers nothing: what
-    /// waits on it comes back by itself when it does. 15 s, doubling to a minute.
     pub(super) fn probe_while_silent(self: &Arc<Self>) {
         if self.probing.swap(true, Ordering::SeqCst) {
             return;
         }
         let app = self.clone();
         self.runtime.spawn(async move {
-            let mut wait = 15.0f64;
+            let mut wait = FIRST_PROBE_SECONDS;
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs_f64(wait)).await;
                 if !app.is_server_silent() {
                     break;
                 }
-                let client = app.tasks_client();
-                let _ = client.ping().await;
+                app.server_answers_quickly().await;
                 wait = (wait * 2.0).min(60.0);
             }
             app.probing.store(false, Ordering::SeqCst);
         });
     }
 
-    /// Whether the server answers, asked with a short wait; at another of its machine's
-    /// addresses when not at this one.
     pub async fn server_answers_quickly(self: &Arc<Self>) -> bool {
         let client = self.tasks_client();
         if client
@@ -154,8 +143,6 @@ impl App {
             .is_ok()
     }
 
-    /// Another of the server machine's addresses, when the one in use answers nothing: the
-    /// first of them to answer is used from now on. True when one answered.
     pub(super) async fn try_other_addresses(&self) -> bool {
         let _one_at_a_time = self.rerouting.lock().await;
         let client = self.tasks_client();
@@ -180,8 +167,6 @@ impl App {
         false
     }
 
-    /// The server's answer, saved for next time; the saved copy when it answers nothing.
-    /// While it is silent, the saved copy at once and the server asked behind it.
     pub async fn cached<T, F, Fut>(self: &Arc<Self>, key: &str, fetch: F) -> Option<T>
     where
         T: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
@@ -206,7 +191,6 @@ impl App {
         value
     }
 
-    /// The library being browsed.
     pub fn library_scope(&self) -> LibraryScope {
         self.scope.scope()
     }
@@ -224,7 +208,6 @@ impl App {
         self.emit(Event::Playlists);
     }
 
-    /// The play log as the skip scores read it: each play's recording and time.
     pub(super) fn play_identities(&self) -> Vec<(String, Date)> {
         self.history
             .plays()
@@ -233,7 +216,6 @@ impl App {
             .collect()
     }
 
-    /// Skips held against recordings (empty while skips do not shape what plays).
     pub fn skip_penalties(&self) -> std::collections::HashMap<String, f64> {
         let log = self.skips.lock().unwrap();
         if !log.shapes_what_plays() {
@@ -242,7 +224,6 @@ impl App {
         log.penalties(&self.play_identities(), Date::now())
     }
 
-    /// The recordings the mixes and radio leave out.
     pub fn skips_avoided(&self) -> std::collections::HashSet<String> {
         crate::skip::avoided(&self.skip_penalties())
     }
@@ -268,7 +249,6 @@ impl App {
             };
         }
         self.log("skips", &line);
-        // Saved three seconds after the last skip.
         let ticket = self.skips_saving.fetch_add(1, Ordering::SeqCst) + 1;
         let app = self.clone();
         std::thread::spawn(move || {
@@ -298,10 +278,6 @@ impl App {
         }
     }
 
-    /// The network changed (GIO's monitor on the desktop, the phone's path monitor): the
-    /// streaming settings follow it, the player plans again, and what was done offline goes
-    /// up as soon as there is a network. (Swift: `reachability.onNetworkChange` and
-    /// `onCameOnline`.)
     pub fn network_changed(self: &Arc<Self>, network: Network) {
         let previous = self.network();
         if previous == network {
@@ -315,7 +291,6 @@ impl App {
         self.emit(Event::Network);
     }
 
-    /// Sends what is owed, once, in the background.
     pub fn flush_outbox(&self) {
         if self.test_copy || self.flushing.swap(true, Ordering::SeqCst) {
             return;
@@ -333,5 +308,60 @@ impl App {
             flag.store(true, Ordering::SeqCst);
         });
         self.flushing.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use music_core::keychain::StoredCredentials;
+    use music_core::paths::Paths;
+    use std::time::Duration;
+
+    async fn answer_pings(listener: tokio::net::TcpListener) {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await;
+                let body = r#"{"subsonic-response":{"status":"ok","version":"1.16.1"}}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    }
+
+    #[test]
+    fn a_silent_server_is_found_at_another_address_that_answers_later() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let dir = std::env::temp_dir().join(format!("silence-{}", uuid::Uuid::new_v4()));
+        let app = App::with(Paths::new(Some(dir.clone()), Some(dir.clone())), Settings::memory());
+        app.use_credentials(Some(StoredCredentials {
+            base_url: format!("http://192.0.2.1:{port}"),
+            username: "tester".into(),
+            password: "secret".into(),
+        }));
+        app.route.learn("192.0.2.1", &["127.0.0.1".to_string()]);
+        app.server_went_silent();
+        let found = app.runtime.block_on(async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+            tokio::spawn(answer_pings(listener));
+            let started = Instant::now();
+            while app.is_server_silent() && started.elapsed() < Duration::from_secs(20) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            !app.is_server_silent()
+        });
+        assert!(found, "still silent though another address answers");
+        assert_eq!(app.route.away().as_deref(), Some("127.0.0.1"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
