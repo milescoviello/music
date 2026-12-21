@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Automatic offline playlists, and the library scan.
-///
 /// Both live here because both are about the gap between what the server has and what
 /// this phone has.
 struct OfflineSettingsView: View {
@@ -19,7 +17,7 @@ struct OfflineSettingsView: View {
                 Section {
                     Toggle("Keep Playlists Offline", isOn: Binding(
                         get: { sync.isEnabled },
-                        set: { sync.isEnabled = $0; if $0 { Task { await sync.sync() } } }
+                        set: { sync.isEnabled = $0; if $0 { Task { await sync.sync(now: true) } } }
                     ))
 
                     if sync.isEnabled {
@@ -27,7 +25,6 @@ struct OfflineSettingsView: View {
                             get: { sync.isWiFiOnly },
                             set: { sync.isWiFiOnly = $0 }
                         ))
-                        // The setting was there and kept up by every sync, with no switch.
                         Toggle("Keep Favourites Offline", isOn: Binding(
                             get: { sync.includesFavourites },
                             set: { on in

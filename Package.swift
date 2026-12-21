@@ -65,6 +65,7 @@ func logicPackage() -> Package {
                     "SonicClient.swift",
                     "SonicClient+Taste.swift",
                     "SonicClient+Words.swift",
+                    "SyncSpacing.swift",
                     "SeekbarShape.swift",
                     "RadarCovers.swift",
                     "SongAbout.swift",
@@ -105,7 +106,6 @@ func logicPackage() -> Package {
                     "TrackAnalysis.swift",
                 ]
             ),
-            // The app's and the widgets' shared code that is Foundation-only.
             .target(
                 name: "SharedLogic",
                 path: "Shared",
