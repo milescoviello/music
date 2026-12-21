@@ -1,6 +1,3 @@
-//! An album: its cover, name and artist over Play and Shuffle, the tracks by disc, details
-//! and similar albums beside them, more by the artist below. (Swift: `AlbumPage`.)
-
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
@@ -36,13 +33,12 @@ thread_local! {
     static COVER_CHANGED: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
-/// Told when a page's cover is set (the backdrop follows the page open).
 pub fn on_cover_change(f: impl Fn() + 'static) {
     COVER_CHANGED.with(|c| *c.borrow_mut() = Some(Box::new(f)));
 }
 
-/// The cover a page asks the backdrop for. (Swift: `NavigationPage.coverArt`.)
 pub fn set_page_cover(page: &adw::NavigationPage, cover: Option<&str>) {
+    // SAFETY: "music-cover" is only ever stored and read here, always as Option<String>.
     unsafe { page.set_data("music-cover", cover.map(String::from)) };
     COVER_CHANGED.with(|c| {
         if let Some(f) = c.borrow().as_ref() {
@@ -52,6 +48,7 @@ pub fn set_page_cover(page: &adw::NavigationPage, cover: Option<&str>) {
 }
 
 pub fn page_cover(page: &adw::NavigationPage) -> Option<String> {
+    // SAFETY: "music-cover" is only ever stored and read here, always as Option<String>.
     unsafe {
         page.data::<Option<String>>("music-cover")
             .and_then(|p| p.as_ref().clone())
@@ -211,14 +208,12 @@ pub fn make(env: &Env, album: AlbumRef) -> Page {
         })
     };
     load();
-    // Loaded again when the server answers after a silence (Swift: `reloadsWhenServerReturns`).
     let (l, last) = (load.clone(), Rc::new(Cell::new(env.hub.with(|h| h.server_returns))));
     env.hub.watch(&loader.bin, move |_, hub| {
         if last.replace(hub.server_returns) != hub.server_returns {
             l();
         }
     });
-    // The saved copy at once, while the server is asked.
     if let Some(saved) = app.cache.load::<AlbumDetail>(&CacheKey::album(&album.id))
         && !answered.get()
     {
@@ -397,7 +392,6 @@ fn content(
         },
         Rc::new(move || user_rating),
     ));
-    // The album's other copy in the other library, once the service says.
     let copies = gtk::Box::new(gtk::Orientation::Vertical, 6);
     copies.add_css_class("glass");
     copies.add_css_class("side-panel");
@@ -495,7 +489,6 @@ fn content(
             let record = music_engine::about::album(&a, &id, &name, artist_name.as_deref());
             let duplicates = music_engine::local_pages::duplicates(&a);
             let (info, similar, more, record, duplicates) = tokio::join!(info, similar, more, record, duplicates);
-            // Albums like it, and more by the artist, from the library chosen only.
             let scope = a.library_scope();
             let more = music_engine::station_service::keeping_albums(&a, more, &scope).await;
             let similar = match similar {
@@ -602,7 +595,6 @@ fn content(
                 }
                 sp.set_visible(true);
             }
-            // What the album is about; else the server agents' review, when they have one.
             let about_group = about.as_ref().and_then(|about| {
                 crate::record_about::group(
                     &e,

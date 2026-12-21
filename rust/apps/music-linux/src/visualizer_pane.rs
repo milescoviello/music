@@ -1,14 +1,3 @@
-//! The player's visualiser mode: Plexamp's visualisers, where the artwork would be.
-//!
-//! - Click to go back to the artwork; right-click (or long-press) for Select Visualizer.
-//! - Swipe or scroll sideways for the next or previous visualiser.
-//! - Paused, a visualiser that is not meant to stay up while idle gives way to the artwork.
-//!
-//! Drawn into a GtkGLArea with Plexamp's programs (the phone's Metal ports, back in GLSL);
-//! without GL, Plexamp's Spectrum is drawn with Cairo from the same feed. (Swift:
-//! `VisualizerPane`, `VisualizerCanvas`, `VisualizerFeed`, `VisualizerFFT`,
-//! `VisualizerPicker`.)
-
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -29,10 +18,11 @@ use crate::artwork::{ArtworkView, Shape, Size};
 use crate::env::Env;
 use crate::reactive::Observable;
 
-// MARK: - The choice
-
+mod feed;
+mod gl;
+use feed::*;
+use gl::*;
 thread_local! {
-    /// Which visualiser is up, shared by the player and Select Visualizer.
     static CHOICE: RefCell<Option<Observable<&'static str>>> = const { RefCell::new(None) };
 }
 
@@ -59,500 +49,6 @@ fn choose(env: &Env, program: &'static Program) {
 pub fn chosen(env: &Env) -> &'static Program {
     programs::named(choice(env).get())
 }
-
-// MARK: - The FFT
-
-/// BASS's `BASS_DATA_FFT512 | BASS_DATA_FFT_REMOVEDC`: the newest 512 samples, the mean
-/// taken out, a Hann window, and 256 magnitudes scaled so a full-scale sine reads about 0.5.
-struct Fft {
-    window: Vec<f32>,
-    real: Vec<f32>,
-    imaginary: Vec<f32>,
-    cosines: Vec<f32>,
-    sines: Vec<f32>,
-    reversed: Vec<usize>,
-}
-
-impl Fft {
-    fn new() -> Fft {
-        let size = spectrum::FFT_SIZE;
-        let bits = (size as f64).log2() as usize;
-        Fft {
-            window: (0..size)
-                .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos())
-                .collect(),
-            real: vec![0.0; size],
-            imaginary: vec![0.0; size],
-            cosines: (0..size / 2)
-                .map(|i| (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos())
-                .collect(),
-            sines: (0..size / 2)
-                .map(|i| -(2.0 * std::f32::consts::PI * i as f32 / size as f32).sin())
-                .collect(),
-            reversed: (0..size)
-                .map(|index| {
-                    let mut value = 0;
-                    for bit in 0..bits {
-                        if index & (1 << bit) != 0 {
-                            value |= 1 << (bits - 1 - bit);
-                        }
-                    }
-                    value
-                })
-                .collect(),
-        }
-    }
-
-    /// `samples` is the whole ring, oldest first; the last 512 are used.
-    fn magnitudes(&mut self, samples: &[f32], output: &mut [f32]) {
-        let size = spectrum::FFT_SIZE;
-        if samples.len() < size || output.len() != size / 2 {
-            return;
-        }
-        let base = samples.len() - size;
-        let mean = samples[base..].iter().sum::<f32>() / size as f32;
-        for index in 0..size {
-            self.real[self.reversed[index]] = (samples[base + index] - mean) * self.window[index];
-            self.imaginary[self.reversed[index]] = 0.0;
-        }
-        let mut length = 2;
-        while length <= size {
-            let stride = size / length;
-            for start in (0..size).step_by(length) {
-                for offset in 0..length / 2 {
-                    let wr = self.cosines[offset * stride];
-                    let wi = self.sines[offset * stride];
-                    let even = start + offset;
-                    let odd = even + length / 2;
-                    let tr = self.real[odd] * wr - self.imaginary[odd] * wi;
-                    let ti = self.real[odd] * wi + self.imaginary[odd] * wr;
-                    self.real[odd] = self.real[even] - tr;
-                    self.imaginary[odd] = self.imaginary[even] - ti;
-                    self.real[even] += tr;
-                    self.imaginary[even] += ti;
-                }
-            }
-            length *= 2;
-        }
-        let scale = 2.0 / size as f32;
-        for bin in 0..size / 2 {
-            output[bin] = (self.real[bin] * self.real[bin] + self.imaginary[bin] * self.imaginary[bin]).sqrt() * scale;
-        }
-        output[0] = 0.0;
-    }
-}
-
-// MARK: - The feed
-
-/// Everything the visualisers read, kept current one frame at a time: Plexamp's
-/// `VisualizerHost`, driven by the mixer's sample ring.
-struct Feed {
-    buffer: Arc<Mutex<SampleBuffer>>,
-    fft: Fft,
-    samples: Vec<f32>,
-    magnitudes: Vec<f32>,
-    bands: Vec<f32>,
-    host: HostState,
-    crossfade: Crossfade,
-    data: VisualizerData,
-    /// 32 RGBA texels per row, row 0 this track's and row 1 the last's.
-    palette: Vec<u8>,
-    /// 128 per row, the same two rows.
-    loudness: Vec<f32>,
-    crossfade_value: f32,
-    progress: f32,
-}
-
-impl Feed {
-    fn new(buffer: Arc<Mutex<SampleBuffer>>) -> Feed {
-        Feed {
-            buffer,
-            fft: Fft::new(),
-            samples: vec![0.0; sample_buffer::CAPACITY],
-            magnitudes: vec![0.0; spectrum::BIN_COUNT],
-            bands: vec![0.0; spectrum::BAND_COUNT],
-            host: HostState::default(),
-            crossfade: Crossfade::default(),
-            data: VisualizerData::default(),
-            palette: vec![0; music_player::palette::SIZE * 2 * 4],
-            loudness: vec![0.0; viz::LOUDNESS_TEXELS * 2],
-            crossfade_value: 1.0,
-            progress: 0.0,
-        }
-    }
-
-    fn select(&mut self, data: &VisualizerData) {
-        if *data == self.data {
-            return;
-        }
-        self.data = data.clone();
-        self.host.select(data);
-    }
-
-    /// A new track's colours: the old row moves down and the fade starts.
-    fn set_palette(&mut self, colours: &[(f64, f64, f64)]) {
-        if colours.len() != music_player::palette::SIZE {
-            return;
-        }
-        let row = music_player::palette::SIZE * 4;
-        for index in 0..row {
-            self.palette[row + index] = self.palette[index];
-        }
-        for (index, c) in colours.iter().enumerate() {
-            self.palette[index * 4] = c.0.clamp(0.0, 255.0) as u8;
-            self.palette[index * 4 + 1] = c.1.clamp(0.0, 255.0) as u8;
-            self.palette[index * 4 + 2] = c.2.clamp(0.0, 255.0) as u8;
-            self.palette[index * 4 + 3] = 0;
-        }
-        self.crossfade.start();
-    }
-
-    fn set_loudness(&mut self, texels: &[f32]) {
-        let row = viz::LOUDNESS_TEXELS;
-        if texels.len() != row {
-            return;
-        }
-        for index in 0..row {
-            self.loudness[row + index] = self.loudness[index];
-            self.loudness[index] = texels[index];
-        }
-        self.crossfade.start();
-    }
-
-    fn tick(&mut self, playing: bool, elapsed: f64, duration: f64) {
-        if self.data.wants_spectrum() {
-            let rate = {
-                let buffer = self.buffer.lock().unwrap();
-                if playing {
-                    buffer.snapshot(&mut self.samples);
-                }
-                buffer.sample_rate
-            };
-            if playing {
-                self.fft.magnitudes(&self.samples, &mut self.magnitudes);
-            } else {
-                self.magnitudes.iter_mut().for_each(|m| *m = 0.0);
-            }
-            spectrum::bands(&self.magnitudes, rate as i32, &mut self.bands);
-            let (bands, data) = (self.bands.clone(), self.data.clone());
-            self.host.tick(&bands, &data);
-        }
-        self.progress = if duration > 0.0 {
-            (elapsed / duration * 100.0).round() as f32
-        } else {
-            0.0
-        };
-        self.crossfade.advance();
-        self.crossfade_value = self.crossfade.value();
-    }
-}
-
-// MARK: - GL
-
-/// GL's functions, from EGL (what GTK draws with on Wayland) or else GLX.
-fn proc_address(name: &str) -> *const std::ffi::c_void {
-    type GetProc = unsafe extern "C" fn(*const std::ffi::c_char) -> *const std::ffi::c_void;
-    static LOADERS: OnceLock<Vec<(libloading::Library, GetProc)>> = OnceLock::new();
-    let loaders = LOADERS.get_or_init(|| {
-        let mut found = Vec::new();
-        for (library, symbol) in [
-            ("libEGL.so.1", &b"eglGetProcAddress\0"[..]),
-            ("libGL.so.1", &b"glXGetProcAddressARB\0"[..]),
-        ] {
-            // SAFETY: loading the system's own GL loader libraries, which GTK has loaded already.
-            unsafe {
-                if let Ok(lib) = libloading::Library::new(library)
-                    && let Ok(get) = lib.get::<GetProc>(symbol)
-                {
-                    let get = *get;
-                    found.push((lib, get));
-                }
-            }
-        }
-        found
-    });
-    let Ok(name) = std::ffi::CString::new(name) else {
-        return std::ptr::null();
-    };
-    for (_, get) in loaders {
-        // SAFETY: the loader is given a NUL-terminated name, as it asks.
-        let address = unsafe { get(name.as_ptr()) };
-        if !address.is_null() {
-            return address;
-        }
-    }
-    std::ptr::null()
-}
-
-const LIBRARY: &str = include_str!("../resources/shaders/library.glsl");
-const VERTEX: &str = include_str!("../resources/shaders/vertex.glsl");
-
-fn fragment(function: &str) -> Option<&'static str> {
-    Some(match function {
-        "viz_amnesiac" => include_str!("../resources/shaders/viz_amnesiac.glsl"),
-        "viz_amoeba" => include_str!("../resources/shaders/viz_amoeba.glsl"),
-        "viz_aurora" => include_str!("../resources/shaders/viz_aurora.glsl"),
-        "viz_disco_ball" => include_str!("../resources/shaders/viz_disco_ball.glsl"),
-        "viz_freaqy" => include_str!("../resources/shaders/viz_freaqy.glsl"),
-        "viz_galaxy" => include_str!("../resources/shaders/viz_galaxy.glsl"),
-        "viz_hyper_paint" => include_str!("../resources/shaders/viz_hyper_paint.glsl"),
-        "viz_neutrona" => include_str!("../resources/shaders/viz_neutrona.glsl"),
-        "viz_paint_mixer" => include_str!("../resources/shaders/viz_paint_mixer.glsl"),
-        "viz_pulsar_joy" => include_str!("../resources/shaders/viz_pulsar_joy.glsl"),
-        "viz_retrospect" => include_str!("../resources/shaders/viz_retrospect.glsl"),
-        "viz_rothko" => include_str!("../resources/shaders/viz_rothko.glsl"),
-        "viz_scratch" => include_str!("../resources/shaders/viz_scratch.glsl"),
-        "viz_shuriken" => include_str!("../resources/shaders/viz_shuriken.glsl"),
-        "viz_snowflake" => include_str!("../resources/shaders/viz_snowflake.glsl"),
-        "viz_soundprint" => include_str!("../resources/shaders/viz_soundprint.glsl"),
-        "viz_spectrum" => include_str!("../resources/shaders/viz_spectrum.glsl"),
-        "viz_strings" => include_str!("../resources/shaders/viz_strings.glsl"),
-        "viz_trails" => include_str!("../resources/shaders/viz_trails.glsl"),
-        "viz_vertigo" => include_str!("../resources/shaders/viz_vertigo.glsl"),
-        "viz_waffles" => include_str!("../resources/shaders/viz_waffles.glsl"),
-        _ => return None,
-    })
-}
-
-struct Compiled {
-    program: glow::Program,
-    resolution: Option<glow::UniformLocation>,
-    time: Option<glow::UniformLocation>,
-    progress: Option<glow::UniformLocation>,
-    crossfade: Option<glow::UniformLocation>,
-    pixel_ratio: Option<glow::UniformLocation>,
-    history_index: Option<glow::UniformLocation>,
-}
-
-struct Gl {
-    gl: glow::Context,
-    is_es: bool,
-    vertex_array: glow::VertexArray,
-    palette: glow::Texture,
-    frequencies: glow::Texture,
-    loudness: glow::Texture,
-    history: glow::Texture,
-    compiled: HashMap<&'static str, Compiled>,
-    broken: HashSet<&'static str>,
-}
-
-fn epoch() -> Instant {
-    static EPOCH: OnceLock<Instant> = OnceLock::new();
-    *EPOCH.get_or_init(Instant::now)
-}
-
-impl Gl {
-    /// SAFETY: called with the area's context current.
-    unsafe fn new(is_es: bool) -> Result<Gl, String> {
-        // SAFETY: the loader returns the current context's functions.
-        let gl = unsafe { glow::Context::from_loader_function(proc_address) };
-        unsafe {
-            let vertex_array = gl.create_vertex_array()?;
-            let texture = |internal: u32,
-                           width: usize,
-                           height: usize,
-                           format: u32,
-                           ty: u32,
-                           filter: u32|
-             -> Result<glow::Texture, String> {
-                let t = gl.create_texture()?;
-                gl.bind_texture(glow::TEXTURE_2D, Some(t));
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, filter as i32);
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, filter as i32);
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
-                gl.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    internal as i32,
-                    width as i32,
-                    height as i32,
-                    0,
-                    format,
-                    ty,
-                    glow::PixelUnpackData::Slice(None),
-                );
-                Ok(t)
-            };
-            let palette = texture(
-                glow::RGBA8,
-                music_player::palette::SIZE,
-                2,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::LINEAR,
-            )?;
-            let frequencies = texture(glow::R16F, viz::BANDS, 2, glow::RED, glow::FLOAT, glow::LINEAR)?;
-            // Nearest, as Plexamp's loudness DataTexture is: the spokes are steps, not a slope.
-            let loudness = texture(
-                glow::R16F,
-                viz::LOUDNESS_TEXELS,
-                2,
-                glow::RED,
-                glow::FLOAT,
-                glow::NEAREST,
-            )?;
-            let history = texture(
-                glow::R16F,
-                viz::BANDS,
-                viz::HISTORY_ROWS,
-                glow::RED,
-                glow::FLOAT,
-                glow::LINEAR,
-            )?;
-            Ok(Gl {
-                gl,
-                is_es,
-                vertex_array,
-                palette,
-                frequencies,
-                loudness,
-                history,
-                compiled: HashMap::new(),
-                broken: HashSet::new(),
-            })
-        }
-    }
-
-    unsafe fn drop_all(&mut self) {
-        unsafe {
-            for (_, c) in self.compiled.drain() {
-                self.gl.delete_program(c.program);
-            }
-            for t in [self.palette, self.frequencies, self.loudness, self.history] {
-                self.gl.delete_texture(t);
-            }
-            self.gl.delete_vertex_array(self.vertex_array);
-        }
-    }
-
-    /// Compiled on first use: twenty-one programs up front would hold up the first frame.
-    unsafe fn shader(&mut self, program: &'static Program, app: &music_engine::app::App) -> Option<&Compiled> {
-        let function = program.function;
-        if self.compiled.contains_key(function) {
-            return self.compiled.get(function);
-        }
-        if self.broken.contains(function) {
-            return None;
-        }
-        let source = fragment(function)?;
-        let version = if self.is_es {
-            "#version 300 es\n"
-        } else {
-            "#version 150\n"
-        };
-        let gl = &self.gl;
-        let compile = |kind: u32, text: String| -> Option<glow::Shader> {
-            unsafe {
-                let shader = gl.create_shader(kind).ok()?;
-                gl.shader_source(shader, &text);
-                gl.compile_shader(shader);
-                if !gl.get_shader_compile_status(shader) {
-                    let log = gl.get_shader_info_log(shader);
-                    app.log(
-                        "visualizer",
-                        &format!(
-                            "{} failed to build: {}",
-                            program.name,
-                            log.chars().take(300).collect::<String>()
-                        ),
-                    );
-                    gl.delete_shader(shader);
-                    return None;
-                }
-                Some(shader)
-            }
-        };
-        let (Some(vertex), Some(frag)) = (
-            compile(glow::VERTEX_SHADER, format!("{version}{VERTEX}")),
-            compile(glow::FRAGMENT_SHADER, format!("{version}{LIBRARY}\n{source}")),
-        ) else {
-            self.broken.insert(function);
-            return None;
-        };
-        unsafe {
-            let id = gl.create_program().ok()?;
-            gl.attach_shader(id, vertex);
-            gl.attach_shader(id, frag);
-            gl.link_program(id);
-            gl.delete_shader(vertex);
-            gl.delete_shader(frag);
-            if !gl.get_program_link_status(id) {
-                app.log(
-                    "visualizer",
-                    &format!(
-                        "{} failed to link: {}",
-                        program.name,
-                        gl.get_program_info_log(id).chars().take(300).collect::<String>()
-                    ),
-                );
-                gl.delete_program(id);
-                self.broken.insert(function);
-                return None;
-            }
-            gl.use_program(Some(id));
-            for (unit, name) in ["palette", "frequencies", "loudness", "history"].iter().enumerate() {
-                if let Some(location) = gl.get_uniform_location(id, name) {
-                    gl.uniform_1_i32(Some(&location), unit as i32);
-                }
-            }
-            let compiled = Compiled {
-                program: id,
-                resolution: gl.get_uniform_location(id, "u.resolution"),
-                time: gl.get_uniform_location(id, "u.time"),
-                progress: gl.get_uniform_location(id, "u.progress"),
-                crossfade: gl.get_uniform_location(id, "u.crossfade"),
-                pixel_ratio: gl.get_uniform_location(id, "u.pixelRatio"),
-                history_index: gl.get_uniform_location(id, "u.frequencyHistoryIndex"),
-            };
-            self.compiled.insert(function, compiled);
-        }
-        self.compiled.get(function)
-    }
-
-    unsafe fn upload(&self, feed: &Feed) {
-        let gl = &self.gl;
-        let floats = |values: &[f32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_ne_bytes()).collect() };
-        unsafe {
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.palette));
-            gl.tex_sub_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                0,
-                0,
-                music_player::palette::SIZE as i32,
-                2,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(&feed.palette)),
-            );
-            for (texture, values, width, height) in [
-                (self.frequencies, &feed.host.frequency_texels, viz::BANDS, 2),
-                (self.loudness, &feed.loudness, viz::LOUDNESS_TEXELS, 2),
-                (self.history, &feed.host.history_texels, viz::BANDS, viz::HISTORY_ROWS),
-            ] {
-                if values.len() < width * height {
-                    continue;
-                }
-                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-                gl.tex_sub_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    0,
-                    0,
-                    width as i32,
-                    height as i32,
-                    glow::RED,
-                    glow::FLOAT,
-                    glow::PixelUnpackData::Slice(Some(&floats(&values[..width * height]))),
-                );
-            }
-        }
-    }
-}
-
-// MARK: - The pane
-
 pub struct VisualizerPane {
     pub root: gtk::Overlay,
     pub on_close: RefCell<Option<Box<dyn Fn()>>>,
@@ -683,8 +179,6 @@ impl VisualizerPane {
                 s.current.as_ref().and_then(|c| c.album.as_deref()).unwrap_or(""),
             );
         });
-        // The chosen program, and the artwork in its place while paused if it is not one that
-        // stays up.
         let refresh = {
             let weak = Rc::downgrade(&pane);
             Rc::new(move || {
@@ -897,7 +391,6 @@ impl VisualizerPane {
         }
     }
 
-    /// One frame of the display: as many 60 Hz steps of the feed as are due, then a draw.
     fn step(&self) {
         if self.stack.visible_child_name().as_deref() == Some("artwork") {
             self.last_frame.set(None);
@@ -959,7 +452,6 @@ impl VisualizerPane {
         self.root.add_controller(scroll);
     }
 
-    /// The next or previous visualiser, at most one per half second.
     fn cycle(&self, forward: bool) {
         let now = Instant::now();
         if self
@@ -981,7 +473,6 @@ impl VisualizerPane {
         );
     }
 
-    /// The name, briefly, whenever the visualiser changes.
     fn flash_name(self: &Rc<Self>, text: &str) {
         self.name.set_text(text);
         self.name_revealer.set_reveal_child(true);
@@ -996,9 +487,6 @@ impl VisualizerPane {
             }
         });
     }
-
-    // MARK: Without GL
-
     fn fall_back_to_spectrum(self: &Rc<Self>) {
         let area = gtk::DrawingArea::new();
         area.set_hexpand(true);
@@ -1022,7 +510,6 @@ impl VisualizerPane {
         }
     }
 
-    /// Plexamp's Spectrum: 64 bands in the cover's colours, with falling peaks.
     fn draw_spectrum(&self, cr: &gtk::cairo::Context, width: f64, height: f64) {
         let feed = self.feed.borrow();
         let texels = &feed.host.frequency_texels;
@@ -1064,8 +551,6 @@ fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
     cr.close_path();
 }
 
-/// Select Visualizer: every visualiser, the current one ticked. Choosing one switches to it
-/// there and then, behind the dialog, which stays until closed.
 pub fn present_picker(env: &Env, on_select: impl Fn() + 'static) {
     let list = gtk::ListBox::new();
     list.add_css_class("boxed-list");
