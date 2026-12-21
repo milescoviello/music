@@ -1,5 +1,3 @@
-//! One track's processing: gain, then EQ, then limiter. (Swift: `DSPChain`.)
-//!
 //! One instance per playing track, owned by its source, because the gain is per track
 //! and filter state belongs to one continuous signal.
 //!
@@ -33,15 +31,12 @@ pub struct DspChain {
     parameters: DspParameters,
     applied_generation: u64,
 
-    /// The gain the current buffer ends at, and the one it is ramping towards. Ramped
-    /// rather than stepped, because a sudden 6 dB jump mid-song is a click.
     current_gain: f32,
     target_gain: f32,
     has_started: bool,
 
     coefficients: [Biquad; BAND_COUNT],
     active_bands: usize,
-    /// Two delay elements per band per channel, transposed direct form II.
     state: Vec<f32>,
     limiter_active: bool,
     limiter_gain: f32,
@@ -71,8 +66,6 @@ impl DspChain {
         }
     }
 
-    /// Called before the first buffer, and again whenever the format changes. Resets the
-    /// filters, since their memory belongs to a signal that has gone.
     pub fn prepare(&mut self, sample_rate: f64, channels: usize) {
         self.sample_rate = if sample_rate > 0.0 { sample_rate } else { 44_100.0 };
         self.channel_count = channels.clamp(1, MAXIMUM_CHANNELS);
@@ -82,8 +75,6 @@ impl DspChain {
         self.refresh(true);
     }
 
-    /// Picks up new settings if the lock is free. Recomputing ten biquads is a few dozen
-    /// trig calls — microseconds — so doing it here, on change only, is fine.
     fn refresh(&mut self, force: bool) {
         let latest = if force {
             Some(self.settings.current())
@@ -140,7 +131,6 @@ impl DspChain {
         self.active_bands = active_bands;
     }
 
-    /// Processes non-interleaved channels in place. Real-time safe.
     pub fn process(&mut self, channels: &mut [&mut [f32]], frames: usize) {
         if frames == 0 || channels.is_empty() {
             return;
@@ -148,7 +138,6 @@ impl DspChain {
         self.refresh(false);
         let count = channels.len().min(MAXIMUM_CHANNELS);
 
-        // Gain, ramped linearly across this buffer when it changed.
         let start = self.current_gain;
         let end = self.target_gain;
         if (start - end).abs() > 0.0001 || (end - 1.0).abs() > 0.0001 {
@@ -175,8 +164,6 @@ impl DspChain {
         }
     }
 
-    /// Processes one interleaved buffer in place, for the rare decoder that delivers one.
-    /// Real-time safe: filters each channel by striding rather than copying out.
     pub fn process_interleaved(&mut self, samples: &mut [f32], channels: usize, frames: usize) {
         if frames == 0 || channels == 0 {
             return;
@@ -213,8 +200,8 @@ impl DspChain {
                         z2 = c.b2 * x - c.a2 * y;
                         samples[index] = y;
                     }
-                    z[0] = z1;
-                    z[1] = z2;
+                    z[0] = settled(z1);
+                    z[1] = settled(z2);
                 }
             }
         }
@@ -249,14 +236,11 @@ impl DspChain {
                 z2 = c.b2 * x - c.a2 * y;
                 samples[frame] = y;
             }
-            // Denormals are slow on some cores and inaudible on all of them.
-            z[0] = if z1.abs() < 1e-20 { 0.0 } else { z1 };
-            z[1] = if z2.abs() < 1e-20 { 0.0 } else { z2 };
+            z[0] = settled(z1);
+            z[1] = settled(z2);
         }
     }
 
-    /// Instant attack, smooth release: no sample ever leaves above the ceiling, and the
-    /// gain recovers over ~60 ms instead of snapping back.
     fn limit(&mut self, channels: &mut [&mut [f32]], count: usize, frames: usize) {
         let mut gain = self.limiter_gain;
         for frame in 0..frames {
@@ -275,7 +259,14 @@ impl DspChain {
     }
 }
 
-/// Release towards unity... but never let this sample out over the ceiling.
+fn settled(value: f32) -> f32 {
+    if value.is_finite() && value.abs() >= 1e-20 {
+        value
+    } else {
+        0.0
+    }
+}
+
 fn limiter_step(peak: f32, gain: f32, release: f32) -> f32 {
     let mut next = 1.0 - (1.0 - gain) * release;
     if peak * next > LIMITER_CEILING {

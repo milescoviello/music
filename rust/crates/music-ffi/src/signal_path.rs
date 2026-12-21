@@ -1,6 +1,3 @@
-//! The signal path for the phone's player: the engine's (`App::signal_path`), with the
-//! output and the equaliser preset as the phone's audio session and settings report them.
-
 use music_engine::signal_path::{self as path, OutputKind, OutputRoute};
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -34,7 +31,6 @@ pub enum SignalStepKind {
     Output,
 }
 
-/// What kind of port the audio session's route leaves by.
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
 pub enum AudioPortKind {
     BuiltIn,
@@ -63,8 +59,6 @@ pub struct SignalPathInfo {
     pub steps: Vec<SignalStep>,
 }
 
-/// The path of what plays now. `output_rate`: the session's sample rate; `equalizer_name`:
-/// the preset's name while the equaliser is on. `None` before the engine has started.
 #[uniffi::export]
 pub fn signal_path(
     output_name: String,
@@ -133,4 +127,17 @@ fn info(made: path::SignalPath) -> SignalPathInfo {
             })
             .collect(),
     }
+}
+
+#[uniffi::export(with_foreign)]
+pub trait AudioSessionStarter: Send + Sync {
+    fn activate(&self) -> bool;
+}
+
+#[uniffi::export]
+pub fn register_audio_session_starter(starter: std::sync::Arc<dyn AudioSessionStarter>) {
+    #[cfg(target_vendor = "apple")]
+    music_player::backend::apple::set_session_starter(Box::new(move || starter.activate()));
+    #[cfg(not(target_vendor = "apple"))]
+    drop(starter);
 }
