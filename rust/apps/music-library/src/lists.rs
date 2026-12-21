@@ -1,6 +1,3 @@
-//! Lists: albums by kind, random songs, songs of a genre, what is starred, search, an artist's
-//! top and similar songs, and lyrics.
-
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
 
@@ -123,7 +120,6 @@ pub fn songs_by_genre(context: &Context) -> Answer {
     one("songsByGenre", lists(vec![("song", context.songs(&rows)?)]))
 }
 
-/// What the user starred of one table, latest first; ties in the table's own order.
 fn starred_rows(
     context: &Context,
     table: &str,
@@ -174,7 +170,6 @@ fn text_values(ids: &[String]) -> Vec<Sql> {
     ids.iter().map(|id| Sql::Text(id.clone())).collect()
 }
 
-/// Letters and digits only, each run a word.
 pub fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -197,9 +192,6 @@ fn is_uuid(text: &str) -> bool {
             .all(|(n, p)| p.len() == *n && p.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// How a search narrows one table: every word as itself or a word's start in the full-text
-/// index (ranked by bm25), by substring for Chinese, Japanese and Korean, by MusicBrainz id
-/// for a UUID, or everything in the table's own order for an empty query.
 struct Search {
     join: String,
     join_parameters: Vec<Sql>,
@@ -208,7 +200,6 @@ struct Search {
     order: String,
 }
 
-/// Each table's search columns as the full-text index lists them, and their weights in bm25.
 const WEIGHTS: &[(&str, &str)] = &[
     (
         "media_file_fts",
@@ -350,7 +341,6 @@ pub fn search(context: &Context) -> Answer {
     )
 }
 
-/// The artist's songs that are Deezer's top tracks for them, in Deezer's order.
 pub fn top_songs(context: &Context) -> Answer {
     let name = context.query.required("artist")?;
     let count = context.query.number("count", 50, 0, 500)? as usize;
@@ -381,14 +371,10 @@ pub fn top_songs(context: &Context) -> Answer {
             seconds: r.real("duration").unwrap_or(0.0),
         })
         .collect();
-    let chosen: Vec<Record> = artist_info::pick(&tracks, &songs, count)
-        .iter()
-        .filter_map(|id| rows.iter().find(|r| r.text("id") == *id).cloned())
-        .collect();
+    let chosen = crate::database::in_order(&artist_info::pick(&tracks, &songs, count), rows);
     one("topSongs", lists(vec![("song", context.songs(&chosen)?)]))
 }
 
-/// Songs by the artist (or the song's, or the album's) and by the artists like it.
 pub fn similar_songs(context: &Context) -> Answer {
     let item = context.query.required("id")?;
     let found = context.rows(
@@ -414,7 +400,6 @@ pub fn similar_songs(context: &Context) -> Answer {
     one("similarSongs2", lists(vec![("song", context.songs(&rows)?)]))
 }
 
-/// The song's lyrics: a `.lrc` beside the file, else a `.txt`, else those in its tags.
 pub fn song_lyrics(context: &Context) -> Answer {
     let row = context.song_row(&context.query.required("id")?)?;
     let mut found = Vec::new();

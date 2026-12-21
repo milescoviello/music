@@ -1,5 +1,3 @@
-//! Playlists: listing, reading, creating, changing and deleting them, and moving one track.
-//!
 //! A playlist's songs are `playlist_tracks` rows numbered from 1 in order. A smart playlist
 //! (one with `rules`) is read-only; its songs are evaluated again when read, if the last
 //! evaluation is older than [`SMART_FRESH_SECONDS`].
@@ -133,7 +131,6 @@ fn track_ids(connection: &rusqlite::Connection, playlist: &str) -> rusqlite::Res
     ids.collect()
 }
 
-/// A smart playlist's songs evaluated again when the last evaluation is stale.
 fn refreshed(context: &Context, row: Record) -> Result<Record, SubsonicError> {
     let Some(rules) = row.opt_text("rules") else {
         return Ok(row);
@@ -184,10 +181,7 @@ pub fn playlist(context: &Context) -> Answer {
         "",
         "",
     )?;
-    let ordered: Vec<Record> = ids
-        .iter()
-        .filter_map(|id| rows.iter().find(|r| r.text("id") == *id).cloned())
-        .collect();
+    let ordered = crate::database::in_order(&ids, rows);
     let mut body = shape(context, &row);
     body["entry"] = json!(context.songs(&ordered)?);
     one("playlist", body)
@@ -288,7 +282,6 @@ pub fn delete(context: &Context) -> Answer {
     Ok(Map::new())
 }
 
-/// The track at `position` (from 1) put at `insert_before`, the others moving up or down.
 pub fn move_track(
     context: &Context,
     playlist: &str,

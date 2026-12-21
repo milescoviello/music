@@ -29,9 +29,10 @@ use crate::{annotations, lists, playlists, queue, scan, times};
 pub struct Server {
     pub library: Library,
     pub state: State,
-    /// The server itself, for work a request starts that outlives it (a scan).
     pub handle: std::sync::OnceLock<std::sync::Weak<Server>>,
 }
+
+const SLOW: std::time::Duration = std::time::Duration::from_secs(1);
 
 enum Handler {
     Answer(fn(&Context) -> Answer),
@@ -92,7 +93,6 @@ enum Outcome {
     Media(Media),
 }
 
-/// A scan now, unless one is running; what it found goes to the log.
 pub fn scan_now(server: &Server, full: bool) {
     if !server.state.begin_scan() {
         return;
@@ -201,6 +201,8 @@ async fn rest(Shared(server): Shared<Arc<Server>>, Path(name): Path<String>, req
     let base = base_url(&parts.headers);
     let asked = query.clone();
     let worker = server.clone();
+    let started = std::time::Instant::now();
+    let method = name.clone();
     let outcome = match tokio::task::spawn_blocking(move || subsonic(&worker, &name, asked, base)).await {
         Ok(outcome) => outcome,
         Err(error) => Outcome::Document(answer(
@@ -208,6 +210,10 @@ async fn rest(Shared(server): Shared<Arc<Server>>, Path(name): Path<String>, req
             Some(&SubsonicError::new(0, format!("The server failed: {error}"))),
         )),
     };
+    let took = started.elapsed();
+    if took >= SLOW {
+        eprintln!("music-library: {method} took {:.1} s", took.as_secs_f64());
+    }
     match outcome {
         Outcome::Document(document) => document_response(&document, &query),
         Outcome::Media(media) => media_response(media, parts.headers).await,
@@ -253,7 +259,6 @@ async fn media_response(media: Media, headers: HeaderMap) -> Response {
     }
 }
 
-/// ffmpeg's output as it comes, written to `keep` as well and kept once it is whole.
 fn converted(argv: Vec<String>, keep: Option<std::path::PathBuf>, content_type: String) -> Response {
     let (sender, receiver) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(8);
     tokio::spawn(async move {
@@ -324,7 +329,6 @@ fn converted(argv: Vec<String>, keep: Option<std::path::PathBuf>, content_type: 
         .into_response()
 }
 
-/// The conversion's chunks as they arrive, for the response body.
 struct Chunks(tokio::sync::mpsc::Receiver<Result<Bytes, std::io::Error>>);
 
 impl futures_core::Stream for Chunks {

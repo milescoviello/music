@@ -1,11 +1,8 @@
-//! The play queue kept for the user across devices, and bookmarks (a place in a song).
-
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
 
 use crate::browse::{Answer, one};
 use crate::catalogue::{Context, marks};
-use crate::database::Record;
 use crate::envelope::SubsonicError;
 use crate::playlists::new_id;
 use crate::times;
@@ -29,10 +26,7 @@ pub fn play_queue(context: &Context) -> Answer {
         "",
         "",
     )?;
-    let ordered: Vec<Record> = ids
-        .iter()
-        .filter_map(|id| rows.iter().find(|r| r.text("id") == *id).cloned())
-        .collect();
+    let ordered = crate::database::in_order(&ids, rows);
     let mut body = Map::new();
     body.insert("entry".into(), json!(context.songs(&ordered)?));
     let current = row.int("current");
