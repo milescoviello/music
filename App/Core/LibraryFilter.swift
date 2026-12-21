@@ -1,8 +1,5 @@
 import Foundation
 
-/// What one library holds, for cutting what spans both libraries (the play log, the server's
-/// all-time lists, recent plays) down to the chosen one.
-///
 /// Its albums by id, and by name and artist: so a copy of one of its albums in the other
 /// library counts here too, its plays with this copy's, and so do plays recorded before a
 /// play kept its album's id.
@@ -34,8 +31,16 @@ struct LibraryFilter: Sendable, Equatable {
         self.artistNames = artistNames
     }
 
-    /// An album, or a play of a song on it: by the album's id, else by its name with its
-    /// artist's id or name.
+    var fingerprint: String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for id in albumIDs.sorted() {
+            for byte in Array(id.utf8) + [0] {
+                hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+            }
+        }
+        return "\(albumIDs.count)-\(String(hash, radix: 16))"
+    }
+
     func holdsAlbum(id: String?, name: String, artistID: String?, artist: String?) -> Bool {
         if let id, albumIDs.contains(id) { return true }
         let name = SearchRanking.normalised(name)
@@ -72,13 +77,11 @@ struct LibraryFilter: Sendable, Equatable {
         }
     }
 
-    /// The recent plays to show: this library's, or every one with no filter.
     static func recent(_ origins: [PlayOrigin], in filter: LibraryFilter?) -> [PlayOrigin] {
         guard let filter else { return origins }
         return origins.filter(filter.holds)
     }
 
-    /// A rated song, album or artist this library holds.
     func holds(_ item: Opinions.Item) -> Bool {
         switch item.about {
         case .song: holdsAlbum(id: item.albumID, name: item.album ?? "", artistID: item.artistID, artist: item.artist)
@@ -87,7 +90,6 @@ struct LibraryFilter: Sendable, Equatable {
         }
     }
 
-    /// An artist with an album here, by id, else by name.
     func holdsArtist(id: String?, name: String) -> Bool {
         if let id, artistIDs.contains(id) { return true }
         return artistNames.contains(SearchRanking.normalised(name))
