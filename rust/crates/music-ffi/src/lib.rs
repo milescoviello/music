@@ -1,12 +1,7 @@
-//! UniFFI bridge that the iPhone app's Swift layer calls. See AGENTS.md.
-//!
-//! The minimal working interface first: what the Swift layer checks at launch, and the
-//! lyrics language it decides for itself. Every export here is pure -- the engine, the
-//! player and the observable snapshots come next, behind the same scaffolding.
-
 uniffi::setup_scaffolding!();
 
 mod analysis;
+mod audio_session;
 mod local_analysis;
 mod phone;
 mod signal_path;
@@ -16,26 +11,21 @@ pub use local_analysis::*;
 pub use phone::*;
 pub use transport::*;
 
-/// The core's version, for the Swift layer's launch check.
 #[uniffi::export]
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-/// The reader's preferred language, as Foundation's first preferred language has it.
 #[uniffi::export]
 pub fn preferred_lyrics_language() -> Option<String> {
     music_core::lyrics::preferred_language()
 }
 
-/// The lyrics' language, from the lines and the site's tag (Swift: `LyricsLanguage.detect`).
 #[uniffi::export]
 pub fn lyrics_language(lines: Vec<String>, tag: Option<String>) -> Option<String> {
     music_core::lyrics::language::detect(&lines, tag.as_deref())
 }
 
-/// The phone's playback listener, registered once: every changed engine snapshot arrives
-/// on it as JSON. The engine's own dedup is the only dedup.
 #[uniffi::export(with_foreign)]
 pub trait PlaybackListener: Send + Sync {
     fn on_playback(&self, snapshot_json: String);
@@ -47,8 +37,6 @@ pub(crate) fn listener_slot() -> &'static std::sync::Mutex<Option<std::sync::Arc
     SLOT.get_or_init(Default::default)
 }
 
-/// Register the phone's playback listener, or take it back with `nil`. The snapshot's JSON
-/// keeps the contract stable while it grows; Swift decodes it into its own state.
 #[uniffi::export]
 pub fn register_playback_listener(listener: Option<std::sync::Arc<dyn PlaybackListener>>) {
     *listener_slot().lock().unwrap() = listener;
@@ -62,10 +50,6 @@ pub fn register_playback_listener(listener: Option<std::sync::Arc<dyn PlaybackLi
     })));
 }
 
-/// The listening-insights batch as one JSON (Swift: the Listening panels): the focus for
-/// the subject Swift passes, the movers (On the Rise / Cooling Off), On Repeat, New to You
-/// and the decades (with the library's albums for the years). `plays_json` is the play
-/// log as `Play` JSON -- `at` in seconds since 2001, not unix.
 #[uniffi::export]
 pub fn insights_json(
     plays_json: String,
@@ -100,7 +84,6 @@ pub fn insights_json(
     serde_json::to_string(&out).unwrap_or_else(|_| "{}".to_string())
 }
 
-/// The biggest day of the play log, as one JSON, by ISO date.
 #[uniffi::export]
 pub fn biggest_day_json(plays_json: String, date: String) -> String {
     let plays: Vec<music_engine::history::Play> = serde_json::from_str(&plays_json).unwrap_or_default();
@@ -109,7 +92,6 @@ pub fn biggest_day_json(plays_json: String, date: String) -> String {
         .unwrap_or_else(|| "{}".to_string())
 }
 
-/// Library Explored: what the play log has touched of the library, and what it has not.
 #[uniffi::export]
 pub fn explored_json(plays_json: String, albums_json: String, favourites: i64, limit: i64) -> String {
     let plays: Vec<music_engine::history::Play> = serde_json::from_str(&plays_json).unwrap_or_default();
@@ -123,16 +105,11 @@ pub fn explored_json(plays_json: String, albums_json: String, favourites: i64, l
     .unwrap_or_else(|_| "{}".to_string())
 }
 
-// MARK: - The visualiser's ring
-
 pub(crate) fn spectrum_slot() -> &'static Mutex<Option<Arc<Mutex<music_player::sample_buffer::SampleBuffer>>>> {
     static SLOT: OnceLock<Mutex<Option<Arc<Mutex<music_player::sample_buffer::SampleBuffer>>>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)
 }
 
-/// The spectrum ring, oldest first: the visualiser's FFT reads the newest 512 of it.
-/// (Swift: `VisualizerFeed`'s per-frame read -- the engine's ring is the only source,
-/// the mixer writing it on the audio thread as the track plays.)
 #[uniffi::export]
 pub fn spectrum_snapshot() -> Vec<f32> {
     let mut out = vec![0.0f32; music_player::sample_buffer::CAPACITY];
@@ -144,7 +121,6 @@ pub fn spectrum_snapshot() -> Vec<f32> {
     out
 }
 
-/// The ring's sample rate -- the band mapping's denominator.
 #[uniffi::export]
 pub fn spectrum_sample_rate() -> f64 {
     spectrum_slot()
@@ -156,7 +132,6 @@ pub fn spectrum_sample_rate() -> f64 {
         .unwrap_or(48_000.0)
 }
 
-/// Whether the ring is receiving: silent versus not running.
 #[uniffi::export]
 pub fn spectrum_receiving() -> bool {
     spectrum_slot()
@@ -168,7 +143,6 @@ pub fn spectrum_receiving() -> bool {
         .unwrap_or(false)
 }
 
-/// The song position, in seconds, of the newest sample written (-1 before any).
 #[uniffi::export]
 pub fn spectrum_media_time() -> f64 {
     spectrum_slot()
@@ -179,8 +153,6 @@ pub fn spectrum_media_time() -> f64 {
         .map(|buffer| buffer.newest_media_time())
         .unwrap_or(-1.0)
 }
-
-// MARK: The app and its engine
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -201,10 +173,6 @@ pub(crate) fn engine_slot() -> &'static Mutex<Option<EngineHandle>> {
     SLOT.get_or_init(Default::default)
 }
 
-/// The whole library searched on the phone (`library_search`), as JSON:
-/// `{"artist": [..], "album": [..], "song": [..], "top": {"kind": "song", "id": ".."}}`,
-/// best first. Nil until the library's listing has been fetched, which this starts when it
-/// is missing or old; the server is asked meanwhile.
 #[uniffi::export]
 pub fn search_library_json(query: String) -> Option<String> {
     let app = app_slot().lock().unwrap().clone()?;
@@ -226,9 +194,6 @@ pub fn search_library_json(query: String) -> Option<String> {
     .ok()
 }
 
-/// The library's whole listing, as JSON: `{"songs": [..], "albums": [..], "artists": [..],
-/// "built_at": ..}`, lean Subsonic objects. Nil until it has been fetched, which this starts
-/// when it is missing or old.
 #[uniffi::export]
 pub fn library_listing_json() -> Option<String> {
     let app = app_slot().lock().unwrap().clone()?;
@@ -240,15 +205,11 @@ pub(crate) fn app_slot() -> &'static Mutex<Option<Arc<App>>> {
     SLOT.get_or_init(Default::default)
 }
 
-/// A sign-in handed over before the engine started: applied as it starts.
 fn pending_credentials() -> &'static Mutex<Option<Option<music_core::keychain::StoredCredentials>>> {
     static SLOT: OnceLock<Mutex<Option<Option<music_core::keychain::StoredCredentials>>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)
 }
 
-/// The phone's sign-in, from its Keychain, whenever it changes (at launch, signing in,
-/// signing out): the engine builds its stream addresses and reaches the server with it.
-/// Not saved by the engine. A nil or empty `base_url` signs out.
 #[uniffi::export]
 pub fn use_credentials(base_url: Option<String>, username: String, password: String) {
     let saved = base_url
@@ -274,8 +235,6 @@ pub(crate) fn volume_bits() -> &'static AtomicU64 {
     static BITS: OnceLock<AtomicU64> = OnceLock::new();
     BITS.get_or_init(|| AtomicU64::new(1f64.to_bits()))
 }
-
-// MARK: - The settings, as the phone keeps them
 
 /// The phone's settings: the engine reads and writes what Swift's `UserDefaults` holds,
 /// one value at a time as JSON -- `{"v": <value>}`, the value a Foundation object encodes
@@ -334,7 +293,6 @@ fn json_to_plist(value: &serde_json::Value) -> Option<music_core::settings::Valu
     }
 }
 
-/// The engine's typed view of the phone's defaults.
 struct PhoneSettings(Arc<dyn SettingsBridge>);
 
 impl music_core::settings::SettingsBackend for PhoneSettings {
@@ -364,11 +322,6 @@ impl music_core::settings::SettingsBackend for PhoneSettings {
     }
 }
 
-/// The app and its engine, started: the queue restored, paused. `data_dir` and `cache_dir`
-/// are where the Swift layer keeps its data and its caches (its container on the phone, so
-/// the two roots meet the Swift `Paths` exactly); nil takes the platform's own resolution.
-/// `settings` is the phone's `UserDefaults` behind a [`SettingsBridge`]; nil takes the
-/// platform's own store (the plist file on Linux).
 #[uniffi::export]
 pub fn start_engine(data_dir: Option<String>, cache_dir: Option<String>, settings: Option<Arc<dyn SettingsBridge>>) {
     let paths = Paths::new(
@@ -404,8 +357,6 @@ pub fn start_engine(data_dir: Option<String>, cache_dir: Option<String>, setting
         .expect("a thread");
     let policy = PlaybackPolicy::new(context.clone());
     let output = QueueOutput::new(backend, policy.clone(), events_tx);
-    // The visualiser's ring: the mixer fills it as the track plays; Swift reads it once
-    // a frame while the visualiser is up.
     let spectrum = Arc::new(Mutex::new(music_player::sample_buffer::SampleBuffer::new()));
     output.set_spectrum(Some(spectrum.clone()));
     *spectrum_slot().lock().unwrap() = Some(spectrum);
@@ -426,17 +377,10 @@ pub(crate) fn with_engine(action: impl FnOnce(&EngineHandle) + Send + 'static) {
     }
 }
 
-// MARK: - Stats and Recap (rs-recap; Swift: `Recap`, the Stats page's Earlier Years)
-
 fn recap_plays_of(json: &str) -> Vec<music_engine::history::Play> {
     serde_json::from_str(json).unwrap_or_default()
 }
 
-/// The year's whole Recap as JSON -- the top lists with their monthly receipts and
-/// first-played dates, the stories -- one decode into the Swift layer's own snapshot type.
-/// `plays_json` is the whole log as `Play` records; `albums_json`, when given, the library's
-/// albums, for the release years the Listening Age asks; `skips_json`, the year's early skips
-/// as unix seconds. Nil when the log cannot be read.
 #[uniffi::export]
 pub fn recap_json(
     plays_json: &str,
@@ -467,8 +411,6 @@ pub fn recap_json(
     serde_json::to_string(&built).ok()
 }
 
-/// The Wrapped years for the Stats page's Earlier Years: the years with a play of their own,
-/// newest first, this year kept out by the caller. (Swift: `Recap.years`.)
 #[uniffi::export]
 pub fn wrapped_years_json(plays_json: &str, this_year: i32) -> String {
     let list = music_engine::recap::years(&music_engine::insights::years(&recap_plays_of(plays_json)), this_year);
@@ -572,7 +514,6 @@ mod tests {
         assert_eq!(video_id_from_link("glass harbor".into()), None);
     }
 
-    /// Stands in for the phone's `UserDefaults` on the Swift side.
     #[derive(Default)]
     struct MemoryBridge(std::sync::Mutex<HashMap<String, String>>);
 
@@ -653,7 +594,6 @@ mod tests {
         let json = insights_json(plays, None, None, 30, 1, 10);
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
 
-        // The batch's shape: every list present (possibly empty), the count always there.
         assert!(value["movers"]["rise"].is_array());
         assert!(value["movers"]["cooling"].is_array());
         assert!(value["onRepeat"].is_array());
@@ -672,7 +612,6 @@ mod tests {
 
     #[test]
     fn the_focus_pins_the_keys_the_screen_decodes() {
-        // Two plays of one song, and an artist subject that matches them by id.
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -689,7 +628,6 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         let focus = &value["focus"];
 
-        // The figures the focus page reads, present for a subject that was played.
         assert_eq!(focus["plays"].as_u64(), Some(2));
         assert!(focus["seconds"].is_number());
         assert!(focus["first"].is_number());
@@ -699,7 +637,6 @@ mod tests {
         assert!(focus["ofKind"].is_number());
         assert!(focus["share"].is_number());
 
-        // The months and the biggest day cross as ISO dates; the biggest day as [date, plays].
         assert!(focus["byMonth"].is_array());
         if let Some(month) = focus["byMonth"].as_array().and_then(|m| m.first()) {
             assert!(month["month"].is_string());
