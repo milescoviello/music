@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// Playlists, held once for the whole app.
-///
 /// Not per-view state, for a specific reason: "Add to Playlist" is offered from song
 /// rows on six different screens, and each of those would otherwise fetch the playlist
 /// list on appear just to populate a menu. One store means the menu is instant, and a
@@ -17,8 +15,6 @@ import Observation
 final class PlaylistStore {
     private(set) var playlists: [Playlist] = []
     private(set) var isLoading = false
-    /// Set after a write so the UI can confirm something happened. Cleared by whoever
-    /// shows it.
     var lastMessage: String?
 
     /// A request to show Add to Playlist. A menu cannot present a sheet of its own, so its
@@ -28,7 +24,6 @@ final class PlaylistStore {
         let id = UUID()
         let songs: [Song]
         let suggestedName: String
-        /// Which screen shows it: the tab view, or a sheet with song menus of its own.
         let host: String
     }
 
@@ -38,22 +33,15 @@ final class PlaylistStore {
     /// library's: adding to one is asked for by name.
     var writable: [Playlist] { playlists.filter { $0.readonly != true } }
 
-    /// The chosen library's playlists: the ones holding one of its songs, and empty ones
-    /// (`LibraryFilter.holdsPlaylist`). Every one while every library is chosen.
     var shown: [Playlist] {
         guard let held else { return playlists }
         return playlists.filter { held.contains($0.id) }
     }
-    /// Ids of the playlists `shown` keeps, worked out from their songs (`cut`); nil for every
-    /// library.
     private(set) var held: Set<String>?
-    /// The chosen library's playlists are being worked out.
     private(set) var isCutting = false
     @ObservationIgnored private var cutGeneration = 0
     @ObservationIgnored private var isAwaitingLibrary = false
-    /// Each playlist's answer for the chosen library, as of its change stamp and length: a
-    /// list loaded again (every minute on the Playlists screens) reads only what changed.
-    @ObservationIgnored private var heldAsOf: [String: (changed: String?, songs: Int?, holds: Bool)] = [:]
+    @ObservationIgnored private var holding = PlaylistHolding.saved()
 
     private weak var client: SubsonicClient?
     private weak var appState: AppState?
@@ -88,19 +76,13 @@ final class PlaylistStore {
         if !isAwaitingLibrary { await cut(to: appState.libraryFilter, afresh: false) }
     }
 
-    /// Another library chosen, its albums not in yet: none of the playlists until `cut`.
     func awaitLibrary() {
         cutGeneration += 1
         held = []
-        heldAsOf = [:]
         isCutting = true
         isAwaitingLibrary = true
     }
 
-    /// Works out the chosen library's playlists from each playlist's songs, read through
-    /// the cache as a playlist page reads them. `afresh` for another library: nothing of the
-    /// last one's shows meanwhile. A later call wins over one still under way; false when
-    /// one did.
     @discardableResult
     func cut(to filter: LibraryFilter?, afresh: Bool) async -> Bool {
         cutGeneration += 1
@@ -111,23 +93,24 @@ final class PlaylistStore {
             isCutting = false
             return true
         }
+        let library = filter.fingerprint
         if afresh {
-            held = []
-            heldAsOf = [:]
+            held = Set(playlists.filter { holding.holds($0, in: library) == true }.map(\.id))
         }
         isCutting = true
         var kept = Set<String>()
         for playlist in playlists {
-            if let known = heldAsOf[playlist.id], known.changed == playlist.changed, known.songs == playlist.songCount {
-                if known.holds { kept.insert(playlist.id) }
+            if let holds = holding.holds(playlist, in: library) {
+                if holds { kept.insert(playlist.id) }
                 continue
             }
             let songs = await appState.playlist(playlist.id).detail?.songs
+            if let songs {
+                holding.record(filter.holdsPlaylist(of: songs), for: playlist, in: library)
+                holding.save()
+            }
             guard generation == cutGeneration else { return false }
-            guard let songs else { continue }
-            let holds = filter.holdsPlaylist(of: songs)
-            heldAsOf[playlist.id] = (playlist.changed, playlist.songCount, holds)
-            if holds { kept.insert(playlist.id) }
+            if holding.holds(playlist, in: library) == true { kept.insert(playlist.id) }
         }
         held = kept
         isCutting = false
@@ -169,7 +152,6 @@ final class PlaylistStore {
         await create(name: name, songIDs: songs.map(\.id))
     }
 
-    /// The same, from the songs' ids alone: what Siri hands over.
     @discardableResult
     func create(name: String, songIDs: [String]) async -> Playlist? {
         guard let client, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
@@ -190,8 +172,6 @@ final class PlaylistStore {
         return created
     }
 
-    /// A playlist's songs, for saying what it already has: the server's, or the copy last
-    /// saved when the server does not answer. Nil when there is neither.
     func entries(of playlist: Playlist) async -> [Song]? {
         await appState?.playlist(playlist.id).detail?.songs
     }
@@ -222,8 +202,6 @@ final class PlaylistStore {
         if case .added = outcome { await didAdd() }
     }
 
-    /// The same songs into several playlists, each given only what it lacks, with one
-    /// message for the lot.
     func add(_ songs: [Song], to chosen: [Playlist]) async {
         guard !songs.isEmpty, !chosen.isEmpty else { return }
         if chosen.count == 1 { return await add(songs, to: chosen[0]) }
@@ -318,7 +296,6 @@ final class PlaylistStore {
         await load()
     }
 
-    /// “A”, “A” and “B”, or “3 playlists”.
     private static func naming(_ names: [String]) -> String {
         switch names.count {
         case 1: return "“\(names[0])”"
@@ -327,7 +304,6 @@ final class PlaylistStore {
         }
     }
 
-    /// Removals and moves one after another, each waiting for the one before.
     @ObservationIgnored private var editing: Task<Bool, Never>?
 
     /// Takes `song`, shown at `index`, out of the playlist. Returns true so the detail view

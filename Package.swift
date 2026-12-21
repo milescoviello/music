@@ -44,6 +44,7 @@ func logicPackage() -> Package {
                     "SleepTimer.swift",
                     "PlaylistArrangement.swift",
                     "PlaylistMembership.swift",
+                    "PlaylistHolding.swift",
                     "FetchRetry.swift",
                     "SettingsLog.swift",
                     "SkipMemory.swift",
