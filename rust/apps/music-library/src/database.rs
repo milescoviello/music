@@ -1,5 +1,3 @@
-//! The library database: Navidrome's schema, owned by the library server.
-//!
 //! It starts as a copy of Navidrome's database ([`copy_from`]), so every id, play, star,
 //! rating, playlist, bookmark, the play queue and the users carry over as they are;
 //! [`differences`] says what a copy does not hold that the source does, and a copy with any
@@ -16,7 +14,6 @@ use std::time::Duration;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, Params, Row};
 
-/// What must be the same in a copy, table by table: every row, compared whole.
 pub const COMPARED: &[&str] = &[
     "user",
     "user_library",
@@ -69,7 +66,6 @@ impl Library {
         })
     }
 
-    /// A connection for reading, of the caller's own.
     pub fn read(&self) -> Result<Connection> {
         let connection = Connection::open_with_flags(
             &self.path,
@@ -79,8 +75,6 @@ impl Library {
         Ok(connection)
     }
 
-    /// One transaction, alone, committed and on disk when `work` returns `Ok`; rolled back
-    /// whole when it returns an error.
     pub fn write<T, E: From<rusqlite::Error>>(
         &self,
         work: impl FnOnce(&rusqlite::Transaction) -> std::result::Result<T, E>,
@@ -92,7 +86,6 @@ impl Library {
         Ok(result)
     }
 
-    /// A dated copy made with SQLite's online backup; the oldest past [`BACKUPS_KEPT`] go.
     pub fn backup(&self, folder: &Path, stamp: &str) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(folder)?;
         let target = folder.join(format!("library-{stamp}.db"));
@@ -136,8 +129,6 @@ fn snapshot(source: &Path, scratch: &Path) -> std::io::Result<PathBuf> {
     Ok(scratch.join(name))
 }
 
-/// Navidrome's database copied whole into `target`, which is replaced only once the copy holds
-/// every row of the source. Returns the tables that differ: none, when the copy is used.
 pub fn copy_from(source: &Path, target: &Path, scratch: &Path) -> std::io::Result<Vec<Difference>> {
     let io = std::io::Error::other;
     if let Some(parent) = target.parent() {
@@ -166,8 +157,6 @@ pub fn copy_from(source: &Path, target: &Path, scratch: &Path) -> std::io::Resul
     Ok(Vec::new())
 }
 
-/// A compared table whose rows are not all the same in both: how many are only in the
-/// source, and how many only in the copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Difference {
     pub table: String,
@@ -175,8 +164,6 @@ pub struct Difference {
     pub only_copy: i64,
 }
 
-/// The compared tables that differ between `source` and the database at `copy`; a table the
-/// source lacks is skipped.
 pub fn differences(source: &Connection, copy: &Path) -> Result<Vec<Difference>> {
     source.execute("attach database ?1 as copy", [copy.to_string_lossy()])?;
     let found = (|| {
@@ -240,7 +227,6 @@ impl Record {
             .unwrap_or(&Value::Null)
     }
 
-    /// Text, empty for null.
     pub fn text(&self, name: &str) -> String {
         match self.value(name) {
             Value::Text(text) => text.clone(),
@@ -281,16 +267,35 @@ impl Record {
     }
 }
 
-/// Every row of `sql` as records.
 pub fn records(connection: &Connection, sql: &str, params: impl Params) -> Result<Vec<Record>> {
     let mut statement = connection.prepare(sql)?;
     let rows = statement.query_map(params, Record::from_row)?;
     rows.collect()
 }
 
+pub fn in_order(ids: &[String], rows: Vec<Record>) -> Vec<Record> {
+    let by_id: std::collections::HashMap<String, Record> = rows.into_iter().map(|r| (r.text("id"), r)).collect();
+    ids.iter().filter_map(|id| by_id.get(id).cloned()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_come_back_in_the_order_asked_with_repeats_kept() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "create table song (id text, title text);
+                 insert into song values ('s1', 'Song A'), ('s2', 'Song B'), ('s3', 'Song C');",
+            )
+            .unwrap();
+        let rows = records(&connection, "select * from song", []).unwrap();
+        let ids: Vec<String> = ["s3", "s1", "gone", "s3"].iter().map(|s| s.to_string()).collect();
+        let titles: Vec<String> = in_order(&ids, rows).iter().map(|r| r.text("title")).collect();
+        assert_eq!(titles, ["Song C", "Song A", "Song C"]);
+    }
 
     fn source(dir: &Path) -> PathBuf {
         let path = dir.join("navidrome.db");
