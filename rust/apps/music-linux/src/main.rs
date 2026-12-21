@@ -1,10 +1,3 @@
-//! The Linux desktop app. (Swift: `MusicApplication` and `main.swift`.)
-//!
-//! A libadwaita application: one process, one engine, one window over it. A second launch
-//! reaches the first (GApplication's single instance) and opens or raises its window, never a
-//! second player on the same sound card. `--headless` starts the engine with no window; `mcli`
-//! drives it, and a later `music` grows it a window.
-
 mod actions;
 mod analysis_pane;
 mod artwork;
@@ -42,6 +35,7 @@ mod sidebar;
 mod similar_tracks;
 mod song_about;
 mod style;
+mod sys;
 mod video_window;
 mod visualizer_pane;
 mod widths;
@@ -57,7 +51,6 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use music_engine::quick_play::{QuickCommand, QuickPlay, SongAction};
 
-/// The app's id on the bus, matching the .desktop file and icon names.
 pub const APPLICATION_ID: &str = "com.milescoviello.Music";
 
 thread_local! {
@@ -146,8 +139,6 @@ fn run() -> glib::ExitCode {
                 state.log("crash", &line);
             }
             let env = env::Env::start(state, HEADLESS.with(|h| h.get()));
-            // What the desktop's media controls ask for: Raise opens or raises the window,
-            // Quit ends the application -- both on the main loop, as the app does them.
             {
                 let a = app.clone();
                 env.set_desktop_raise(move || open_window(&a));
@@ -169,7 +160,6 @@ fn run() -> glib::ExitCode {
             }
             ENV.with(|e| *e.borrow_mut() = Some(env));
             if HEADLESS.with(|h| h.get()) {
-                // Held for itself, until quit or a signal ends it.
                 std::mem::forget(app.hold());
             } else {
                 open_window(app);
@@ -182,7 +172,6 @@ fn run() -> glib::ExitCode {
         open_window(app);
     });
     application.connect_shutdown(|_| {
-        // The engine's card goes down with the engine, as Swift's does.
         music_engine::engine_file::remove();
         SHELL.with(|s| {
             if let Some(shell) = s.borrow().as_ref() {
@@ -221,16 +210,9 @@ fn run() -> glib::ExitCode {
 
 thread_local! {
     static HEADLESS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// A quick start asked for on this launch's command line, run once the app is ready.
     static PENDING: RefCell<Option<QuickCommand>> = const { RefCell::new(None) };
 }
 
-/// `sonic --action=play-heavy-rotation` and the others in `QuickPlay` (with `--mix=N` for
-/// Made for You), `--play-playlist=NAME`, `--play-artist=NAME`, `--play-album=NAME` (each
-/// with `--shuffle`), and for the song playing `--love`, `--song-radio` and
-/// `--add-to-playlist=NAME`: the launcher's right-click menu and the desktop's shortcuts. A
-/// second launch hands the command to the running app and exits; a first one starts the app
-/// and runs it once it is ready. (Swift: `MusicApplication.installQuickPlay`.)
 fn install_quick_play(application: &adw::Application) {
     let names = QuickPlay::ALL.iter().map(|q| q.raw()).collect::<Vec<_>>().join(", ");
     let none = glib::Char::from(0);
@@ -339,8 +321,6 @@ fn install_quick_play(application: &adw::Application) {
     });
 }
 
-/// The launcher's actions, one per `QuickPlay`, and `command`: everything a second launch
-/// can say, as one string (`QuickCommand::encoded`).
 fn install_quick_play_actions(app: &adw::Application) {
     for what in QuickPlay::ALL {
         let action = gio::SimpleAction::new(what.raw(), None);

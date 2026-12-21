@@ -1,6 +1,3 @@
-//! The look: forced dark, the bundled Inter font, the app's stylesheet, and the accent the
-//! playing song's cover sets. (Swift: `Style`, `BundledIcons`.)
-//!
 //! The stylesheet is Style.swift's own, byte for byte (resources/style.css), so the Rust app
 //! looks the same widget for widget. A machine with two cores or fewer gets the lighter
 //! shadows (resources/lighter.css), as before.
@@ -20,7 +17,6 @@ thread_local! {
     static ACCENT: RefCell<Option<(gtk::CssProvider, String)>> = const { RefCell::new(None) };
 }
 
-/// The app's resources (fonts, icons): beside an installed binary, else in the source tree.
 pub fn resources_dir() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(home) = std::env::var_os("HOME") {
@@ -73,7 +69,6 @@ pub fn install() {
     }
 }
 
-/// Inter, the phone's look, registered for this process only (fontconfig's app fonts).
 fn install_fonts() {
     let mut folders: Vec<PathBuf> = Vec::new();
     if let Some(home) = std::env::var_os("HOME") {
@@ -89,14 +84,13 @@ fn install_fonts() {
         let Ok(c) = std::ffi::CString::new(path.to_string_lossy().as_bytes()) else {
             continue;
         };
+        // SAFETY: the path is NUL-terminated and outlives the call; a null config is the current one.
         unsafe {
             fontconfig_sys::FcConfigAppFontAddFile(std::ptr::null_mut(), c.as_ptr() as *const u8);
         }
     }
 }
 
-/// The accent from the playing song's cover: hue kept, saturation and lightness set so text
-/// and fills read on the dark pages. `None` goes back to the stylesheet's.
 pub fn set_accent(colour: Option<(f64, f64, f64)>) {
     let css = match colour {
         None => String::new(),
@@ -144,7 +138,6 @@ pub fn set_accent(colour: Option<(f64, f64, f64)>) {
     });
 }
 
-/// 0...255 components in, hue/saturation/lightness 0...1 out.
 pub fn hsl(c: (f64, f64, f64)) -> (f64, f64, f64) {
     let (r, g, b) = (c.0 / 255.0, c.1 / 255.0, c.2 / 255.0);
     let high = r.max(g).max(b);

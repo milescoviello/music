@@ -304,29 +304,15 @@ pub fn preferred_port() -> u16 {
 
 pub fn local_addresses() -> Vec<String> {
     let mut list: Vec<String> = Vec::new();
-    unsafe {
-        let mut raw: *mut libc::ifaddrs = std::ptr::null_mut();
-        if libc::getifaddrs(&mut raw) != 0 {
-            return list;
+    for (interface, ip) in crate::sys::interface_addresses() {
+        let text = ip.to_string();
+        if music_engine::remote::http::is_local(ip.into())
+            && ip.octets()[0] != 127
+            && !is_bridge(&interface)
+            && !list.contains(&text)
+        {
+            list.push(text);
         }
-        let mut entries = raw;
-        while !entries.is_null() {
-            let entry = &*entries;
-            let addr = entry.ifa_addr;
-            let name = std::ffi::CStr::from_ptr(entry.ifa_name).to_string_lossy();
-            if !addr.is_null() && (*addr).sa_family == libc::AF_INET as u16 && !is_bridge(&name) {
-                let sin = addr as *const libc::sockaddr_in;
-                let ip = std::net::Ipv4Addr::from(u32::from_be((*sin).sin_addr.s_addr));
-                if music_engine::remote::http::is_local(ip.into()) && ip.octets()[0] != 127 {
-                    let text = ip.to_string();
-                    if !list.contains(&text) {
-                        list.push(text);
-                    }
-                }
-            }
-            entries = entry.ifa_next;
-        }
-        libc::freeifaddrs(raw);
     }
     list
 }

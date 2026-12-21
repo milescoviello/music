@@ -36,7 +36,8 @@ tests. CI runs the same check on every pull request.
 - Short functions and files: a file past 800 lines is split when it is next changed. Clear names.
 - Comments only where they say what the code cannot.
 - No dead or commented-out code, no TODOs: a known gap is an issue.
-- `unsafe` only in the FFI bridge, with a one-line reason each.
+- `unsafe` only at a C boundary with no safe form: the FFI bridge (`music-ffi`), the desktop app's system calls
+  (`rust/apps/music-linux/src/sys.rs`), and its GL, GObject and fontconfig calls; a one-line reason each.
 - Few dependencies; third-party code is a dependency or a submodule, never copied in.
 
 ## Tests
