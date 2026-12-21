@@ -1,12 +1,5 @@
 import Foundation
 
-/// The log, sent to the server by itself (12-04: "auto send logs always every set time like
-/// 15 min"), on the phone and the laptops alike: every 15 minutes, whatever was logged since
-/// the last time, under a line saying what the app was doing; and at once when the phone goes
-/// to the background, where iOS may end it. The server keeps one file a day for each device
-/// (`data/logs/auto/<device>/<date>.log`), so what happened can be read there without anyone
-/// pressing Send Logs. The first piece after a launch carries the whole report (settings,
-/// downloads and all). What could not be sent goes with the next piece.
 @MainActor
 final class AutoLogs {
     static let shared = AutoLogs()
@@ -17,7 +10,6 @@ final class AutoLogs {
     private var loop: Task<Void, Never>?
     private var sending = false
     private var reportSent = false
-    private static let markKey = "autoLogs.sentThrough"
 
     /// Which device, for the server's folder: the platform (and on Linux the machine) and the
     /// start of this install's id, so the two laptops never share a file.
@@ -25,7 +17,6 @@ final class AutoLogs {
         "\(LogReport.source)-\(RemoteControlServer.shared.serverID.prefix(4))"
     }
 
-    /// A test copy keeps to itself (`TestCopy`), unless told to send.
     static var isOn: Bool {
         !TestCopy.isOn || ProcessInfo.processInfo.environment["MUSIC_AUTO_LOGS"] == "1"
     }
@@ -44,7 +35,6 @@ final class AutoLogs {
         }
     }
 
-    /// Now, as well as on the clock.
     func send(because reason: String) async {
         guard Self.isOn, !sending, let app else { return }
         sending = true
@@ -56,14 +46,14 @@ final class AutoLogs {
         try? await Task.sleep(for: .milliseconds(300))
 
         let client = SonicClient(configuration: app.sonic.configuration)
-        var since = UserDefaults.standard.object(forKey: Self.markKey) as? Double
+        let mark = LogMark(defaults: .standard)
+        var since = mark.load()
         // Only what was logged before this send began. Each piece sent logs its own request,
         // which made the next piece: nine more of one line each, every send.
         let through = Date.now
         // At most ten pieces at a time: days offline go over the next few sends.
         for piece in 0..<10 {
-            let lines = await Diagnostics.shared.lines(after: since.map { Date(timeIntervalSince1970: $0) })
-                .filter { $0.at <= through }
+            let lines = await Diagnostics.shared.lines(after: since).filter { $0.at <= through }
             if piece > 0, lines.isEmpty { break }
             var text = await header(piece == 0 ? reason : "continued", app: app)
             text += lines.isEmpty ? "  (nothing new)\n" : Diagnostics.text(lines) + "\n"
@@ -74,14 +64,12 @@ final class AutoLogs {
                 return
             }
             if piece == 0 { reportSent = true }
-            guard let last = lines.last else { break }
-            since = last.at.timeIntervalSince1970
-            UserDefaults.standard.set(since, forKey: Self.markKey)
+            guard let last = lines.last, since.map({ last.at > $0 }) ?? true else { break }
+            since = last.at
+            mark.save(last.at)
         }
     }
 
-    /// "=== 12-04 08:15:02 · every 15 minutes · 0.1.489 ===" and what the app is doing; after
-    /// a launch, the whole report.
     private func header(_ reason: String, app: AppState) async -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -91,7 +79,6 @@ final class AutoLogs {
         guard reason != "continued" else { return text }
         let report = await app.logReport(version: version, note: "")
         if !reportSent {
-            // Everything but the log, which follows.
             let whole = report.text()
             let cut = whole.range(of: "\nLog, oldest first:")?.lowerBound ?? whole.endIndex
             text += String(whole[..<cut]) + "\n"

@@ -73,6 +73,7 @@ func logicPackage() -> Package {
                     "RemoteHTTPServer.swift",
                     "LogReport.swift",
                     "Diagnostics.swift",
+                    "LogMark.swift",
                     "BeatMatch.swift",
                     "RhythmStore.swift",
                     "VisualizerHost.swift",
