@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// Keeps chosen playlists on the phone automatically.
-///
 /// **Opt-in, per playlist.** It used to be on for every playlist, which was fine until
 /// the library gained Plex's smart playlists: "All Music" alone is every track, and the
 /// phone set about downloading the whole library. Now nothing is kept offline until it
@@ -27,11 +25,9 @@ final class PlaylistSync {
         static let excluded = "playlistSync.excludedIDs"
         static let included = "playlistSync.includedIDs"
         static let favourites = "playlistSync.favourites"
-        /// Set once the opt-in switch-over has run on this phone.
         static let optIn = "playlistSync.optInMigrated"
     }
 
-    /// Default **on**: everything is kept offline unless told otherwise.
     var isEnabled: Bool {
         didSet { UserDefaults.standard.set(isEnabled, forKey: Key.enabled) }
     }
@@ -54,7 +50,6 @@ final class PlaylistSync {
     }
 
     private(set) var isSyncing = false
-    /// Last thing it did, for the settings screen.
     private(set) var lastSummary: String?
 
     private weak var client: SubsonicClient?
@@ -63,6 +58,7 @@ final class PlaylistSync {
     private weak var cache: LibraryCache?
     private weak var folders: DownloadFolderStore?
     @ObservationIgnored private var soon: Task<Void, Never>?
+    @ObservationIgnored private var spacing = SyncSpacing(minimum: 120)
 
     init() {
         let defaults = UserDefaults.standard
@@ -107,10 +103,8 @@ final class PlaylistSync {
         lastSummary = "Cancelled \(waiting.count) downloads"
     }
 
-    /// Set by the switch-over, and acted on once the download catalog has loaded.
     @ObservationIgnored private var needsStop = false
 
-    /// Called by `DownloadCenter` once its catalog is loaded.
     func catalogLoaded() {
         guard needsStop else { return }
         needsStop = false
@@ -138,7 +132,7 @@ final class PlaylistSync {
         soon = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
-            await self?.sync()
+            await self?.sync(now: true)
         }
     }
 
@@ -169,16 +163,13 @@ final class PlaylistSync {
         includedIDs.remove(groupID)
     }
 
-    /// Brings every downloaded playlist into line with the server, and downloads the
-    /// chosen ones.
-    ///
     /// Downloaded means any playlist with songs on the phone for it -- with its own button
     /// or chosen in Offline & Library -- and those are kept in step whether or not the
     /// automatic download is on: that switch is about fetching playlists nobody tapped,
     /// not about letting a downloaded one drift from the server. New songs wait for Wi-Fi
     /// when that is asked for; taking songs off and following the order do not.
-    func sync() async {
-        guard !isSyncing, let client, let downloads else { return }
+    func sync(now: Bool = false) async {
+        guard !isSyncing, now || spacing.allows(at: .now), let client, let downloads else { return }
         guard reachability?.isOnline != false else { return }
         let mayFetch = !(isWiFiOnly && reachability?.isExpensive == true)
 
@@ -222,12 +213,9 @@ final class PlaylistSync {
         if queued > 0 || dropped > 0 {
             await Diagnostics.shared.record("playlist sync", "queued \(queued), dropped \(dropped)")
         }
+        spacing.finished(at: .now)
     }
 
-    /// One playlist's download, made the server's: its songs already on the phone for
-    /// another reason join it, missing ones download when `mayFetch`, and ones the server
-    /// no longer has leave it -- deleted only if nothing else wants them.
-    ///
     /// Nothing leaves on an answer that looks short -- fewer songs than the playlist says
     /// it has, or none at all -- because deleting on a bad answer is the one mistake here
     /// that costs music.
@@ -240,7 +228,6 @@ final class PlaylistSync {
         if mayFetch {
             downloads.download(songs, groupID: groupID, groupName: name)
         } else {
-            // Join only: what is already here becomes part of it, nothing is fetched.
             downloads.download(songs.filter { downloads.status(for: $0.id) != .none }, groupID: groupID, groupName: name)
         }
 
@@ -252,8 +239,6 @@ final class PlaylistSync {
         return (mayFetch ? missing : 0, stale.count)
     }
 
-    /// Rough projection for the settings screen, so 20 GB is never a surprise.
-    ///
     /// Uses the playlists' own reported durations rather than fetching every track, and
     /// the rate measured from the files already on the phone rather than the 1 MB/s this
     /// used to assume — that figure is only correct for 16-bit 44.1 kHz FLAC.
