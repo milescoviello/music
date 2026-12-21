@@ -1,13 +1,3 @@
-//! Keeps the songs most likely to be played downloaded, in their original quality, so they
-//! play from the device instead of over a connection that may give out (Swift:
-//! `MostPlayedDownloads`).
-//!
-//! Which songs: the same ranking as Heavy Rotation (plays on every device, the play log,
-//! recent ones weighted up), less the ones skipped early lately. A download group of its
-//! own, so a song that falls out of the top is removed unless another download has it.
-//! When: only while charging, and only while nothing is streaming, a few at a time, so it
-//! never competes with what is playing.
-
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,13 +11,11 @@ use crate::downloads::DownloadCenter;
 
 pub const GROUP_ID: &str = "most-played";
 pub const GROUP_NAME: &str = "Most Played";
-/// The sizes offered; 0 is off.
 pub const CHOICES: [i64; 5] = [0, 100, 300, 500, 1_000];
 
 /// Queued at a time: enough to keep a charger busy, few enough that a song started
 /// meanwhile is not waiting behind an hour of them.
 const BATCH: usize = 8;
-/// Free space never used for this.
 const KEEP_FREE: i64 = 8 << 30;
 
 const KEY_COUNT: &str = "downloads.mostPlayed.count";
@@ -43,13 +31,11 @@ pub fn label(count: i64) -> String {
     }
 }
 
-/// What decides whether the next few may download now, read from the device.
 #[derive(Debug, Clone, Copy)]
 struct Conditions {
     charging: bool,
     /// The bytes free where downloads go; 0 when the platform cannot say.
     free_bytes: i64,
-    /// Music streams now, and downloads would compete with it.
     streaming: bool,
     online: bool,
 }
@@ -65,7 +51,6 @@ impl Conditions {
     }
 }
 
-/// Whether the device is on a charger. Downloading hundreds of lossless songs is for then.
 pub fn is_charging() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -102,7 +87,6 @@ pub fn is_charging() -> bool {
 
 #[derive(Default)]
 pub struct MostPlayed {
-    /// Wanted, and not yet downloaded or on its way.
     missing: Mutex<Vec<String>>,
     refreshing: AtomicBool,
     /// Why nothing is being fetched, logged once each time it changes.
@@ -128,12 +112,10 @@ impl MostPlayed {
         app.runtime.spawn(async move { Self::refresh(&a, true).await });
     }
 
-    /// The songs that should be here, best first.
     pub fn wanted(app: &App) -> Vec<String> {
         app.settings.strings(KEY_WANTED).unwrap_or_default()
     }
 
-    /// How many of the wanted songs are here now.
     pub fn downloaded_count(app: &App) -> usize {
         let wanted = Self::wanted(app);
         let mut store = app.downloads.lock().unwrap();
@@ -152,7 +134,6 @@ impl MostPlayed {
             .sum()
     }
 
-    /// Once a day, at launch or on coming back, or at once when the size changes.
     pub async fn refresh(app: &Arc<App>, force: bool) {
         if app.most_played.refreshing.swap(true, Ordering::SeqCst) {
             return;
@@ -171,12 +152,7 @@ impl MostPlayed {
             }
             return;
         }
-        // Today's list stands only for the size it was made for: one changed anywhere but
-        // the picker (another build, a settings file) kept the old list of 300.
-        let last: Option<f64> = app.settings.double(KEY_REFRESHED);
-        let made_for = app.settings.json::<i64>(KEY_FOR_COUNT).unwrap_or(0);
-        let wanted = Self::wanted(app);
-        if !force && last.is_some_and(Self::is_today) && !wanted.is_empty() && made_for == count {
+        if !force && Self::is_current(app, count) {
             Self::reconcile(app);
             return;
         }
@@ -196,9 +172,7 @@ impl MostPlayed {
             .filter_map(|played| played.ids.first().cloned())
             .take(count as usize)
             .collect();
-        app.settings.set_strings(KEY_WANTED, &wanted);
-        app.settings.set(KEY_REFRESHED, Date::now().0);
-        app.settings.set(KEY_FOR_COUNT, count);
+        Self::keep_made(app, &wanted, count);
         app.log(
             "most played",
             &format!("wants the top {} of {} played songs", wanted.len(), ranked.len()),
@@ -206,8 +180,20 @@ impl MostPlayed {
         Self::reconcile(app);
     }
 
-    /// Takes out what fell out of the top, files songs already downloaded for something
-    /// else under this too, and lists what is left to fetch.
+    // Today's list stands only for the size it was made for: one changed anywhere but
+    // the picker (another build, a settings file) kept the old list of 300.
+    fn is_current(app: &App, count: i64) -> bool {
+        app.settings.double(KEY_REFRESHED).is_some_and(Self::is_today)
+            && !Self::wanted(app).is_empty()
+            && app.settings.int(KEY_FOR_COUNT) == Some(count)
+    }
+
+    fn keep_made(app: &App, wanted: &[String], count: i64) {
+        app.settings.set_strings(KEY_WANTED, wanted);
+        app.settings.set(KEY_REFRESHED, Date::now().0);
+        app.settings.set(KEY_FOR_COUNT, count);
+    }
+
     pub fn reconcile(app: &Arc<App>) {
         Self::reconcile_with(app, Conditions::now(app));
     }
@@ -264,9 +250,6 @@ impl MostPlayed {
         Self::advance_with(app, conditions);
     }
 
-    /// Queues the next few, if now is a good time. Called when a download finishes, a
-    /// track starts, the charger is plugged in, and on a timer where there is no
-    /// notification for that.
     pub fn advance(app: &Arc<App>) {
         Self::advance_with(app, Conditions::now(app));
     }
@@ -348,7 +331,6 @@ impl MostPlayed {
         }
     }
 
-    /// Whether a moment (seconds since 2001, as Swift's `Date` codes) is today here.
     fn is_today(seconds_since_2001: f64) -> bool {
         use chrono::{Local, TimeZone};
         let unix = seconds_since_2001 + REF_EPOCH;
@@ -416,7 +398,6 @@ mod tests {
         assert_eq!(label(0), "off");
         assert_eq!(label(300), "300 songs");
         assert!(MostPlayed::is_today(Date::now().0));
-        // Yesterday, as seconds since 2001.
         assert!(!MostPlayed::is_today(Date::now().0 - 86_400.0));
     }
 
@@ -460,12 +441,20 @@ mod tests {
             a.most_played.missing.lock().unwrap().is_empty(),
             "s2 was queued for fetching, not left waiting"
         );
-        // Now it falls out: the group takes it off, and its file goes.
         a.settings.set_strings(KEY_WANTED, &["s2".to_string()]);
         MostPlayed::reconcile_with(&a, ready());
         let mut store = a.downloads.lock().unwrap();
         let catalog = store.catalog();
         assert!(!catalog.entries.contains_key("s1"), "removed with the group");
         assert!(a.most_played.missing.lock().unwrap().is_empty(), "s2 queued again");
+    }
+
+    #[test]
+    fn a_list_made_today_stands_for_the_size_it_was_made_for() {
+        let a = app("made-for");
+        assert!(!MostPlayed::is_current(&a, 300), "nothing made yet");
+        MostPlayed::keep_made(&a, &["s1".to_string()], 300);
+        assert!(MostPlayed::is_current(&a, 300));
+        assert!(!MostPlayed::is_current(&a, 500), "made for another size");
     }
 }
