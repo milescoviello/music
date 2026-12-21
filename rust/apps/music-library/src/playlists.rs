@@ -1,7 +1,3 @@
-//! A playlist's songs are `playlist_tracks` rows numbered from 1 in order. A smart playlist
-//! (one with `rules`) is read-only; its songs are evaluated again when read, if the last
-//! evaluation is older than [`SMART_FRESH_SECONDS`].
-
 use rand::Rng;
 use rand::distr::Alphanumeric;
 use rusqlite::Transaction;
@@ -149,10 +145,19 @@ fn refreshed(context: &Context, row: Record) -> Result<Record, SubsonicError> {
         context.now,
     )?;
     let id = row.text("id");
-    context
-        .library
-        .write(|t| replace_tracks(t, &id, &ids, context.now, true))?;
+    context.library.write(|t| keep_evaluated(t, &id, &ids, context.now))?;
     playlist_row(context, &id)
+}
+
+fn keep_evaluated(t: &Transaction, playlist: &str, songs: &[String], now: f64) -> rusqlite::Result<()> {
+    if track_ids(t, playlist)? == songs {
+        t.execute(
+            "update playlist set evaluated_at = ?2 where id = ?1",
+            [playlist, &times::stored(now, 9)],
+        )?;
+        return Ok(());
+    }
+    replace_tracks(t, playlist, songs, now, true)
 }
 
 pub fn playlists(context: &Context) -> Answer {
@@ -300,4 +305,55 @@ pub fn move_track(
         replace_tracks(t, playlist, &ids, context.now, false)?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::{Library, records};
+
+    fn library() -> (tempfile::TempDir, Library) {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(&dir.path().join("library.db")).unwrap();
+        library
+            .write(|t| {
+                t.execute_batch(
+                    "create table media_file (id text, duration real, size integer);
+                     create table playlist (id text, song_count integer, duration real, size integer,
+                                            updated_at text, evaluated_at text);
+                     create table playlist_tracks (id integer, playlist_id text, media_file_id text);
+                     insert into media_file values ('song-a', 200, 1000), ('song-b', 180, 900);
+                     insert into playlist (id) values ('smart');",
+                )
+            })
+            .unwrap();
+        (dir, library)
+    }
+
+    fn stamps(library: &Library) -> (String, String) {
+        let row = records(&library.read().unwrap(), "select * from playlist", [])
+            .unwrap()
+            .remove(0);
+        (row.text("updated_at"), row.text("evaluated_at"))
+    }
+
+    #[test]
+    fn a_smart_playlist_evaluated_to_the_same_songs_keeps_its_change_stamp() {
+        let (_dir, library) = library();
+        let songs = ["song-a".to_string(), "song-b".to_string()];
+        library.write(|t| keep_evaluated(t, "smart", &songs, 1_000.0)).unwrap();
+        let (changed, _) = stamps(&library);
+
+        library.write(|t| keep_evaluated(t, "smart", &songs, 2_000.0)).unwrap();
+        let (unchanged, evaluated) = stamps(&library);
+        assert_eq!(unchanged, changed);
+        assert_eq!(evaluated, times::stored(2_000.0, 9));
+
+        let reordered = ["song-b".to_string(), "song-a".to_string()];
+        library
+            .write(|t| keep_evaluated(t, "smart", &reordered, 3_000.0))
+            .unwrap();
+        let (moved, _) = stamps(&library);
+        assert_eq!(moved, times::stored(3_000.0, 9));
+    }
 }
