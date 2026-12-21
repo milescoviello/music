@@ -1,12 +1,3 @@
-//! The engine's control server on the desktop: listening for the phone, the engine's card,
-//! the LAN announcement, and what the window shows of it. (Swift: `RemoteControlServer`'s
-//! `start`/`listen`/`stopListening`/`advertise`, `EngineFile.write` in `MusicApplication`.)
-//!
-//! The server is the engine's own (`music_engine::remote`); this only gives it the pieces
-//! only the app can say: this installation's id and name, the stream's volume, and where
-//! the paired devices live. It listens while remote control is on, and Settings turns it on
-//! and off, and renames it, without a restart. The card goes down when the engine does.
-
 use std::sync::{Arc, Mutex};
 
 use music_engine::app::App;
@@ -17,14 +8,11 @@ use music_engine::remote::http::{ControlServer, Registry};
 use music_engine::remote::server::{Device, Pairing, ServerState, random_token};
 use music_engine::runtime::EngineHandle;
 
-/// What the server says that the window shows: a pairing's code going up or down, or a
-/// device paired by scanning the code.
 pub enum News {
     Pairing(Option<Pairing>),
     Paired(String),
 }
 
-/// The socket while it is open, and the announcement that goes with it.
 #[derive(Default)]
 struct Listening {
     port: Option<u16>,
@@ -32,35 +20,26 @@ struct Listening {
     advert: Option<tokio::task::JoinHandle<()>>,
 }
 
-/// The server and the computers Play On has found, kept current by the browser (Swift:
-/// `RemotePlayers`).
 pub struct Remote {
     pub server: Arc<ControlServer>,
-    /// The home server's link (Swift: `ServerLink.shared`).
     pub link: Arc<music_engine::server_link::ServerLink>,
     pub play_on: Arc<Mutex<Vec<music_engine::remote::browse::Sighting>>>,
-    /// What the window shows of pairings, on the main loop.
     pub news: async_channel::Receiver<News>,
     pub(crate) app: Arc<App>,
     pub(crate) engine: EngineHandle,
-    /// Play On: the computer played to, the one pairing, the last problem.
     pub(crate) play_on_state: Mutex<crate::remote_session::PlayOnState>,
-    /// Rung when any of it changes, for the picker and the banner.
     pub play_on_changed: (async_channel::Sender<()>, async_channel::Receiver<()>),
     listening: Mutex<Listening>,
     local_token: String,
     headless: bool,
 }
 
-/// The one server of this process, for what runs off the main loop (the handoff, the
-/// following) to read the paired computers from.
 static SHARED: std::sync::OnceLock<Arc<ControlServer>> = std::sync::OnceLock::new();
 
 pub fn shared() -> Option<Arc<ControlServer>> {
     SHARED.get().cloned()
 }
 
-/// The home server's link of this process, for the handoff to read who is linked.
 static LINK: std::sync::OnceLock<Arc<music_engine::server_link::ServerLink>> = std::sync::OnceLock::new();
 
 /// The devices the home server lists as not linked, while this one is: their apps closed,
@@ -84,17 +63,14 @@ pub fn account_token(app: &App) -> Option<String> {
 }
 
 impl Remote {
-    /// The port being listened on, while listening.
     pub fn port(&self) -> Option<u16> {
         self.listening.lock().unwrap().port
     }
 
-    /// How many phones (and local clients) follow along right now.
     pub fn listener_count(&self) -> usize {
         self.server.registry.count()
     }
 
-    /// The paired devices, as the server holds them.
     pub fn devices(&self) -> Vec<Device> {
         self.server.state.lock().unwrap().devices.clone()
     }
@@ -111,7 +87,6 @@ impl Remote {
         self.server.cancel_pairing();
     }
 
-    /// The QR code's link, while listening. (Swift: `pairingLink()`.)
     pub fn pairing_link(&self) -> Option<PairingLink> {
         if !self.app.remote_enabled() {
             return None;
@@ -120,7 +95,6 @@ impl Remote {
         Some(self.server.pairing_link(port, local_addresses()))
     }
 
-    /// Remote control turned on or off in Settings: listen, or stop. (Swift: `isEnabled`.)
     pub fn set_enabled(&self, on: bool) {
         if on == self.app.remote_enabled() && (self.port().is_some() == on) {
             return;
@@ -129,7 +103,6 @@ impl Remote {
         if on { self.listen() } else { self.stop_listening() }
     }
 
-    /// Renamed in Settings: phones see the new name, announced again. (Swift: `name`.)
     pub fn set_name(&self, name: &str) {
         if name == self.server.name() {
             return;
@@ -139,7 +112,6 @@ impl Remote {
         self.advertise();
     }
 
-    /// Listens on the preferred port, else any free one, and writes the engine's card.
     fn listen(&self) {
         if self.port().is_some() {
             return;
@@ -202,8 +174,6 @@ impl Remote {
     }
 }
 
-/// The server, listening if remote control is on, and Play On's browser. (Swift:
-/// `RemoteControlServer.start`.)
 pub fn start(
     app: &Arc<App>,
     engine: EngineHandle,
@@ -234,7 +204,6 @@ pub fn start(
     let local_token = random_token();
     let id = app.remote_id();
     let registry = Arc::new(Registry::new());
-    // The terminal's "what changed" channel (Swift: `LocalEvents`).
     music_engine::local::watch(app, registry.clone());
     let (news_tx, news) = async_channel::unbounded::<News>();
     let pairing_tx = news_tx.clone();
@@ -258,7 +227,6 @@ pub fn start(
         uplink: Default::default(),
     });
     let _ = SHARED.set(server.clone());
-    // What plays here, told to whoever follows it: looked at on every new snapshot.
     music_engine::remote::publish::start(&server);
     {
         let server = Arc::downgrade(&server);
@@ -297,9 +265,7 @@ pub fn start(
             music_player::log::record("remote", &format!("Play On: {error}"));
         }
     });
-    // The music server this one plays from, for a follower's greeting.
     server.uplink.set_server(app.base_url());
-    // The version the server's device list shows: a ready-made build says its commit.
     let version = std::env::var("MUSIC_VERSION")
         .ok()
         .filter(|v| !v.is_empty())
@@ -336,11 +302,8 @@ pub fn preferred_port() -> u16 {
         .unwrap_or(music_engine::remote::DEFAULT_PORT)
 }
 
-/// The addresses a phone may reach this one on: the private and link-local ones, never
-/// the loopback (Swift: `HTTPServer.localAddresses`).
 pub fn local_addresses() -> Vec<String> {
     let mut list: Vec<String> = Vec::new();
-    // The interfaces, through libc: every IPv4 that `is_local` accepts, deduped.
     unsafe {
         let mut raw: *mut libc::ifaddrs = std::ptr::null_mut();
         if libc::getifaddrs(&mut raw) != 0 {
@@ -350,7 +313,8 @@ pub fn local_addresses() -> Vec<String> {
         while !entries.is_null() {
             let entry = &*entries;
             let addr = entry.ifa_addr;
-            if !addr.is_null() && (*addr).sa_family == libc::AF_INET as u16 {
+            let name = std::ffi::CStr::from_ptr(entry.ifa_name).to_string_lossy();
+            if !addr.is_null() && (*addr).sa_family == libc::AF_INET as u16 && !is_bridge(&name) {
                 let sin = addr as *const libc::sockaddr_in;
                 let ip = std::net::Ipv4Addr::from(u32::from_be((*sin).sin_addr.s_addr));
                 if music_engine::remote::http::is_local(ip.into()) && ip.octets()[0] != 127 {
@@ -365,4 +329,27 @@ pub fn local_addresses() -> Vec<String> {
         libc::freeifaddrs(raw);
     }
     list
+}
+
+const BRIDGE_PREFIXES: [&str; 9] = ["docker", "br-", "veth", "virbr", "vnet", "lxc", "lxd", "podman", "cni"];
+
+fn is_bridge(interface: &str) -> bool {
+    BRIDGE_PREFIXES.iter().any(|prefix| interface.starts_with(prefix))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_bridge;
+
+    #[test]
+    fn container_and_vm_bridges_are_not_advertised() {
+        for bridge in [
+            "docker0", "br-3f2a", "veth12ab", "virbr0", "vnet3", "lxcbr0", "lxdbr0", "podman0", "cni0",
+        ] {
+            assert!(is_bridge(bridge), "{bridge}");
+        }
+        for real in ["eth0", "enp129s0", "wlp130s0f0", "wlan0", "tailscale0", "bond0"] {
+            assert!(!is_bridge(real), "{real}");
+        }
+    }
 }
