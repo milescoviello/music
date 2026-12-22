@@ -1,11 +1,7 @@
-//! The chosen library's playlists (App/Core/PlaylistStore.swift's `shown` and `cut`).
-
 use super::*;
 use crate::library_filter::LibraryFilter;
 
 impl PlaylistStore {
-    /// The chosen library's playlists: the ones holding one of its songs, and empty ones
-    /// (`LibraryFilter::holds_playlist_of`). Every one while every library is chosen.
     pub fn shown(&self) -> Vec<Playlist> {
         let playlists = self.playlists();
         match &*self.held.lock().unwrap() {
@@ -14,19 +10,28 @@ impl PlaylistStore {
         }
     }
 
-    /// Another library chosen, its albums not in yet: none of the playlists until `cut`.
     pub fn await_library(&self, app: &App) {
         use std::sync::atomic::Ordering::SeqCst;
         self.cut_generation.fetch_add(1, SeqCst);
         *self.held.lock().unwrap() = Some(HashSet::new());
-        self.held_as_of.lock().unwrap().clear();
         self.awaiting_library.store(true, SeqCst);
         app.emit(Event::Playlists);
     }
 
-    /// Works out the chosen library's playlists from each playlist's songs, read as a
-    /// playlist page reads them. `afresh` for another library: nothing of the last one's
-    /// shows meanwhile. A later call wins over one still under way; false when one did.
+    fn known(&self, app: &App, playlist: &Playlist, library: &str) -> Option<bool> {
+        let mut holding = self.holding.lock().unwrap();
+        holding
+            .get_or_insert_with(|| PlaylistHolding::saved(&app.settings))
+            .holds(playlist, library)
+    }
+
+    fn remember(&self, app: &App, holds: bool, playlist: &Playlist, library: &str) {
+        let mut holding = self.holding.lock().unwrap();
+        let holding = holding.get_or_insert_with(|| PlaylistHolding::saved(&app.settings));
+        holding.record(holds, playlist, library);
+        holding.save(&app.settings);
+    }
+
     pub async fn cut(&self, app: &Arc<App>, filter: Option<Arc<LibraryFilter>>, afresh: bool) -> bool {
         use std::sync::atomic::Ordering::SeqCst;
         let generation = self.cut_generation.fetch_add(1, SeqCst) + 1;
@@ -36,36 +41,33 @@ impl PlaylistStore {
             app.emit(Event::Playlists);
             return true;
         };
+        let library = filter.fingerprint();
         if afresh {
-            *self.held.lock().unwrap() = Some(HashSet::new());
-            self.held_as_of.lock().unwrap().clear();
+            let known: HashSet<String> = self
+                .playlists()
+                .into_iter()
+                .filter(|p| self.known(app, p, &library) == Some(true))
+                .map(|p| p.id)
+                .collect();
+            *self.held.lock().unwrap() = Some(known);
             app.emit(Event::Playlists);
         }
         let mut kept = HashSet::new();
         for playlist in self.playlists() {
-            let known = self.held_as_of.lock().unwrap().get(&playlist.id).cloned();
-            if let Some((changed, songs, holds)) = known
-                && changed == playlist.changed
-                && songs == playlist.song_count
-            {
+            if let Some(holds) = self.known(app, &playlist, &library) {
                 if holds {
                     kept.insert(playlist.id);
                 }
                 continue;
             }
             let (detail, _) = app.playlist(&playlist.id).await;
+            if let Some(songs) = detail.map(|d| d.entry.unwrap_or_default()) {
+                self.remember(app, filter.holds_playlist_of(&songs), &playlist, &library);
+            }
             if self.cut_generation.load(SeqCst) != generation {
                 return false;
             }
-            let Some(songs) = detail.map(|d| d.entry.unwrap_or_default()) else {
-                continue;
-            };
-            let holds = filter.holds_playlist_of(&songs);
-            self.held_as_of.lock().unwrap().insert(
-                playlist.id.clone(),
-                (playlist.changed.clone(), playlist.song_count, holds),
-            );
-            if holds {
+            if self.known(app, &playlist, &library) == Some(true) {
                 kept.insert(playlist.id);
             }
         }
