@@ -36,6 +36,8 @@ mod similar_tracks;
 mod song_about;
 mod style;
 mod sys;
+#[cfg(test)]
+mod test_gtk;
 mod video_window;
 mod visualizer_pane;
 mod widths;
