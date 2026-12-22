@@ -177,22 +177,31 @@ pub fn build(inputs: &Inputs) -> SignalPath {
 }
 
 fn planned_fade(plan: &music_player::mixer::FadePlan) -> String {
-    let start = format!("{} s into the next track, at the end", trim(plan.overlap));
+    let tenths = |seconds: f64| trim((seconds * 10.0).round() / 10.0);
     match (&plan.beats, &plan.plain_because) {
         (Some(beats), _) => {
             let bpm = 60.0 * beats.beats as f64 / beats.overlap().max(0.001);
+            let ending = if beats.cut > 0.0 {
+                format!("ending {} s early", tenths(beats.cut))
+            } else {
+                "at the end".to_string()
+            };
             let speed = if (beats.rate - 1.0).abs() >= 0.0005 {
                 format!(", the next at {:.1}% speed", beats.rate * 100.0)
             } else {
                 String::new()
             };
             format!(
-                "{start}, beat-matched: {} beats at about {bpm:.0} BPM{speed}",
+                "{} s into the next track, {ending}, beat-matched: {} beats at about {bpm:.0} BPM{speed}",
+                tenths(beats.overlap()),
                 beats.beats
             )
         }
-        (None, Some(why)) => format!("{start}, a plain fade: {why}"),
-        (None, None) => start,
+        (None, Some(why)) => format!(
+            "{} s into the next track, at the end, a plain fade: {why}",
+            trim(plan.overlap)
+        ),
+        (None, None) => format!("{} s into the next track, at the end", trim(plan.overlap)),
     }
 }
 
