@@ -233,8 +233,12 @@ impl SonicService {
                 {
                     app.route.learn(&host, &others);
                 }
-                *self.status.write().unwrap() = Some(status);
+                let was_unknown = self.status.write().unwrap().replace(status).is_none();
                 *self.last_error.write().unwrap() = None;
+                if was_unknown {
+                    app.audio.forget_failed_fetches();
+                    app.engine_send(|e| e.playback.prepare_transitions());
+                }
                 self.recordings.load(app).await;
             }
             Err(error) => {
@@ -351,8 +355,6 @@ impl SonicService {
         self.hydrate(&api(app), &ids).await
     }
 
-    /// A radio around `seeds`. `varied`: drawn from a pool four times the size, leaning to
-    /// the nearest, so the same seeds do not give the same list every time.
     pub async fn radio(
         &self,
         app: &App,
@@ -551,9 +553,6 @@ impl SonicService {
         self.client(app).radar_cover(path).await
     }
 
-    /// A year's Audio Twin and Wrapped Party (the service's `twin`), from that year's top
-    /// artists, most played first. Nil from a service too old to know. The first ask for a
-    /// year takes half a minute, while ListenBrainz is read. (Swift: `SonicClient.company`.)
     pub async fn company(&self, app: &App, year: i32, artists: &[(String, usize)]) -> Option<crate::recap::Company> {
         #[derive(serde::Serialize)]
         struct Artist {

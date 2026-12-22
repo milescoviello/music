@@ -1,14 +1,3 @@
-//! Plexamp's playback settings: Loudness Leveling, its preamp and limiter, Sweet Fades (and
-//! beat-matched fades on top), and the ten-band equaliser with its presets, each output's
-//! own curve, and curves imported as text. Every change is pushed straight into the store
-//! the audio thread reads, within one buffer. Defaults are Plexamp's: leveling on at +4 dB
-//! with the limiter, Sweet Fades on, the equaliser off. (Swift: `AudioSettings`.)
-//!
-//! And what the controller asks of them for each transition: the overlap Sweet Fades
-//! chooses from both tracks' shapes (the sonic service's loudness readings), and a
-//! beat-matched start when both tracks' beats are known. (Swift: `TransitionPlanner`,
-//! `SonicService.prefetchShapes`, `RhythmStore`.)
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -39,7 +28,6 @@ mod keys {
     pub const PROFILES: &str = "audio.eq.profiles";
 }
 
-/// The settings as they stand, for screens to compare.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioState {
     pub loudness_leveling: bool,
@@ -67,8 +55,6 @@ impl AudioState {
     }
 }
 
-/// A track's loudness over its first and last seconds: what Sweet Fades sizes the overlap
-/// from. (Swift: `TrackShape`, from the service's levels.)
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackShape {
     pub intro: LoudnessRamp,
@@ -96,9 +82,6 @@ impl TrackShape {
     }
 }
 
-/// Sweet Fades' decision for one transition: seconds of crossfade, or `None` for gapless.
-/// Never with the setting off, never within an album played in order; only when either
-/// shape is unknown is the overlap a guess.
 pub fn overlap(
     from: &Song,
     to: &Song,
@@ -126,18 +109,49 @@ struct State {
     switching_output: bool,
 }
 
+const FETCH_ATTEMPTS: u8 = 3;
+const FETCH_RETRY: std::time::Duration = std::time::Duration::from_secs(20);
+
 #[derive(Default)]
 struct Transitions {
     shapes: HashMap<String, TrackShape>,
     fetching_shapes: HashSet<String>,
+    shape_failures: HashMap<String, u8>,
     rhythms: HashMap<String, Rhythm>,
     rhythm_order: Vec<String>,
     fetching_rhythms: HashSet<String>,
+    rhythm_failures: HashMap<String, u8>,
+}
+
+enum Arrival {
+    Kept,
+    Nothing,
+    Failed(u8, String),
+}
+
+fn worth_asking(failures: &HashMap<String, u8>, id: &str) -> bool {
+    failures.get(id).copied().unwrap_or(0) < FETCH_ATTEMPTS
+}
+
+fn failed(failures: &mut HashMap<String, u8>, id: &str) -> u8 {
+    let count = failures.entry(id.to_string()).or_default();
+    *count = count.saturating_add(1);
+    *count
+}
+
+async fn ask_again_after_failure(app: &Arc<App>, what: &str, id: &str, attempt: u8, error: String) {
+    app.log(
+        "fades",
+        &format!("could not get the {what} of {id} (try {attempt} of {FETCH_ATTEMPTS}): {error}"),
+    );
+    if attempt < FETCH_ATTEMPTS {
+        tokio::time::sleep(FETCH_RETRY).await;
+        app.engine_send(|e| e.playback.prepare_transitions());
+    }
 }
 
 pub struct AudioSettings {
     settings: Settings,
-    /// The live parameters every playing track's chain reads.
     pub dsp: Arc<DspStore>,
     state: Mutex<State>,
     transitions: Mutex<Transitions>,
@@ -201,7 +215,6 @@ impl AudioSettings {
         self.state.lock().unwrap().audio.clone()
     }
 
-    /// Pushes everything into the store the audio thread reads.
     fn publish(&self) {
         let audio = self.state.lock().unwrap().audio.clone();
         self.dsp.update(|p| {
@@ -319,7 +332,6 @@ impl AudioSettings {
         me.changed(app, false);
     }
 
-    /// Any hand adjustment stops claiming to be a named preset.
     pub fn set_gain(app: &Arc<App>, band: usize, value: f32) {
         let me = &app.audio;
         let (bands, name) = {
@@ -340,7 +352,6 @@ impl AudioSettings {
         me.changed(app, false);
     }
 
-    /// A saved curve brings its own preamp; the built-in ones leave it where it is.
     pub fn apply(app: &Arc<App>, preset: &Preset) {
         let me = &app.audio;
         let preamp = {
@@ -363,7 +374,6 @@ impl AudioSettings {
         me.changed(app, false);
     }
 
-    /// Saves the current curve, and its preamp, under `name`.
     pub fn save_current(app: &Arc<App>, name: &str) {
         let me = &app.audio;
         let trimmed = name.trim();
@@ -414,8 +424,6 @@ impl AudioSettings {
         me.changed(app, false);
     }
 
-    /// A curve read from text, set with its preamp and switched on. `None` when nothing in
-    /// the text is a curve.
     pub fn import_curve(app: &Arc<App>, text: &str, source: &str) -> Option<music_player::import::Curve> {
         let me = &app.audio;
         let Some(curve) = music_player::import::parse(text) else {
@@ -455,14 +463,11 @@ impl AudioSettings {
         Some(curve)
     }
 
-    /// The curve as text another app, or this one, can read back.
     pub fn curve_text(&self) -> String {
         let state = self.state();
         music_player::import::text(&state.bands, state.equalizer_preamp)
     }
 
-    /// The sound now goes to `device`: what was set is kept as the last output's, and
-    /// `device`'s own curve put in its place.
     pub fn output_changed(app: &Arc<App>, device: OutputDevice) {
         let me = &app.audio;
         let line = {
@@ -527,8 +532,6 @@ impl AudioSettings {
         self.state.lock().unwrap().profiles.all()
     }
 
-    // MARK: Transitions
-
     pub fn shape(&self, song_id: &str) -> Option<TrackShape> {
         self.transitions.lock().unwrap().shapes.get(song_id).cloned()
     }
@@ -537,8 +540,6 @@ impl AudioSettings {
         self.transitions.lock().unwrap().rhythms.get(song_id).cloned()
     }
 
-    /// The shapes (and, with beat-matched fades on, the beats) of what plays now and next,
-    /// so their transitions are planned from them; each arrival re-plans the ones near it.
     pub fn prepare(app: &Arc<App>, window: &[Song]) {
         let me = &app.audio;
         let state = me.state();
@@ -550,7 +551,11 @@ impl AudioSettings {
             let mut t = me.transitions.lock().unwrap();
             let shapes: Vec<String> = wanted
                 .iter()
-                .filter(|id| !t.shapes.contains_key(*id) && !t.fetching_shapes.contains(*id))
+                .filter(|id| {
+                    !t.shapes.contains_key(*id)
+                        && !t.fetching_shapes.contains(*id)
+                        && worth_asking(&t.shape_failures, id)
+                })
                 .cloned()
                 .collect();
             for id in &shapes {
@@ -560,7 +565,11 @@ impl AudioSettings {
             {
                 wanted
                     .iter()
-                    .filter(|id| !t.rhythms.contains_key(*id) && !t.fetching_rhythms.contains(*id))
+                    .filter(|id| {
+                        !t.rhythms.contains_key(*id)
+                            && !t.fetching_rhythms.contains(*id)
+                            && worth_asking(&t.rhythm_failures, id)
+                    })
                     .cloned()
                     .collect()
             } else {
@@ -576,20 +585,13 @@ impl AudioSettings {
             app.runtime.spawn({
                 let app = app.clone();
                 async move {
-                    let levels = app.sonic.client(&app).all_levels(&id).await.ok().flatten();
-                    let shape = levels.and_then(|l| TrackShape::from_levels(&l.levels, l.hop));
-                    let mut t = app.audio.transitions.lock().unwrap();
-                    t.fetching_shapes.remove(&id);
-                    if let Some(shape) = shape {
-                        t.shapes.insert(id.clone(), shape);
-                        if t.shapes.len() > 200 {
-                            let first = t.shapes.keys().next().cloned();
-                            if let Some(first) = first.filter(|f| *f != id) {
-                                t.shapes.remove(&first);
-                            }
+                    let answer = app.sonic.client(&app).all_levels(&id).await;
+                    match app.audio.took_shape(&id, answer) {
+                        Arrival::Kept => app.engine_send(move |e| e.playback.measured(&id)),
+                        Arrival::Failed(attempt, error) => {
+                            ask_again_after_failure(&app, "levels", &id, attempt, error).await
                         }
-                        drop(t);
-                        app.engine_send(move |e| e.playback.measured(&id));
+                        Arrival::Nothing => {}
                     }
                 }
             });
@@ -599,32 +601,85 @@ impl AudioSettings {
             app.runtime.spawn({
                 let app = app.clone();
                 async move {
-                    let rhythm = app.sonic.client(&app).rhythm(&id).await.ok().flatten();
-                    let mut t = app.audio.transitions.lock().unwrap();
-                    t.fetching_rhythms.remove(&id);
-                    let Some(r) = rhythm else { return };
-                    let rhythm = Rhythm {
-                        id: r.id,
-                        bpm: r.bpm,
-                        confidence: r.confidence,
-                        beats: r.beats,
-                        key: r.key,
-                        scale: r.scale,
-                        key_strength: r.key_strength,
-                        duration: r.duration,
-                        loudness: r.loudness,
-                    };
-                    t.rhythms.insert(id.clone(), rhythm);
-                    t.rhythm_order.push(id.clone());
-                    if t.rhythm_order.len() > music_player::stores::CAPACITY {
-                        let gone = t.rhythm_order.remove(0);
-                        t.rhythms.remove(&gone);
+                    let answer = app.sonic.client(&app).rhythm(&id).await;
+                    match app.audio.took_rhythm(&id, answer) {
+                        Arrival::Kept => app.engine_send(move |e| e.playback.measured(&id)),
+                        Arrival::Failed(attempt, error) => {
+                            ask_again_after_failure(&app, "beats", &id, attempt, error).await
+                        }
+                        Arrival::Nothing => {}
                     }
-                    drop(t);
-                    app.engine_send(move |e| e.playback.measured(&id));
                 }
             });
         }
+    }
+
+    fn took_shape(
+        &self,
+        id: &str,
+        answer: Result<Option<music_core::sonic::Levels>, music_core::sonic::SonicError>,
+    ) -> Arrival {
+        let mut t = self.transitions.lock().unwrap();
+        t.fetching_shapes.remove(id);
+        let levels = match answer {
+            Ok(levels) => levels,
+            Err(error) => return Arrival::Failed(failed(&mut t.shape_failures, id), error.to_string()),
+        };
+        t.shape_failures.remove(id);
+        let Some(shape) = levels.and_then(|l| TrackShape::from_levels(&l.levels, l.hop)) else {
+            return Arrival::Nothing;
+        };
+        t.shapes.insert(id.to_string(), shape);
+        if t.shapes.len() > 200 {
+            let first = t.shapes.keys().next().cloned();
+            if let Some(first) = first.filter(|f| f != id) {
+                t.shapes.remove(&first);
+            }
+        }
+        Arrival::Kept
+    }
+
+    fn took_rhythm(
+        &self,
+        id: &str,
+        answer: Result<Option<music_core::sonic::Rhythm>, music_core::sonic::SonicError>,
+    ) -> Arrival {
+        let mut t = self.transitions.lock().unwrap();
+        t.fetching_rhythms.remove(id);
+        let rhythm = match answer {
+            Ok(rhythm) => rhythm,
+            Err(error) => return Arrival::Failed(failed(&mut t.rhythm_failures, id), error.to_string()),
+        };
+        t.rhythm_failures.remove(id);
+        let Some(r) = rhythm else {
+            return Arrival::Nothing;
+        };
+        t.rhythms.insert(
+            id.to_string(),
+            Rhythm {
+                id: r.id,
+                bpm: r.bpm,
+                confidence: r.confidence,
+                beats: r.beats,
+                key: r.key,
+                scale: r.scale,
+                key_strength: r.key_strength,
+                duration: r.duration,
+                loudness: r.loudness,
+            },
+        );
+        t.rhythm_order.push(id.to_string());
+        if t.rhythm_order.len() > music_player::stores::CAPACITY {
+            let gone = t.rhythm_order.remove(0);
+            t.rhythms.remove(&gone);
+        }
+        Arrival::Kept
+    }
+
+    pub fn forget_failed_fetches(&self) {
+        let mut t = self.transitions.lock().unwrap();
+        t.shape_failures.clear();
+        t.rhythm_failures.clear();
     }
 
     pub fn transition_overlap(&self, from: &Song, to: &Song) -> Option<f64> {
@@ -701,5 +756,33 @@ mod tests {
         assert_eq!(state.preamp, leveling::DEFAULT_PREAMP);
         assert_eq!(state.custom_presets[0].name, "maybe");
         assert_eq!(audio.profiles()[0].name, "Phones");
+    }
+
+    #[test]
+    fn a_failed_fetch_is_asked_again_until_its_attempts_run_out() {
+        let mut failures = HashMap::new();
+        assert!(worth_asking(&failures, "s1"));
+        for attempt in 1..FETCH_ATTEMPTS {
+            assert_eq!(failed(&mut failures, "s1"), attempt);
+            assert!(worth_asking(&failures, "s1"));
+        }
+        assert_eq!(failed(&mut failures, "s1"), FETCH_ATTEMPTS);
+        assert!(!worth_asking(&failures, "s1"));
+        assert!(worth_asking(&failures, "s2"));
+    }
+
+    #[test]
+    fn the_service_coming_back_forgets_failed_fetches() {
+        let audio = AudioSettings::new(&Settings::memory());
+        {
+            let mut t = audio.transitions.lock().unwrap();
+            for _ in 0..FETCH_ATTEMPTS {
+                failed(&mut t.rhythm_failures, "s1");
+                failed(&mut t.shape_failures, "s1");
+            }
+        }
+        audio.forget_failed_fetches();
+        let t = audio.transitions.lock().unwrap();
+        assert!(worth_asking(&t.rhythm_failures, "s1") && worth_asking(&t.shape_failures, "s1"));
     }
 }

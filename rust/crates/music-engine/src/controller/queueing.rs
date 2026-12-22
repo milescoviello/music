@@ -1,10 +1,6 @@
-//! The queue's bookkeeping, caching the tracks ahead, and starting a track.
-
 use super::*;
 
 impl PlaybackController {
-    // MARK: - Queue bookkeeping
-
     pub(super) fn set_queue(&mut self, queue: PlaybackQueue) {
         self.queue = queue;
         self.queue_did_change();
@@ -32,9 +28,6 @@ impl PlaybackController {
         self.can_add_to_up_next = self.queue.can_add_to_up_next();
     }
 
-    /// The song changed: with Video chosen it waits silent for its video; otherwise a video
-    /// that stood in for the last song lets go, and this track plays itself. A video being
-    /// watched by itself ends: what was put on wins. (Swift: `VideoService.trackChanged`.)
     pub(super) fn follow_video(&mut self) {
         let current = self.queue.current().cloned();
         if self.video_song.is_some() {
@@ -60,7 +53,6 @@ impl PlaybackController {
         }));
     }
 
-    /// Nothing heard until the video service says: its video, or the track after all.
     pub(super) fn hold_for_video(&mut self) {
         if self.video.is_some() {
             return;
@@ -79,7 +71,6 @@ impl PlaybackController {
         );
     }
 
-    /// No answer from the video service in time: the track plays.
     pub(super) fn video_wait_over(&mut self) {
         if !self.video_waiting {
             return;
@@ -106,11 +97,6 @@ impl PlaybackController {
             .collect()
     }
 
-    // MARK: - Cache ahead
-
-    /// Tells the stream cache what will be needed: the next tracks, as far ahead as the
-    /// network's setting allows. The song just put on has the connection to itself until it
-    /// is heard.
     pub(super) fn plan_cache(&self) {
         if self.remote.is_some() {
             return;
@@ -132,7 +118,6 @@ impl PlaybackController {
         self.app.plan_cache(&window, &upcoming, hold);
     }
 
-    /// The network changed, so does what to cache and at what quality.
     pub fn network_changed(&mut self) {
         let network = self.app.network();
         if self.last_network == Some(Network::Wifi) && network == Network::Cellular {
@@ -149,29 +134,26 @@ impl PlaybackController {
         self.plan_cache();
     }
 
-    /// Sweet Fades or Beat-Matched Fades was switched: every planned transition re-asked.
     pub fn transition_settings_changed(&mut self) {
         if self.remote.is_none() {
             self.output.refresh_transitions();
         }
     }
 
-    /// A cached file landed: it replaces the stream for any item that has not started.
     pub fn source_changed(&mut self, song_id: &str) {
         self.output.source_changed(song_id);
     }
 
-    /// A track was measured (or its beats arrived): transitions near it re-asked.
+    pub fn prepare_transitions(&self) {
+        self.plan_cache();
+    }
+
     pub fn measured(&mut self, song_id: &str) {
         if self.current_window().iter().any(|s| s.id == song_id) {
             self.output.refresh_transitions();
         }
     }
 
-    // MARK: - Starting playback
-
-    /// Another device's queue, loaded here paused at `position_seconds` into the track at
-    /// `index`. Not `uploading` when it came from that device or the server.
     pub fn adopt(
         &mut self,
         songs: Vec<Song>,
@@ -204,7 +186,6 @@ impl PlaybackController {
         self.persist_now(uploading);
     }
 
-    /// `start_at` is seconds into the first track: for "play from this lyric", and resuming.
     pub fn play_songs(
         &mut self,
         songs: Vec<Song>,
@@ -225,7 +206,6 @@ impl PlaybackController {
         if songs.is_empty() {
             return;
         }
-        // One copy of each recording, whatever list this came from.
         let (songs, index) = PlaybackQueue::one_copy_each(&songs, index);
         self.play_generation += 1;
         self.last_move_by_hand = Some(Instant::now());
@@ -261,7 +241,6 @@ impl PlaybackController {
         self.app.queue_replaced();
         self.app.record_start(&songs, source, station.as_ref());
         self.clear_trouble();
-        // A saved position only applies when the caller did not ask for one.
         let mut start = start_at;
         let resume = if start_at == 0.0 {
             self.queue
@@ -289,7 +268,6 @@ impl PlaybackController {
         }
     }
 
-    /// Discards the resume position and starts the current track again.
     pub fn start_over(&mut self) {
         self.log_command("start over");
         if let Some(remote) = &self.remote {
@@ -332,7 +310,6 @@ impl PlaybackController {
         self.persist();
     }
 
-    /// Plexamp's Add to Queue: the very end.
     pub fn append(&mut self, songs: Vec<Song>) {
         self.log_command(&format!("add to the queue: {} songs", songs.len()));
         if songs.is_empty() {
@@ -354,7 +331,6 @@ impl PlaybackController {
         self.persist();
     }
 
-    /// Plexamp's Add to Up Next: after whatever was added last.
     pub fn add_to_up_next(&mut self, songs: Vec<Song>) {
         self.log_command(&format!("add to up next: {} songs", songs.len()));
         if songs.is_empty() {
@@ -376,7 +352,6 @@ impl PlaybackController {
         self.persist();
     }
 
-    /// Plexamp's Clear Play Queue: everything but the track playing, which plays on.
     pub fn clear_queue(&mut self) {
         self.log_command("clear the queue");
         if let Some(remote) = &self.remote {
