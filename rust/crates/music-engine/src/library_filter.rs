@@ -1,7 +1,3 @@
-//! What one library holds (App/Core/LibraryFilter.swift), for cutting what spans both
-//! libraries (the play log, the server's all-time lists, recent plays, playlists) down to
-//! the chosen one.
-//!
 //! Its albums by id, and by name and artist: so a copy of one of its albums in the other
 //! library counts here too, its plays with this copy's, and so do plays recorded before a
 //! play kept its album's id.
@@ -45,8 +41,18 @@ impl LibraryFilter {
         filter
     }
 
-    /// An album, or a play of a song on it: by the album's id, else by its name with its
-    /// artist's id or name.
+    pub fn fingerprint(&self) -> String {
+        let mut ids: Vec<&String> = self.album_ids.iter().collect();
+        ids.sort();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for id in ids {
+            for byte in id.bytes().chain(std::iter::once(0)) {
+                hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        format!("{}-{hash:x}", self.album_ids.len())
+    }
+
     pub fn holds_album(&self, id: Option<&str>, name: &str, artist_id: Option<&str>, artist: Option<&str>) -> bool {
         if id.is_some_and(|id| self.album_ids.contains(id)) {
             return true;
@@ -83,13 +89,11 @@ impl LibraryFilter {
         songs.is_empty() || songs.iter().any(|song| self.holds_song(song))
     }
 
-    /// An artist with an album here, by id, else by name.
     pub fn holds_artist(&self, id: Option<&str>, name: &str) -> bool {
         id.is_some_and(|id| self.artist_ids.contains(id))
             || self.artist_names.contains(&SearchRanking::normalised(name))
     }
 
-    /// A rated song, album or artist this library holds.
     pub fn holds_rated(&self, item: &crate::opinions::Item) -> bool {
         use crate::opinions::About;
         match item.about {
@@ -171,7 +175,6 @@ mod tests {
         }
     }
 
-    /// The chosen library: two albums.
     fn filter() -> LibraryFilter {
         LibraryFilter::new(&[
             album("a1", "First Light", "Test Artist", Some("ar1"), 0),

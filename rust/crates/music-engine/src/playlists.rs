@@ -1,7 +1,3 @@
-//! The playlists: fetched and kept, made, added to, taken from, reordered, renamed, deleted;
-//! and how the Library shows them -- pinned first, then in the chosen order.
-//! (Swift: `PlaylistStore`, `PlaylistArrangement`, `PlaylistMembership`.)
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -12,11 +8,11 @@ use music_core::subsonic::SubsonicClient;
 use crate::app::{App, Event};
 use crate::models::recording_key;
 
+mod holding;
 mod library;
 
-// MARK: Membership
+use holding::PlaylistHolding;
 
-/// The songs not already in `entries`, by id or by recording, each once.
 pub fn missing(songs: &[Song], entries: &[Song]) -> Vec<Song> {
     let mut ids: HashSet<String> = entries.iter().map(|s| s.id.clone()).collect();
     let mut recordings: HashSet<String> = entries.iter().map(recording_key).collect();
@@ -27,7 +23,6 @@ pub fn missing(songs: &[Song], entries: &[Song]) -> Vec<Song> {
         .collect()
 }
 
-/// How many of the songs a playlist has already, for the picker.
 pub struct Membership {
     pub present: usize,
     pub total: usize,
@@ -60,8 +55,6 @@ impl Membership {
         })
     }
 }
-
-// MARK: Arrangement
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
@@ -115,7 +108,6 @@ fn by_name(a: &Playlist, b: &Playlist) -> std::cmp::Ordering {
     music_core::genre::standard_compare(&a.name.to_lowercase(), &b.name.to_lowercase()).then_with(|| a.id.cmp(&b.id))
 }
 
-/// The ids reordered as a list move: `from` taken out and put before `to`.
 pub fn moved(ids: &[String], from: usize, to: usize) -> Vec<String> {
     if from >= ids.len() {
         return ids.to_vec();
@@ -195,7 +187,6 @@ impl App {
         self.settings.set_strings(PICKER, &moved(&ids, from, to));
     }
 
-    /// The Add to Playlist picker's order: its own, if moved by hand, else the Library's.
     pub fn for_picker(&self, playlists: &[Playlist]) -> Vec<Playlist> {
         let tab = self.arranged(playlists);
         let base: Vec<Playlist> = tab.pinned.into_iter().chain(tab.rest).collect();
@@ -286,11 +277,7 @@ fn ordered(mut playlists: Vec<Playlist>, custom: &[String], sort: Sort) -> Vec<P
     playlists
 }
 
-// MARK: Offline (Swift: `OfflinePlaylists`)
-
 impl App {
-    /// A playlist's songs: the server's, or the saved copy when it does not answer (and then
-    /// `true`, saved).
     pub async fn playlist(self: &Arc<Self>, id: &str) -> (Option<PlaylistDetail>, bool) {
         let key = CacheKey::playlist(id);
         if *self.network.read().unwrap() == crate::context::Network::Offline {
@@ -318,8 +305,6 @@ impl App {
         (value, stale)
     }
 
-    /// What Play and Shuffle on a playlist start with: every song when the server answered,
-    /// and only the songs on this device when it didn't.
     pub async fn playlist_songs_to_play(self: &Arc<Self>, id: &str) -> Vec<Song> {
         let (detail, saved) = self.playlist(id).await;
         let Some(songs) = detail.and_then(|d| d.entry) else {
@@ -342,27 +327,18 @@ impl App {
     }
 }
 
-// MARK: The store
-
 #[derive(Default)]
 pub struct PlaylistStore {
     playlists: Mutex<Vec<Playlist>>,
     loading: std::sync::atomic::AtomicBool,
     loaded_at: Mutex<Option<std::time::Instant>>,
-    /// The last thing to tell the user ("Added to …"), for a toast.
     pub last_message: Mutex<Option<String>>,
     editing: tokio::sync::Mutex<()>,
-    /// Ids of the playlists `shown` keeps, worked out from their songs (`cut`); None for
-    /// every library.
     held: Mutex<Option<HashSet<String>>>,
-    /// Each playlist's answer for the chosen library, as of its change stamp and length: a
-    /// list loaded again reads only what changed.
-    held_as_of: Mutex<HeldAsOf>,
+    holding: Mutex<Option<PlaylistHolding>>,
     cut_generation: std::sync::atomic::AtomicU64,
     awaiting_library: std::sync::atomic::AtomicBool,
 }
-
-type HeldAsOf = HashMap<String, (Option<String>, Option<i64>, bool)>;
 
 fn api(app: &App) -> SubsonicClient {
     let client = app.client.read().unwrap();
@@ -415,7 +391,6 @@ impl PlaylistStore {
         app.set_playlists(playlists);
     }
 
-    /// The saved list at once, then the server's.
     pub async fn load(&self, app: &Arc<App>) {
         self.loading.store(true, std::sync::atomic::Ordering::SeqCst);
         *self.loaded_at.lock().unwrap() = Some(std::time::Instant::now());
@@ -477,7 +452,6 @@ impl PlaylistStore {
         created
     }
 
-    /// The playlist's saved copy (for adding or removing while the server is away).
     fn saved(&self, app: &App, id: &str) -> Option<PlaylistDetail> {
         app.cache.load::<PlaylistDetail>(&CacheKey::playlist(id))
     }
