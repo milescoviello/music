@@ -1,7 +1,3 @@
-//! A page: a header bar over its content, a large title that hands over to the header's small
-//! one as it scrolls away, the content clamped to a readable width. (Swift: `Page.make`,
-//! `Loader`.)
-
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -89,7 +85,6 @@ pub fn make(title: &str, content: &impl IsA<gtk::Widget>, options: PageOptions) 
     }
 }
 
-/// A spinner until something loads, then what was built from it -- or the offline page.
 pub struct Loader {
     pub bin: adw::Bin,
 }
@@ -108,7 +103,11 @@ impl Loader {
     }
 
     pub fn show(&self, widget: &impl IsA<gtk::Widget>) {
+        let old = self.bin.child().filter(|old| old != widget.upcast_ref());
         self.bin.set_child(Some(widget));
+        if let Some(old) = old {
+            crate::reactive::release(&old);
+        }
     }
 
     pub fn offline() -> gtk::Widget {

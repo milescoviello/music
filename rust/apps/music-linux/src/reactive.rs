@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -6,6 +7,41 @@ use gtk4::glib;
 use gtk4::prelude::*;
 
 type Listener<T> = Box<dyn Fn(&T) -> bool>;
+
+thread_local! {
+    static RELEASES: RefCell<HashMap<usize, Vec<Rc<Cell<bool>>>>> = RefCell::new(HashMap::new());
+}
+
+fn release_flag(widget: &gtk::Widget) -> Rc<Cell<bool>> {
+    let flag = Rc::new(Cell::new(false));
+    let key = widget.as_ptr() as usize;
+    let first = RELEASES.with(|releases| {
+        let mut releases = releases.borrow_mut();
+        let first = !releases.contains_key(&key);
+        releases.entry(key).or_default().push(flag.clone());
+        first
+    });
+    if first {
+        widget.add_weak_ref_notify_local(move || {
+            RELEASES.with(|releases| releases.borrow_mut().remove(&key));
+        });
+    }
+    flag
+}
+
+pub fn release(widget: &gtk::Widget) {
+    let mut pending = vec![widget.clone()];
+    while let Some(w) = pending.pop() {
+        if let Some(flags) = RELEASES.with(|releases| releases.borrow_mut().remove(&(w.as_ptr() as usize))) {
+            flags.iter().for_each(|flag| flag.set(true));
+        }
+        let mut child = w.first_child();
+        while let Some(c) = child {
+            child = c.next_sibling();
+            pending.push(c);
+        }
+    }
+}
 
 pub struct Observable<T> {
     value: Rc<RefCell<T>>,
@@ -72,13 +108,15 @@ impl<T: Clone + PartialEq + 'static> Observable<T> {
         let weak = widget.downgrade();
         let f = Rc::new(f);
         let missed = Rc::new(Cell::new(false));
+        let mut released = Rc::new(Cell::new(false));
         f(widget, &self.value.borrow());
         if let Some(shown) = widget.dynamic_cast_ref::<gtk::Widget>() {
-            let (weak, f, missed, me) = (weak.clone(), f.clone(), missed.clone(), self.clone());
+            released = release_flag(shown);
+            let (weak, held, missed, me) = (weak.clone(), Rc::downgrade(&f), missed.clone(), self.clone());
             shown.connect_notify_local(Some("root"), move |shown, _| {
                 if shown.root().is_some()
                     && missed.replace(false)
-                    && let Some(w) = weak.upgrade()
+                    && let (Some(w), Some(f)) = (weak.upgrade(), held.upgrade())
                 {
                     me.with(|value| f(&w, value));
                 }
@@ -87,6 +125,7 @@ impl<T: Clone + PartialEq + 'static> Observable<T> {
         self.listeners
             .borrow_mut()
             .push(Box::new(move |value| match weak.upgrade() {
+                Some(_) if released.get() => false,
                 Some(w) => {
                     if w.dynamic_cast_ref::<gtk::Widget>().is_some_and(|w| w.root().is_none()) {
                         missed.set(true);
@@ -170,6 +209,25 @@ mod tests {
                 let label = gtk::Label::new(None);
                 value.watch(&label, |_, _| {});
                 label.downgrade()
+            };
+            value.set(1);
+            assert!(weak.upgrade().is_none());
+            assert!(value.listeners.borrow().is_empty());
+        });
+    }
+
+    #[test]
+    fn a_released_page_held_by_its_own_watcher_is_freed() {
+        crate::test_gtk::on_gtk(|| {
+            let value = Observable::new(0);
+            let weak = {
+                let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                let label = gtk::Label::new(None);
+                page.append(&label);
+                let held = page.clone();
+                value.watch(&label, move |_, _| held.set_visible(true));
+                release(page.upcast_ref());
+                page.downgrade()
             };
             value.set(1);
             assert!(weak.upgrade().is_none());
