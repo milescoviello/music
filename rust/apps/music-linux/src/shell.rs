@@ -1,6 +1,3 @@
-//! The window: the sidebar (`sidebar`), the pages beside it, the player bar under both.
-//! (Swift: `Shell`, `Navigation`.)
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -23,7 +20,6 @@ struct Entry {
     section: Section,
 }
 
-/// Back and forward through what was opened, like a browser, thirty deep.
 pub struct Navigation {
     pub view: gtk::Stack,
     entries: RefCell<Vec<Entry>>,
@@ -106,7 +102,6 @@ impl Navigation {
         self.go(entry);
     }
 
-    /// Runs `f` with the section of every page shown.
     pub fn on_section(&self, f: impl Fn(Section) + 'static) {
         self.on_section.borrow_mut().push(Box::new(f));
     }
@@ -175,6 +170,7 @@ impl Navigation {
         for old in dropped {
             if !roots.contains(&old.name) && !kept.contains(&old.name) {
                 self.view.remove(&old.page);
+                crate::reactive::release(old.page.upcast_ref());
             }
         }
     }
@@ -299,7 +295,6 @@ impl Shell {
                 s.toasts.add_toast(adw::Toast::new(text));
             }
         });
-        // What the stores have to say ("Added to …"), as Swift's toasts of `lastMessage`.
         let shown = Rc::new(std::cell::Cell::new(None::<u64>));
         let e = env.clone();
         env.hub.watch(&shell.window, move |_, hub| {
@@ -325,7 +320,6 @@ impl Shell {
             }
             glib::Propagation::Proceed
         });
-        // Kept alive by the window.
         let keep = shell.clone();
         shell.window.connect_destroy(move |_| {
             let _ = &keep;
@@ -384,9 +378,6 @@ impl Shell {
         }
     }
 
-    /// The backdrop's colours: the page's own cover where it has one (an album, an artist),
-    /// else the playing song's; the player always the playing song's. The accent follows only
-    /// the playing song.
     fn refresh_backdrop(self: &Rc<Self>) {
         let playing = self
             .env
@@ -482,12 +473,6 @@ impl Shell {
 
 use gtk4::glib;
 
-/// The player over the window, Plexamp's way: the bar along the bottom while browsing, and
-/// the full player sliding up to fill the whole window, its own top bar standing in for the
-/// header bar. Pages of a stack that is not homogeneous, so only the one showing sets the
-/// window's smallest size. (Swift: `PlayerLayer`.)
-/// Says the app is offline, once, at the top, with the way to what still plays. (Swift:
-/// `Shell.offlineBanner`.)
 fn offline_banner(env: &Env, navigation: &Rc<Navigation>) -> adw::Banner {
     let banner = adw::Banner::new("");
     banner.set_button_label(Some("Downloads"));
