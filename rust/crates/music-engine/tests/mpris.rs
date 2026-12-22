@@ -1,14 +1,11 @@
 #![cfg(feature = "mpris")]
-//! MPRIS on a private bus: a real engine, synthetic playback, and a client that reads
-//! and drives it the way `playerctl` and the desktop's own widget do.
-//!
 //! The bus is `dbus-run-session`'s own -- nothing here touches a session bus, and the
 //! songs are invented ("Track a", "Track b"), so the test proves the whole path:
 //! engine snapshot -> published state -> D-Bus property -> media key -> engine job.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -87,8 +84,6 @@ fn songs(ids: &[&str]) -> Vec<Song> {
         .collect()
 }
 
-/// A bus of its own: `dbus-run-session` keeps one alive for as long as its child sleeps,
-/// and writes the address where we can read it.
 struct PrivateBus {
     address: String,
     child: std::process::Child,
@@ -101,15 +96,15 @@ impl PrivateBus {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let address_file = dir.join("address");
-        let script = format!(
-            "echo $DBUS_SESSION_BUS_ADDRESS > {} && exec sleep 300",
-            address_file.display()
-        );
+        let script = format!("echo $DBUS_SESSION_BUS_ADDRESS > {} && read _", address_file.display());
         let mut child = Command::new("dbus-run-session")
             .arg("--")
             .arg("sh")
             .arg("-c")
             .arg(script)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
             .unwrap();
         for _ in 0..200 {
@@ -121,7 +116,7 @@ impl PrivateBus {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let _ = child.kill();
+        drop(child.stdin.take());
         let _ = child.wait();
         panic!("the private bus never wrote its address");
     }
@@ -129,7 +124,7 @@ impl PrivateBus {
 
 impl Drop for PrivateBus {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        drop(self.child.stdin.take());
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
@@ -207,7 +202,6 @@ fn mpris(rig: &Rig) -> Mpris {
 
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 
-/// Reads one property, as any MPRIS client does: the reply is a variant of the value.
 async fn get<T: TryFrom<zbus::OwnedVariant>>(client: &zbus::Connection, name: &str) -> Option<T> {
     let reply = client
         .call_method(
@@ -223,8 +217,6 @@ async fn get<T: TryFrom<zbus::OwnedVariant>>(client: &zbus::Connection, name: &s
     T::try_from(variant).ok()
 }
 
-/// Waits for a property to become what it should, the way a client that just pressed a
-/// key would: ask again until the engine's answer lands.
 async fn await_property<T: TryFrom<zbus::OwnedVariant> + PartialEq + std::fmt::Debug>(
     client: &zbus::Connection,
     name: &str,
@@ -270,7 +262,6 @@ async fn the_desktop_controls_follow_playback() {
         .await
         .unwrap();
 
-    // Synthetic playback: three invented songs, the first one playing.
     rig.engine.send(|e| {
         e.playback
             .play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None)
@@ -279,15 +270,12 @@ async fn the_desktop_controls_follow_playback() {
     await_property(&client, "PlaybackStatus", "Playing".to_string()).await;
     assert_eq!(metadata_titles(&client).await, vec!["Track a".to_string()]);
 
-    // A pause, from a media key: the status follows, and only the status.
     call(&client, "PlayPause").await;
     await_property(&client, "PlaybackStatus", "Paused".to_string()).await;
 
-    // ...and back.
     call(&client, "PlayPause").await;
     await_property(&client, "PlaybackStatus", "Playing".to_string()).await;
 
-    // Next: the metadata changes to the next invented song.
     call(&client, "Next").await;
     for _ in 0..200 {
         if metadata_titles(&client).await == vec!["Track b".to_string()] {
@@ -297,7 +285,6 @@ async fn the_desktop_controls_follow_playback() {
     }
     assert_eq!(metadata_titles(&client).await, vec!["Track b".to_string()]);
 
-    // A seek: the position moves.
     let before: i64 = get(&client, "Position").await.unwrap();
     client
         .call_method(Some(BUS_NAME), OBJECT_PATH, Some(PLAYER), "Seek", &30_000_000i64)
@@ -314,7 +301,6 @@ async fn the_desktop_controls_follow_playback() {
     }
     assert!(moved, "the seek never moved the position");
 
-    // The rate range is the player's own.
     let min: f64 = get(&client, "MinimumRate").await.unwrap();
     let max: f64 = get(&client, "MaximumRate").await.unwrap();
     assert_eq!((min, max), (0.5, 2.0));
@@ -333,7 +319,6 @@ async fn the_volume_and_the_track_id_answer_to_the_desktop() {
         .send(|e| e.playback.play_songs(songs(&["a"]), 0, "test", false, 0.0, None));
     await_property(&client, "PlaybackStatus", "Playing".to_string()).await;
 
-    // The desktop's volume slider writes the app's own volume...
     client
         .call_method(
             Some(BUS_NAME),
@@ -353,7 +338,6 @@ async fn the_volume_and_the_track_id_answer_to_the_desktop() {
     assert_eq!(rig.volumes.lock().unwrap().last(), Some(&0.25));
     await_property(&client, "Volume", 0.25f64).await;
 
-    // SetPosition for a track that is not playing is refused, silently.
     let before: i64 = get(&client, "Position").await.unwrap();
     let stale = zbus::OwnedObjectPath::try_from("/com/milescoviello/Music/track/tZZZ").unwrap();
     client
@@ -394,7 +378,6 @@ async fn a_seek_is_announced() {
         .send(|e| e.playback.play_songs(songs(&["a"]), 0, "test", false, 0.0, None));
     await_property(&client, "PlaybackStatus", "Playing".to_string()).await;
 
-    // A jump of half a minute: `Seeked` with where it landed.
     client
         .call_method(Some(BUS_NAME), OBJECT_PATH, Some(PLAYER), "Seek", &30_000_000i64)
         .await
@@ -412,7 +395,6 @@ async fn a_seek_is_announced() {
                 announced = true;
                 break;
             }
-            // Not yet: wait the next tenth of a second.
             Err(_) => continue,
             Ok(Ok(None)) | Ok(Err(_)) => break,
         }
