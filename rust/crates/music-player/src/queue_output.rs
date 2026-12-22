@@ -1,22 +1,3 @@
-//! The one output both apps play through: Sweet Fades, gapless runs and beat-matched
-//! starts, executed by the mixer. (Swift: `QueuePlayerOutput`, the Linux one; the phone's
-//! AVFoundation one is gone.)
-//!
-//! It keeps the window the controller described -- the current track and what follows --
-//! and turns it into what the mixer should play: the current track with its gapless
-//! continuation as the **active** voice, and, when the current track fades into the next,
-//! an **incoming** voice ready with that next track and a plan saying where the fade starts.
-//!
-//! Time comes back the other way. Four times a second while playing, the mixer's timeline is
-//! read at the frame being heard -- what was written, less the output's latency -- so
-//! `elapsed`, the track changes reported as `Advanced`, and the lock screen follow the
-//! speakers rather than the buffer.
-//!
-//! **Faster starts than the Swift apps.** The track after the current one is
-//! decoded ahead -- a downloaded or cached one at once, a stream as soon as the current one
-//! is safely buffered -- and a skip, a tap on the next song, or a "hear this one" plays the
-//! source already waiting, its ring already full, instead of building a new one.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -35,23 +16,18 @@ mod ahead;
 use ahead::{START_AFTER, starts_now};
 
 struct State {
-    /// The current track and what follows, as the controller last described it.
     window: Vec<Song>,
     wants_to_play: bool,
     elapsed: f64,
     duration: f64,
     is_buffering: bool,
-    /// The source last reported as heard, so a change is reported once.
     heard_serial: u64,
-    /// The source the window's first song is playing from.
     window_serial: u64,
-    /// The held source last reported unreachable, so it is reported once.
     reported_unreachable: u64,
     reused_waiting: bool,
     ticking: bool,
     /// Pause asked at: the ticker runs on for two seconds while a fade finishes.
     stop_ticking_at: Option<std::time::Instant>,
-    /// When a song last became next, or the fade's incoming changed (`TAIL_SETTLE`).
     tail_changed_at: Option<std::time::Instant>,
 }
 
@@ -101,17 +77,14 @@ impl QueueOutput {
         QueueOutput { core }
     }
 
-    /// The output's sample rate.
     pub fn rate(&self) -> u32 {
         self.core.backend.rate()
     }
 
-    /// One tick now, for tests and for the controller's own refresh.
     pub fn tick(&self) {
         self.core.tick();
     }
 
-    /// The song playing now in the mixer (ahead of what is heard by the output's latency).
     pub fn mixing_song_id(&self) -> Option<String> {
         let mixer = self.core.mixer.lock().unwrap();
         mixer
@@ -144,8 +117,6 @@ impl Core {
     fn send(&self, event: PlayerEvent) {
         let _ = self.events.send(event);
     }
-
-    // MARK: Ticking
 
     fn start_ticking(self: &Arc<Self>) {
         let mut state = self.state.lock().unwrap();
@@ -183,8 +154,6 @@ impl Core {
             state.stop_ticking_at = Some(std::time::Instant::now());
         }
     }
-
-    // MARK: Loading
 
     fn load(self: &Arc<Self>, songs: &[Song], start_at: f64) {
         self.state.lock().unwrap().window = songs.to_vec();
@@ -261,10 +230,6 @@ impl Core {
         self.rebuild_tail(false);
     }
 
-    /// Makes the mixer match the window: the active voice gets the current track's gapless
-    /// continuation; if the current track fades into the next, the incoming voice is given
-    /// that next track and its own continuation, and the fade is planned. Parts that already
-    /// match are kept, so this is safe on every queue change.
     /// `upcoming_edited` when what follows the playing track was edited, the one change that
     /// waits for the queue to settle before a new next song is decoded (`TAIL_SETTLE`): a load,
     /// a skip or a step on is someone choosing, or the player moving on.
@@ -356,6 +321,7 @@ impl Core {
                         incoming_id: song.id.clone(),
                         overlap: f.overlap,
                         beats: f.beats.clone(),
+                        plain_because: f.plain_because.clone(),
                     })
                 }
                 _ => None,
@@ -394,7 +360,6 @@ impl Core {
         }
     }
 
-    /// The first song plus every following song reached without a fade.
     fn gapless_run(&self, songs: &[Song]) -> Vec<Song> {
         let Some(first) = songs.first() else {
             return Vec::new();
@@ -452,8 +417,6 @@ impl Core {
             }
         }
     }
-
-    // MARK: Transport
 
     fn play(self: &Arc<Self>) {
         self.state.lock().unwrap().wants_to_play = true;
@@ -533,8 +496,6 @@ impl Core {
         state.is_buffering = false;
     }
 
-    // MARK: Time
-
     fn tick(self: &Arc<Self>) {
         let latency = self.backend.latency();
         let (heard, notes, released, current) = self.with_mixer(|mixer| {
@@ -562,7 +523,6 @@ impl Core {
             let mut state = self.state.lock().unwrap();
             if heard.serial != state.heard_serial {
                 state.heard_serial = heard.serial;
-                // A source other than the window's first is a later song.
                 if heard.serial != state.window_serial
                     && let Some(song_id) = &heard.song_id
                     && let Some(index) = state
@@ -677,7 +637,7 @@ impl AudioOutput for QueueOutput {
                 output_rate: m.rate,
                 latency,
                 crossfading: !m.fading.is_empty(),
-                fade_planned: m.plan.as_ref().map(|plan| plan.overlap),
+                fade_planned: m.plan.clone(),
                 speed: m.speed,
                 volume: m.volume,
             })
@@ -773,7 +733,6 @@ impl AudioOutput for QueueOutput {
 }
 
 impl QueueOutput {
-    /// Where the mixer copies what plays, for the visualiser.
     pub fn set_spectrum(&self, buffer: Option<Arc<Mutex<SampleBuffer>>>) {
         self.core.with_mixer(|m| m.spectrum = buffer);
     }
