@@ -1,7 +1,3 @@
-//! The pieces pages are built from: song rows, album cards, shelves, tile grids.
-//! (Swift: `Rows.swift` -- `SongRowView`, `SongList`, `AlbumCardView`, `Cards`, `Shelf` --
-//! and `TileGrid`.)
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -22,7 +18,6 @@ pub fn label(text: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
-/// Ellipsized, and free to shrink below its text's width.
 pub fn ellipsized(text: &str, classes: &[&str]) -> gtk::Label {
     let l = label(text, classes);
     l.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -77,19 +72,14 @@ fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     }
 }
 
-// MARK: Song rows
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowStyle {
     Numbered,
     Artwork,
 }
 
-/// A list's own menu items for one of its songs.
 type OwnItems = Box<dyn Fn(&Song) -> Vec<crate::menus::Item>>;
 
-/// A song in a list: its cover or number, title, artist (and album), the downloaded and
-/// loved marks, and its length. The song playing shows in red wherever it is listed.
 #[derive(Clone)]
 pub struct SongRowView {
     pub root: gtk::Box,
@@ -104,7 +94,6 @@ pub struct SongRowView {
     trailing: gtk::Label,
     song: Rc<RefCell<Option<Song>>>,
     env: Env,
-    /// The list's own items, before the song's (a playlist's Move and Remove).
     pub own_items: Rc<RefCell<Option<OwnItems>>>,
 }
 
@@ -190,13 +179,24 @@ impl SongRowView {
             }
             Some(sections)
         });
-        // The marks follow the player and the hub, so the song playing, a download or the
-        // server going quiet shows in every row without the list being rebuilt.
-        let r = row.clone();
-        env.playback.watch(&row.root, move |_, _| r.refresh_marks());
-        let r = row.clone();
-        env.hub.watch(&row.root, move |_, _| r.refresh_marks());
+        let marks = row.marks();
+        env.playback.watch(&row.root, move |root, _| marks.paint(root));
+        let marks = row.marks();
+        env.hub.watch(&row.root, move |root, _| marks.paint(root));
         row
+    }
+
+    fn marks(&self) -> RowMarks {
+        RowMarks {
+            style: self.style,
+            number: self.number.clone(),
+            playing: self.playing.clone(),
+            title: self.title.clone(),
+            downloaded: self.downloaded.clone(),
+            heart: self.heart.clone(),
+            song: self.song.clone(),
+            env: self.env.clone(),
+        }
     }
 
     pub fn bind(&self, song: &Song, position: Option<usize>, trailing: Option<&str>, album_artist: Option<&str>) {
@@ -239,6 +239,23 @@ impl SongRowView {
     }
 
     fn refresh_marks(&self) {
+        self.marks().paint(&self.root);
+    }
+}
+
+struct RowMarks {
+    style: RowStyle,
+    number: gtk::Label,
+    playing: gtk::Image,
+    title: gtk::Label,
+    downloaded: gtk::Image,
+    heart: gtk::Image,
+    song: Rc<RefCell<Option<Song>>>,
+    env: Env,
+}
+
+impl RowMarks {
+    fn paint(&self, root: &gtk::Box) {
         let Some(song) = self.song.borrow().clone() else {
             return;
         };
@@ -258,7 +275,7 @@ impl SongRowView {
         let dim = app.is_server_unreachable()
             && app.download_path_of(&song.id).is_none()
             && app.stream_cache.any_file(&song.id).is_none();
-        self.root.set_opacity(if dim { 0.4 } else { 1.0 });
+        root.set_opacity(if dim { 0.4 } else { 1.0 });
         if self.style == RowStyle::Numbered {
             self.playing.set_visible(is_current);
             self.number.set_visible(!is_current);
@@ -266,7 +283,6 @@ impl SongRowView {
     }
 }
 
-/// A short list of songs; a click plays the list from that song.
 pub fn song_list(
     env: &Env,
     songs: &[Song],
@@ -293,8 +309,6 @@ pub fn song_list(
     });
     list
 }
-
-// MARK: Cards
 
 pub const CARD_SIDE: i32 = 196;
 
@@ -374,7 +388,6 @@ pub fn album_card(env: &Env, album: &Album, side: i32) -> gtk::Widget {
     button.upcast()
 }
 
-/// Every album in a grid that builds only the cards on screen. (Swift: `Cards.albumGrid`.)
 pub fn album_grid(env: &Env) -> crate::item_list::ItemList<Album> {
     let e = env.clone();
     let e2 = env.clone();
@@ -396,7 +409,6 @@ pub fn album_grid(env: &Env) -> crate::item_list::ItemList<Album> {
     )
 }
 
-/// A long list of songs, built as it scrolls; a click plays the list from there.
 pub fn long_song_list(env: &Env, source: &str, style: RowStyle) -> crate::item_list::ItemList<Song> {
     let e = env.clone();
     let (e2, source) = (env.clone(), source.to_string());
@@ -413,7 +425,6 @@ pub fn long_song_list(env: &Env, source: &str, style: RowStyle) -> crate::item_l
     )
 }
 
-/// A centred spinner, as the pages show while they load.
 pub fn spinner(side: i32) -> gtk::Widget {
     let s = libadwaita::Spinner::new();
     s.set_size_request(side, side);
@@ -449,9 +460,6 @@ pub fn artist_card(env: &Env, artist: &Artist, side: i32) -> gtk::Widget {
     button.upcast()
 }
 
-// MARK: Shelves
-
-/// A titled row of cards that scrolls sideways, with "See All" when there is more.
 pub fn shelf(title: &str, subtitle: Option<&str>, more: Option<Box<dyn Fn()>>, cards: Vec<gtk::Widget>) -> gtk::Widget {
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let titles = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -511,9 +519,6 @@ pub fn passes_wheel_to_page(shelf: &gtk::ScrolledWindow) {
     shelf.add_controller(controller);
 }
 
-// MARK: Tile grid
-
-/// Tiles in as many equal columns as fit at `tile_width` each, up to `max_columns`.
 pub fn tile_grid(tiles: Vec<gtk::Widget>, tile_width: i32, max_columns: usize) -> gtk::Box {
     let grid = gtk::Grid::new();
     grid.set_row_spacing(10);
@@ -627,7 +632,6 @@ pub fn file_size(bytes: i64) -> String {
     format!("{text} {unit}")
 }
 
-/// A row's way on: the dim chevron Swift's `.chevron()` adds.
 pub fn chevron() -> gtk::Image {
     let image = gtk::Image::from_icon_name("go-next-symbolic");
     image.add_css_class("row-chevron");

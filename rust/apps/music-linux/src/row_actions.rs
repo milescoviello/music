@@ -14,7 +14,6 @@ use gtk4 as gtk;
 pub struct RowActions(Rc<RefCell<HashMap<gtk::ListBoxRow, Rc<dyn Fn()>>>>);
 
 impl RowActions {
-    /// Runs each row's action when `list` activates the row.
     pub fn on(list: &gtk::ListBox) -> RowActions {
         let actions = RowActions(Rc::default());
         let held = actions.0.clone();
@@ -31,7 +30,6 @@ impl RowActions {
         self.0.borrow_mut().insert(row.clone(), Rc::new(action));
     }
 
-    /// Forgets every row's action: for a list whose rows are made again.
     pub fn clear(&self) {
         self.0.borrow_mut().clear();
     }
@@ -47,22 +45,21 @@ mod tests {
 
     #[test]
     fn a_click_or_enter_runs_a_rows_action_once() {
-        gtk::init().expect("GTK needs a display: run the tests under xvfb-run");
-        let list = gtk::ListBox::new();
-        let actions = RowActions::on(&list);
-        let (first, second) = (gtk::ListBoxRow::new(), gtk::ListBoxRow::new());
-        list.append(&first);
-        list.append(&second);
-        let runs = Rc::new(Cell::new((0, 0)));
-        let counted = runs.clone();
-        actions.add(&first, move || counted.set((counted.get().0 + 1, counted.get().1)));
-        let counted = runs.clone();
-        actions.add(&second, move || counted.set((counted.get().0, counted.get().1 + 1)));
-        // Enter: the row's own activation, which asks the list to activate it.
-        first.emit_activate();
-        assert_eq!(runs.get(), (1, 0));
-        // A click: the list activates the row.
-        list.emit_by_name::<()>("row-activated", &[&second]);
-        assert_eq!(runs.get(), (1, 1));
+        crate::test_gtk::on_gtk(|| {
+            let list = gtk::ListBox::new();
+            let actions = RowActions::on(&list);
+            let (first, second) = (gtk::ListBoxRow::new(), gtk::ListBoxRow::new());
+            list.append(&first);
+            list.append(&second);
+            let runs = Rc::new(Cell::new((0, 0)));
+            let counted = runs.clone();
+            actions.add(&first, move || counted.set((counted.get().0 + 1, counted.get().1)));
+            let counted = runs.clone();
+            actions.add(&second, move || counted.set((counted.get().0, counted.get().1 + 1)));
+            first.emit_activate();
+            assert_eq!(runs.get(), (1, 0));
+            list.emit_by_name::<()>("row-activated", &[&second]);
+            assert_eq!(runs.get(), (1, 1));
+        });
     }
 }

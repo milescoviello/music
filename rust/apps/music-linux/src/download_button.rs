@@ -1,6 +1,3 @@
-//! An album's or playlist's download state as a ring that fills, a filled check, or an arrow;
-//! a click downloads it, or removes the download. (Swift: `CollectionDownloadButton`.)
-
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
 use std::rc::Rc;
@@ -44,22 +41,52 @@ impl DownloadButton {
             env: env.clone(),
             group_id: group_id.to_string(),
         };
-        let (b, name) = (button.clone(), group_name.to_string());
+        let (songs, state, e, group, name) = (
+            button.songs.clone(),
+            button.state.clone(),
+            env.clone(),
+            button.group_id.clone(),
+            group_name.to_string(),
+        );
         button.root.connect_clicked(move |_| {
-            let list = b.songs.borrow().clone();
-            match b.state.get() {
+            let list = songs.borrow().clone();
+            match state.get() {
                 CollectionState::None => {
-                    DownloadCenter::download(&b.env.app, &list, Some((&b.group_id, &name)), DownloadQuality::Original)
+                    DownloadCenter::download(&e.app, &list, Some((&group, &name)), DownloadQuality::Original)
                 }
-                _ => DownloadCenter::remove_group(&b.env.app, &b.group_id, None),
+                _ => DownloadCenter::remove_group(&e.app, &group, None),
             }
         });
-        let b = button.clone();
-        env.hub.watch(&button.root, move |_, _| b.songs_changed());
+        let parts = button.parts();
+        env.hub.watch(&button.root, move |root, _| parts.show(root));
         button
     }
 
     pub fn songs_changed(&self) {
+        self.parts().show(&self.root);
+    }
+
+    fn parts(&self) -> Parts {
+        Parts {
+            ring: self.ring.clone(),
+            state: self.state.clone(),
+            songs: self.songs.clone(),
+            env: self.env.clone(),
+            group_id: self.group_id.clone(),
+        }
+    }
+}
+
+struct Parts {
+    ring: gtk::DrawingArea,
+    state: Rc<Cell<CollectionState>>,
+    songs: Rc<RefCell<Vec<Song>>>,
+    env: Env,
+    group_id: String,
+}
+
+impl Parts {
+    fn show(&self, root: &gtk::Button) {
         let list = self.songs.borrow().clone();
         let state = self
             .env
@@ -67,12 +94,12 @@ impl DownloadButton {
             .downloads_center
             .collection_state(&self.env.app, &list, &self.group_id);
         self.state.set(state);
-        self.root.set_tooltip_text(Some(match state {
+        root.set_tooltip_text(Some(match state {
             CollectionState::Working(_) => "Downloading — click to remove",
             CollectionState::Complete => "Downloaded — click to remove",
             CollectionState::None => "Download",
         }));
-        self.root.set_sensitive(!list.is_empty());
+        root.set_sensitive(!list.is_empty());
         self.ring.queue_draw();
     }
 }

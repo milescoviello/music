@@ -1,5 +1,3 @@
-//! Choosing several tracks of a list to act on at once. (Swift: `TrackSelection`.)
-
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -63,7 +61,6 @@ impl TrackSelection {
             .with(|s| all.iter().filter(|x| s.chosen.contains(&x.id)).cloned().collect())
     }
 
-    /// A tap on a row: chooses it while selecting, else `otherwise`.
     pub fn activate(&self, song: &Song, otherwise: impl FnOnce()) {
         if self.is_active() {
             self.toggle(&song.id);
@@ -72,7 +69,6 @@ impl TrackSelection {
         }
     }
 
-    /// The row with a check before it, shown while selecting.
     pub fn row(&self, content: &impl IsA<gtk::Widget>, song: &Song) -> gtk::Widget {
         let check = SelectionCheck::new(self);
         check.bind(song);
@@ -98,7 +94,6 @@ impl TrackSelection {
         b
     }
 
-    /// What can be done with the chosen tracks, over the list while selecting.
     pub fn bar(&self, env: &Env, all: Rc<RefCell<Vec<Song>>>, source: &str) -> gtk::Widget {
         let count = crate::components::label("", &["heading"]);
         count.set_hexpand(true);
@@ -220,8 +215,6 @@ impl TrackSelection {
     }
 }
 
-/// A row's check, for a song bound to it now and then (a long list reuses its rows).
-/// (Swift: `SelectionCheck`.)
 #[derive(Clone)]
 pub struct SelectionCheck {
     pub root: gtk::CheckButton,
@@ -240,18 +233,18 @@ impl SelectionCheck {
             id: Rc::new(RefCell::new(None)),
             selection: selection.clone(),
         };
-        let c = check.clone();
+        let (id, chosen) = (check.id.clone(), check.selection.clone());
         check.root.connect_toggled(move |b| {
-            let Some(id) = c.id.borrow().clone() else {
+            let Some(id) = id.borrow().clone() else {
                 return;
             };
             let on = b.is_active();
-            if c.selection.0.with(|s| s.chosen.contains(&id)) != on {
-                c.selection.set(&id, on);
+            if chosen.0.with(|s| s.chosen.contains(&id)) != on {
+                chosen.set(&id, on);
             }
         });
-        let c = check.clone();
-        selection.0.watch(&check.root, move |_, _| c.refresh());
+        let (id, chosen) = (check.id.clone(), check.selection.clone());
+        selection.0.watch(&check.root, move |root, _| show(root, &id, &chosen));
         check
     }
 
@@ -261,15 +254,16 @@ impl SelectionCheck {
     }
 
     fn refresh(&self) {
-        let (active, on) = self.selection.0.with(|s| {
-            (
-                s.active,
-                self.id.borrow().as_ref().is_some_and(|id| s.chosen.contains(id)),
-            )
-        });
-        self.root.set_visible(active);
-        if self.root.is_active() != on {
-            self.root.set_active(on);
-        }
+        show(&self.root, &self.id, &self.selection);
+    }
+}
+
+fn show(root: &gtk::CheckButton, id: &RefCell<Option<String>>, selection: &TrackSelection) {
+    let (active, on) = selection
+        .0
+        .with(|s| (s.active, id.borrow().as_ref().is_some_and(|id| s.chosen.contains(id))));
+    root.set_visible(active);
+    if root.is_active() != on {
+        root.set_active(on);
     }
 }
