@@ -1,6 +1,3 @@
-//! Covers: fetched once, kept, drawn without a flicker. (Swift: `ArtworkStore` on Linux,
-//! `ArtworkView`.)
-//!
 //! Three sizes only, so this cache and the server's both stay hot. A cover's bytes come from
 //! the copy kept with downloads (`Artwork/<id>@<size>.jpg`), then the cache of seen covers
 //! (`<caches>/Artwork/<id>@<size>`), then the server -- the same files the Swift app wrote.
@@ -26,7 +23,6 @@ pub enum Size {
 }
 
 impl Size {
-    /// The smallest size that is sharp at `side` pixels (on a 2x screen).
     pub fn for_side(side: i32) -> Size {
         if side * 2 <= 160 {
             Size::Thumb
@@ -46,8 +42,58 @@ pub enum Shape {
     Round,
 }
 
+const MEMORY_BUDGET: usize = 256 << 20;
+
+struct Budgeted<T> {
+    entries: HashMap<String, (T, usize, u64)>,
+    total: usize,
+    clock: u64,
+    budget: usize,
+}
+
+impl<T: Clone> Budgeted<T> {
+    fn new(budget: usize) -> Self {
+        Budgeted {
+            entries: HashMap::new(),
+            total: 0,
+            clock: 0,
+            budget,
+        }
+    }
+
+    fn get(&mut self, key: &str) -> Option<T> {
+        self.clock += 1;
+        let clock = self.clock;
+        self.entries.get_mut(key).map(|(value, _, used)| {
+            *used = clock;
+            value.clone()
+        })
+    }
+
+    fn insert(&mut self, key: String, value: T, bytes: usize) {
+        self.clock += 1;
+        if let Some((_, old, _)) = self.entries.insert(key, (value, bytes, self.clock)) {
+            self.total -= old;
+        }
+        self.total += bytes;
+        while self.total > self.budget && self.entries.len() > 1 {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (_, _, used))| *used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some((_, bytes, _)) = self.entries.remove(&oldest) {
+                self.total -= bytes;
+            }
+        }
+    }
+}
+
 thread_local! {
-    static MEMORY: RefCell<HashMap<String, gdk::Texture>> = RefCell::new(HashMap::new());
+    static MEMORY: RefCell<Budgeted<gdk::Texture>> = RefCell::new(Budgeted::new(MEMORY_BUDGET));
     static WAITING: RefCell<HashMap<String, Vec<Box<dyn FnOnce(Option<gdk::Texture>)>>>> = RefCell::new(HashMap::new());
 }
 
@@ -70,7 +116,7 @@ fn http() -> &'static reqwest::Client {
 }
 
 pub fn cached(id: &str, size: Size) -> Option<gdk::Texture> {
-    MEMORY.with(|m| m.borrow().get(&key(id, size)).cloned())
+    MEMORY.with(|m| m.borrow_mut().get(&key(id, size)))
 }
 
 /// The cover's bytes, from the same three places `load` reads them: the copy kept with the
@@ -111,7 +157,6 @@ pub async fn fetch(_id: &str, kept: PathBuf, cache: PathBuf, remote: Option<Stri
     None
 }
 
-/// The cover at a size: from memory at once, else loaded and handed to `then` on the main loop.
 pub fn load(env: &Env, id: &str, size: Size, then: impl FnOnce(Option<gdk::Texture>) + 'static) {
     if let Some(hit) = cached(id, size) {
         then(Some(hit));
@@ -143,7 +188,8 @@ pub fn load(env: &Env, id: &str, size: Size, then: impl FnOnce(Option<gdk::Textu
         },
         move |texture| {
             if let Some(t) = &texture {
-                MEMORY.with(|m| m.borrow_mut().insert(k.clone(), t.clone()));
+                let bytes = t.width().max(0) as usize * t.height().max(0) as usize * 4;
+                MEMORY.with(|m| m.borrow_mut().insert(k.clone(), t.clone(), bytes));
             }
             let waiting = WAITING.with(|w| w.borrow_mut().remove(&k)).unwrap_or_default();
             for f in waiting {
@@ -167,7 +213,6 @@ pub fn load_url(env: &Env, url: &str, then: impl FnOnce(Option<gdk::Texture>) + 
     );
 }
 
-/// "Mira Vale Quartet" -> "MV"
 pub fn monogram(text: &str) -> String {
     text.split(' ')
         .filter(|w| !w.is_empty())
@@ -177,7 +222,6 @@ pub fn monogram(text: &str) -> String {
         .to_uppercase()
 }
 
-/// A cover that can be pointed at another later (the player's, a row reused).
 #[derive(Clone)]
 pub struct ArtworkView {
     pub root: gtk::Overlay,
@@ -274,7 +318,6 @@ impl ArtworkView {
         self.icon.set_visible(letters.is_empty());
     }
 
-    /// A playlist's cover: its own chosen picture when it has one.
     pub fn show_playlist(&self, env: &Env, cover_art: Option<&str>, playlist_id: &str, size: Size, fallback: &str) {
         if let Some(custom) = crate::playlist_artwork::image(env, playlist_id) {
             self.token.set(self.token.get() + 1);
@@ -332,5 +375,23 @@ impl ArtworkView {
                 me.set(texture.as_ref());
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kept_covers_stay_within_their_budget_dropping_the_least_recently_drawn() {
+        let mut kept = Budgeted::new(10);
+        kept.insert("a".into(), "cover a", 4);
+        kept.insert("b".into(), "cover b", 4);
+        assert_eq!(kept.get("a"), Some("cover a"));
+        kept.insert("c".into(), "cover c", 4);
+        assert_eq!(kept.get("b"), None);
+        assert_eq!(kept.get("a"), Some("cover a"));
+        assert_eq!(kept.get("c"), Some("cover c"));
+        assert_eq!(kept.total, 8);
     }
 }
