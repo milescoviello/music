@@ -1,16 +1,6 @@
 import Foundation
 import Observation
 
-/// Plexamp's playback settings: Loudness Leveling, its preamp and limiter, Sweet Fades,
-/// and the ten-band equaliser.
-///
-/// These used to come with a caveat — EQ and crossfade applied to downloaded tracks only,
-/// because they ran in an `AVAudioEngine` that cannot stream. They now run in the
-/// processing tap on every `AVPlayerItem`, so they apply to everything, and the caveat
-/// and its on/off switch are gone.
-///
-/// Defaults are Plexamp's: leveling on at +4 dB with the limiter, Sweet Fades on, the
-/// equaliser off.
 /// Every change is pushed straight into `dsp`, which the tap of whatever is playing reads
 /// within one buffer — moving a slider never reloads the track.
 @MainActor
@@ -34,7 +24,6 @@ final class AudioSettings {
         static let legacyGains = "audio.eq.gains"
     }
 
-    /// The live parameters every playing track's tap reads.
     let dsp = DSPSettingsStore()
 
     var loudnessLeveling: Bool {
@@ -44,7 +33,6 @@ final class AudioSettings {
         }
     }
 
-    /// Decibels above the −18 LUFS reference. One of `LoudnessLeveling.preampOptions`.
     var preamp: Double {
         didSet {
             save(preamp, Key.preamp)
@@ -59,8 +47,6 @@ final class AudioSettings {
         }
     }
 
-    /// Plexamp's smart crossfade: every transition fades except within an album played in
-    /// order, for as long as the two tracks' own shapes allow.
     var sweetFades: Bool {
         didSet {
             UserDefaults.standard.set(sweetFades, forKey: Key.sweetFades)
@@ -69,9 +55,6 @@ final class AudioSettings {
         }
     }
 
-    /// Sweet Fades that land the incoming track's beats on the outgoing one's, for pairs
-    /// whose tempos allow it — see `BeatMatch`. Off unless asked for, and only ever on top
-    /// of Sweet Fades: with that off, this does nothing.
     var beatMatchedFades: Bool {
         didSet {
             UserDefaults.standard.set(beatMatchedFades, forKey: Key.beatMatchedFades)
@@ -93,7 +76,6 @@ final class AudioSettings {
         }
     }
 
-    /// Decibels, one per `Equalizer.frequencies` band.
     private(set) var bands: [Float] {
         didSet {
             save(bands, Key.bands)
@@ -122,11 +104,8 @@ final class AudioSettings {
         }
     }
 
-    /// Where the sound is going now, as the platform last said: the equaliser above is this
-    /// output's own (`EqualizerProfiles`). Nil until it has said.
     private(set) var output: OutputDevice?
 
-    /// Each output's own equaliser.
     private(set) var profiles: EqualizerProfiles {
         didSet {
             let encoded = try? JSONEncoder().encode(profiles)
@@ -138,7 +117,6 @@ final class AudioSettings {
     /// state is not kept as either's.
     private var isSwitchingOutput = false
 
-    /// Curves the user saved under their own names.
     private(set) var customPresets: [Preset] {
         didSet {
             let encoded = try? JSONEncoder().encode(customPresets)
@@ -189,8 +167,6 @@ final class AudioSettings {
         publish()
     }
 
-    // MARK: - Equaliser
-
     var isFlat: Bool {
         bands.allSatisfy { abs($0) < 0.01 }
     }
@@ -214,8 +190,6 @@ final class AudioSettings {
         publish()
     }
 
-    /// Saves the current curve, and its preamp, under `name`, replacing a custom preset of
-    /// the same name.
     func saveCurrent(as name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !Preset.builtIn.contains(where: { $0.name == trimmed }) else { return }
@@ -230,8 +204,6 @@ final class AudioSettings {
         if presetName == preset.name { presetName = Preset.custom }
         log("deleted preset \"\(preset.name)\"")
     }
-
-    // MARK: - Import and export
 
     /// A curve read from text (`EqualizerImport`): set, with its preamp, and switched on.
     /// Nil when nothing in the text is a curve. Saving it under a name is the caller's next
@@ -252,24 +224,19 @@ final class AudioSettings {
         return curve
     }
 
-    /// The curve as text another app, or this one, can read back: AutoEQ's FixedBandEQ.
     var curveText: String {
         EqualizerImport.text(bands: bands, preamp: equalizerPreamp)
     }
 
-    /// For the log: the curve copied, shared or saved to a file.
     func noteExported(_ how: String) {
         log("\(how) \"\(presetName)\": \(Self.describe(bands)), preamp \(String(format: "%.1f", equalizerPreamp)) dB")
     }
-
-    // MARK: - Each output's own
 
     /// The platform's word that the sound now goes to `device`: what was set is kept as the
     /// last output's, and `device`'s own curve put in its place (`EqualizerProfiles`).
     func outputChanged(to device: OutputDevice) {
         guard device != output else { return }
         guard device.id != output?.id else {
-            // Renamed, nothing more.
             output = device
             rememberForOutput()
             return
@@ -306,8 +273,6 @@ final class AudioSettings {
         "[" + bands.map { String(format: "%g", $0) }.joined(separator: " ") + "]"
     }
 
-    // MARK: - Publishing
-
     /// Pushes everything into the store the audio thread reads. Called after any change;
     /// cheap, and coalescing it would only add a way for the two to disagree.
     func publish() {
@@ -333,8 +298,6 @@ final class AudioSettings {
         UserDefaults.standard.set(value, forKey: key)
         publish()
     }
-
-    // MARK: - Presets
 
     struct Preset: Codable, Identifiable, Hashable, Sendable {
         let name: String

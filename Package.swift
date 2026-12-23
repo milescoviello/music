@@ -79,8 +79,6 @@ func logicPackage() -> Package {
                     "LogReport.swift",
                     "Diagnostics.swift",
                     "LogMark.swift",
-                    "BeatMatch.swift",
-                    "RhythmStore.swift",
                     "VisualizerHost.swift",
                     "VisualizerPalette.swift",
                     "Romanizer.swift",

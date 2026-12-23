@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// Composition root: owns the session and every long-lived store, and hands them
-/// to SwiftUI through the environment. Deliberately not a singleton -- everything
-/// is injected so there is one place to see what the app is made of.
 @MainActor
 @Observable
 final class AppState {
@@ -21,7 +18,6 @@ final class AppState {
     /// Synchronous URL builder for media endpoints, held here so the player and the
     /// artwork cache can build URLs without awaiting the client actor.
     private(set) var signer: SubsonicSigner?
-    /// True when the last library fetch fell back to disk. Drives the offline banner.
     var isShowingCachedData = false
     /// Since when the music server has answered nothing: set by a request that got no
     /// answer at all, cleared by the next answer to anything. While it is set, whatever has
@@ -34,11 +30,8 @@ final class AppState {
     /// Counts the server's returns after a silence. Screens that showed saved copies meanwhile
     /// watch it and load again, rather than keeping the saved copy until they are reopened.
     private(set) var serverReturns = 0
-    /// No server to be had: no network at all, or one that reaches nothing.
     var isServerUnreachable: Bool { isServerSilent || reachability.network == .offline }
 
-    /// Whether the song plays with no server: downloaded (or its copy in the other library),
-    /// or held by the stream cache.
     func isPlayableHere(_ song: Song) -> Bool {
         downloads.localURL(for: song) != nil || streamCache.anyFile(for: song.id) != nil
     }
@@ -62,23 +55,19 @@ final class AppState {
     let playlistStore = PlaylistStore()
     let playlistArrangement = PlaylistArrangement()
     let queueSync = QueueSync()
-    /// Carrying the music on from another device (`Handoff`), made with the remote players.
     @ObservationIgnored var handoff: Handoff?
     let playlistSync = PlaylistSync()
     let cache = LibraryCache()
     let playlistArtwork = PlaylistArtwork()
     let history = ListeningHistory()
     let skips = SkipLog()
-    /// What is opened and used here, for Send Logs (`Usage`).
     let usage = Usage()
     let mostPlayed = MostPlayedDownloads()
     let taste = TasteSync()
-    /// His scores, picks and notes (`Opinions`).
     let opinions = OpinionStore()
     let radar = ReleaseRadar()
     let shows = NearbyShows()
     let wordTimings = WordTimingCache()
-    /// Lyrics, their translation and word timing, and covers, kept with every download.
     let downloadExtras = DownloadExtras()
     let mixes = DailyMixes()
     let recentSearches = RecentSearches()
@@ -99,21 +88,15 @@ final class AppState {
     let guestDJ = GuestDJService()
     let stations = StationService()
     let libraryIndex = LibraryIndex()
-    /// What each library holds, once its albums were read (`followLibrary`).
     @ObservationIgnored var libraryFilters: [String: LibraryFilter] = [:]
     let recentPlays = RecentPlaysStore()
     let sonic = SonicService()
-    /// The player's Song | Video switch and YouTube in search, through the same service.
     let video = VideoService()
-    /// Music asked for from the app, got from Soulseek by the server with no Hermes.
     let grab = GrabService()
     let streamCache = StreamCache()
     let shapes = TrackShapeStore()
     let seekbarLevels = SeekbarLevelsStore()
-    /// The playing track's analysis, from the engine: the player's Analysis page and the
-    /// seek bar's sections.
     let trackAnalyses = TrackAnalysisStore()
-    let rhythms = RhythmStore()
     /// Shared PCM ring. One buffer for the whole app, because only one thing can be
     /// visualised at a time and it must survive an output switch.
     let spectrumBuffer = AudioSampleBuffer()
@@ -147,17 +130,10 @@ final class AppState {
         sonic.configure(appState: self)
         video.configure(appState: self)
         grab.configure(appState: self)
-        // The seekbar's fallback, for a track the sonic service has not analysed.
         seekbarLevels.measured = { [shapes] in shapes.loadedShape(for: $0)?.levels }
-        // Asked of the service at whatever address Settings has for it.
         seekbarLevels.fetch = { [sonic] songID in
             let client = SonicClient(configuration: await sonic.configuration)
             return try await client.levels(songID: songID, points: TrackShape.levelPoints)?.levels
-        }
-        // Beats for beat-matched fades, from the same service.
-        rhythms.fetch = { [sonic] songID in
-            let client = SonicClient(configuration: await sonic.configuration)
-            return try await client.rhythm(songID: songID)
         }
         player.attach(appState: self)
 
@@ -188,7 +164,6 @@ final class AppState {
             }
         }
 
-        // Plays recorded while offline reach the server the moment there is one.
         reachability.onCameOnline = { [weak self] in
             Task { await self?.flushOutbox() }
         }
@@ -197,7 +172,6 @@ final class AppState {
         // them to find. Set last, once everything above is wired.
         MusicIntentBridge.appState = self
 
-        // Lyrics for what the stream cache takes, as for downloads.
         streamCache.onSongCached = { [weak self] song in self?.downloadExtras.keepCached(song) }
         // Queue uploads wait while the server answers nothing; `catchUp` sends the queue.
         queueSync.isHeld = { [weak self] in self?.isServerSilent ?? false }
@@ -332,8 +306,6 @@ final class AppState {
         }
     }
 
-    // MARK: - Which address
-
     /// Another of the server machine's addresses, when the one in use answers nothing: the
     /// first of them to answer is used from now on (`ServerRoute`). Away from home the address
     /// set up reaches the server only through another machine, and not at all on a network
@@ -372,7 +344,6 @@ final class AppState {
         await Diagnostics.shared.record("network", "the server answers at \(home) again, used from now on")
     }
 
-    /// What `cameBack` and the end of a silence bring up to date.
     private func catchUp() {
         Task { await flushOutbox() }
         Task { await refreshRequests() }
@@ -382,7 +353,6 @@ final class AppState {
         downloads.resumeWaiting()
         Task { await mostPlayed.refresh() }
         Task { await playlistStore.refreshIfStale() }
-        // The queue as it is now, which waited (`QueueSync.isHeld`).
         queueSync.pushNow(queue: player.queue, elapsed: player.elapsed)
         // Nothing playing here: catch up with wherever the music is, so a press of play
         // carries on from it.
@@ -453,7 +423,6 @@ final class AppState {
         phase = .needsSetup
     }
 
-    /// Radio needs no state of its own; it is a few calls in a known order.
     var radio: RadioBuilder { RadioBuilder(client: client, native: native) }
 
     /// Starts a mix and plays it. Here rather than in a view because three different
@@ -516,7 +485,6 @@ final class AppState {
         return value
     }
 
-    /// When `isShowingCachedData` was last raised.
     @ObservationIgnored private var cachedDataSince: Date?
 
     /// The server answered a request sent at `sent`. Sent after the saved copies went up,
@@ -654,7 +622,6 @@ final class AppState {
         return answer
     }
 
-    /// The Subsonic sign-in, for the sonic service to check with Navidrome.
     private func sonicSignIn() throws -> SonicClient.SignIn {
         guard let credentials else { throw LyricsSaveError(message: "Sign in to the server first.") }
         let salt = SubsonicAuth.makeSalt()
