@@ -32,7 +32,7 @@ Plex is used at runtime.
 |---|---|
 | `/v1/status` | tracks, analysed, failed, indexed, analysing |
 | `/v1/tracks/{id}/levels?points=128` | `{id, hop, levels}` — loudness in LUFS, bucket means; `points=0` for every reading |
-| `/v1/tracks/{id}/rhythm` | `{id, bpm, confidence, beats[], key, scale, keyStrength, duration, loudness}` |
+| `/v1/tracks/{id}/rhythm` | `{id, bpm, confidence, beats[], sectionStarts[], key, scale, keyStrength, duration, loudness}`: `sectionStarts` leaves out the first section, which starts with the track |
 | `/v1/tracks/{id}/analysis` | the whole analysis document (`music_analysis::Analysis`): loudness, levels, tempo, key, chords, sections, novelty and energy curves, spectrogram, vocals, tags, fingerprint, summary, `bandwidth` (where its spectrum stops: `{"reach": {"kind": "full"|"lossySource"|"upsampled", "cutoff_hz"}}`, `reach` null when too quiet to tell); and under `library`, the library's average loudness and the track's other copies of its recording. `?detail=1` puts the spectrogram in detail in place of the coarse one (`music-analyse detail`, kept under `spectrograms/`) |
 | `POST /v1/tracks/analysis` | read-only [batch analysis](#batch-analysis) for up to 100 candidate IDs |
 | `/v1/tracks/{id}/bandwidth` | `{"id", "reach"}`: the document's spectrum check alone, 404 until checked. Tracks analysed before the check was part of the analysis are checked once in the background (`music-analyse bandwidth`), at the lowest CPU priority; the library server answers it to the web player as `getSpectrumCheck` |

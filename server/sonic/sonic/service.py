@@ -253,14 +253,14 @@ class Service:
         return {"items": alike.ordered(mine, [(hit.id, hit.distance) for hit in near], features, limit)}
 
     def rhythm(self, track_id: str) -> dict | None:
-        """Beats, tempo and key, for beat-matched crossfades. 404 until analysed; a track
-        whose beats could not be found answers with an empty list and no tempo."""
         row = self.store.rhythm(track_id)
         if row is None:
             return None
         bpm, confidence, beats, key, scale, strength, duration, loudness = row
+        sections = (self.analysis(track_id) or {}).get("sections") or []
         return {
             "id": track_id,
+            "sectionStarts": [round(section["start"], 3) for section in sections[1:]],
             "bpm": None if bpm is None else round(bpm, 2),
             "confidence": None if confidence is None else round(confidence, 3),
             "beats": [] if beats is None else [round(float(t), 3) for t in np.frombuffer(beats, dtype=np.float32)],

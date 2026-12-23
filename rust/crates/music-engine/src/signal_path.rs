@@ -191,8 +191,13 @@ fn planned_fade(plan: &music_player::mixer::FadePlan) -> String {
             } else {
                 String::new()
             };
+            let section = if beats.at_section_start {
+                " from a section change"
+            } else {
+                ""
+            };
             format!(
-                "{} s into the next track, {ending}, beat-matched: {} beats at about {bpm:.0} BPM{speed}",
+                "{} s into the next track{section}, {ending}, beat-matched: {} beats at about {bpm:.0} BPM{speed}",
                 tenths(beats.overlap()),
                 beats.beats
             )

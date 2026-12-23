@@ -15,6 +15,7 @@ pub struct Rhythm {
     pub key_strength: Option<f64>,
     pub duration: Option<f64>,
     pub loudness: Option<f64>,
+    pub section_starts: Vec<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +28,7 @@ pub struct Plan {
     pub ease_out: f64,
     pub beats: i64,
     pub cut: f64,
+    pub at_section_start: bool,
 }
 
 impl Plan {
@@ -146,6 +148,8 @@ pub fn decide(
         return Err(Refusal::NoRoom);
     }
     let nearest = ((overlap / bar_seconds).round() as i64).clamp(fewest, most);
+    let lead = incoming.beats.first().copied().unwrap_or(0.0) / rough_rate;
+    let on_sections = section_windows(&outgoing.section_starts, end, lead, bar_seconds, nearest, fewest..=most);
 
     let steps = Steps {
         out_period,
@@ -157,6 +161,18 @@ pub fn decide(
     };
     let mut refusal = None;
     for limits in [STRICT, LOOSE] {
+        for &(section, cut, bars) in &on_sections {
+            if let Ok(plan) = window(outgoing, incoming, end - cut, bars, steps, limits)
+                && (plan.start + lead - section).abs() <= out_period
+            {
+                return Ok(Plan {
+                    outgoing_duration: end,
+                    cut,
+                    at_section_start: true,
+                    ..plan
+                });
+            }
+        }
         let mut cut = 0.0;
         while cut <= MAXIMUM_CUT {
             match windows(outgoing, incoming, end - cut, steps, limits) {
@@ -187,93 +203,122 @@ struct Steps {
     fewest: i64,
 }
 
+/// Seconds left out and seconds longer or shorter than Sweet Fades asked for count alike.
+fn section_windows(
+    starts: &[f64],
+    end: f64,
+    lead: f64,
+    bar_seconds: f64,
+    nearest: i64,
+    bars: std::ops::RangeInclusive<i64>,
+) -> Vec<(f64, f64, i64)> {
+    let mut found: Vec<(f64, (f64, f64, i64))> = Vec::new();
+    for &start in starts {
+        for bars in bars.clone() {
+            let cut = end - (start - lead + bars as f64 * bar_seconds);
+            let cost = cut.max(0.0) + (bars - nearest).abs() as f64 * bar_seconds;
+            if cut > -bar_seconds / (2.0 * BEATS_PER_BAR as f64) && cost <= MAXIMUM_CUT {
+                found.push((cost, (start, cut.max(0.0), bars)));
+            }
+        }
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.1.total_cmp(&b.1.1)));
+    found.into_iter().map(|(_, window)| window).collect()
+}
+
 fn windows(outgoing: &Rhythm, incoming: &Rhythm, end: f64, steps: Steps, limits: Limits) -> Result<Plan, Refusal> {
+    let mut refusal = Refusal::NoRoom;
+    for bars in (steps.fewest..=steps.nearest).rev() {
+        match window(outgoing, incoming, end, bars, steps, limits) {
+            Ok(plan) => return Ok(plan),
+            Err(why) => refusal = why,
+        }
+    }
+    Err(refusal)
+}
+
+fn window(
+    outgoing: &Rhythm,
+    incoming: &Rhythm,
+    end: f64,
+    bars: i64,
+    steps: Steps,
+    limits: Limits,
+) -> Result<Plan, Refusal> {
     let Steps {
         out_period,
         in_period,
         multiple,
         rough_rate,
-        nearest,
-        fewest,
+        ..
     } = steps;
-    let mut refusal = Refusal::NoRoom;
-    let mut bars = nearest;
-    while bars >= fewest {
-        let beats = bars * BEATS_PER_BAR;
-        let span = beats as f64 * out_period;
-        let incoming_span = span * rough_rate.clamp(1.0 - MAXIMUM_RATE_CHANGE, 1.0 + MAXIMUM_RATE_CHANGE);
+    let beats = bars * BEATS_PER_BAR;
+    let span = beats as f64 * out_period;
+    let incoming_span = span * rough_rate.clamp(1.0 - MAXIMUM_RATE_CHANGE, 1.0 + MAXIMUM_RATE_CHANGE);
 
-        let out_beats: Vec<f64> = outgoing
-            .beats
-            .iter()
-            .copied()
-            .filter(|b| *b >= end - span - out_period / 2.0 && *b <= end)
-            .collect();
-        let in_beats: Vec<f64> = incoming
-            .beats
-            .iter()
-            .copied()
-            .filter(|b| *b <= incoming_span + in_period / 2.0)
-            .collect();
-        let out_grid = Grid::fit(&out_beats);
-        let in_grid = Grid::fit(&in_beats);
-        let out_steady = out_grid
-            .as_ref()
-            .map(|g| g.is_steady(span / g.period, limits) && holds_its_tempo(&out_beats))
-            .unwrap_or(false);
-        let in_steady = in_grid
-            .as_ref()
-            .map(|g| g.is_steady(incoming_span / g.period, limits) && holds_its_tempo(&in_beats))
-            .unwrap_or(false);
-        let (Some(out_grid), Some(in_grid)) = (out_grid, in_grid) else {
-            refusal = Refusal::Unsteady {
-                outgoing: !out_steady,
-                incoming: !in_steady,
-            };
-            bars -= 1;
-            continue;
-        };
-        if !out_steady || !in_steady {
-            refusal = Refusal::Unsteady {
-                outgoing: !out_steady,
-                incoming: !in_steady,
-            };
-            bars -= 1;
-            continue;
-        }
-
-        // From the fitted grids, which are finer than any one beat.
-        let rate = in_grid.period / (multiple * out_grid.period);
-        if (rate - 1.0).abs() > MAXIMUM_RATE_CHANGE {
-            refusal = Refusal::Tempos(60.0 / out_grid.period, 60.0 / in_grid.period);
-            bars -= 1;
-            continue;
-        }
-
-        let lead = in_grid.origin / rate;
-        // The outgoing beat that first beat lands on: whichever makes the overlap nearest
-        // `beats` long. Any outgoing beat will do for a track at half or double the tempo
-        // too — its beats then fall on every other one, or on and between them.
-        let mut landing = ((end - span + lead - out_grid.origin) / out_grid.period).round() as i64;
-        let mut start = out_grid.origin + landing as f64 * out_grid.period - lead;
-        while end - start > HORIZON {
-            landing += 1;
-            start = out_grid.origin + landing as f64 * out_grid.period - lead;
-        }
-        if start > 0.0 && end - start >= MINIMUM_OVERLAP {
-            return Ok(Plan {
-                start,
-                outgoing_duration: end,
-                cut: 0.0,
-                rate,
-                ease_out: EASE_BEATS * out_grid.period,
-                beats,
-            });
-        }
-        refusal = Refusal::NoRoom;
-        bars -= 1;
+    let out_beats: Vec<f64> = outgoing
+        .beats
+        .iter()
+        .copied()
+        .filter(|b| *b >= end - span - out_period / 2.0 && *b <= end)
+        .collect();
+    let in_beats: Vec<f64> = incoming
+        .beats
+        .iter()
+        .copied()
+        .filter(|b| *b <= incoming_span + in_period / 2.0)
+        .collect();
+    let out_grid = Grid::fit(&out_beats);
+    let in_grid = Grid::fit(&in_beats);
+    let out_steady = out_grid
+        .as_ref()
+        .map(|g| g.is_steady(span / g.period, limits) && holds_its_tempo(&out_beats))
+        .unwrap_or(false);
+    let in_steady = in_grid
+        .as_ref()
+        .map(|g| g.is_steady(incoming_span / g.period, limits) && holds_its_tempo(&in_beats))
+        .unwrap_or(false);
+    let (Some(out_grid), Some(in_grid)) = (out_grid, in_grid) else {
+        return Err(Refusal::Unsteady {
+            outgoing: !out_steady,
+            incoming: !in_steady,
+        });
+    };
+    if !out_steady || !in_steady {
+        return Err(Refusal::Unsteady {
+            outgoing: !out_steady,
+            incoming: !in_steady,
+        });
     }
-    Err(refusal)
+
+    // From the fitted grids, which are finer than any one beat.
+    let rate = in_grid.period / (multiple * out_grid.period);
+    if (rate - 1.0).abs() > MAXIMUM_RATE_CHANGE {
+        return Err(Refusal::Tempos(60.0 / out_grid.period, 60.0 / in_grid.period));
+    }
+
+    let lead = in_grid.origin / rate;
+    // The outgoing beat that first beat lands on: whichever makes the overlap nearest
+    // `beats` long. Any outgoing beat will do for a track at half or double the tempo
+    // too — its beats then fall on every other one, or on and between them.
+    let mut landing = ((end - span + lead - out_grid.origin) / out_grid.period).round() as i64;
+    let mut start = out_grid.origin + landing as f64 * out_grid.period - lead;
+    while end - start > HORIZON {
+        landing += 1;
+        start = out_grid.origin + landing as f64 * out_grid.period - lead;
+    }
+    if start <= 0.0 || end - start < MINIMUM_OVERLAP {
+        return Err(Refusal::NoRoom);
+    }
+    Ok(Plan {
+        start,
+        outgoing_duration: end,
+        cut: 0.0,
+        at_section_start: false,
+        rate,
+        ease_out: EASE_BEATS * out_grid.period,
+        beats,
+    })
 }
 
 fn holds_its_tempo(beats: &[f64]) -> bool {
