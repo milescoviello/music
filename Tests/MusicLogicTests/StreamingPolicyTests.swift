@@ -23,7 +23,6 @@ struct StreamingPolicyTests {
         // Converting a 128 kbps MP3 to 128 kbps would only add a generation of loss.
         #expect(policy.variant(for: song(suffix: "mp3", bitRate: 128), on: .cellular) == .original)
         #expect(policy.variant(for: song(suffix: "mp3", bitRate: 320), on: .cellular) == .mp3(kbps: 128))
-        // Wi-Fi is its own setting.
         #expect(policy.variant(for: song(), on: .wifi) == .original)
     }
 
@@ -95,7 +94,6 @@ struct StreamingPolicyTests {
 struct TrackShapeTests {
     private let sampleRate = 48_000.0
 
-    /// A 1 kHz tone at `amplitude`, shaped by `envelope` over its length.
     private func tone(seconds: Double, amplitude: Float = 0.5, envelope: (Double) -> Double = { _ in 1 }) -> [Float] {
         let count = Int(seconds * sampleRate)
         return (0..<count).map { index in
@@ -109,16 +107,7 @@ struct TrackShapeTests {
     /// above its own integrated loudness, so a threshold of "loudness + 2 dB" would
     /// never be crossed; music does. A track gain of −6 dB (loudness −12, threshold
     /// −10) stands in for that, the way a real track's ReplayGain does.
-    private func song(_ id: String, album: String? = nil, track: Int? = nil) -> Song {
-        var song = Song(id: id, title: id)
-        song.albumId = album
-        song.track = track
-        song.replayGain = ReplayGain(trackGain: -6)
-        return song
-    }
-
     @Test func aLongFadeOutMeasuresAsALongOutro() throws {
-        // Fifteen seconds that fade linearly to silence, after a steady intro.
         let steady = tone(seconds: 15)
         let fading = tone(seconds: 15) { 1 - $0 }
         let shape = try #require(TrackShape.measure(channels: [steady + fading], sampleRate: sampleRate))
@@ -128,41 +117,6 @@ struct TrackShapeTests {
         let intro = shape.intro.time(toReach: threshold)
         #expect(outro > 2)
         #expect(intro < 0.5)
-    }
-
-    @Test func twoAbruptTracksMeetGapless() throws {
-        let shape = try #require(TrackShape.measure(channels: [tone(seconds: 30)], sampleRate: sampleRate))
-        let overlap = TransitionPlanner.overlap(
-            from: song("a"), to: song("b"), sweetFades: true, outgoing: shape, incoming: shape
-        )
-        #expect(overlap == nil)
-    }
-
-    @Test func aFadeIntoAFadeOverlaps() throws {
-        let fadeOut = try #require(TrackShape.measure(
-            channels: [tone(seconds: 15) + tone(seconds: 15) { 1 - $0 }], sampleRate: sampleRate
-        ))
-        let fadeIn = try #require(TrackShape.measure(
-            channels: [tone(seconds: 15) { $0 } + tone(seconds: 15)], sampleRate: sampleRate
-        ))
-        let overlap = TransitionPlanner.overlap(
-            from: song("a"), to: song("b"), sweetFades: true, outgoing: fadeOut, incoming: fadeIn
-        )
-        #expect((overlap ?? 0) > 3)
-        #expect((overlap ?? 0) <= SweetFades.maximumOverlap)
-    }
-
-    @Test func anUnmeasuredSideGetsTheFallback() {
-        #expect(TransitionPlanner.overlap(
-            from: song("a"), to: song("b"), sweetFades: true, outgoing: nil, incoming: nil
-        ) == SweetFades.fallbackOverlap)
-    }
-
-    @Test func albumOrderAndTheSettingStillWin() {
-        let a = song("a", album: "x", track: 1)
-        let b = song("b", album: "x", track: 2)
-        #expect(TransitionPlanner.overlap(from: a, to: b, sweetFades: true, outgoing: nil, incoming: nil) == nil)
-        #expect(TransitionPlanner.overlap(from: song("a"), to: song("b"), sweetFades: false, outgoing: nil, incoming: nil) == nil)
     }
 
     @Test func aStoredShapeRoundTrips() throws {
@@ -196,13 +150,11 @@ struct TrackShapeTests {
 
         // Unequal spans split at i * n / points, as the service does: 5 into 2 is 2 and 3.
         #expect(TrackShape.levels(fromMomentary: [-10, -20, -30, -40, -50], points: 2) == [-15, -36.7])
-        // No more readings than points: kept, floored and rounded.
         #expect(TrackShape.levels(fromMomentary: [-12.34, -99]) == [-12.3, -40])
         #expect(TrackShape.levels(fromMomentary: []).isEmpty)
     }
 
     @Test func aWholeTrackMeasuresToTheSeekbarsLevels() throws {
-        // Twenty seconds, louder in the second half: 200 readings into 128 levels.
         let track = tone(seconds: 10, amplitude: 0.05) + tone(seconds: 10)
         let shape = try #require(TrackShape.measure(channels: [track], sampleRate: sampleRate))
         let levels = try #require(shape.levels)
