@@ -1,12 +1,3 @@
-//! The signal path: each step from the file to the speaker, what each does to the samples,
-//! and the verdict the light beside the format shows.
-//!
-//! Built from the playing track's format as its decoder found it, where its bytes came
-//! from, the processing settings, the output as the platform reports it, and the check of
-//! where the file's spectrum stops (`music_analysis::bandwidth`). Every step says whether it
-//! keeps the samples, changes them (resampling, gain, EQ, a fade: lossless processing in
-//! 32-bit float), or loses something (a lossy codec, a conversion, Bluetooth).
-
 use music_analysis::bandwidth::Reach;
 use music_core::models::Song;
 use music_player::dsp::{DspParameters, leveling_gain};
@@ -15,14 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::context::{Delivery, Variant};
 
-/// What a step does to the samples.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Effect {
     Keeps,
-    /// Changed by processing that loses nothing that can be heard: in 32-bit float.
     Changes,
-    /// Something is thrown away.
     Lossy,
 }
 
@@ -53,15 +41,10 @@ pub struct Step {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Verdict {
-    /// Nothing has opened yet.
     NotPlaying,
-    /// Every sample reaches the output as the file has it.
     BitPerfect,
-    /// A lossless source, changed only by lossless processing.
     Lossless,
-    /// A lossless file whose spectrum says it was lossy before.
     LossySource,
-    /// Something on the way throws sound away.
     Lossy,
 }
 
@@ -69,14 +52,11 @@ pub enum Verdict {
 #[serde(rename_all = "camelCase")]
 pub struct SignalPath {
     pub verdict: Verdict,
-    /// A lossless source above 48 kHz or 16 bits, reaching the output at its own rate.
     pub high_resolution: bool,
-    /// The verdict in words: "Bit-perfect", "Lossless, changed by leveling", ...
     pub summary: String,
     pub steps: Vec<Step>,
 }
 
-/// What kind of output the sound leaves by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OutputKind {
@@ -90,18 +70,15 @@ pub enum OutputKind {
     Unknown,
 }
 
-/// The output as the platform reports it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutputRoute {
     pub name: String,
     pub kind: OutputKind,
-    /// The rate the device itself runs at, when the platform says.
     pub rate: Option<u32>,
     pub shared: Option<bool>,
 }
 
 impl OutputRoute {
-    /// A sound server's sink (PulseAudio, or PipeWire through it) by its name.
     pub fn from_sink(id: &str, name: &str) -> Self {
         let id = id.to_lowercase();
         let kind = if id.starts_with("bluez") {
@@ -124,7 +101,6 @@ impl OutputRoute {
     }
 }
 
-/// Everything a path is built from.
 pub struct Inputs<'a> {
     pub song: &'a Song,
     pub format: Option<&'a PlayingFormat>,
@@ -133,7 +109,6 @@ pub struct Inputs<'a> {
     pub equalizer_name: Option<&'a str>,
     pub route: Option<&'a OutputRoute>,
     pub reach: Option<Reach>,
-    /// The spectrum check is running for this track.
     pub checking: bool,
 }
 
@@ -176,12 +151,10 @@ pub fn build(inputs: &Inputs) -> SignalPath {
     let fade = if format.crossfading {
         Some(("Fading in over the track before".to_string(), Effect::Changes))
     } else {
-        format.fade_planned.map(|seconds| {
-            (
-                format!("{} s into the next track, at the end", trim(seconds)),
-                Effect::Keeps,
-            )
-        })
+        format
+            .fade_planned
+            .as_ref()
+            .map(|plan| (planned_fade(plan), Effect::Keeps))
     };
     if let Some((detail, effect)) = fade {
         steps.push(Step {
@@ -201,6 +174,26 @@ pub fn build(inputs: &Inputs) -> SignalPath {
     }
     steps.push(output_step(inputs, format));
     verdict(inputs, format, steps)
+}
+
+fn planned_fade(plan: &music_player::mixer::FadePlan) -> String {
+    let start = format!("{} s into the next track, at the end", trim(plan.overlap));
+    match (&plan.beats, &plan.plain_because) {
+        (Some(beats), _) => {
+            let bpm = 60.0 * beats.beats as f64 / beats.overlap().max(0.001);
+            let speed = if (beats.rate - 1.0).abs() >= 0.0005 {
+                format!(", the next at {:.1}% speed", beats.rate * 100.0)
+            } else {
+                String::new()
+            };
+            format!(
+                "{start}, beat-matched: {} beats at about {bpm:.0} BPM{speed}",
+                beats.beats
+            )
+        }
+        (None, Some(why)) => format!("{start}, a plain fade: {why}"),
+        (None, None) => start,
+    }
 }
 
 fn source_step(inputs: &Inputs, format: &PlayingFormat) -> Step {
@@ -476,7 +469,6 @@ fn network_name(network: crate::context::Network) -> &'static str {
     }
 }
 
-/// `44.1`, `48`, `1.25`: no trailing zeros.
 fn trim(value: f64) -> String {
     let text = format!("{value:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -503,10 +495,6 @@ fn list(names: &[String]) -> String {
 }
 
 impl crate::app::App {
-    /// The signal path of what plays now, starting the spectrum check of a track not yet
-    /// checked. `route` is the output as the platform reports it (on the desktop, the sound
-    /// server's sink when `None`); `equalizer_name` the preset's name where the platform keeps
-    /// it (the phone's settings are its own).
     pub fn signal_path(
         self: &std::sync::Arc<Self>,
         route: Option<OutputRoute>,

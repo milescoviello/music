@@ -1,5 +1,7 @@
 use music_core::models::ReplayGain;
+use music_player::beatmatch::Plan as BeatPlan;
 use music_player::decode::SourceFormat;
+use music_player::mixer::FadePlan;
 
 use super::*;
 use crate::context::Network;
@@ -32,7 +34,6 @@ fn flac(rate: u32, bits: u32) -> PlayingFormat {
     }
 }
 
-/// Leveling, the limiter and the EQ all off.
 fn untouched() -> DspParameters {
     DspParameters {
         loudness_leveling: false,
@@ -317,4 +318,47 @@ fn a_sound_servers_sink_is_said_to_be_shared() {
             .contains("Shared: the sound server mixes in any other app's sound")
     );
     assert_eq!(output.effect, Effect::Keeps);
+}
+
+fn fade_detail(plan: FadePlan) -> String {
+    let mut format = flac(44_100, 16);
+    format.fade_planned = Some(plan);
+    path(&song(), &format, &untouched(), None, None)
+        .steps
+        .into_iter()
+        .find(|step| step.kind == StepKind::Fade)
+        .map(|step| step.detail)
+        .unwrap()
+}
+
+#[test]
+fn a_planned_fade_says_whether_it_is_beat_matched_and_why_not() {
+    let matched = FadePlan {
+        outgoing_serial: 1,
+        incoming_id: "song-b".to_string(),
+        overlap: 8.0,
+        beats: Some(BeatPlan {
+            start: 192.0,
+            outgoing_duration: 200.0,
+            rate: 0.985,
+            ease_out: 4.0,
+            beats: 16,
+        }),
+        plain_because: None,
+    };
+    assert_eq!(
+        fade_detail(matched),
+        "8 s into the next track, at the end, beat-matched: 16 beats at about 120 BPM, the next at 98.5% speed"
+    );
+    let plain = FadePlan {
+        outgoing_serial: 1,
+        incoming_id: "song-b".to_string(),
+        overlap: 6.0,
+        beats: None,
+        plain_because: Some("tempos too far apart: 75 and 108 BPM".to_string()),
+    };
+    assert_eq!(
+        fade_detail(plain),
+        "6 s into the next track, at the end, a plain fade: tempos too far apart: 75 and 108 BPM"
+    );
 }

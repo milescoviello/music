@@ -88,7 +88,11 @@ impl Policy for TestPolicy {
             .lock()
             .unwrap()
             .get(&(from.id.clone(), to.id.clone()))
-            .map(|&overlap| Fade { overlap, beats: None })
+            .map(|&overlap| Fade {
+                overlap,
+                beats: None,
+                plain_because: None,
+            })
     }
 }
 

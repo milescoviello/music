@@ -1,6 +1,3 @@
-//! Where each song's bytes come from, its processing chain and how a transition sounds:
-//! the answers the player asks for, from any thread.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -11,14 +8,9 @@ use music_player::track::MediaLocation;
 
 use crate::context::{AppContext, Delivery, Network, Variant};
 
-/// The answers the player asks for, from any thread: where a song's bytes are, its chain,
-/// and how a transition should sound. Shared with the controller, which reads `sources` for
-/// the log.
 pub struct PlaybackPolicy {
     app: Arc<dyn AppContext>,
-    /// Where each track was found when the output asked, for the log and the signal path.
     sources: Mutex<HashMap<String, Delivery>>,
-    /// The last pair whose fade was logged: once a pair is enough unless the answer changes.
     last_fade_note: Mutex<String>,
 }
 
@@ -64,7 +56,6 @@ impl PlaybackPolicy {
         );
     }
 
-    /// Whether `locate` plays a song from its stored file rather than a server conversion.
     fn plays_stored_file(&self, song: &Song) -> bool {
         let app = &self.app;
         if needs_transcode(song.suffix.as_deref()) {
@@ -83,10 +74,6 @@ impl PlaybackPolicy {
 }
 
 impl Policy for PlaybackPolicy {
-    /// Where a song's bytes are, in Plexamp's order: a download (if the setting prefers it on
-    /// this network), then a cached copy at least as good as this network asks for, then
-    /// another device's download if the server is out of reach, then the stream. Each but a
-    /// conversion carries the server's conversion of the song, for bytes that will not decode.
     fn locate(&self, song: &Song) -> Option<MediaLocation> {
         let app = &self.app;
         let network = app.network();
@@ -130,20 +117,20 @@ impl Policy for PlaybackPolicy {
         self.app.make_chain(song)
     }
 
-    /// Sweet Fades' rule, then a beat-matched start for the fade when the setting is on and
-    /// both tracks play from their stored files (the beats were measured on those).
     fn transition(&self, from: &Song, to: &Song) -> Option<Fade> {
         let overlap = self.app.transition_overlap(from, to)?;
-        let mut fade = Fade { overlap, beats: None };
+        let mut fade = Fade {
+            overlap,
+            beats: None,
+            plain_because: None,
+        };
         if !self.app.beat_matched_fades() {
             return Some(fade);
         }
         if !self.plays_stored_file(from) || !self.plays_stored_file(to) {
-            self.note_fade(
-                from,
-                to,
-                "plain fade: one of them plays from a converted copy, whose beats can be off",
-            );
+            let why = "one of them plays from a converted copy, whose beats can be off";
+            self.note_fade(from, to, &format!("plain fade: {why}"));
+            fade.plain_because = Some(why.to_string());
             return Some(fade);
         }
         match self.app.beat_match(from, to, overlap) {
@@ -162,7 +149,10 @@ impl Policy for PlaybackPolicy {
                 );
                 fade.beats = Some(plan);
             }
-            Err(refusal) => self.note_fade(from, to, &format!("plain fade: {refusal}")),
+            Err(refusal) => {
+                self.note_fade(from, to, &format!("plain fade: {refusal}"));
+                fade.plain_because = Some(refusal);
+            }
         }
         Some(fade)
     }

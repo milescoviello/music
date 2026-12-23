@@ -1,20 +1,3 @@
-//! The sample-level half of the player: what plays, how loud, and when the next track comes
-//! in -- decided per sample, on the output's thread, as each buffer is filled. (Swift on
-//! Linux: `Mixer`, `Voice`, `FadePlan`, `Timeline`. On the phone the same plans were two
-//! `AVQueuePlayer`s scheduled against the host clock; here both platforms mix every sample.)
-//!
-//! - A **gapless** join is the next track's first sample written right after the last
-//!   track's last, in the same buffer.
-//! - A **fade** starts at the sample where the outgoing track reaches its fade point, with
-//!   equal-power gains computed per sample.
-//! - A **beat-matched** start is the incoming track's first sample written at the sample
-//!   where the outgoing one reaches the planned beat, at the planned tempo, easing back to
-//!   its own once the fade is over.
-//!
-//! What plays and what is planned is set by the queue output, which applies Sweet Fades'
-//! rules; the mixer executes. What it did is recorded in a timeline of output frames, read
-//! against the output's latency to know what is being *heard*.
-
 use std::sync::{Arc, Mutex};
 
 use crate::beatmatch::Plan as BeatPlan;
@@ -22,21 +5,18 @@ use crate::dsp::sweet_fades::MINIMUM_OVERLAP;
 use crate::sample_buffer::SampleBuffer;
 use crate::source::TrackSource;
 
-/// A fade the queue output has planned: out of the active voice's current track, into the
-/// incoming voice's first, overlapping by `overlap` seconds -- or, with `beats`, starting on
-/// the beat the plan names.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FadePlan {
     pub outgoing_serial: u64,
     pub incoming_id: String,
     pub overlap: f64,
     pub beats: Option<BeatPlan>,
+    pub plain_because: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Curve {
     Linear,
-    /// sin: the incoming side of an equal-power fade.
     EqualPowerIn,
     /// The outgoing side. A linear pair dips about 3 dB in the middle, heard as a hole.
     EqualPowerOut,
@@ -51,15 +31,10 @@ struct Ramp {
     curve: Curve,
 }
 
-/// One player's worth of output: a track, the tracks that follow it gaplessly, and its gain
-/// and tempo over time.
 pub struct Voice {
     pub sources: Vec<Arc<TrackSource>>,
     pub gain: f32,
-    /// Speed relative to the mixer's: 1, except for a track beat-matched into.
     pub tempo: f64,
-    /// For a beat-matched track: frames until its tempo starts easing back to 1, and over
-    /// how many frames.
     pub ease_after: Option<(i64, usize)>,
     ramp: Option<Ramp>,
     ease: Option<(f64, usize, usize)>,
@@ -77,7 +52,6 @@ impl Voice {
         }
     }
 
-    /// Faded all the way out, or with nothing left to play.
     pub fn is_silent_for_good(&self) -> bool {
         self.sources.is_empty() || (self.ramp.is_none() && self.gain <= 0.0)
     }
@@ -92,7 +66,6 @@ impl Voice {
         });
     }
 
-    /// Advances the tempo ease by a buffer and returns the tempo to play it at.
     fn advance_tempo(&mut self, frames: usize) -> f64 {
         if let Some((delay, length)) = self.ease_after {
             let delay = delay - frames as i64;
@@ -118,7 +91,6 @@ impl Voice {
         self.tempo
     }
 
-    /// Adds this voice's buffer into the mix at its gain, ramping where a fade is running.
     fn mix(
         &mut self,
         left: &[f32],
@@ -155,8 +127,6 @@ impl Voice {
     }
 }
 
-/// What the mixer played, by output frame: which track, at what position, moving how fast.
-///
 /// A track is the source playing it, not only its song id: the same song queued twice in a
 /// row is two sources with one id. A fixed ring; a marker that only continues the previous
 /// one in a straight line is not stored.
@@ -175,11 +145,9 @@ struct Marker {
     step: f64,
 }
 
-/// What is heard at a frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reading {
     pub song_id: Option<String>,
-    /// The source's serial, 0 for silence.
     pub serial: u64,
     pub position: f64,
     pub is_moving: bool,
@@ -243,30 +211,19 @@ impl Timeline {
     }
 }
 
-/// Everything the mixer decides with, behind its one lock.
 pub struct MixerState {
     pub rate: u32,
-    /// What is playing: the current track and its gapless continuation.
     pub active: Option<Voice>,
-    /// Ready for the planned fade: the track it brings in, and its continuation.
     pub incoming: Option<Voice>,
-    /// Fading out under the active voice.
     pub fading: Vec<Voice>,
-    /// The fade from the active voice's current track into `incoming`'s, if one is planned.
     pub plan: Option<FadePlan>,
-    /// Playback speed, pitch preserved; multiplies every voice's own tempo.
     pub speed: f64,
     /// The sleep timer's fade. Multiplies with any crossfade, never replaces it.
     pub volume: f32,
-    /// Where to copy what the active voice plays, for the visualiser.
     pub spectrum: Option<Arc<Mutex<SampleBuffer>>>,
-    /// Frames written to the output since it opened.
     pub written_frames: i64,
-    /// Sources finished with on the render thread, let go by the queue output.
     pub released: Vec<Arc<TrackSource>>,
-    /// Lines for Diagnostics, collected here and recorded by the queue output.
     pub notes: Vec<String>,
-    /// Whether the active voice's track was moving at the end of the last buffer.
     pub is_stalled: bool,
     pub timeline: Timeline,
     voice_left: Vec<f32>,
@@ -313,7 +270,6 @@ impl MixerState {
         }
     }
 
-    /// Fills `frames` interleaved stereo frames.
     pub fn render(&mut self, output: &mut [f32], frames: usize) {
         self.ensure_capacity(frames);
         for v in &mut self.mix_left[..frames] {
@@ -344,12 +300,10 @@ impl MixerState {
         self.written_frames += frames as i64;
     }
 
-    /// The active voice and anything fading out, for `count` frames from `offset`.
     fn render_segment(&mut self, offset: usize, count: usize) {
         if let Some(mut active) = self.active.take() {
             self.render_voice(&mut active, offset, count, true);
             if active.sources.is_empty() {
-                // Ran out before its fade point, or with nothing planned at all.
                 if let Some(incoming) = self.incoming.take() {
                     self.active = Some(incoming);
                     self.plan = None;
@@ -408,7 +362,6 @@ impl MixerState {
                     stalled = true;
                     break;
                 }
-                // The gapless join: the next track carries on in this same buffer.
                 self.released.push(voice.sources.remove(0));
                 continue;
             }
@@ -443,8 +396,6 @@ impl MixerState {
         voice.mix(vl, vr, produced, count, ml, mr);
     }
 
-    /// Where the planned fade starts, in the outgoing track's seconds: the beat it was
-    /// matched to, or its fade point counted back from the end.
     fn trigger(plan: &FadePlan, source: &TrackSource) -> Option<f64> {
         if let Some(beats) = &plan.beats {
             return Some(beats.start);
@@ -453,7 +404,6 @@ impl MixerState {
         (duration > 0.0).then_some(duration - plan.overlap)
     }
 
-    /// Frames of the active voice until its fade is due, so a buffer can be split there.
     fn frames_until_fade(&self) -> Option<usize> {
         let plan = self.plan.as_ref()?;
         self.incoming.as_ref()?;
@@ -467,7 +417,6 @@ impl MixerState {
         Some(((seconds * self.rate as f64).ceil() as i64).max(1) as usize)
     }
 
-    /// Starts the planned fade if the active voice has reached it. True when it did.
     fn begin_fade_if_due(&mut self) -> bool {
         let (Some(plan), Some(active)) = (self.plan.clone(), self.active.as_ref()) else {
             return false;
@@ -491,7 +440,6 @@ impl MixerState {
         if let Some(beats) = plan.beats.clone()
             && let Some(reason) = self.beat_match_problem(&beats, &source)
         {
-            // The plain fade goes ahead in its place, at its own point.
             self.notes.push(format!("beat-matched start skipped: {reason}"));
             plan.beats = None;
             self.plan = Some(plan);
@@ -520,7 +468,6 @@ impl MixerState {
         true
     }
 
-    /// Why a beat-matched start cannot be made now, or `None` when it can.
     fn beat_match_problem(&self, beats: &BeatPlan, outgoing: &TrackSource) -> Option<String> {
         let active = self.active.as_ref()?;
         if active.ease_after.is_some() || active.tempo != 1.0 {
@@ -544,12 +491,10 @@ impl MixerState {
         None
     }
 
-    /// What is heard at `frame`.
     pub fn heard(&self, frame: i64) -> Option<Reading> {
         self.timeline.reading(frame)
     }
 
-    /// Every source the mixer holds.
     pub fn all_sources(&self) -> Vec<Arc<TrackSource>> {
         let mut all: Vec<Arc<TrackSource>> = Vec::new();
         if let Some(v) = &self.active {
