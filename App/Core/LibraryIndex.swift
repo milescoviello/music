@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// Every album in the library, in memory: what Plexamp's library categories and several
-/// of its home hubs are cut from.
-///
 /// Navidrome can list albums by name, year, genre and play count, but not by record label,
 /// mood or release type, and it cannot say which albums came out on this day. Those need
 /// the whole list. A library of a few thousand albums is a few requests of 500 and a
@@ -15,15 +12,14 @@ final class LibraryIndex {
     private(set) var albums: [Album] = []
     private(set) var isLoading = false
 
-    /// Which library `albums` are, and the last one a load finished for, found or not:
-    /// observed, so a screen can tell "not loaded yet" from "loaded, and none". Without
+    /// Observed, so a screen can tell "not loaded yet" from "loaded, and none": without
     /// them a facet said "No Albums" on its first frame, before its load had begun.
     private(set) var loadedScope: String?
     private(set) var attemptedScope: String?
     @ObservationIgnored private var loadedAt: Date?
     @ObservationIgnored private weak var appState: AppState?
-    /// The load under way, and which library's.
     @ObservationIgnored private var loading: (key: String, task: Task<Void, Never>)?
+    @ObservationIgnored private var awaitingCopy: [CheckedContinuation<Void, Never>] = []
 
     /// Long enough that browsing never waits, short enough that a new album shows up the
     /// same evening.
@@ -34,9 +30,7 @@ final class LibraryIndex {
         self.appState = appState
     }
 
-    /// Loads the index for a scope if it is not already fresh. Cheap to call from every
-    /// screen that needs it. A caller during a load waits for it, and one for another
-    /// library then loads that one: a load under way for the library switched away from
+    /// A caller for another library waits for this load and then runs its own: a load under way for the library switched away from
     /// left the new one unloaded, and what follows the switch (`followLibrary`) waiting.
     func ensureLoaded(scope: LibraryScope) async {
         let key = CacheKey.albumList("all", scope.cacheKey)
@@ -55,12 +49,25 @@ final class LibraryIndex {
         await task.value
     }
 
+    func firstCopy(for scope: LibraryScope) async {
+        while readiness(for: scope) == .loading {
+            await withCheckedContinuation { awaitingCopy.append($0) }
+        }
+    }
+
+    private func tellAwaiting() {
+        let waiting = awaitingCopy
+        awaitingCopy = []
+        waiting.forEach { $0.resume() }
+    }
+
     private func load(scope: LibraryScope, key: String) async {
         guard let appState else { return }
         isLoading = true
         defer {
             isLoading = false
             attemptedScope = key
+            tellAwaiting()
         }
 
         // Last launch's copy first, so the screen is never empty while the fresh one loads.
@@ -71,6 +78,7 @@ final class LibraryIndex {
             albums = SearchRanking.oneOfEach(stored)
             loadedScope = key
             appState.libraryIndexed(stored, scope: scope)
+            tellAwaiting()
             let fetchedAt = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: fetchedKey))
             if Date.now.timeIntervalSince(fetchedAt) < freshFor {
                 loadedAt = fetchedAt
@@ -84,7 +92,6 @@ final class LibraryIndex {
             guard let page = try? await appState.client.albums(
                 type: .alphabeticalByName, size: pageSize, offset: offset, scope: scope
             ) else {
-                // Offline or failing: keep whatever there is, and try again next time.
                 return
             }
             fetched += page
@@ -92,7 +99,6 @@ final class LibraryIndex {
             offset += pageSize
         }
 
-        // One of each for the shelves cut from it, as in every other album list.
         albums = SearchRanking.oneOfEach(fetched)
         loadedScope = key
         loadedAt = .now
@@ -109,7 +115,6 @@ final class LibraryIndex {
         }
     }
 
-    /// What a screen cut from the index should show for `scope`.
     enum Readiness { case ready, loading, unavailable }
 
     func readiness(for scope: LibraryScope) -> Readiness {

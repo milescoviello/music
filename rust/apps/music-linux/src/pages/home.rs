@@ -1,6 +1,3 @@
-//! Home: Jump Back In, the day's mixes, stations, and shelves of the library, in the order
-//! and with the shelves the user chose. (Swift: `HomePage`, `HomeTiles`.)
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -27,6 +24,7 @@ use tiles::*;
 struct State {
     env: Env,
     model: RefCell<HomeModel>,
+    model_library: RefCell<String>,
     shelves: gtk::Box,
     rebuild_pending: Cell<bool>,
     loading: Cell<u64>,
@@ -43,14 +41,13 @@ pub fn make(env: &Env) -> Page {
     let state = Rc::new(State {
         env: env.clone(),
         model: RefCell::new(HomeModel::default()),
+        model_library: RefCell::default(),
         shelves,
         rebuild_pending: Cell::new(false),
         loading: Cell::new(0),
     });
     crate::reactive::keep(&body, state.clone());
 
-    // Loaded again when the library changes or the server comes back; built again when what
-    // the shelves show changes.
     let last = Rc::new(RefCell::new((u64::MAX, u64::MAX)));
     let s = state.clone();
     env.hub.watch(&body, move |_, hub| {
@@ -95,7 +92,6 @@ pub fn make(env: &Env) -> Page {
     page
 }
 
-/// The library being browsed, when the server has more than one. (Swift: `ScopeMenu`.)
 pub fn scope_menu(env: &Env) -> gtk::MenuButton {
     let app = env.app.clone();
     let button = menus::menu_button("folder-open-symbolic", &["flat"], "Library", move || {
@@ -124,10 +120,16 @@ fn load(state: &Rc<State>) {
     state.loading.set(ticket);
     let app = state.env.app.clone();
     let scope = app.library_scope();
+    let library = scope.cache_key();
+    let shown = if *state.model_library.borrow() == library {
+        state.model.borrow().clone()
+    } else {
+        HomeModel::default()
+    };
     let (tx, rx) = async_channel::unbounded::<HomeModel>();
     let a = app.clone();
     app.runtime.spawn(async move {
-        HomeModel::load(&a, &scope, |m| {
+        HomeModel::load(&a, &scope, shown, |m| {
             let _ = tx.send_blocking(m.clone());
         })
         .await;
@@ -140,13 +142,13 @@ fn load(state: &Rc<State>) {
                 return;
             }
             *state.model.borrow_mut() = model;
+            state.model_library.borrow_mut().clone_from(&library);
             schedule_rebuild(&state);
         }
     });
 }
 
-/// Built again 200 ms after the last change: a load's steps and the hub's changes arrive
-/// together, and one rebuild serves them all.
+/// A load's steps and the hub's changes arrive together: one rebuild serves them all.
 fn schedule_rebuild(state: &Rc<State>) {
     if state.rebuild_pending.replace(true) {
         return;
@@ -328,9 +330,6 @@ fn shelf_for(env: &Env, hub: HomeHub, model: &HomeModel) -> Option<gtk::Widget> 
     }
 }
 
-/// New releases by the artists actually played, that the library does not have yet,
-/// from the service's radar; one tap gets one, lossless, from Soulseek.
-/// (Swift: `ReleaseShelf`.)
 fn new_releases(env: &Env) -> Option<gtk::Widget> {
     let items = env.app.radar.shown(env.app.history.filter().as_deref());
     if items.is_empty() {
@@ -379,8 +378,6 @@ fn release_card(env: &Env, item: &music_core::sonic::RadarItem) -> gtk::Widget {
     button.upcast()
 }
 
-/// What tapping a release says: a "Get It" question while music can be got, the offer
-/// as a toast otherwise. (Swift: `ReleaseShelf.ask`.)
 fn ask(env: &Env, item: &music_core::sonic::RadarItem) {
     let item = item.clone();
     let (e, app) = (env.clone(), env.app.clone());
@@ -427,9 +424,6 @@ fn ask(env: &Env, item: &music_core::sonic::RadarItem) {
     );
 }
 
-/// Concerts coming up near home by the artists played most, from the service's
-/// Ticketmaster key. A card opens the ticket page in the browser.
-/// (Swift: `ShowsShelf`.)
 fn shows_near_you(env: &Env) -> Option<gtk::Widget> {
     let items = env.app.shows.shown(env.app.history.filter().as_deref());
     if items.is_empty() {
@@ -501,7 +495,6 @@ fn albums(env: &Env, title: &str, albums: &[music_core::models::Album], more: De
     ))
 }
 
-/// "3 weeks ago", "Never" -- as Foundation's relative formatter says it.
 pub fn last_played_text(at: Option<f64>) -> String {
     let Some(at) = at else { return "Never".into() };
     let now = std::time::SystemTime::now()
@@ -526,8 +519,6 @@ pub fn last_played_text(at: Option<f64>) -> String {
     };
     format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
-
-// MARK: Edit Home
 
 fn edit_layout(state: &Rc<State>) {
     let layout = Rc::new(RefCell::new(HomeLayout::load(&state.env.app)));
@@ -619,7 +610,6 @@ fn edit_layout(state: &Rc<State>) {
     dialog.present(parent.as_ref());
 }
 
-/// With no server: what is downloaded, to play here. (Swift: `OnThisDeviceShelf`.)
 fn on_this_device(env: &Env) -> Option<gtk::Widget> {
     if !env.app.is_server_unreachable() {
         return None;
@@ -638,7 +628,6 @@ fn on_this_device(env: &Env) -> Option<gtk::Widget> {
     });
     kept.truncate(24);
     let mut cards: Vec<gtk::Widget> = Vec::new();
-    // Shuffle Downloads first.
     let mut covers: Vec<String> = Vec::new();
     for c in folders.songs.iter().filter_map(|s| s.cover_art.clone()) {
         if !covers.contains(&c) {

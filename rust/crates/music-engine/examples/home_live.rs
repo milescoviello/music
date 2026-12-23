@@ -1,4 +1,3 @@
-//! Home loaded against the live server, as the app does: counts and timings only.
 use std::sync::Arc;
 
 fn main() {
@@ -7,7 +6,7 @@ fn main() {
     let began = std::time::Instant::now();
     let a: Arc<_> = app.clone();
     app.runtime.block_on(async move {
-        music_engine::home::HomeModel::load(&a, &scope, |m| {
+        music_engine::home::HomeModel::load(&a, &scope, Default::default(), |m| {
             println!(
                 "{:.2}s: played {} added {} most {} favs {} forgotten {} month {} genre {} onThisDay {} bestOf {} notPlayed {}",
                 began.elapsed().as_secs_f64(),

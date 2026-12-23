@@ -1,10 +1,6 @@
 import Foundation
 import Observation
 
-/// Home's shelves, loaded together: the server's album lists, favourites, the forgotten
-/// favourites, this month's chart from the local history, a genre to explore, and the
-/// shelves cut from the whole album list. Moved here from `HomeView` so the Linux build's
-/// Home is the same model.
 @MainActor
 @Observable
 final class HomeModel {
@@ -12,18 +8,21 @@ final class HomeModel {
     var recentlyAdded: [Album] = []
     var mostPlayed: [Album] = []
     var favoriteSongs: [Song] = []
-    var forgotten = Rediscovery.Forgotten()
+    var forgotten = ForgottenFavourites()
     var onThisDay: [(album: Album, years: Int)] = []
     var bestOfLastYear: [Album] = []
     var notPlayedLately: [Album] = []
     var moreInGenre: (name: String, albums: [Album])?
     var mostPlayedThisMonth: [Album] = []
     var hasLoaded = false
-    /// Both libraries' most played albums, as the server lists them: `mostPlayed` is cut
-    /// from them for the chosen library, and again when its albums come in (`cut`).
     @ObservationIgnored private var frequent: [Album] = []
+    @ObservationIgnored private var starred: [Song] = []
+    @ObservationIgnored private var lastPlays: [LastPlay]?
+    @ObservationIgnored private var shelvesLeft = 0
+    @ObservationIgnored private var loading: (library: String, task: Task<Void, Never>)?
+    @ObservationIgnored private var askedAgain = false
+    @ObservationIgnored private var arrived: [String] = []
 
-    /// Plexamp's "Most Played in October": whichever month the chart opens on.
     var monthTitle: String {
         let period = ChartPeriod.current(.month)
         return "Most Played in \(period.start.formatted(.dateTime.month(.wide)))"
@@ -31,28 +30,6 @@ final class HomeModel {
 
     var lastYear: Int { Calendar.current.component(.year, from: .now) - 1 }
 
-    /// The month's chart, from the play log. Again after `HistoryRepair` gives plays new
-    /// ids, which is after Home first loads.
-    func loadMonth(appState: AppState) async {
-        // Worked out off the main actor: it is the whole log, up to 20,000 plays, at the
-        // moment Home is first drawn and being scrolled. Which, at launch, may be before
-        // the log has been read.
-        await appState.history.loaded()
-        let history = appState.history.shown
-        let month = ChartPeriod.current(.month)
-        let monthRows = await Task.detached(priority: .userInitiated) {
-            Charts.topAlbums(history.map { $0.chartPlay }, in: month, limit: 12)
-        }.value
-        mostPlayedThisMonth = monthRows.compactMap { row in
-            guard let id = row.albumID else { return nil }
-            var album = Album(id: id, name: row.title)
-            album.artist = row.subtitle
-            album.coverArt = row.coverArt
-            return album
-        }
-    }
-
-    /// Most Played for the chosen library (`LibraryFilter.mostPlayed`), or both.
     func cut(to filter: LibraryFilter?) {
         mostPlayed = Array(LibraryFilter.mostPlayed(frequent, in: filter).prefix(12))
     }
@@ -64,105 +41,165 @@ final class HomeModel {
             && mostPlayedThisMonth.isEmpty
     }
 
-    /// Shelves load concurrently and a failing shelf is simply dropped: one dead
-    /// endpoint should not replace the whole screen with an error.
+    /// One load at a time for a library: on a weak connection the server comes back again and
+    /// again, and a load for each return put their requests in each other's way.
     ///
-    /// Each goes through `appState.cached`, so Home is the same screen offline as on --
-    /// which it was not before: every shelf simply came back empty, and an empty Home
-    /// reads as a broken app rather than an offline one.
-    ///
-    /// `settled`, from a pull to refresh, is waited for between fetching the shelves and
-    /// showing them: shelves changing height while the page springs back left it stuck
-    /// pulled down. At rest at the top they can change all they like.
-    func load(appState: AppState, scope: LibraryScope,
+    /// `settled`, from a pull to refresh, is waited for before anything is shown: shelves
+    /// changing height while the page springs back left it stuck pulled down.
+    func load(from source: HomeSource, library: String,
               settled: (@MainActor @Sendable () async -> Void)? = nil) async {
-        appState.beginLoadPass()
-        let began = Date.now
-        var steps: [String] = []
-        func step(_ name: String, since: inout Date) {
-            steps.append("\(name) \(String(format: "%.2f", Date.now.timeIntervalSince(since)))s")
-            since = .now
+        if let loading, loading.library == library {
+            askedAgain = true
+            await loading.task.value
+            return
         }
-        var mark = began
-        defer {
-            let line = "loaded in \(String(format: "%.2f", Date.now.timeIntervalSince(began)))s: "
-                + steps.joined(separator: ", ") + (Task.isCancelled ? " (cancelled)" : "")
-            Task { await Diagnostics.shared.record("home", line) }
+        loading?.task.cancel()
+        askedAgain = false
+        let task = Task {
+            repeat {
+                askedAgain = false
+                await run(source, settled: settled)
+            } while askedAgain && !Task.isCancelled
+            if !Task.isCancelled { loading = nil }
         }
+        loading = (library, task)
+        await task.value
+    }
 
-        let client = appState.client
-        let key = scope.cacheKey
+    private func run(_ source: HomeSource, settled: (@MainActor @Sendable () async -> Void)?) async {
+        let pass = Pass(began: .now, settled: settled)
+        arrived = []
+        shelvesLeft = 4
+        if isEmpty { await showSaved(source) }
 
-        async let played: [Album]? = appState.cached(CacheKey.shelf("recent", key)) {
-            try await client.albums(type: .recent, size: 12, scope: scope)
+        let parts = [
+            Task {
+                let albums = await source.played()
+                await self.show("played", pass) { self.showPlayed(albums); self.shelfArrived() }
+                guard albums != nil, !Task.isCancelled else { return }
+                await self.loadGenre(source, pass)
+            },
+            Task {
+                let albums = await source.added()
+                await self.show("added", pass) { self.showAdded(albums); self.shelfArrived() }
+            },
+            Task {
+                let albums = await source.frequent()
+                await self.show("most played", pass) { self.showFrequent(albums, source.filter()); self.shelfArrived() }
+            },
+            Task {
+                let songs = await source.starred()
+                await self.show("favourites", pass) { self.showStarred(songs); self.shelfArrived() }
+            },
+            Task {
+                let plays = await source.lastPlays()
+                await self.show("last plays", pass) { self.lastPlays = plays; self.showForgotten() }
+            },
+            Task {
+                let albums = await source.month()
+                await self.show("month", pass) { self.mostPlayedThisMonth = albums }
+            },
+            Task {
+                guard let shelves = await self.calendar(source.savedLibrary()) else { return }
+                await self.show("saved library", pass) { self.show(shelves) }
+            },
+            Task {
+                guard let shelves = await self.calendar(source.library()) else { return }
+                await self.show("all albums", pass) { self.show(shelves) }
+            },
+        ]
+        await withTaskCancellationHandler {
+            for part in parts { await part.value }
+        } onCancel: {
+            parts.forEach { $0.cancel() }
         }
-        async let added: [Album]? = appState.cached(CacheKey.shelf("newest", key)) {
-            try await client.albums(type: .newest, size: 12, scope: scope)
-        }
-        // Forty, merged down to twelve: an album in both folders has its plays split
-        // between two rows, and only both together say where it belongs. Both libraries'
-        // with one chosen too, for the plays of its copies, and the most the server gives,
-        // since its albums may be few among both libraries' top forty.
-        let frequentSize = scope.folderID == nil ? 40 : 500
-        async let frequent: [Album]? = appState.cached(CacheKey.shelf("frequent-\(frequentSize)", LibraryScope.all.cacheKey)) {
-            try await client.albums(type: .frequent, size: frequentSize)
-        }
-        async let starred: Starred2? = appState.cached(CacheKey.starred(key)) {
-            try await client.starred(scope: scope)
-        }
-        // Not cached: it is derived from two calls, and offline the starred list it is
-        // built from is already served from the cache above.
-        // A few spare: the shelf shows three, and drops each one as it is played.
-        async let neglected = Rediscovery.forgottenFavourites(appState: appState, scope: scope, limit: 12)
+        let line = "loaded in \(String(format: "%.2f", Date.now.timeIntervalSince(pass.began)))s: "
+            + arrived.joined(separator: ", ") + (Task.isCancelled ? " (cancelled)" : "")
+        await Diagnostics.shared.record("home", line)
+    }
 
-        let fetched = (played: await played, added: await added, frequent: await frequent,
-                       starred: await starred, forgotten: await neglected)
-        step("shelves", since: &mark)
-        if let settled {
-            await settled()
-            step("page settled", since: &mark)
-        }
+    private struct Pass: Sendable {
+        let began: Date
+        let settled: (@MainActor @Sendable () async -> Void)?
+    }
 
-        // One of each: the two library folders hold many albums twice.
-        recentlyPlayed = SearchRanking.oneOfEach(fetched.played ?? [])
-        recentlyAdded = SearchRanking.oneOfEach(fetched.added ?? [])
-        self.frequent = fetched.frequent ?? []
-        cut(to: appState.history.filter)
-        favoriteSongs = Array((fetched.starred?.songs ?? []).prefix(4))
-        forgotten = fetched.forgotten
-        hasLoaded = true
+    private func show(_ name: String, _ pass: Pass, _ change: () -> Void) async {
+        await pass.settled?()
+        guard !Task.isCancelled else { return }
+        change()
+        arrived.append("\(name) \(String(format: "%.2f", Date.now.timeIntervalSince(pass.began)))s")
+    }
 
-        // From this phone's own history: the server counts plays but never dates them.
-        await loadMonth(appState: appState)
-        step("month", since: &mark)
+    private func showSaved(_ source: HomeSource) async {
+        let saved = await source.saved()
+        guard !Task.isCancelled else { return }
+        showPlayed(saved.played)
+        showAdded(saved.added)
+        showFrequent(saved.frequent, source.filter())
+        showStarred(saved.starred)
+        hasLoaded = !isEmpty
+    }
 
-        // The shelves cut from the whole album list. After the rest, so they never hold
-        // Home up; the list itself is kept on disk and only refetched every few hours.
-        if let genre = recentlyPlayed.lazy.compactMap(\.mainGenre).first(where: { !$0.isEmpty }) {
-            let seen = Set(recentlyPlayed.map(\.id))
-            let albums = (try? await client.albums(type: .random, size: 20, scope: scope, genre: genre)) ?? []
-            let fresh = SearchRanking.oneOfEach(albums.filter { !seen.contains($0.id) })
-            moreInGenre = fresh.isEmpty ? nil : (genre, fresh)
-            step("genre", since: &mark)
-        }
+    private func shelfArrived() {
+        shelvesLeft -= 1
+        if shelvesLeft == 0 { hasLoaded = true }
+    }
 
-        let index = appState.libraryIndex
-        await index.ensureLoaded(scope: scope)
-        step("all albums", since: &mark)
-        // The same, for a few thousand albums run through the calendar.
-        let albums = index.albums
+    private func showPlayed(_ albums: [Album]?) {
+        if let albums { recentlyPlayed = SearchRanking.oneOfEach(albums) }
+    }
+
+    private func showAdded(_ albums: [Album]?) {
+        if let albums { recentlyAdded = SearchRanking.oneOfEach(albums) }
+    }
+
+    private func showFrequent(_ albums: [Album]?, _ filter: LibraryFilter?) {
+        guard let albums else { return }
+        frequent = albums
+        cut(to: filter)
+    }
+
+    private func showStarred(_ songs: [Song]?) {
+        guard let songs else { return }
+        starred = songs
+        favoriteSongs = Array(songs.prefix(4))
+        showForgotten()
+    }
+
+    private func showForgotten() {
+        if let lastPlays { forgotten = ForgottenFavourites(starred: starred, lastPlays: lastPlays, limit: 12) }
+    }
+
+    private func loadGenre(_ source: HomeSource, _ pass: Pass) async {
+        guard let genre = recentlyPlayed.lazy.compactMap(\.mainGenre).first(where: { !$0.isEmpty }),
+              let albums = await source.genre(genre) else { return }
+        let seen = Set(recentlyPlayed.map(\.id))
+        let fresh = SearchRanking.oneOfEach(albums.filter { !seen.contains($0.id) })
+        await show("genre", pass) { self.moreInGenre = fresh.isEmpty ? nil : (genre, fresh) }
+    }
+
+    private struct Calendars: Sendable {
+        let onThisDay: [(album: Album, years: Int)]
+        let bestOf: [Album]
+        let notPlayed: [Album]
+    }
+
+    private func calendar(_ albums: [Album]?) async -> Calendars? {
+        guard let albums else { return nil }
         let year = lastYear
         let sixMonthsAgo = Calendar.current.date(byAdding: .month, value: -6, to: .now) ?? .now
-        let facets = await Task.detached(priority: .userInitiated) {
-            (
+        return await Task.detached(priority: .userInitiated) {
+            Calendars(
                 onThisDay: LibraryFacets.onThisDay(albums, on: .now),
                 bestOf: LibraryFacets.bestOf(year: year, in: albums),
                 notPlayed: LibraryFacets.notPlayedSince(sixMonthsAgo, in: albums)
             )
         }.value
-        onThisDay = facets.onThisDay
-        bestOfLastYear = facets.bestOf
-        notPlayedLately = facets.notPlayed
-        step("calendar", since: &mark)
+    }
+
+    private func show(_ shelves: Calendars) {
+        onThisDay = shelves.onThisDay
+        bestOfLastYear = shelves.bestOf
+        notPlayedLately = shelves.notPlayed
     }
 }
