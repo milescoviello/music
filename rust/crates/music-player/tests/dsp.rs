@@ -1,7 +1,3 @@
-//! None of the audio chain can be heard from CI, so these pin it numerically: filters
-//! shaped as designed, gains as Plexamp computes them, a limiter that never lets a sample
-//! through above its ceiling, and Sweet Fades' overlap rule.
-
 use approx::assert_abs_diff_eq;
 use music_core::models::ReplayGain;
 use music_player::dsp::{self, Biquad, DspChain, DspStore, FREQUENCIES, LoudnessRamp, MomentaryLoudness};
@@ -257,7 +253,6 @@ fn a_settings_change_is_picked_up_mid_stream_and_ramped_not_stepped() {
         p.preamp = -6.0;
     });
     let during = run_default(&mut chain, &input);
-    // The first sample has barely moved; the last has arrived.
     assert!(during[0] > 0.49, "first {}", during[0]);
     let expected = 0.5 * dsp::decibels::linear(-6.0);
     assert!(
@@ -414,21 +409,20 @@ fn song(id: &str, album: Option<&str>, disc: Option<i64>, track: Option<i64>) ->
 }
 
 #[test]
-fn album_order_is_gapless_and_anything_else_fades() {
+fn an_album_played_in_order_never_fades() {
     let one = song("1", Some("A"), Some(1), Some(1));
     let two = song("2", Some("A"), Some(1), Some(2));
+    let four = song("4", Some("A"), Some(1), Some(4));
     let last_of_disc1 = song("9", Some("A"), Some(1), Some(9));
     let first_of_disc2 = song("10", Some("A"), Some(2), Some(1));
-    let elsewhere = song("x", Some("B"), Some(1), Some(2));
+    let numbered_on_disc2 = song("11", Some("A"), Some(2), Some(10));
+    let no_disc = song("n", Some("A"), None, Some(12));
 
     assert!(dsp::is_album_continuation(&one, &two));
+    assert!(dsp::is_album_continuation(&two, &four));
     assert!(dsp::is_album_continuation(&last_of_disc1, &first_of_disc2));
-    assert!(!dsp::is_album_continuation(&two, &one));
-    assert!(!dsp::is_album_continuation(
-        &one,
-        &song("3", Some("A"), Some(1), Some(3))
-    ));
-    assert!(!dsp::is_album_continuation(&one, &elsewhere));
+    assert!(dsp::is_album_continuation(&last_of_disc1, &numbered_on_disc2));
+    assert!(dsp::is_album_continuation(&no_disc, &one));
     assert!(dsp::is_album_continuation(
         &song("a", Some("A"), Some(1), None),
         &song("b", Some("A"), Some(1), None)
@@ -436,16 +430,29 @@ fn album_order_is_gapless_and_anything_else_fades() {
 }
 
 #[test]
+fn going_back_on_an_album_or_to_another_album_fades() {
+    let one = song("1", Some("A"), Some(1), Some(1));
+    let two = song("2", Some("A"), Some(1), Some(2));
+    let first_of_disc2 = song("10", Some("A"), Some(2), Some(1));
+
+    assert!(!dsp::is_album_continuation(&two, &one));
+    assert!(!dsp::is_album_continuation(&first_of_disc2, &two));
+    assert!(!dsp::is_album_continuation(
+        &one,
+        &song("x", Some("B"), Some(1), Some(2))
+    ));
+    assert!(!dsp::is_album_continuation(&song("y", None, Some(1), Some(1)), &two));
+}
+
+#[test]
 fn a_five_band_curve_carries_over_to_ten() {
     let old = [6.0f32, 3.0, 0.0, 0.0, 0.0];
     let new = dsp::resample(&old, &[60.0, 250.0, 1_000.0, 4_000.0, 12_000.0]);
     assert_eq!(new.len(), FREQUENCIES.len());
-    // Below the old lowest band it holds; at 1 kHz it is the old 1 kHz value.
     assert_eq!(new[0], 6.0);
     // 62.5 Hz is just past the old 60 Hz band, so just under its value.
     assert!(new[1] > 5.8 && new[1] < 6.0, "got {}", new[1]);
     assert_eq!(new[5], 0.0);
-    // Between 60 and 250 Hz it is in between.
     assert!(new[2] < 6.0 && new[2] > 3.0, "got {}", new[2]);
 }
 

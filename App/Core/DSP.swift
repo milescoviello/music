@@ -1,9 +1,6 @@
 import Foundation
 import Synchronization
 
-/// The signal processing behind Loudness Leveling, the equaliser, the limiter and Sweet
-/// Fades — Plexamp's audio chain, rebuilt.
-///
 /// Foundation-only and compiled into the test package, because none of this can be
 /// heard from CI: a sign error in a filter coefficient is a test failure here or a
 /// ruined album on the phone, with nothing in between.
@@ -26,10 +23,7 @@ enum Decibels {
     }
 }
 
-// MARK: - Loudness Leveling
 
-/// Plexamp's volume normalisation: the album's ReplayGain plus a preamp.
-///
 /// Read from Plexamp's own player: it takes the stream's **album** gain whenever
 /// leveling is on, and nothing at all — not even the preamp — when the track has no
 /// gain data or leveling is off. Album rather than track gain is the right call for
@@ -46,8 +40,6 @@ enum LoudnessLeveling {
     static let defaultPreamp = 4.0
     static let preampOptions: [Double] = [6, 5, 4, 3, 2, 1, 0]
 
-    /// Decibels to apply to one track, or nil for "leave it alone".
-    ///
     /// Without the limiter, the gain is also capped so the track's own peak cannot clip:
     /// the limiter is what makes a +4 dB preamp safe on a quiet master with sharp
     /// transients, and turning it off has to fall back to something that cannot distort.
@@ -69,18 +61,13 @@ enum LoudnessLeveling {
         return gain
     }
 
-    /// A track's integrated loudness, recovered from its gain. The inverse of how the
-    /// gain was computed: −18 LUFS minus the decibels it takes to get there.
     static func loudness(of replayGain: ReplayGain?) -> Double? {
         guard let gain = replayGain?.trackGain ?? replayGain?.albumGain else { return nil }
         return referenceLUFS - gain
     }
 }
 
-// MARK: - Filters
 
-/// One second-order section, normalised so `a0 == 1`.
-///
 /// Designs are Robert Bristow-Johnson's "Audio EQ Cookbook", which is what nearly every
 /// parametric EQ — `AVAudioUnitEQ` and the BASS library Plexamp uses included — is built
 /// from, so a preset means the same thing here as it does there.
@@ -95,7 +82,6 @@ struct Biquad: Equatable, Sendable {
 
     var isIdentity: Bool { self == .identity }
 
-    /// A bell around `frequency`, `octaves` wide at its half-gain points.
     static func peaking(
         frequency: Double,
         gain decibels: Double,
@@ -142,8 +128,6 @@ struct Biquad: Equatable, Sendable {
         )
     }
 
-    /// For reading AutoEQ's and Equalizer APO's low shelves (`EqualizerImport`); the player's
-    /// own EQ is bells only.
     static func lowShelf(
         frequency: Double,
         gain decibels: Double,
@@ -187,8 +171,6 @@ struct Biquad: Equatable, Sendable {
         )
     }
 
-    /// Magnitude response in decibels at one frequency. For tests and for drawing the
-    /// curve; never called on the audio thread.
     func response(at frequency: Double, sampleRate: Double) -> Double {
         let w = 2 * Double.pi * frequency / sampleRate
         let (c1, s1, c2, s2) = (cos(w), sin(w), cos(2 * w), sin(2 * w))
@@ -201,9 +183,7 @@ struct Biquad: Equatable, Sendable {
     }
 }
 
-// MARK: - Equaliser
 
-/// Plexamp's equaliser: ten octave bands, the classic graphic-EQ layout.
 enum Equalizer {
     /// Read from Plexamp's own band table.
     static let frequencies: [Double] = [31.25, 62.5, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000]
@@ -215,9 +195,6 @@ enum Equalizer {
     /// Q of 1.41 that AutoEQ's ten-band headphone corrections are computed for.
     static let bandwidthOctaves = 1.0
 
-    /// Carries a curve set on different bands over to these ten, by interpolating on a
-    /// log-frequency axis and holding the end values flat beyond the old range.
-    ///
     /// For the five-band EQ this app used to have, so an existing curve survives the
     /// change instead of resetting — the same thing Plexamp does when its band count
     /// changes.
@@ -239,8 +216,6 @@ enum Equalizer {
     }
 }
 
-/// Everything the audio thread needs to know about the user's settings, as one value.
-///
 /// A plain value with no references in it, so copying it out of the lock is a `memcpy`:
 /// `SIMD16` holds the ten band gains inline, where an `Array` would mean a reference
 /// count touched on the real-time thread.
@@ -249,7 +224,6 @@ struct DSPParameters: Equatable, Sendable {
     var preamp = LoudnessLeveling.defaultPreamp
     var limiter = true
     var equalizer = false
-    /// Decibels; the first `Equalizer.bandCount` lanes are used.
     var bands = SIMD16<Float>(repeating: 0)
     /// Applied with the EQ, so a preset that boosts everything can be pulled back down.
     var equalizerPreamp: Float = 0
@@ -265,8 +239,6 @@ struct DSPParameters: Equatable, Sendable {
     }
 }
 
-/// The one place settings cross from the main thread to the audio thread.
-///
 /// A `Mutex`, read with `withLockIfAvailable`: the audio thread never blocks on it. If
 /// the main thread happens to be mid-write, that buffer of audio is processed with the
 /// previous settings and the next one picks the new ones up, five milliseconds later.
@@ -284,14 +256,11 @@ final class DSPSettingsStore: Sendable {
         state.withLock { $0 }
     }
 
-    /// Real-time safe. Nil when the lock is held by a writer.
     func readIfAvailable() -> DSPParameters? {
         state.withLockIfAvailable { $0 }
     }
 }
 
-/// One track's processing: gain, then EQ, then limiter.
-///
 /// One instance per playing item, owned by its tap, because the gain is per track and
 /// filter state belongs to one continuous signal. Not `Sendable` in any meaningful sense
 /// — it is created on one thread and then used only by the audio thread — hence
@@ -308,15 +277,13 @@ final class DSPChain: @unchecked Sendable {
     private var parameters = DSPParameters()
     private var appliedGeneration: UInt64 = .max
 
-    /// The gain the current buffer ends at, and the one it is ramping towards. Ramped
-    /// rather than stepped, because a sudden 6 dB jump mid-song is a click.
+    /// Ramped rather than stepped, because a sudden 6 dB jump mid-song is a click.
     private var currentGain: Float = 1
     private var targetGain: Float = 1
     private var hasStarted = false
 
     private var coefficients: UnsafeMutablePointer<Biquad>
     private var activeBands = 0
-    /// Two delay elements per band per channel, transposed direct form II.
     private var state: UnsafeMutablePointer<Float>
     private var limiterActive = false
     private var limiterGain: Float = 1
@@ -344,8 +311,7 @@ final class DSPChain: @unchecked Sendable {
         state.deallocate()
     }
 
-    /// Called before the first buffer, and again whenever the format changes. Resets the
-    /// filters, since their memory belongs to a signal that has gone.
+    /// The filters' memory belongs to a signal that has gone.
     func prepare(sampleRate: Double, channels: Int) {
         self.sampleRate = sampleRate > 0 ? sampleRate : 44_100
         channelCount = max(1, min(channels, Self.maximumChannels))
@@ -355,8 +321,8 @@ final class DSPChain: @unchecked Sendable {
         refreshParameters(force: true)
     }
 
-    /// Picks up new settings if the lock is free. Recomputing ten biquads is a few dozen
-    /// trig calls — microseconds — so doing it here, on change only, is fine.
+    /// Recomputing ten biquads is a few dozen trig calls — microseconds — so doing it
+    /// here, on change only, is fine.
     private func refreshParameters(force: Bool = false) {
         let latest = force ? settings.current : settings.readIfAvailable()
         guard let latest, latest.generation != appliedGeneration else { return }
@@ -394,13 +360,11 @@ final class DSPChain: @unchecked Sendable {
         }
     }
 
-    /// Processes non-interleaved channels in place. Real-time safe.
     func process(_ channels: UnsafeMutableBufferPointer<UnsafeMutablePointer<Float>>, frames: Int) {
         guard frames > 0, !channels.isEmpty else { return }
         refreshParameters()
         let count = min(channels.count, Self.maximumChannels)
 
-        // Gain, ramped linearly across this buffer when it changed.
         let start = currentGain
         let end = targetGain
         if abs(start - end) > 0.0001 || abs(end - 1) > 0.0001 {
@@ -428,8 +392,6 @@ final class DSPChain: @unchecked Sendable {
         }
     }
 
-    /// Processes one interleaved buffer in place, for the rare decoder that delivers one.
-    /// Real-time safe: filters each channel by striding rather than copying out.
     func processInterleaved(_ samples: UnsafeMutablePointer<Float>, channels: Int, frames: Int) {
         guard frames > 0, channels > 0 else { return }
         refreshParameters()
@@ -521,9 +483,7 @@ final class DSPChain: @unchecked Sendable {
 
     @inline(__always)
     private func limiterStep(peak: Float, gain: Float) -> Float {
-        // Release towards unity...
         var next = 1 - (1 - gain) * limiterRelease
-        // ...but never let this sample out over the ceiling.
         if peak * next > Self.limiterCeiling {
             next = Self.limiterCeiling / peak
         }
@@ -531,10 +491,8 @@ final class DSPChain: @unchecked Sendable {
     }
 }
 
-// MARK: - Loudness measurement
 
-/// Momentary loudness, after ITU-R BS.1770: K-weighted, 400 ms windows, measured every
-/// 100 ms. What Sweet Fades reads a track's intro and outro with.
+/// ITU-R BS.1770: K-weighted, 400 ms windows, measured every 100 ms.
 ///
 /// K-weighting is two filters — a shelf that adds 4 dB above ~1.5 kHz, roughly how the
 /// head boosts presence, and a high-pass that ignores sub-bass — and it is what makes the
@@ -543,7 +501,6 @@ enum LoudnessMeter {
     static let window = 0.4
     static let hop = 0.1
 
-    /// One value per hop, in LUFS. `channels` are equal-length, non-interleaved.
     static func momentary(channels: [[Float]], sampleRate: Double) -> [Float] {
         guard var meter = MomentaryLoudness(sampleRate: sampleRate, channels: channels.count) else { return [] }
         meter.add(channels)
@@ -575,19 +532,16 @@ struct MomentaryLoudness {
     private let highPass: Biquad
     private let windowFrames: Int
     private let hopFrames: Int
-    /// Each channel's filter state, carried from one block into the next.
     private var state: [(Float, Float, Float, Float)]
     /// Weighted power summed since the first frame, so a window is one subtraction.
     private var total: Double = 0
     private var frames = 0
     private var nextStart = 0
-    /// Windows begun and not yet full: where each starts, and the total there.
     private var open: [(start: Int, total: Double)] = []
     /// One block's weighted power, kept between blocks to save reallocating it.
     private var power: [Double] = []
     private var levels: [Float] = []
 
-    /// Nil for no channels or no sample rate, which measure nothing.
     init?(sampleRate: Double, channels: Int) {
         guard sampleRate > 0, channels > 0 else { return nil }
         shelf = Biquad.highShelf(frequency: 1_500, gain: 4, q: 1 / 2.squareRoot(), sampleRate: sampleRate)
@@ -597,7 +551,6 @@ struct MomentaryLoudness {
         state = Array(repeating: (0, 0, 0, 0), count: channels)
     }
 
-    /// The next frames of every channel, equal-length and non-interleaved.
     mutating func add(_ channels: [[Float]]) {
         guard let length = channels.first?.count, length > 0 else { return }
         if power.count < length { power = [Double](repeating: 0, count: length) }
@@ -635,8 +588,6 @@ struct MomentaryLoudness {
         }
     }
 
-    /// One value per hop, in LUFS. The last windows run past the end and are measured
-    /// over what there is.
     mutating func finish() -> [Float] {
         for window in open { close(window) }
         open.removeAll()
@@ -649,8 +600,6 @@ struct MomentaryLoudness {
     }
 }
 
-/// The loudness shape of a track's first or last seconds.
-///
 /// `levels` run forwards in time for an intro and **backwards from the end** for an
 /// outro, so in both cases index 0 is the track boundary and "how long until the music
 /// is properly going" is the same search.
@@ -658,9 +607,8 @@ struct LoudnessRamp: Codable, Hashable, Sendable {
     var levels: [Float]
     var hop: Double = LoudnessMeter.hop
 
-    /// Seconds from the boundary until the level first reaches `threshold`, interpolated
-    /// between measurements. Zero when it never does in the measured span — Plexamp's own
-    /// answer for "no ramp", and the safe one: no overlap rather than a guessed one.
+    /// Zero when the level never gets there in the measured span — Plexamp's own answer
+    /// for "no ramp", and the safe one: no overlap rather than a guessed one.
     func time(toReach threshold: Double) -> Double {
         let target = Float(threshold)
         for (index, level) in levels.enumerated() where level >= target {
@@ -673,20 +621,6 @@ struct LoudnessRamp: Codable, Hashable, Sendable {
     }
 }
 
-// MARK: - Sweet Fades
-
-/// Plexamp's Sweet Fades: crossfade every transition, except within an album played in
-/// order, and make each overlap as long as the two tracks' own shapes allow.
-///
-/// Read from Plexamp's audio engine. For each pair it finds how long the outgoing track
-/// spends winding down (its *end ramp*) and how long the incoming one takes to get going
-/// (its *start ramp*), and starts the next track that much early: the outro's quiet tail
-/// then lies under the intro's build, and the loud parts meet end to end. A song that
-/// stops dead into one that starts dead overlaps by almost nothing; a long fade-out into
-/// an ambient intro overlaps by up to fifteen seconds.
-///
-/// "Winding down" has a precise meaning there: below the track's own loudness plus 2 dB,
-/// which is what Plexamp's `−16 − gain` works out to against a −18 LUFS reference.
 enum SweetFades {
     /// Plexamp's cap, per ramp and on the total.
     static let maximumOverlap = 15.0
@@ -696,50 +630,8 @@ enum SweetFades {
 
     /// Only analysed seconds can be searched; past these the music is assumed going.
     static let analysedSeconds = 15.0
-    /// For a transition with nothing measured — the first track, or a stream that could
-    /// not be cached in time. Short enough to be safe on anything, long enough to read
-    /// as a fade rather than a glitch.
-    static let fallbackOverlap = 3.0
 
     static func threshold(loudness: Double) -> Double {
         loudness + 2
-    }
-
-    /// Seconds the incoming track should start before the outgoing one ends, or nil when
-    /// the transition should be gapless instead.
-    static func overlap(
-        outgoing: LoudnessRamp?,
-        outgoingLoudness: Double?,
-        incoming: LoudnessRamp?,
-        incomingLoudness: Double?
-    ) -> Double? {
-        guard let outgoing, let incoming else { return nil }
-
-        let outLoudness = outgoingLoudness ?? LoudnessMeter.integrated(outgoing.levels)
-        let inLoudness = incomingLoudness ?? LoudnessMeter.integrated(incoming.levels)
-        guard let outLoudness, let inLoudness else { return nil }
-
-        let end = min(outgoing.time(toReach: threshold(loudness: outLoudness)), maximumOverlap)
-        let start = min(incoming.time(toReach: threshold(loudness: inLoudness)), maximumOverlap)
-        let total = min(end + start, maximumOverlap)
-        return total >= minimumOverlap ? total : nil
-    }
-
-    /// True when `next` is the track that follows `current` on its album — the case
-    /// Plexamp never fades, because the gap between two album tracks is the artist's.
-    ///
-    /// The same rule as Plexamp's consecutive-album check, applied per transition rather
-    /// than to the whole queue, so a playlist that happens to contain a run of one album
-    /// keeps that run gapless and still fades into whatever comes after it.
-    static func isAlbumContinuation(from current: Song, to next: Song) -> Bool {
-        guard let album = current.albumId, album == next.albumId else { return false }
-        guard let track = current.track, let nextTrack = next.track else {
-            // Same album with no numbering to go on: gapless is the safer mistake.
-            return true
-        }
-        let disc = current.discNumber ?? 1
-        let nextDisc = next.discNumber ?? 1
-        if nextDisc == disc { return nextTrack == track + 1 }
-        return nextDisc == disc + 1 && nextTrack == 1
     }
 }

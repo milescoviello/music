@@ -2,12 +2,7 @@ import Foundation
 import Testing
 @testable import MusicLogic
 
-/// None of the audio chain can be heard from CI, so these pin it numerically: filters
-/// shaped as designed, gains as Plexamp computes them, a limiter that never lets a
-/// sample through above its ceiling, and Sweet Fades' overlap rule.
 struct DSPTests {
-    // MARK: - Helpers
-
     private func sine(
         frequency: Double,
         amplitude: Float,
@@ -24,7 +19,6 @@ struct DSPTests {
         samples.reduce(0) { max($0, abs($1)) }
     }
 
-    /// Runs one channel through a chain, in buffers the size a tap would deliver.
     private func run(_ chain: DSPChain, _ input: [Float], buffer: Int = 512) -> [Float] {
         var samples = input
         samples.withUnsafeMutableBufferPointer { all in
@@ -40,8 +34,6 @@ struct DSPTests {
         }
         return samples
     }
-
-    // MARK: - Loudness Leveling
 
     @Test func levelingUsesAlbumGainPlusPreamp() {
         let gain = ReplayGain(trackGain: -9, albumGain: -7, trackPeak: 1, albumPeak: 1)
@@ -74,8 +66,6 @@ struct DSPTests {
         #expect(LoudnessLeveling.loudness(of: ReplayGain(trackGain: -8)) == -10)
     }
 
-    // MARK: - Filters
-
     @Test func aPeakingBandBoostsItsCentreByItsGainAndLeavesTheRestAlone() {
         let band = Biquad.peaking(frequency: 1_000, gain: 6, octaves: 1, sampleRate: 48_000)
         #expect(abs(band.response(at: 1_000, sampleRate: 48_000) - 6) < 0.05)
@@ -94,8 +84,6 @@ struct DSPTests {
         #expect(band.isIdentity)
         #expect(Biquad.peaking(frequency: 1_000, gain: 0, octaves: 1, sampleRate: 48_000).isIdentity)
     }
-
-    // MARK: - The chain
 
     @Test func aFlatChainWithNoGainIsBitTransparent() {
         let settings = DSPSettingsStore()
@@ -157,12 +145,9 @@ struct DSPTests {
 
         settings.update { $0.preamp = -6 }
         let during = run(chain, input)
-        // The first sample has barely moved; the last has arrived.
         #expect(during[0] > 0.49)
         #expect(abs(during[511] - 0.5 * Decibels.linear(Float(-6))) < 0.002)
     }
-
-    // MARK: - Loudness measurement
 
     @Test func aFullScaleSineMeasuresAboutMinusThreeLUFS() {
         // BS.1770's own calibration point: a 0 dBFS 997 Hz sine in one channel reads -3.01.
@@ -192,7 +177,6 @@ struct DSPTests {
             start = end
         }
         #expect(meter.finish() == whole)
-        // One reading per started hop.
         #expect(whole.count == Int((Double(left.count) / 4_410).rounded(.up)))
     }
 
@@ -211,72 +195,12 @@ struct DSPTests {
         #expect(abs(integrated - -23) < 0.6)
     }
 
-    // MARK: - Ramps and Sweet Fades
-
     @Test func aRampInterpolatesBetweenMeasurements() {
         let ramp = LoudnessRamp(levels: [-40, -30, -20, -10], hop: 0.1)
         #expect(abs(ramp.time(toReach: -25) - 0.15) < 0.0001)
         #expect(ramp.time(toReach: -50) == 0)
         // Never reached: no ramp, which means no overlap from this side.
         #expect(ramp.time(toReach: -5) == 0)
-    }
-
-    @Test func overlapIsTheOutrosTailPlusTheIntrosBuild() {
-        // A fade-out: 4 s before the end it drops below loudness + 2. An intro that takes
-        // 2 s to get there. Overlap 6 s, so the loud parts meet end to end.
-        let outro = LoudnessRamp(levels: (0..<150).map { $0 < 40 ? -30 : -8 }, hop: 0.1)
-        let intro = LoudnessRamp(levels: (0..<150).map { $0 < 20 ? -30 : -8 }, hop: 0.1)
-
-        let overlap = SweetFades.overlap(
-            outgoing: outro, outgoingLoudness: -10,
-            incoming: intro, incomingLoudness: -10
-        )
-        #expect(abs((overlap ?? 0) - 6) < 0.001)
-    }
-
-    @Test func twoAbruptTracksAreLeftGapless() {
-        let loud = LoudnessRamp(levels: [Float](repeating: -6, count: 150), hop: 0.1)
-        let overlap = SweetFades.overlap(
-            outgoing: loud, outgoingLoudness: -10,
-            incoming: loud, incomingLoudness: -10
-        )
-        #expect(overlap == nil)
-    }
-
-    @Test func theOverlapIsCappedAtFifteenSeconds() {
-        let ambient = LoudnessRamp(levels: (0..<150).map { $0 < 140 ? -40 : -8 }, hop: 0.1)
-        let overlap = SweetFades.overlap(
-            outgoing: ambient, outgoingLoudness: -10,
-            incoming: ambient, incomingLoudness: -10
-        )
-        #expect(overlap == SweetFades.maximumOverlap)
-    }
-
-    @Test func nothingMeasuredMeansNoComputedOverlap() {
-        let ramp = LoudnessRamp(levels: [-8], hop: 0.1)
-        #expect(SweetFades.overlap(outgoing: nil, outgoingLoudness: -10, incoming: ramp, incomingLoudness: -10) == nil)
-    }
-
-    @Test func albumOrderIsGaplessAndAnythingElseFades() {
-        func song(_ id: String, album: String?, disc: Int? = 1, track: Int?) -> Song {
-            var song = Song(id: id, title: id)
-            song.albumId = album
-            song.discNumber = disc
-            song.track = track
-            return song
-        }
-        let one = song("1", album: "A", track: 1)
-        let two = song("2", album: "A", track: 2)
-        let lastOfDisc1 = song("9", album: "A", disc: 1, track: 9)
-        let firstOfDisc2 = song("10", album: "A", disc: 2, track: 1)
-        let elsewhere = song("x", album: "B", track: 2)
-
-        #expect(SweetFades.isAlbumContinuation(from: one, to: two))
-        #expect(SweetFades.isAlbumContinuation(from: lastOfDisc1, to: firstOfDisc2))
-        #expect(!SweetFades.isAlbumContinuation(from: two, to: one))
-        #expect(!SweetFades.isAlbumContinuation(from: one, to: song("3", album: "A", track: 3)))
-        #expect(!SweetFades.isAlbumContinuation(from: one, to: elsewhere))
-        #expect(SweetFades.isAlbumContinuation(from: song("a", album: "A", track: nil), to: song("b", album: "A", track: nil)))
     }
 }
 
@@ -285,12 +209,10 @@ struct EqualizerMigrationTests {
         let old: [Float] = [6, 3, 0, 0, 0]
         let new = Equalizer.resample(old, from: [60, 250, 1_000, 4_000, 12_000])
         #expect(new.count == Equalizer.bandCount)
-        // Below the old lowest band it holds; at 1 kHz it is the old 1 kHz value.
         #expect(new[0] == 6)
         // 62.5 Hz is just past the old 60 Hz band, so just under its value.
         #expect(new[1] > 5.8 && new[1] < 6)
         #expect(new[5] == 0)
-        // Between 60 and 250 Hz it is in between.
         #expect(new[2] < 6 && new[2] > 3)
     }
 
