@@ -4,15 +4,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Our own sonic analysis service (`server/sonic`, running beside Navidrome): Plex's sonic
-/// analysis, rebuilt.
-///
-/// Plex computes, per track, the mean of an open MusiCNN tagger's 50 outputs over the
-/// whole track in 3-second windows, and answers "sounds like" with cosine distance between
-/// those vectors; Plexamp's seekbar draws the track's momentary loudness every 100 ms.
-/// The service computes both for every track Navidrome has, keyed by Navidrome's song,
-/// album and artist ids, and this is the app's side of it.
-///
 /// Every call is optional by design: a track not analysed yet answers 404, which is nil
 /// here, and a service that cannot be reached is an error the caller treats as "use what
 /// Navidrome has instead".
@@ -23,11 +14,8 @@ struct SonicClient: Sendable {
         /// that wants one anyway.
         var token: String?
 
-        /// Its port where it runs, beside the music server.
         static let port = 8650
 
-        /// The service on the music server's own machine, at its port: where it runs, beside
-        /// Navidrome, unless Settings names another address. Nil for an address with no host.
         static func beside(_ server: URL) -> Configuration? {
             guard var parts = URLComponents(url: server, resolvingAgainstBaseURL: false), parts.host != nil else { return nil }
             parts.port = port
@@ -37,20 +25,15 @@ struct SonicClient: Sendable {
             return parts.url.map { Configuration(baseURL: $0) }
         }
 
-        /// Before any server is signed in to: this machine, where nothing may answer.
         static let unconfigured = Configuration(baseURL: URL(string: "http://localhost:8650")!)
     }
 
     struct Status: Decodable, Equatable, Sendable {
-        /// Tracks Navidrome has.
         let tracks: Int
-        /// Tracks with a sonic vector and loudness levels.
         let analysed: Int
-        /// Whether an analysis pass is running now.
         let analysing: Bool
         let model: String
         let version: Int
-        /// The machine's other addresses (its Tailscale one), for `ServerRoute`.
         var alsoAt: [String]?
     }
 
@@ -63,28 +46,8 @@ struct SonicClient: Sendable {
         let levels: [Float]
     }
 
-    /// Beats, tempo and key — not something Plex has; for beat-matched crossfades.
-    ///
-    /// `beats` are seconds from the start of the file, from Essentia's multi-feature beat
-    /// tracker; `confidence` is its own, 0 to about 5.3, where above 3.5 is excellent,
-    /// 1.5–3.5 usable and under 1 not to be trusted. `bpm` is nil and `beats` empty when
-    /// no beat was found. `key` is a pitch class ("A", "C#") and `scale` "major" or
-    /// "minor". `loudness` is the integrated BS.1770 loudness of the whole track.
-    struct Rhythm: Decodable, Equatable, Sendable {
-        let id: String
-        let bpm: Double?
-        let confidence: Double?
-        let beats: [Double]
-        let key: String?
-        let scale: String?
-        let keyStrength: Double?
-        let duration: Double?
-        let loudness: Double?
-    }
-
     struct Neighbour: Decodable, Equatable, Sendable {
         let id: String
-        /// Cosine distance, 0 for identical; Plex's "maxDistance" is on this scale.
         let distance: Double
     }
 
@@ -92,7 +55,6 @@ struct SonicClient: Sendable {
         let items: [Neighbour]
     }
 
-    /// A song with a line of lyrics matching a search, and that line.
     struct LyricHit: Decodable, Equatable, Sendable {
         let id: String
         let title: String
@@ -100,7 +62,6 @@ struct SonicClient: Sendable {
         let line: String
         /// 4 the phrase in one line, 3 across two, 2 every word in one, 1 in the song.
         let score: Int
-        /// Milliseconds into the track the line starts, when the lyrics are synced.
         let at: Int?
     }
 
@@ -115,34 +76,22 @@ struct SonicClient: Sendable {
     var configuration: Configuration
     var session: URLSession = .shared
 
-    // MARK: - Calls
-
     func status() async throws -> Status {
         try await get("v1/status", as: Status.self)
     }
 
-    /// The seekbar's data. Nil when the track has not been analysed yet.
     func levels(songID: String, points: Int = 128) async throws -> Levels? {
         try await getIfPresent("v1/tracks/\(songID)/levels", ["points": String(points)], as: Levels.self)
     }
 
-    /// Every reading, 100 ms apart: what Sweet Fades measures a streamed track's intro and
-    /// outro from without having its file.
     func allLevels(songID: String) async throws -> Levels? {
         try await levels(songID: songID, points: 0)
     }
 
-    /// Nil when the track has not been analysed yet.
-    func rhythm(songID: String) async throws -> Rhythm? {
-        try await getIfPresent("v1/tracks/\(songID)/rhythm", [:], as: Rhythm.self)
-    }
-
-    /// Plexamp's Sonically Similar tracks, nearest first.
     func similarTracks(to songID: String, limit: Int = 50, excludingArtist: Bool = false) async throws -> [Neighbour] {
         try await items("v1/tracks/\(songID)/similar", ["limit": String(limit), "exclude_artist": excludingArtist ? "1" : "0"])
     }
 
-    /// Plexamp's Outside Your Comfort Zone: related, but not close.
     func distantTracks(from songID: String, limit: Int = 50) async throws -> [Neighbour] {
         try await items("v1/tracks/\(songID)/distant", ["limit": String(limit)])
     }
@@ -155,12 +104,10 @@ struct SonicClient: Sendable {
         try await items("v1/artists/\(artistID)/similar", ["limit": String(limit)])
     }
 
-    /// Plexamp's Sonic Adventure: the tracks between two, in order, not including either.
     func path(from start: String, to end: String, steps: Int = 10) async throws -> [Neighbour] {
         try await items("v1/path", ["from": start, "to": end, "steps": String(steps)])
     }
 
-    /// A radio around one or more seeds, leaving out what has played.
     func radio(seeds: [String], excluding: [String] = [], limit: Int = 25) async throws -> [Neighbour] {
         try await items("v1/radio", [
             "seed": seeds.joined(separator: ","),
@@ -169,8 +116,6 @@ struct SonicClient: Sendable {
         ])
     }
 
-    /// The tracks that sound most like one of the model's 50 tags ("chill", "sad",
-    /// "party"…), at most two per artist.
     func tagged(_ tag: String, limit: Int = 100) async throws -> [Neighbour] {
         try await items("v1/tags/\(tag)/tracks", ["limit": String(limit)])
     }
@@ -193,8 +138,6 @@ struct SonicClient: Sendable {
         var links: [String: String]
     }
 
-    /// A play from the music server's own log: every player's, the plays imported from
-    /// Plex among them, each with the moment it started.
     struct ServerPlay: Decodable, Sendable {
         var id: String
         var at: Double
@@ -216,53 +159,38 @@ struct SonicClient: Sendable {
         var more: Bool
     }
 
-    /// `user`'s plays in the server's log after row `after`, oldest row first. Nil from a
-    /// service too old to have the log.
     func serverPlays(after: Int, user: String) async throws -> ServerPlays? {
         try await getIfPresent("v1/history/plays", ["after": String(after), "user": user], as: ServerPlays.self)
     }
 
-    /// The server's whole play log in a few numbers: what the all-time figures come to, and what
-    /// this app's own copy of the log is checked against.
     struct ServerPlaysSummary: Decodable, Sendable {
         var plays: Int
-        /// Every play's full length, as the server counts listening.
         var seconds: Int
-        /// Seconds since 1970.
         var first: Double?
         var last: Double?
         /// The newest row: past it, the copy has not read yet.
         var lastRow: Int
     }
 
-    /// Nil from a service too old to count its log.
     func serverPlaysSummary(user: String) async throws -> ServerPlaysSummary? {
         try await getIfPresent("v1/history/summary", ["user": user], as: ServerPlaysSummary.self)
     }
 
-    /// What one history import came to.
     struct HistoryImport: Decodable, Sendable {
-        /// "youtube", "apple" or "spotify".
         var source: String
         var plays: Int
-        /// Of those, found in the library.
         var matched: Int
-        /// New to the log: a file imported before adds nothing again.
         var added: Int
         var first: Double?
         var last: Double?
     }
 
-    /// Where you stand among one artist's ListenBrainz listeners (the service's `standing`).
     struct Standing: Decodable, Sendable, Identifiable, Equatable {
         var name: String
         var plays: Int
-        /// Everyone on ListenBrainz who has played them.
         var listeners: Int?
         var averagePlays: Double?
-        /// Your plays over the average listener's.
         var times: Double?
-        /// The share of their listeners with more plays than you, in percent.
         var topPercent: Double?
         /// True when you outplay one of their listed top listeners, so the rank is known; false
         /// when it is estimated from the spread of everyone's plays.
@@ -362,12 +290,9 @@ struct SonicClient: Sendable {
         return request
     }
 
-    // MARK: - Lyrics, for the desktop
-
     private struct LyricLines: Encodable {
         var lines: [String]
         var language: String?
-        /// The song, so a whole-song translation made ahead of time can answer.
         var id: String?
         /// A translation already made or a 404: nothing started (`translate(madeOnly:)`).
         var made_only: Bool?
@@ -385,7 +310,6 @@ struct SonicClient: Sendable {
         var error: String?
     }
 
-    /// Japanese lines as words with their readings, for `Romanizer.romanize(tokens:)`.
     func readings(_ lines: [String]) async throws -> [[Romanizer.Token]] {
         let (data, status) = try await post("v1/lyrics/readings", LyricLines(lines: lines))
         guard status == 200 else { throw status == 404 ? SonicError.notFound : SonicError.status(status) }
@@ -394,10 +318,8 @@ struct SonicClient: Sendable {
         return readings
     }
 
-    /// English for each line asked for, and a note under the lines that need one.
     struct Translated: Equatable, Sendable {
         var lines: [String]
-        /// One per line; nil for most. Wordplay or an idiom the English can't carry.
         var notes: [String?]
         /// `draft`: the quick offline model's, which the service replaces with its local
         /// model's when the server is quiet. Shown, not kept.
@@ -439,8 +361,6 @@ struct SonicClient: Sendable {
         }
     }
 
-    // MARK: - Lyrics fixed by hand
-
     /// The app's Subsonic sign-in, which the service asks Navidrome about: only an admin
     /// may write into the library's files.
     struct SignIn: Encodable, Sendable {
@@ -451,7 +371,6 @@ struct SonicClient: Sendable {
 
     private struct LyricsSave: Encodable {
         struct Line: Encodable {
-            /// Nil for lyrics saved as words alone.
             var start: Int?
             var value: String
         }
@@ -491,9 +410,6 @@ struct SonicClient: Sendable {
         }
     }
 
-    // MARK: - Albums in both libraries
-
-    /// An album held in both libraries, its copies weakest first (`duplicates.py`).
     struct DuplicateAlbum: Decodable, Sendable, Identifiable, Hashable {
         struct Copy: Decodable, Sendable, Identifiable, Hashable {
             var albumId: String
@@ -512,7 +428,6 @@ struct SonicClient: Sendable {
 
         var name: String
         var artist: String
-        /// Every copy the same format, depth, rate and track count.
         var alike: Bool
         var copies: [Copy]
         var id: String { copies.map(\.albumId).joined(separator: "+") }
@@ -526,16 +441,11 @@ struct SonicClient: Sendable {
         try await get("v1/library/duplicates", as: DuplicateList.self).items
     }
 
-    // MARK: - Shows near home
-
-    /// A concert by an artist played lots, near home (`shows.py`).
     struct Show: Decodable, Sendable, Identifiable, Hashable {
         var id: String
         var artist: String
         var name: String
-        /// "2026-12-05", the venue's own date.
         var date: String
-        /// "20:00:00", when it is known.
         var time: String?
         var venue: String
         var city: String
@@ -552,9 +462,6 @@ struct SonicClient: Sendable {
         try await getIfPresent("v1/shows", [:], as: ShowList.self)?.items
     }
 
-    // MARK: - Word by word
-
-    /// A line of lyrics as LRCLIB times it word by word (`wordsync.py`), in milliseconds.
     struct WordLine: Codable, Sendable, Equatable {
         struct Word: Codable, Sendable, Equatable {
             var start: Int
@@ -571,12 +478,9 @@ struct SonicClient: Sendable {
         var lines: [WordLine]
     }
 
-    /// Nil when there is no word timing to be had for the song.
     func words(songID: String) async throws -> [WordLine]? {
         try await getIfPresent("v1/lyrics/\(songID)/words", [:], as: WordList.self)?.lines
     }
-
-    // MARK: - What a song is about
 
     /// The About sheet's content; nil when the service doesn't know the song. The first ask for a song looks it up on
     /// Genius and Wikipedia, which takes a few seconds; later asks answer at once. `refresh` looks again.
@@ -600,7 +504,6 @@ struct SonicClient: Sendable {
         return try await getIfPresent("v1/albums/\(albumID)/about", query, as: SongAbout.self, timeout: 30)
     }
 
-    /// An artist page's About, as `about(songID:)`.
     func about(artistID: String, name: String, refresh: Bool = false) async throws -> SongAbout? {
         var query = ["name": name]
         if refresh { query["refresh"] = "1" }
@@ -626,8 +529,6 @@ struct SonicClient: Sendable {
         guard status == 200 else { throw SonicError.status(status) }
     }
 
-    // MARK: - Lyrics for a song with none
-
     private struct LyricsFind: Encodable {
         var id: String
         var auth: SignIn
@@ -641,16 +542,11 @@ struct SonicClient: Sendable {
     }
 
     enum FoundLyrics: Equatable, Sendable {
-        /// Found, and saved beside the song as a `.lrc`.
         case found(StructuredLyrics)
-        /// Nothing on LRCLIB for this recording.
         case notFound
-        /// LRCLIB has the song as an instrumental: no words to find.
         case instrumental
     }
 
-    /// LRCLIB's lyrics for a song that has none, which the service saves beside the song.
-    /// Throws `LyricsSaveError` with the service's reason.
     func findLyrics(songID: String, signIn: SignIn) async throws -> FoundLyrics {
         let (data, status) = try await post("v1/lyrics/find", LyricsFind(id: songID, auth: signIn), timeout: 60)
         guard status == 200 else {
@@ -678,15 +574,12 @@ struct SonicClient: Sendable {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    // MARK: - Plumbing
-
     func authorise(_ request: inout URLRequest) {
         if let token = configuration.token, !token.isEmpty {
             request.setValue(token, forHTTPHeaderField: "X-Sonic-Token")
         }
     }
 
-    /// Paths and queries, Foundation-only so they are tested.
     func url(_ path: String, _ query: [String: String] = [:]) -> URL? {
         guard var components = URLComponents(
             url: ServerRoute.shared.resolve(configuration.baseURL).appendingPathComponent(path),
@@ -714,7 +607,6 @@ struct SonicClient: Sendable {
         return value
     }
 
-    /// Nil for a 404 — not analysed, or not known — and an error for anything else.
     func getIfPresent<T: Decodable>(_ path: String, _ query: [String: String], as type: T.Type,
                                             timeout: TimeInterval = 10) async throws -> T? {
         guard let url = url(path, query) else { throw SonicError.badURL }
@@ -728,7 +620,6 @@ struct SonicClient: Sendable {
     }
 }
 
-/// Why lyrics were not saved, in words to show.
 struct LyricsSaveError: LocalizedError, Equatable {
     let message: String
     var errorDescription: String? { message }
@@ -738,7 +629,6 @@ enum SonicError: Error, Equatable {
     case badURL
     case notFound
     case status(Int)
-    /// The service read the request and said no, in its own words.
     case refused(String)
 
     /// Whether a failure is the service's as a whole — not reached, not let in, or

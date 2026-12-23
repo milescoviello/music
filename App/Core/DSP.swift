@@ -622,12 +622,6 @@ struct LoudnessRamp: Codable, Hashable, Sendable {
 }
 
 enum SweetFades {
-    /// Plexamp's cap, per ramp and on the total.
-    static let maximumOverlap = 15.0
-    /// Below this an overlap is indistinguishable from gapless, and gapless is what the
-    /// player does better.
-    static let minimumOverlap = 0.5
-
     /// Only analysed seconds can be searched; past these the music is assumed going.
     static let analysedSeconds = 15.0
 
