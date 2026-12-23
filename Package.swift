@@ -49,6 +49,7 @@ func logicPackage() -> Package {
                     "SettingsLog.swift",
                     "SkipMemory.swift",
                     "SmartShuffle.swift",
+                    "SpotlightContents.swift",
                     "Recap.swift",
                     "RecapStories.swift",
                     "Usage.swift",
