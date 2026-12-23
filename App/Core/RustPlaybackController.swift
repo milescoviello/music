@@ -11,21 +11,15 @@ import Observation
 @MainActor
 @Observable
 final class RustPlaybackController {
-    // MARK: - Observable state, republished from the engine's snapshot
-
     private(set) var queue = PlaybackQueue()
     private(set) var isPlaying = false
     private(set) var isBuffering = false
-    /// The playhead is moving: playing, or showing a followed place. The engine says.
     private(set) var isTimeMoving = false
-    /// Seconds. Read by the in-app scrubber at 4 Hz.
     private(set) var elapsed: Double = 0 {
         didSet { elapsedChangedAt = .now }
     }
-    /// When `elapsed` last moved, for `elapsedNow`.
     @ObservationIgnored private var elapsedChangedAt = Date.distantPast
     private(set) var speed: Float = 1
-    /// The track's length, as the engine reports it.
     private(set) var duration: Double = 0
 
     /// Seconds into the track at this moment, not at the last tick: the engine's snapshot
@@ -37,10 +31,8 @@ final class RustPlaybackController {
         return elapsed + since * Double(speed)
     }
 
-    /// The track playing.
     private(set) var currentSong: Song?
     private(set) var hasQueue = false
-    /// Whether Add to Up Next is on offer: something added is still to come.
     private(set) var canAddToUpNext = false
     private(set) var canGoNext = false
     /// The track that could not be fetched because the server did not answer, until it
@@ -65,9 +57,7 @@ final class RustPlaybackController {
 
     struct PlayTrouble: Equatable, Sendable {
         enum Step: Equatable, Sendable {
-            /// Asked for once more.
             case retrying
-            /// Gone past, on to the next song.
             case skipped
             /// Too many in a row: stopped, rather than working through the queue.
             case stopped
@@ -76,7 +66,6 @@ final class RustPlaybackController {
         let title: String
         let step: Step
 
-        /// What the player's strip says; nil when it is not for the song playing now.
         func line(current: String?) -> String? {
             switch step {
             case .retrying: songID == current ? "Couldn't play this song, trying again…" : nil
@@ -98,11 +87,11 @@ final class RustPlaybackController {
     /// Whether the queue tops itself up (a station, or a mix that extends): the Autoplay
     /// carousel asks before offering to extend it.
     private(set) var isSelfExtending = false
-    /// Whether what plays now comes over the network right now.
     private(set) var isStreaming = false
     /// The current track while it has still not opened: what a handoff waits on before
     /// moving to the other device's place.
     private(set) var isOpening = false
+    private(set) var isMixing = false
     /// When the local queue was last written to disk: what QueueSync and Handoff compare
     /// a remote queue against.
     private(set) var lastSavedAt: Date?
@@ -121,11 +110,8 @@ final class RustPlaybackController {
         didSet { setComparing(playing: isComparing) }
     }
 
-    // MARK: - The bridge
-
     @ObservationIgnored private weak var appState: AppState?
     @ObservationIgnored private var lastQueueVersion: UInt64 = 0
-    /// What the engine was last told of video mode (`videoModeChanged`).
     @ObservationIgnored private var toldVideoMode: Bool?
     @ObservationIgnored private var attached = false
 
@@ -157,6 +143,7 @@ final class RustPlaybackController {
         let isSelfExtending: Bool
         let isStreaming: Bool
         let isOpening: Bool
+        let isMixing: Bool
         let lastSavedAt: Double?
     }
 
@@ -311,6 +298,7 @@ final class RustPlaybackController {
         isSelfExtending = snapshot.isSelfExtending
         isStreaming = snapshot.isStreaming
         isOpening = snapshot.isOpening
+        if isMixing != snapshot.isMixing { isMixing = snapshot.isMixing }
         lastSavedAt = snapshot.lastSavedAt.map { Date(timeIntervalSince1970: $0) }
         if snapshot.queueVersion != lastQueueVersion {
             lastQueueVersion = snapshot.queueVersion
@@ -385,8 +373,6 @@ final class RustPlaybackController {
         appState?.autoplay.queueChanged()
         appState?.guestDJ.queueChanged()
     }
-
-    // MARK: - Actions, across the bridge
 
     func play(
         songs: [Song],
@@ -590,8 +576,6 @@ final class RustPlaybackController {
         persistNowEngine(uploading: uploading)
     }
 
-    // MARK: - Adopting another device's queue
-
     /// Replaces the queue with one from another device, paused at its position.
     func adopt(songs: [Song], currentID: String?, positionSeconds: Double, source: String) {
         let index = currentID.flatMap { id in songs.firstIndex { $0.id == id } } ?? 0
@@ -661,8 +645,6 @@ final class RustPlaybackController {
         }
     }
 
-    // MARK: - Remote player
-
     /// Plays to `link` from now on. Whatever was playing here is paused and saved, to
     /// come back to with `controlLocally`.
     func control(_ link: any RemotePlayerLink) {
@@ -697,8 +679,6 @@ final class RustPlaybackController {
             elapsed: incoming.elapsed(at: time)
         )
     }
-
-    // MARK: - A video in the track's place
 
     /// The video takes over: the track pauses where it is, and the transport goes to
     /// `standIn` until `endVideo`. `other` is for a video that is not the song's own.
@@ -751,264 +731,8 @@ final class RustPlaybackController {
         if let origin { Self.onOrigin?(origin) }
     }
 
-    // MARK: - JSON
-
-    /// The songs (or the station) as the engine reads them: camelCase, only `id` and
-    /// `title` required on a song -- Swift's own `Codable` shapes are the same ones.
     private func jsonString<T: Encodable>(_ value: T) -> String {
         guard let data = try? JSONEncoder().encode(value) else { return "[]" }
         return String(data: data, encoding: .utf8) ?? "[]"
-    }
-}
-
-/// The generated functions whose names the controller's methods also carry. From a
-/// file-scope function the unqualified name resolves to the generated global, not the
-/// method -- calling them from inside the class would recurse (or, with different
-/// argument labels, resolve to the method and fail).
-/// Module-qualified: POSIX `pause()` (unistd.h, via Foundation's Darwin module) is
-/// otherwise an equally good match for the bare name.
-fileprivate func transportPause() { Music.pause() }
-fileprivate func setVideoModeEngine(_ on: Bool) { setVideoMode(on: on) }
-fileprivate func registerPhoneHooksEngine(_ hooks: PhoneHooksBridge) { registerPhoneHooks(hooks: hooks) }
-fileprivate func setSleepAtTrackEndEngine(_ mode: String, albumID: String?) { setSleepAtTrackEnd(mode: mode, albumId: albumID) }
-fileprivate func registerVideoFollowerEngine(_ follower: VideoFollowerBridge) { registerVideoFollower(follower: follower) }
-fileprivate func useEngineCredentials(baseUrl: String?, username: String, password: String) {
-    Music.useCredentials(baseUrl: baseUrl, username: username, password: password)
-}
-fileprivate func transportResume() { play() }
-fileprivate func togglePlayPauseEngine() { togglePlayPause() }
-fileprivate func startOverEngine() { startOver() }
-fileprivate func clearQueueEngine() { clearQueue() }
-fileprivate func toggleShuffleEngine() { toggleShuffle() }
-fileprivate func cycleRepeatEngine() { cycleRepeat() }
-fileprivate func setNetworkEngine(_ network: String) { setNetwork(network: network) }
-fileprivate func streamingSettingsChangedEngine() { streamingSettingsChanged() }
-fileprivate func transitionSettingsChangedEngine() { transitionSettingsChanged() }
-fileprivate func serverWentSilentEngine() { serverWentSilent() }
-fileprivate func endFollowingEngine() { endFollowing() }
-fileprivate func persistNowEngine(uploading: Bool) { persistNow(uploading: uploading) }
-fileprivate func controlLocallyEngine() { controlLocally() }
-fileprivate func endVideoEngine(resumingAt: Double?, play: Bool) { endVideo(resumingAt: resumingAt, play: play) }
-fileprivate func videoFinishedEngine() { videoFinished() }
-fileprivate func mirrorVideoEngine(elapsed: Double, duration: Double, playing: Bool, buffering: Bool) {
-    mirrorVideo(elapsed: elapsed, duration: duration, playing: playing, buffering: buffering)
-}
-fileprivate func skipEngine(seconds: Double) { skip(seconds: seconds) }
-fileprivate func jumpEngine(index: Int64) { jump(index: index) }
-fileprivate func removeFromQueueEngine(index: Int64) { removeFromQueue(index: index) }
-fileprivate func moveInQueueEngine(source: Int64, destination: Int64) { moveInQueue(source: source, destination: destination) }
-fileprivate func moveToEndEngine(index: Int64) { moveToEnd(index: index) }
-fileprivate func dismissTroubleEngine(songId: String, title: String, step: String) {
-    dismissTrouble(songId: songId, title: title, step: step)
-}
-fileprivate func seekEngine(seconds: Double) { seek(seconds: seconds) }
-fileprivate func setSpeedEngine(speed: Float) { setSpeed(speed: speed) }
-fileprivate func sourceChangedEngine(songId: String) { sourceChanged(songId: songId) }
-fileprivate func fadeOutAndPauseEngine(seconds: Double) { fadeOutAndPause(seconds: seconds) }
-fileprivate func notePressStepEngine(step: String) { notePressStep(step: step) }
-fileprivate func releaseEngine(device: String?) { release(device: device) }
-fileprivate func followEngine(index: Int64, seconds: Double) { follow(index: index, seconds: seconds) }
-fileprivate func showFollowedEngine(seconds: Double, playing: Bool) { showFollowed(seconds: seconds, playing: playing) }
-fileprivate func adoptEngine(songsJson: String, currentId: String?, index: Int64, positionSeconds: Double, source: String, stationJson: String?, uploading: Bool) {
-    adopt(songsJson: songsJson, currentId: currentId, index: index, positionSeconds: positionSeconds, source: source, stationJson: stationJson, uploading: uploading)
-}
-fileprivate func controlEngine(link: RemoteLinkBridge) { control(link: link) }
-fileprivate func mirrorEngine(queueJson: String, isPlaying: Bool, isBuffering: Bool, canAddToUpNext: Bool, duration: Double, speed: Float, elapsed: Double) {
-    mirror(queueJson: queueJson, isPlaying: isPlaying, isBuffering: isBuffering, canAddToUpNext: canAddToUpNext, duration: duration, speed: speed, elapsed: elapsed)
-}
-fileprivate func beginVideoEngine(standIn: VideoStandInBridge, showingJson: String?) {
-    beginVideo(standIn: standIn, showingJson: showingJson)
-}
-fileprivate func insertPicksEngine(songsJson: String, afterOrderIndex: Int64) {
-    insertPicks(songsJson: songsJson, afterOrderIndex: afterOrderIndex)
-}
-fileprivate func removeUpcomingEngine(ids: [String]) { removeUpcoming(ids: ids) }
-
-/// The listener the engine calls, on its own thread: it only carries the JSON to the
-/// controller's main-actor hop. `AnyObject, Sendable` is the generated protocol's shape;
-/// the handler itself is not `@Sendable` -- it captures the controller weakly, and the
-/// hop inside it is what crosses the threads.
-/// What the engine hands this app to keep: its log lines, and the plays and skips it
-/// counts. History, skips and the log stay this app's, as they were with the Swift player.
-private final class PhoneHooksBridge: PhoneHooks, @unchecked Sendable {
-    private weak var appState: AppState?
-
-    init(_ appState: AppState) {
-        self.appState = appState
-    }
-
-    func log(area: String, message: String) {
-        Task { await Diagnostics.shared.record(area, message) }
-    }
-
-    func played(songJson: String, atUnix: Double) {
-        guard let song = Self.song(songJson) else { return }
-        Task { @MainActor [weak appState] in
-            guard let appState else { return }
-            // As the Swift player did on a counted play: today's mixes grow, then the play.
-            appState.mixes.topUpWhileListening(appState: appState, scope: appState.scope.mixScope)
-            appState.history.record(song, at: Date(timeIntervalSince1970: atUnix))
-        }
-    }
-
-    func skipped(songJson: String, position: Double) {
-        guard let song = Self.song(songJson) else { return }
-        Task { @MainActor [weak appState] in appState?.skips.record(song, at: position) }
-    }
-
-    func sleepStopped() {
-        Task { @MainActor [weak appState] in appState?.sleepTimer.trackModeDone() }
-    }
-
-    /// The end of the queue, coming or come: Autoplay's songs, the ones Up Next shows, for
-    /// the engine to add. Asked on one of the engine's worker threads and waited for there.
-    func autoplaySongs() -> String {
-        // The songs are worked out on the main thread: waiting on it would never end.
-        guard !Thread.isMainThread else { return "[]" }
-        let answer = AutoplayAnswer()
-        let done = DispatchSemaphore(value: 0)
-        Task { @MainActor [weak appState] in
-            defer { done.signal() }
-            guard let appState else { return }
-            let songs = await appState.autoplay.songsForEnd()
-            answer.json = (try? JSONEncoder().encode(songs)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-        }
-        // Its options ask the server: one that never answers does not hold the end for ever.
-        guard done.wait(timeout: .now() + 30) == .success else {
-            Task { await Diagnostics.shared.record("autoplay", "no answer from Autoplay in 30 s: nothing added") }
-            return "[]"
-        }
-        return answer.json
-    }
-
-    private static func song(_ json: String) -> Song? {
-        json.data(using: .utf8).flatMap { try? JSONDecoder().decode(Song.self, from: $0) }
-    }
-}
-
-/// Autoplay's answer, written on the main actor and read once the wait for it is over.
-private final class AutoplayAnswer: @unchecked Sendable {
-    var json = "[]"
-}
-
-/// The engine's word that the song changed, or that play was pressed with Video chosen,
-/// handed to the video service on the main actor.
-private final class VideoFollowerBridge: VideoFollower, @unchecked Sendable {
-    private weak var appState: AppState?
-
-    init(_ appState: AppState) {
-        self.appState = appState
-    }
-
-    func follow(songJson: String?, at: Double, playing: Bool, changed: Bool) {
-        let song = songJson.flatMap { $0.data(using: .utf8) }.flatMap { try? JSONDecoder().decode(Song.self, from: $0) }
-        Task { @MainActor [weak appState] in
-            guard let video = appState?.video else { return }
-            if changed {
-                video.followTrack(song, playing: playing)
-            } else if let song {
-                video.takeOverPlay(song, at: at)
-            }
-        }
-    }
-
-    func wentRemote() {
-        Task { @MainActor [weak appState] in appState?.video.playerWentRemote() }
-    }
-}
-
-private final class SnapshotPump: PlaybackListener, @unchecked Sendable {
-    private let handler: (String) -> Void
-
-    init(_ handler: @escaping (String) -> Void) {
-        self.handler = handler
-    }
-
-    func onPlayback(snapshotJson: String) {
-        handler(snapshotJson)
-    }
-}
-
-/// The engine's video stand-in, across the bridge: the engine calls these on its own
-/// thread, and the video service lives on the main actor -- each one hops there.
-private final class VideoStandInBridge: VideoStandInLink, @unchecked Sendable {
-    private weak var standIn: (any VideoStandIn)?
-
-    init(_ standIn: any VideoStandIn) {
-        self.standIn = standIn
-    }
-
-    func play() {
-        Task { @MainActor in standIn?.play() }
-    }
-
-    func pause() {
-        Task { @MainActor in standIn?.pause() }
-    }
-
-    func seek(seconds: Double) {
-        Task { @MainActor in standIn?.seek(to: seconds) }
-    }
-}
-
-/// The engine's link to this device's session: the engine sends on its own thread, and
-/// the session lives on the main actor -- each command hops there as the wire JSON.
-private final class RemoteLinkBridge: RemoteLink, @unchecked Sendable {
-    private weak var session: RemoteSession?
-
-    init(_ session: RemoteSession) {
-        self.session = session
-    }
-
-    func send(commandJson: String) {
-        Task { @MainActor in
-            guard let data = commandJson.data(using: .utf8),
-                  let command = try? JSONDecoder().decode(RemoteCommand.self, from: data)
-            else { return }
-            session?.send(command)
-        }
-    }
-}
-
-/// The engine's typed view of the phone's defaults: each value crosses as JSON,
-/// `{"v": <value>}`. A Codable `Data` -- how the Swift apps kept structs in defaults --
-/// crosses as its UTF-8 text inside a JSON string, so the engine's reads still see the
-/// bytes it expects; a value the engine cannot represent removes the key.
-private final class UserDefaultsSettingsBridge: SettingsBridge, @unchecked Sendable {
-    private let defaults: UserDefaults
-
-    init(_ defaults: UserDefaults) {
-        self.defaults = defaults
-    }
-
-    func get(key: String) -> String? {
-        guard let object = defaults.object(forKey: key) else { return nil }
-        let wrapped: Any
-        if let data = object as? Data, let text = String(data: data, encoding: .utf8) {
-            wrapped = ["v": text]
-        } else if JSONSerialization.isValidJSONObject([object]) {
-            wrapped = ["v": object]
-        } else {
-            return nil
-        }
-        guard let json = try? JSONSerialization.data(withJSONObject: wrapped),
-              let text = String(data: json, encoding: .utf8)
-        else { return nil }
-        return text
-    }
-
-    func set(key: String, value: String?) {
-        guard let value, let data = value.data(using: .utf8),
-              let wrapped = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let inner = wrapped["v"]
-        else {
-            defaults.removeObject(forKey: key)
-            return
-        }
-        defaults.set(inner, forKey: key)
-    }
-
-    func keys() -> [String] {
-        Array(defaults.dictionaryRepresentation().keys)
     }
 }

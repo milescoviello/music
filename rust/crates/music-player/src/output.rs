@@ -59,6 +59,9 @@ pub trait AudioOutput: Send {
     fn elapsed(&self) -> f64;
     fn duration(&self) -> f64;
     fn is_buffering(&self) -> bool;
+    fn is_beat_matching(&self) -> bool {
+        false
+    }
     /// Why, while `is_buffering`, in the platform's own words; `None` when it does not
     /// say. For the log: a stall at 0:00 on a file already on the phone is not a slow
     /// network, and without this the log could not tell what it was.
@@ -83,7 +86,6 @@ pub trait AudioOutput: Send {
         None
     }
 
-    /// For the sleep-timer fade. Multiplies with any crossfade ramp, never replaces it.
     fn set_volume(&mut self, volume: f32);
     fn set_rate(&mut self, rate: f32);
 

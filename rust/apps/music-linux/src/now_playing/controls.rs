@@ -1,14 +1,7 @@
-//! The pieces of the player: the video switch, the top bar, the title, the codec line, the strips and the transport.
-
 use super::*;
-
-// MARK: - Pieces
 
 pub(super) const VIDEO_PAGE: &str = "video";
 
-/// YouTube Music's Song | Video switch, under where the music is playing from. A right click
-/// is Change Video. Under it, why the cover shows when Video is chosen. (Swift:
-/// `NowPlaying.videoSwitch`.)
 pub(super) fn video_switch(env: &Env) -> gtk::Box {
     let song_button = gtk::ToggleButton::with_label("Song");
     let video_button = gtk::ToggleButton::with_label("Video");
@@ -110,8 +103,6 @@ pub(super) fn video_switch(env: &Env) -> gtk::Box {
     column
 }
 
-/// The window's buttons at the ends, "Playing From" and where the queue came from between
-/// them, on a strip that drags the window as a header bar does.
 pub(super) fn top_bar(env: &Env) -> (gtk::Widget, gtk::Box, Vec<gtk::Widget>) {
     let heading = gtk::Label::new(Some("Playing From"));
     heading.add_css_class("np-source-heading");
@@ -162,8 +153,6 @@ pub(super) fn top_bar(env: &Env) -> (gtk::Widget, gtk::Box, Vec<gtk::Widget>) {
     (handle.upcast(), holder, buttons)
 }
 
-/// Plexamp's three lines, centred: the artist, the title in bold, the album and its year
-/// dimmer. The artist and album lead to their pages; the title to what the song is about.
 pub(super) fn title_block(env: &Env) -> gtk::Box {
     let artist = gtk::Button::with_label("");
     let album = gtk::Button::with_label("");
@@ -245,8 +234,6 @@ pub(super) fn title_block(env: &Env) -> gtk::Box {
     block
 }
 
-/// The codec line: the signal path's light and the format on the left of the track's score,
-/// the rate and depth on the right, then what else is worth knowing.
 pub(super) fn codec_row(env: &Env) -> gtk::Widget {
     let format = gtk::Label::new(None);
     format.add_css_class("np-codec");
@@ -287,7 +274,8 @@ pub(super) fn codec_row(env: &Env) -> gtk::Widget {
             let quality = app.quality(song);
             let mut parts = quality.split(" · ").map(str::to_string);
             format.set_text(&parts.next().unwrap_or_default());
-            let mut rest: Vec<String> = parts.collect();
+            let mut rest: Vec<String> = s.is_mixing.then(|| "Mixing".to_string()).into_iter().collect();
+            rest.extend(parts);
             if app.downloads_center.is_downloaded_id(app, &song.id) {
                 rest.push("Downloaded".into());
             }
@@ -352,7 +340,6 @@ pub(super) fn strip_button(title: &str) -> gtk::Button {
     b
 }
 
-/// Shown for a few seconds when playback started part-way through a long track.
 pub(super) fn resume_strip(env: &Env) -> gtk::Widget {
     let label = gtk::Label::new(None);
     label.add_css_class("caption");
@@ -384,7 +371,6 @@ pub(super) fn resume_strip(env: &Env) -> gtk::Widget {
     revealer.upcast()
 }
 
-/// Shown while the track playing could not be fetched because the server did not answer.
 pub(super) fn unreachable_strip(env: &Env) -> gtk::Widget {
     let label = gtk::Label::new(None);
     label.add_css_class("caption");
@@ -410,7 +396,6 @@ pub(super) fn unreachable_strip(env: &Env) -> gtk::Widget {
     revealer.upcast()
 }
 
-/// A song that would not play though the server answered.
 pub(super) fn trouble_strip(env: &Env) -> gtk::Widget {
     use music_engine::controller::TroubleStep;
     let label = gtk::Label::new(None);
@@ -443,8 +428,6 @@ pub(super) fn trouble_strip(env: &Env) -> gtk::Widget {
     revealer.upcast()
 }
 
-/// Plexamp's transport: previous and next, and play in a circle tinted with the cover's
-/// accent; side by side, shuffle and repeat either end; skip back and forward when asked.
 pub(super) fn transport(env: &Env) -> (gtk::Box, gtk::Button, gtk::Button) {
     let shuffle = crate::player_bar::shuffle_button(env);
     let repeat = crate::player_bar::repeat_button(env);
@@ -516,7 +499,6 @@ pub(super) fn transport(env: &Env) -> (gtk::Box, gtk::Button, gtk::Button) {
     (row, shuffle, repeat)
 }
 
-/// Plexamp's Guest DJ button: the DJs to choose from, the one playing lit.
 pub(super) fn dj_button(env: &Env) -> gtk::MenuButton {
     let e = env.clone();
     let button = menus::menu_button("starred-symbolic", &["flat", "np-small"], "Guest DJ", move || {

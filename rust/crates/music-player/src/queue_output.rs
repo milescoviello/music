@@ -23,6 +23,7 @@ struct State {
     elapsed: f64,
     duration: f64,
     is_buffering: bool,
+    is_beat_matching: bool,
     heard_serial: u64,
     window_serial: u64,
     reported_unreachable: u64,
@@ -67,6 +68,7 @@ impl QueueOutput {
                 elapsed: 0.0,
                 duration: 0.0,
                 is_buffering: false,
+                is_beat_matching: false,
                 heard_serial: 0,
                 window_serial: 0,
                 reported_unreachable: 0,
@@ -219,6 +221,7 @@ impl Core {
             mixer.active = Some(Voice::new(vec![first_for_mixer.clone()]));
             mixer.incoming = None;
             mixer.fading.clear();
+            mixer.settle_tempo();
             mixer.plan = None;
             mixer.released.clear();
             mixer.timeline.reset();
@@ -489,6 +492,7 @@ impl Core {
             mixer.active = None;
             mixer.incoming = None;
             mixer.fading.clear();
+            mixer.settle_tempo();
             mixer.plan = None;
             mixer.released.clear();
             mixer.timeline.reset();
@@ -523,13 +527,13 @@ impl Core {
     fn tick(self: &Arc<Self>, now: Instant) {
         self.restart_if_stopped(now);
         let latency = self.backend.latency();
-        let (heard, notes, released, current) = self.with_mixer(|mixer| {
+        let (heard, notes, released, current, matching) = self.with_mixer(|mixer| {
             let frame = mixer.written_frames - (latency * mixer.rate as f64) as i64;
             let heard = mixer.heard(frame);
             let notes = std::mem::take(&mut mixer.notes);
             let released = std::mem::take(&mut mixer.released);
             let current = mixer.active.as_ref().and_then(|v| v.sources.first().cloned());
-            (heard, notes, released, current)
+            (heard, notes, released, current, mixer.is_beat_matching(frame))
         });
         // Before the move past it is reported, so the controller hears why first.
         for source in &released {
@@ -541,6 +545,7 @@ impl Core {
         for note in notes {
             log::record("fades", &note);
         }
+        self.state.lock().unwrap().is_beat_matching = matching;
         self.start_ahead();
         let Some(heard) = heard else { return };
         let mut advanced: Option<Option<String>> = None;
@@ -623,6 +628,10 @@ impl AudioOutput for QueueOutput {
 
     fn duration(&self) -> f64 {
         self.core.state.lock().unwrap().duration
+    }
+
+    fn is_beat_matching(&self) -> bool {
+        self.core.state.lock().unwrap().is_beat_matching
     }
 
     fn is_buffering(&self) -> bool {
