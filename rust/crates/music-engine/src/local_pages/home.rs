@@ -1,9 +1,5 @@
-//! Home as the terminal draws it.
-
 use super::*;
 
-/// The home model and when it was last loaded, for which library. (Swift: `LocalPages`'s
-/// `home`/`homeLoaded`.)
 pub(super) fn home_model() -> &'static std::sync::Mutex<Option<crate::home::HomeModel>> {
     static MODEL: std::sync::OnceLock<std::sync::Mutex<Option<crate::home::HomeModel>>> = std::sync::OnceLock::new();
     MODEL.get_or_init(Default::default)
@@ -21,9 +17,7 @@ pub(super) fn unix_now() -> f64 {
         .unwrap_or(0.0)
 }
 
-/// The albums in both libraries, for "Other Copies": the whole list is the service's one
-/// answer, so it is asked for once in ten minutes, not once per album opened; a failed
-/// ask falls back to the last list. (Swift: `AlbumPage.DuplicatesCache`.)
+/// The whole list is the service's one answer, so it is not asked for per album opened.
 pub(super) type DuplicatesCache = std::sync::Mutex<Option<(Vec<music_core::sonic::DuplicateAlbum>, f64)>>;
 
 pub(super) fn duplicates_cache() -> &'static DuplicatesCache {
@@ -31,7 +25,6 @@ pub(super) fn duplicates_cache() -> &'static DuplicatesCache {
     CACHE.get_or_init(Default::default)
 }
 
-/// The albums in both libraries (cached ten minutes), for an album page's other copies.
 pub async fn duplicates(app: &Arc<App>) -> Option<Vec<music_core::sonic::DuplicateAlbum>> {
     let stale = duplicates_cache().lock().unwrap().clone();
     if let Some((list, at)) = &stale
@@ -48,7 +41,6 @@ pub async fn duplicates(app: &Arc<App>) -> Option<Vec<music_core::sonic::Duplica
     }
 }
 
-/// The home page: the shelves the listener's layout shows, in the listener's order. (Swift: `LocalPages.home`.)
 pub(super) async fn home(app: &Arc<App>, refresh: bool) -> Value {
     let scope = app.scope.scope();
     let key = scope.cache_key();
@@ -63,20 +55,19 @@ pub(super) async fn home(app: &Arc<App>, refresh: bool) -> Value {
         loaded.as_ref().map(|(at, _)| unix_now() - *at > 300.0).unwrap_or(true)
     };
     if refresh || stale {
-        // The load says each partial model as it goes; the last word is the whole one.
-        let mut captured = crate::home::HomeModel::default();
-        crate::home::HomeModel::load(app, &scope, |model| {
+        let same_library = home_loaded().lock().unwrap().as_ref().is_some_and(|(_, k)| *k == key);
+        let shown = home_model().lock().unwrap().clone().filter(|_| same_library);
+        let mut captured = shown.unwrap_or_default();
+        crate::home::HomeModel::load(app, &scope, captured.clone(), |model| {
             captured = model.clone();
         })
         .await;
         *home_model().lock().unwrap() = Some(captured);
         *home_loaded().lock().unwrap() = Some((unix_now(), key));
-        // The two discovery shelves load with it, at most every ten minutes.
         app.radar.load(app);
         app.shows.load(app);
     }
     let model = home_model().lock().unwrap().clone().unwrap_or_default();
-    // The mixes, loaded as the page shows them.
     crate::daily_mixes::DailyMixes::load(app, scope);
     let mixes = app.mixes.mixes();
 
@@ -99,7 +90,6 @@ pub(super) async fn home(app: &Arc<App>, refresh: bool) -> Value {
     }
     let mut sections = Vec::new();
     if app.is_server_silent() {
-        // What plays here, while the server is away.
         let folders = app.folders();
         let rows: Vec<Value> = folders
             .albums
@@ -332,7 +322,6 @@ pub(super) fn last_played_text(seconds: Option<f64>) -> String {
     }
 }
 
-/// A recent play, as a row: what it opens. (Swift: `LocalRows.origin`.)
 pub(super) fn origin_row(origin: &crate::recent_plays::PlayOrigin) -> Value {
     use crate::recent_plays::PlayOrigin;
     match origin {

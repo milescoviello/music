@@ -1,10 +1,3 @@
-//! Every album in the library, for the screens that sort and group them all: Home's
-//! calendar shelves, the album wall, labels, moods. (Swift: `LibraryIndex`.)
-//!
-//! Fetched 500 at a time in name order, kept as the cache's `albums-all-<scope>`, and taken
-//! as fresh for six hours (the time it was fetched kept under `libraryIndex.fetchedAt.<key>`,
-//! seconds since 1970, as Swift kept it).
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -38,7 +31,6 @@ struct State {
 pub struct LibraryIndex {
     state: Mutex<State>,
     done: tokio::sync::Notify,
-    /// What each library holds, once its albums were read (`follow`).
     filters: Mutex<HashMap<String, Arc<LibraryFilter>>>,
 }
 
@@ -66,10 +58,9 @@ impl LibraryIndex {
         }
     }
 
-    /// Follows the chosen library (App/Core/LibraryFollow.swift): the play log's pages and
-    /// answers are cut to what it holds (`ListeningHistory::shown`) once its albums are in.
-    /// Until then none of its plays show rather than both libraries'.
-    pub async fn follow(&self, app: &Arc<App>, scope: &LibraryScope) {
+    /// Until the chosen library's albums are in, none of its plays show rather than both
+    /// libraries'.
+    pub fn follow(&self, app: &Arc<App>, scope: &LibraryScope) {
         if scope.folder_id().is_none() {
             adopt(app, None);
             return;
@@ -82,10 +73,18 @@ impl LibraryIndex {
                 app.playlist_store.await_library(app);
             }
         }
-        self.ensure_loaded(app, scope).await;
     }
 
-    /// A library's albums, read or fetched: every one, copies included.
+    pub async fn first_copy(&self, scope: &LibraryScope) {
+        loop {
+            let changed = self.done.notified();
+            if self.readiness(scope) != Readiness::Loading {
+                return;
+            }
+            changed.await;
+        }
+    }
+
     fn indexed(&self, app: &Arc<App>, scope: &LibraryScope, albums: &[Album]) {
         if scope.folder_id().is_none() {
             return;
@@ -97,8 +96,6 @@ impl LibraryIndex {
         }
     }
 
-    /// Loads the albums of `scope` unless they are in and fresh. A second caller while one
-    /// load runs waits for it rather than starting another.
     pub async fn ensure_loaded(&self, app: &Arc<App>, scope: &LibraryScope) {
         let key = CacheKey::album_list("all", &scope.cache_key());
         loop {
@@ -138,6 +135,7 @@ impl LibraryIndex {
         let loaded_other = self.state.lock().unwrap().loaded_scope.as_deref() != Some(key);
         if loaded_other && let Some(stored) = app.cache.load::<Vec<Album>>(key) {
             let fetched_at = app.settings.double(&fetched_key).unwrap_or(0.0);
+            self.indexed(app, scope, &stored);
             let fresh = {
                 let mut state = self.state.lock().unwrap();
                 state.albums = Arc::new(SearchRanking::one_of_each_albums(&stored));
@@ -148,7 +146,7 @@ impl LibraryIndex {
                 }
                 fresh
             };
-            self.indexed(app, scope, &stored);
+            self.done.notify_waiters();
             if fresh {
                 return;
             }
@@ -170,13 +168,13 @@ impl LibraryIndex {
             }
             offset += PAGE_SIZE;
         }
+        self.indexed(app, scope, &fetched);
         {
             let mut state = self.state.lock().unwrap();
             state.albums = Arc::new(SearchRanking::one_of_each_albums(&fetched));
             state.loaded_scope = Some(key.to_string());
             state.loaded_at = Some(now());
         }
-        self.indexed(app, scope, &fetched);
         app.cache.store(&fetched, key);
         app.settings.set(&fetched_key, now());
     }
@@ -186,8 +184,7 @@ impl LibraryIndex {
     }
 }
 
-/// The play log, then the playlists, cut to `filter`; nothing when it is the one they are
-/// cut to already: Home follows the library on every load, and each cut reads every playlist.
+/// Home follows the library on every load, and each cut reads every playlist.
 fn adopt(app: &Arc<App>, filter: Option<Arc<LibraryFilter>>) {
     let unchanged = match (app.history.filter(), &filter) {
         (None, None) => true,

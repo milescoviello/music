@@ -1,19 +1,13 @@
-//! What Home shows, loaded in steps so the first shelves appear before the slow ones.
-//! (Swift: `HomeModel`, `HomeLayout`, `Rediscovery.forgottenFavourites`.)
-
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use music_core::cache::{CacheKey, LibraryScope};
-use music_core::facets::LibraryFacets;
-use music_core::models::{Album, Song, Starred2};
-use music_core::search::SearchRanking;
+use music_core::models::{Album, Song};
 
 use crate::app::App;
 use crate::charts::{self, ChartMeasure, ChartPeriod, ChartSpan};
-use crate::library_filter::LibraryFilter;
+
+mod load;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,9 +85,6 @@ impl HomeHub {
     }
 }
 
-/// Which shelves Home shows, in which order. Kept under `home.layout` as Swift's
-/// `ItemLayout` wrote it: `{"order":[raw...],"hidden":[raw...]}`, unknown names dropped and
-/// shelves added since put back at their place.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HomeLayout {
     pub order: Vec<HomeHub>,
@@ -138,7 +129,6 @@ impl HomeLayout {
         }
     }
 
-    /// Moves the item at `from` to before `to` (SwiftUI's `move(fromOffsets:toOffset:)`).
     pub fn move_item(&mut self, from: usize, to: usize) {
         if from >= self.order.len() {
             return;
@@ -188,16 +178,13 @@ impl HomeLayout {
     }
 }
 
-/// Starred songs, least recently played first, with when each was last played.
 #[derive(Debug, Clone, Default)]
 pub struct Forgotten {
     pub songs: Vec<Song>,
-    /// Unix seconds.
     pub last_played: HashMap<String, f64>,
 }
 
 impl Forgotten {
-    /// The ones not heard in the last 30 days, at most `limit`.
     pub fn remaining(&self, app: &App, limit: usize) -> Vec<Song> {
         let since = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -260,7 +247,6 @@ impl HomeModel {
             && self.most_played_this_month.is_empty()
     }
 
-    /// This month's most played albums, from the listening history.
     pub fn month(app: &App) -> Vec<Album> {
         app.history.wait_loaded();
         let plays = app.history.shown();
@@ -278,147 +264,8 @@ impl HomeModel {
             })
             .collect()
     }
-
-    /// Loads Home for `scope`, handing over the model after each step: the shelves, the
-    /// month, the genre, the calendar. Run on the hub's runtime.
-    pub async fn load(app: &Arc<App>, scope: &LibraryScope, mut step: impl FnMut(&HomeModel)) {
-        app.begin_load_pass();
-        let began = std::time::Instant::now();
-        let mut mark = began;
-        let mut steps: Vec<String> = Vec::new();
-        let mut note = |name: &str, mark: &mut std::time::Instant| {
-            steps.push(format!("{name} {:.2}s", mark.elapsed().as_secs_f64()));
-            *mark = std::time::Instant::now();
-        };
-        let key = scope.cache_key();
-        let client = app.tasks_client();
-        let shelf = |sort: &'static str, size: i64| {
-            let client = client.clone_for_tasks();
-            let scope = scope.clone();
-            move || {
-                let client = client.clone_for_tasks();
-                let scope = scope.clone();
-                async move {
-                    client
-                        .albums_in(sort, size, 0, &scope, None)
-                        .await
-                        .map_err(|e| e.message())
-                }
-            }
-        };
-        let starred_fetch = {
-            let client = client.clone_for_tasks();
-            let scope = scope.clone();
-            move || {
-                let client = client.clone_for_tasks();
-                let scope = scope.clone();
-                async move { client.starred(&scope).await.map_err(|e| e.message()) }
-            }
-        };
-        // Forty, merged down to twelve: an album in both folders has its plays split between
-        // two rows. Both libraries' with one chosen too, for the plays of its copies, and the
-        // most the server gives, since its albums may be few among both libraries' top forty.
-        let frequent_size = if scope.folder_id().is_none() { 40 } else { 500 };
-        let frequent_fetch = {
-            let client = client.clone_for_tasks();
-            move || {
-                let client = client.clone_for_tasks();
-                async move {
-                    client
-                        .albums_in("frequent", frequent_size, 0, &LibraryScope::All, None)
-                        .await
-                        .map_err(|e| e.message())
-                }
-            }
-        };
-        let native = app.native.clone();
-        let (recent_key, newest_key, frequent_key, starred_key) = (
-            CacheKey::shelf("recent", &key),
-            CacheKey::shelf("newest", &key),
-            CacheKey::shelf(&format!("frequent-{frequent_size}"), &LibraryScope::All.cache_key()),
-            CacheKey::starred(&key),
-        );
-        let (played, added, frequent, starred, ordering, ()) = tokio::join!(
-            app.cached::<Vec<Album>, _, _>(&recent_key, shelf("recent", 12)),
-            app.cached::<Vec<Album>, _, _>(&newest_key, shelf("newest", 12)),
-            app.cached::<Vec<Album>, _, _>(&frequent_key, frequent_fetch),
-            app.cached::<Starred2, _, _>(&starred_key, starred_fetch),
-            async move { native.forgotten_favourites(200).await.ok() },
-            // The play log and Most Played cut to the chosen library.
-            app.library_index.follow(app, scope),
-        );
-        note("shelves", &mut mark);
-        let mut model = HomeModel {
-            recently_played: SearchRanking::one_of_each_albums(&played.unwrap_or_default()),
-            recently_added: SearchRanking::one_of_each_albums(&added.unwrap_or_default()),
-            most_played: LibraryFilter::most_played(&frequent.unwrap_or_default(), app.history.filter().as_deref())
-                .into_iter()
-                .take(12)
-                .collect(),
-            ..Default::default()
-        };
-        let starred_songs = starred.and_then(|s| s.song).unwrap_or_default();
-        model.favorite_songs = starred_songs.iter().take(4).cloned().collect();
-        model.forgotten = forgotten(&starred_songs, ordering.unwrap_or_default(), 12);
-        model.has_loaded = true;
-        step(&model);
-
-        let app2 = app.clone();
-        model.most_played_this_month = tokio::task::spawn_blocking(move || HomeModel::month(&app2))
-            .await
-            .unwrap_or_default();
-        note("month", &mut mark);
-        step(&model);
-
-        if let Some(genre) = model
-            .recently_played
-            .iter()
-            .filter_map(music_core::genre::album_main_genre)
-            .find(|g| !g.is_empty())
-        {
-            let seen: HashSet<String> = model.recently_played.iter().map(|a| a.id.clone()).collect();
-            let albums = client
-                .albums_in("random", 20, 0, scope, Some(&genre))
-                .await
-                .unwrap_or_default();
-            let fresh = SearchRanking::one_of_each_albums(
-                &albums.into_iter().filter(|a| !seen.contains(&a.id)).collect::<Vec<_>>(),
-            );
-            model.more_in_genre = if fresh.is_empty() { None } else { Some((genre, fresh)) };
-            note("genre", &mut mark);
-            step(&model);
-        }
-
-        app.library_index.ensure_loaded(app, scope).await;
-        note("all albums", &mut mark);
-        let albums = app.library_index.albums();
-        let year = last_year();
-        let six_months_ago = chrono::Utc::now()
-            .checked_sub_months(chrono::Months::new(6))
-            .unwrap_or_else(chrono::Utc::now);
-        let (on_this_day, best_of, not_played) = tokio::task::spawn_blocking(move || {
-            (
-                LibraryFacets::on_this_day(&albums, chrono::Utc::now()),
-                LibraryFacets::best_of(year, &albums, 25),
-                LibraryFacets::not_played_since(six_months_ago, &albums, 25),
-            )
-        })
-        .await
-        .unwrap_or_default();
-        model.on_this_day = on_this_day;
-        model.best_of_last_year = best_of;
-        model.not_played_lately = not_played;
-        note("calendar", &mut mark);
-        step(&model);
-        app.log(
-            "home",
-            &format!("loaded in {:.2}s: {}", began.elapsed().as_secs_f64(), steps.join(", ")),
-        );
-    }
 }
 
-/// Starred songs in the order Navidrome gives them by last play (oldest first); any it did
-/// not cover -- another library, more than 200 -- at the end.
 pub fn forgotten(starred: &[Song], ordering: Vec<music_core::navidrome::NativeSong>, limit: usize) -> Forgotten {
     if starred.is_empty() {
         return Forgotten::default();
