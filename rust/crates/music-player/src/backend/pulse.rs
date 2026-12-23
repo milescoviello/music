@@ -1,6 +1,3 @@
-//! The one stream to the sound server on Linux: PulseAudio's API, which PipeWire also
-//! serves, so this reaches whatever the desktop runs. (Swift: `PulseOutput`.)
-//!
 //! 300 ms are written ahead in 100 ms requests: 80 in 20 had the sound server and the app
 //! up fifty times a second each while playing. A seek, a skip and a pause flush or cork it
 //! at the server, so none of them waits on it.
@@ -28,6 +25,20 @@ use super::{Backend, OutputDevice, RenderFn};
 
 const BUFFER_SECONDS: f64 = 0.3;
 const REQUEST_SECONDS: f64 = 0.1;
+const FRAME_BYTES: usize = 8;
+
+/// One `begin_write` hands out at most a memory-pool block (64 KiB, 186 ms here), less than a
+/// request can be. The server never asks again for what was left out, and a stream short of its
+/// prebuffer never starts: on PulseAudio itself the music then never plays.
+fn fill_request(mut remaining: usize, mut write_block: impl FnMut(usize) -> usize) {
+    while remaining >= FRAME_BYTES {
+        let written = write_block(remaining);
+        if written == 0 {
+            return;
+        }
+        remaining = remaining.saturating_sub(written);
+    }
+}
 
 type Hook<T> = Mutex<Option<Arc<dyn Fn(T) + Send + Sync>>>;
 
@@ -72,26 +83,29 @@ impl Inner {
         self.mainloop().unlock();
     }
 
-    /// The server asked for `bytes`: the mixer fills them. Mainloop thread, lock held.
+    /// Mainloop thread, lock held.
     fn write(&self, bytes: usize) {
         let Some(stream) = self.stream() else { return };
-        let Ok(Some(data)) = stream.begin_write(Some(bytes)) else {
-            return;
-        };
-        let frames = data.len() / 8;
-        if frames == 0 {
-            let _ = stream.cancel_write();
-            return;
-        }
-        let samples = unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr() as *mut f32, frames * 2) };
-        match unsafe { (*self.render.get()).as_mut() } {
-            Some(render) => render(samples, frames),
-            None => samples.fill(0.0),
-        }
-        let _ = stream.write(&data[..frames * 8], None, 0, SeekMode::Relative);
+        fill_request(bytes, |remaining| {
+            let Ok(Some(data)) = stream.begin_write(Some(remaining)) else {
+                return 0;
+            };
+            let frames = data.len() / FRAME_BYTES;
+            if frames == 0 {
+                let _ = stream.cancel_write();
+                return 0;
+            }
+            let samples = unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr() as *mut f32, frames * 2) };
+            match unsafe { (*self.render.get()).as_mut() } {
+                Some(render) => render(samples, frames),
+                None => samples.fill(0.0),
+            }
+            let _ = stream.write(&data[..frames * FRAME_BYTES], None, 0, SeekMode::Relative);
+            frames * FRAME_BYTES
+        });
     }
 
-    /// The device the music is on, by name and description. Lock held.
+    /// Lock held.
     fn query_sink(&'static self, index: u32) {
         let _ = self
             .context()
@@ -111,8 +125,8 @@ impl Inner {
             });
     }
 
-    /// The server moved the stream. If the device it was on has gone, the music pauses
-    /// rather than carrying on aloud. Lock held.
+    /// If the device it was on has gone, the music pauses rather than carrying on aloud.
+    /// Lock held.
     fn moved(&'static self) {
         let Some(stream) = self.stream() else { return };
         let previous = self.sink_index.get();
@@ -135,7 +149,7 @@ impl Inner {
         }
     }
 
-    /// The stream's volume, as the desktop's mixer shows it. Lock held.
+    /// Lock held.
     fn read_volume(&'static self) {
         let Some(index) = self.stream().and_then(|s| s.get_index()) else {
             return;
@@ -156,8 +170,6 @@ pub struct PulseBackend {
 }
 
 impl PulseBackend {
-    /// Connects to the sound server and opens the stream, corked. `None` when there is no
-    /// server to connect to.
     pub fn connect() -> Option<Self> {
         let mut props = Proplist::new()?;
         let _ = props.set_str(properties::APPLICATION_NAME, "Music");
@@ -228,7 +240,6 @@ impl PulseBackend {
             inner.unlock();
             return None;
         }
-        // Follows volume changes made elsewhere -- the panel's mixer, pavucontrol.
         inner
             .context()
             .set_subscribe_callback(Some(Box::new(move |facility, _op, index| {
@@ -280,7 +291,7 @@ impl PulseBackend {
                 hook(cork);
             }
         })));
-        let frame_bytes = 8u32;
+        let frame_bytes = FRAME_BYTES as u32;
         let attr = BufferAttr {
             maxlength: u32::MAX,
             tlength: (inner.rate.get() as f64 * BUFFER_SECONDS) as u32 * frame_bytes,
@@ -387,7 +398,6 @@ impl Backend for PulseBackend {
 
     fn set_on_output(&self, callback: Box<dyn Fn(OutputDevice) + Send + Sync>) {
         *self.inner.on_output.lock().unwrap() = Some(Arc::from(callback));
-        // Told at once where it is now.
         let inner = self.inner;
         inner.lock();
         if let Some(index) = inner.sink_index.get() {
@@ -403,5 +413,32 @@ impl Backend for PulseBackend {
 
     fn set_on_volume(&self, callback: Box<dyn Fn(f64) + Send + Sync>) {
         *self.inner.on_volume.lock().unwrap() = Some(Arc::from(callback));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_bigger_than_one_block_is_written_in_full() {
+        let request = (44_100.0 * BUFFER_SECONDS) as usize * FRAME_BYTES;
+        let mut blocks = Vec::new();
+        fill_request(request, |remaining| {
+            let granted = remaining.min(65_536) / FRAME_BYTES * FRAME_BYTES;
+            blocks.push(granted);
+            granted
+        });
+        assert_eq!(blocks, [65_536, request - 65_536]);
+    }
+
+    #[test]
+    fn a_refused_block_ends_the_request() {
+        let mut asked = 0;
+        fill_request(80_000, |_| {
+            asked += 1;
+            0
+        });
+        assert_eq!(asked, 1);
     }
 }
