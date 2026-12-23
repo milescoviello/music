@@ -11,7 +11,7 @@ use crate::context::{AppContext, Delivery, Network, Variant};
 pub struct PlaybackPolicy {
     app: Arc<dyn AppContext>,
     sources: Mutex<HashMap<String, Delivery>>,
-    last_fade_note: Mutex<String>,
+    fade_notes: Mutex<HashMap<(String, String), String>>,
 }
 
 impl PlaybackPolicy {
@@ -19,7 +19,7 @@ impl PlaybackPolicy {
         Arc::new(PlaybackPolicy {
             app,
             sources: Mutex::new(HashMap::new()),
-            last_fade_note: Mutex::new(String::new()),
+            fade_notes: Mutex::new(HashMap::new()),
         })
     }
 
@@ -41,12 +41,15 @@ impl PlaybackPolicy {
     }
 
     fn note_fade(&self, from: &Song, to: &Song, what: &str) {
-        let note = format!("{}>{}: {what}", from.id, to.id);
-        let mut last = self.last_fade_note.lock().unwrap();
-        if *last == note {
+        let mut notes = self.fade_notes.lock().unwrap();
+        let pair = (from.id.clone(), to.id.clone());
+        if notes.get(&pair).is_some_and(|last| last == what) {
             return;
         }
-        *last = note;
+        if notes.len() > 100 {
+            notes.clear();
+        }
+        notes.insert(pair, what.to_string());
         self.app.log(
             "fades",
             &format!(
@@ -286,5 +289,46 @@ mod tests {
             ..copies(Some("/media/a.opus"), Variant::Original)
         });
         assert_eq!(fallback_of(&silent), None);
+    }
+
+    struct Logged(Mutex<Vec<String>>);
+
+    impl AppContext for Logged {
+        fn download_path(&self, song: &Song) -> Option<String> {
+            Some(format!("/media/{}.flac", song.id))
+        }
+        fn transition_overlap(&self, _from: &Song, _to: &Song) -> Option<f64> {
+            Some(8.0)
+        }
+        fn beat_matched_fades(&self) -> bool {
+            true
+        }
+        fn log(&self, _area: &str, line: &str) {
+            self.0.lock().unwrap().push(line.to_string());
+        }
+    }
+
+    #[test]
+    fn each_pair_is_logged_once_per_decision_while_two_alternate() {
+        let app = Arc::new(Logged(Mutex::new(Vec::new())));
+        let policy = PlaybackPolicy::new(app.clone());
+        let song = |id: &str| Song {
+            id: id.into(),
+            title: id.into(),
+            suffix: Some("flac".into()),
+            ..Default::default()
+        };
+        let (a, b, c) = (song("A"), song("B"), song("C"));
+        for _ in 0..4 {
+            policy.transition(&a, &b);
+            policy.transition(&b, &c);
+        }
+        assert_eq!(
+            *app.0.lock().unwrap(),
+            [
+                "\u{201c}A\u{201d} into \u{201c}B\u{201d}: plain fade: no beats from sonic for one of them yet",
+                "\u{201c}B\u{201d} into \u{201c}C\u{201d}: plain fade: no beats from sonic for one of them yet",
+            ]
+        );
     }
 }
