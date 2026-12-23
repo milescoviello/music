@@ -8,11 +8,16 @@ use crate::log;
 const FIRST_WAIT: Duration = Duration::from_secs(10);
 const LONGEST_WAIT: Duration = Duration::from_secs(160);
 
+/// Nothing ticks through a pause, or while the system suspends the app: a gap between two
+/// looks counts as this much at most, not as time the output was seen to ask for nothing.
+const LONGEST_LOOK: Duration = Duration::from_secs(1);
+
 /// The mixer renders silence while a track waits for its data, so frames that stop coming
 /// mean the sound system stopped asking, never a slow connection.
 pub(super) struct RenderWatch {
     written: i64,
-    since: Instant,
+    looked: Instant,
+    stopped: Duration,
     wait: Duration,
 }
 
@@ -20,7 +25,8 @@ impl RenderWatch {
     pub fn new(now: Instant) -> Self {
         RenderWatch {
             written: 0,
-            since: now,
+            looked: now,
+            stopped: Duration::ZERO,
             wait: FIRST_WAIT,
         }
     }
@@ -33,13 +39,13 @@ impl RenderWatch {
             };
             return None;
         }
-        let stopped = now.saturating_duration_since(self.since);
-        if stopped < self.wait {
+        self.stopped += now.saturating_duration_since(self.looked).min(LONGEST_LOOK);
+        self.looked = now;
+        if self.stopped < self.wait {
             return None;
         }
-        self.since = now;
         self.wait = (self.wait * 2).min(LONGEST_WAIT);
-        Some(stopped)
+        Some(std::mem::take(&mut self.stopped))
     }
 }
 
@@ -71,8 +77,10 @@ pub(super) fn restart(backend: &Arc<dyn Backend>, restarting: &Arc<AtomicBool>, 
 mod tests {
     use super::*;
 
-    fn at(start: Instant, seconds: u64) -> Instant {
-        start + Duration::from_secs(seconds)
+    fn looks(watch: &mut RenderWatch, from: Instant, seconds: u64, written: i64) -> Vec<Duration> {
+        (1..=seconds * 4)
+            .filter_map(|i| watch.stopped_for(from + Duration::from_millis(i * 250), written, true))
+            .collect()
     }
 
     #[test]
@@ -80,20 +88,29 @@ mod tests {
         let start = Instant::now();
         let mut watch = RenderWatch::new(start);
         assert_eq!(watch.stopped_for(start, 480, true), None);
-        assert_eq!(watch.stopped_for(at(start, 9), 480, true), None);
-        assert_eq!(watch.stopped_for(at(start, 10), 480, true), Some(FIRST_WAIT));
-        assert_eq!(watch.stopped_for(at(start, 20), 480, true), None);
-        assert_eq!(watch.stopped_for(at(start, 30), 480, true), Some(FIRST_WAIT * 2));
+        assert!(looks(&mut watch, start, 9, 480).is_empty());
+        let later = start + Duration::from_secs(9);
+        assert_eq!(looks(&mut watch, later, 22, 480), [FIRST_WAIT, FIRST_WAIT * 2]);
     }
 
     #[test]
-    fn rendering_or_a_pause_starts_the_wait_again() {
+    fn rendering_starts_the_wait_again() {
         let start = Instant::now();
         let mut watch = RenderWatch::new(start);
-        assert_eq!(watch.stopped_for(at(start, 9), 480, true), None);
-        assert_eq!(watch.stopped_for(at(start, 18), 960, true), None);
-        assert_eq!(watch.stopped_for(at(start, 27), 960, false), None);
-        assert_eq!(watch.stopped_for(at(start, 36), 960, true), None);
-        assert_eq!(watch.stopped_for(at(start, 37), 960, true), Some(FIRST_WAIT));
+        assert_eq!(watch.stopped_for(start, 480, true), None);
+        assert!(looks(&mut watch, start, 9, 480).is_empty());
+        assert!(looks(&mut watch, start + Duration::from_secs(9), 9, 960).is_empty());
+    }
+
+    #[test]
+    fn a_long_pause_is_not_time_spent_stopped() {
+        let start = Instant::now();
+        let mut watch = RenderWatch::new(start);
+        assert_eq!(watch.stopped_for(start, 480, true), None);
+        assert_eq!(watch.stopped_for(start + Duration::from_secs(2), 480, false), None);
+        let resumed = start + Duration::from_secs(80);
+        assert_eq!(watch.stopped_for(resumed, 480, true), None);
+        assert!(looks(&mut watch, resumed, 8, 480).is_empty());
+        assert_eq!(watch.stopped_for(resumed + Duration::from_secs(9), 960, true), None);
     }
 }
