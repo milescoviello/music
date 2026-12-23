@@ -43,6 +43,7 @@ fn fill_request(mut remaining: usize, mut write_block: impl FnMut(usize) -> usiz
 type Hook<T> = Mutex<Option<Arc<dyn Fn(T) + Send + Sync>>>;
 
 struct Inner {
+    server: Option<String>,
     mainloop: UnsafeCell<Mainloop>,
     context: UnsafeCell<Context>,
     stream: UnsafeCell<Option<Stream>>,
@@ -165,20 +166,29 @@ impl Inner {
     }
 }
 
+fn new_context(mainloop: &Mainloop) -> Option<Context> {
+    let mut props = Proplist::new()?;
+    let _ = props.set_str(properties::APPLICATION_NAME, "Music");
+    let _ = props.set_str(properties::APPLICATION_ID, "com.milescoviello.Music");
+    let _ = props.set_str(properties::APPLICATION_ICON_NAME, "com.milescoviello.Music");
+    Context::new_with_proplist(mainloop, "Music", &props)
+}
+
 pub struct PulseBackend {
     inner: &'static Inner,
 }
 
 impl PulseBackend {
     pub fn connect() -> Option<Self> {
-        let mut props = Proplist::new()?;
-        let _ = props.set_str(properties::APPLICATION_NAME, "Music");
-        let _ = props.set_str(properties::APPLICATION_ID, "com.milescoviello.Music");
-        let _ = props.set_str(properties::APPLICATION_ICON_NAME, "com.milescoviello.Music");
+        Self::connect_to(None)
+    }
+
+    fn connect_to(server: Option<String>) -> Option<Self> {
         let mainloop = Mainloop::new()?;
-        let context = Context::new_with_proplist(&mainloop, "Music", &props)?;
+        let context = new_context(&mainloop)?;
         // Leaked on purpose: one stream for the process's life, as `PulseOutput.shared` was.
         let inner: &'static Inner = Box::leak(Box::new(Inner {
+            server,
             mainloop: UnsafeCell::new(mainloop),
             context: UnsafeCell::new(context),
             stream: UnsafeCell::new(None),
@@ -192,31 +202,51 @@ impl PulseBackend {
             on_lost: Mutex::new(None),
             on_volume: Mutex::new(None),
         }));
-        inner.context().set_state_callback(Some(Box::new(move || {
-            inner.mainloop().signal(false);
-        })));
-        if inner.context().connect(None, ContextFlags::NOFLAGS, None).is_err() {
-            crate::log::record("audio", "no sound server to connect to");
-            return None;
-        }
         inner.lock();
         if inner.mainloop().start().is_err() {
             inner.unlock();
             return None;
         }
+        let opened = Self::open_context(inner) && {
+            Self::read_rate(inner);
+            Self::open_stream(inner)
+        };
+        if opened {
+            Self::follow_volume(inner);
+        }
+        inner.unlock();
+        opened.then_some(PulseBackend { inner })
+    }
+
+    /// Lock held.
+    fn open_context(inner: &'static Inner) -> bool {
+        inner.context().set_state_callback(Some(Box::new(move || {
+            inner.mainloop().signal(false);
+        })));
+        if inner
+            .context()
+            .connect(inner.server.as_deref(), ContextFlags::NOFLAGS, None)
+            .is_err()
+        {
+            crate::log::record("audio", "no sound server to connect to");
+            return false;
+        }
         loop {
             match inner.context().get_state() {
                 ContextState::Ready => break,
                 ContextState::Failed | ContextState::Terminated => {
-                    inner.unlock();
                     crate::log::record("audio", "the sound server refused the connection");
-                    return None;
+                    return false;
                 }
                 _ => inner.mainloop().wait(),
             }
         }
         inner.context().set_state_callback(None);
+        true
+    }
 
+    /// Lock held.
+    fn read_rate(inner: &'static Inner) {
         // The rate the server runs at (PipeWire's graph rate, usually 48 kHz), so the only
         // resampling is the decoder's, once per track at high quality.
         let rate = Arc::new(Mutex::new(None::<u32>));
@@ -235,11 +265,10 @@ impl PulseBackend {
             .filter(|r| (8_000..=384_000).contains(r))
             .unwrap_or(48_000);
         inner.rate.set(server_rate);
+    }
 
-        if !Self::open_stream(inner) {
-            inner.unlock();
-            return None;
-        }
+    /// Lock held.
+    fn follow_volume(inner: &'static Inner) {
         inner
             .context()
             .set_subscribe_callback(Some(Box::new(move |facility, _op, index| {
@@ -249,8 +278,33 @@ impl PulseBackend {
             })));
         let _ = inner.context().subscribe(InterestMaskSet::SINK_INPUT, |_| {});
         inner.read_volume();
-        inner.unlock();
-        Some(PulseBackend { inner })
+    }
+
+    /// Lock held.
+    fn close_stream(inner: &'static Inner) {
+        if let Some(stream) = inner.stream() {
+            stream.set_state_callback(None);
+            stream.set_write_callback(None);
+            stream.set_moved_callback(None);
+            stream.set_event_callback(None);
+            let _ = stream.disconnect();
+        }
+        unsafe { *inner.stream.get() = None };
+        inner.sink_index.set(None);
+    }
+
+    /// A sound server that restarted takes the connection with it. Lock held.
+    fn reconnect_if_lost(inner: &'static Inner) -> bool {
+        if inner.context().get_state() == ContextState::Ready {
+            return true;
+        }
+        let Some(context) = new_context(inner.mainloop()) else {
+            return false;
+        };
+        inner.context().set_state_callback(None);
+        inner.context().set_subscribe_callback(None);
+        unsafe { *inner.context.get() = context };
+        Self::open_context(inner)
     }
 
     /// With the lock held.
@@ -354,6 +408,21 @@ impl Backend for PulseBackend {
         inner.unlock();
     }
 
+    fn restart(&self) {
+        let inner = self.inner;
+        inner.lock();
+        Self::close_stream(inner);
+        if Self::reconnect_if_lost(inner) && Self::open_stream(inner) {
+            Self::follow_volume(inner);
+            if !inner.corked.get()
+                && let Some(stream) = inner.stream()
+            {
+                let _ = stream.uncork(None);
+            }
+        }
+        inner.unlock();
+    }
+
     fn with_rendering_held(&self, flush: bool, body: &mut dyn FnMut()) {
         let inner = self.inner;
         inner.lock();
@@ -417,28 +486,4 @@ impl Backend for PulseBackend {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_request_bigger_than_one_block_is_written_in_full() {
-        let request = (44_100.0 * BUFFER_SECONDS) as usize * FRAME_BYTES;
-        let mut blocks = Vec::new();
-        fill_request(request, |remaining| {
-            let granted = remaining.min(65_536) / FRAME_BYTES * FRAME_BYTES;
-            blocks.push(granted);
-            granted
-        });
-        assert_eq!(blocks, [65_536, request - 65_536]);
-    }
-
-    #[test]
-    fn a_refused_block_ends_the_request() {
-        let mut asked = 0;
-        fill_request(80_000, |_| {
-            asked += 1;
-            0
-        });
-        assert_eq!(asked, 1);
-    }
-}
+mod tests;
