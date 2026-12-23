@@ -140,11 +140,16 @@ impl Policy for PlaybackPolicy {
                     from,
                     to,
                     &format!(
-                        "beat-matched: {} beats ({:.1} s, about {:.0} BPM), the incoming one at {:.1}% speed",
+                        "beat-matched: {} beats ({:.1} s, about {:.0} BPM), the incoming one at {:.1}% speed{}",
                         plan.beats,
                         plan.overlap(),
                         bpm,
-                        plan.rate * 100.0
+                        plan.rate * 100.0,
+                        if plan.cut > 0.0 {
+                            format!(", the outgoing one ending {:.1} s early", plan.cut)
+                        } else {
+                            String::new()
+                        }
                     ),
                 );
                 fade.beats = Some(plan);

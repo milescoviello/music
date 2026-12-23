@@ -343,12 +343,31 @@ fn a_planned_fade_says_whether_it_is_beat_matched_and_why_not() {
             rate: 0.985,
             ease_out: 4.0,
             beats: 16,
+            cut: 0.0,
         }),
         plain_because: None,
     };
     assert_eq!(
         fade_detail(matched),
         "8 s into the next track, at the end, beat-matched: 16 beats at about 120 BPM, the next at 98.5% speed"
+    );
+    let early = FadePlan {
+        outgoing_serial: 1,
+        incoming_id: "song-b".to_string(),
+        overlap: 8.0,
+        beats: Some(BeatPlan {
+            start: 184.0,
+            outgoing_duration: 200.0,
+            rate: 1.0,
+            ease_out: 4.0,
+            beats: 16,
+            cut: 8.0,
+        }),
+        plain_because: None,
+    };
+    assert_eq!(
+        fade_detail(early),
+        "8 s into the next track, ending 8 s early, beat-matched: 16 beats at about 120 BPM"
     );
     let plain = FadePlan {
         outgoing_serial: 1,
