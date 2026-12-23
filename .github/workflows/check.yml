@@ -31,7 +31,7 @@ jobs:
                   apt-get install -y -qq --no-install-recommends ca-certificates curl git build-essential clang \
                     pkg-config dbus libgtk-4-dev libadwaita-1-dev libpulse-dev libepoxy-dev librubberband-dev \
                     libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
-                    libavfilter-dev libavdevice-dev xvfb xauth >/dev/null
+                    libavfilter-dev libavdevice-dev xvfb xauth pulseaudio >/dev/null
 
             - uses: actions/checkout@v5
 

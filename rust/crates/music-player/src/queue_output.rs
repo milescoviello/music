@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use music_core::models::Song;
 
@@ -14,6 +14,8 @@ use crate::source::TrackSource;
 
 mod ahead;
 use ahead::{START_AFTER, starts_now};
+mod recovery;
+use recovery::RenderWatch;
 
 struct State {
     window: Vec<Song>,
@@ -26,9 +28,9 @@ struct State {
     reported_unreachable: u64,
     reused_waiting: bool,
     ticking: bool,
-    /// Pause asked at: the ticker runs on for two seconds while a fade finishes.
-    stop_ticking_at: Option<std::time::Instant>,
-    tail_changed_at: Option<std::time::Instant>,
+    stop_ticking_at: Option<Instant>,
+    tail_changed_at: Option<Instant>,
+    render_watch: RenderWatch,
 }
 
 struct Core {
@@ -37,6 +39,7 @@ struct Core {
     policy: Arc<dyn Policy>,
     events: Sender<PlayerEvent>,
     state: Mutex<State>,
+    restarting: Arc<AtomicBool>,
     alive: AtomicBool,
 }
 
@@ -71,7 +74,9 @@ impl QueueOutput {
                 ticking: false,
                 stop_ticking_at: None,
                 tail_changed_at: None,
+                render_watch: RenderWatch::new(Instant::now()),
             }),
+            restarting: Arc::default(),
             alive: AtomicBool::new(true),
         });
         QueueOutput { core }
@@ -82,7 +87,11 @@ impl QueueOutput {
     }
 
     pub fn tick(&self) {
-        self.core.tick();
+        self.tick_at(Instant::now());
+    }
+
+    pub fn tick_at(&self, now: Instant) {
+        self.core.tick(now);
     }
 
     pub fn mixing_song_id(&self) -> Option<String> {
@@ -134,15 +143,15 @@ impl Core {
                 if !core.alive.load(Ordering::Relaxed) {
                     return;
                 }
-                core.tick();
+                core.tick(Instant::now());
                 let mut state = core.state.lock().unwrap();
-                if let Some(at) = state.stop_ticking_at {
-                    // Paused: a last tick once a running fade has finished, then sleep.
-                    if at.elapsed() >= Duration::from_secs(2) && !state.wants_to_play {
-                        state.ticking = false;
-                        state.stop_ticking_at = None;
-                        return;
-                    }
+                if let Some(at) = state.stop_ticking_at
+                    && at.elapsed() >= Duration::from_secs(2)
+                    && !state.wants_to_play
+                {
+                    state.ticking = false;
+                    state.stop_ticking_at = None;
+                    return;
                 }
             }
         });
@@ -151,7 +160,7 @@ impl Core {
     fn stop_ticking(&self) {
         let mut state = self.state.lock().unwrap();
         if state.ticking {
-            state.stop_ticking_at = Some(std::time::Instant::now());
+            state.stop_ticking_at = Some(Instant::now());
         }
     }
 
@@ -331,7 +340,7 @@ impl Core {
         if !applied {
             released = new_tail.into_iter().chain(new_incoming).collect();
         } else if !new_tail.is_empty() || !new_incoming.is_empty() {
-            self.state.lock().unwrap().tail_changed_at = upcoming_edited.then(std::time::Instant::now);
+            self.state.lock().unwrap().tail_changed_at = upcoming_edited.then(Instant::now);
         }
         for source in released {
             source.cancel();
@@ -496,7 +505,23 @@ impl Core {
         state.is_buffering = false;
     }
 
-    fn tick(self: &Arc<Self>) {
+    fn restart_if_stopped(&self, now: Instant) {
+        let (written, ready) = self.with_mixer(|mixer| {
+            let current = mixer.active.as_ref().and_then(|v| v.sources.first());
+            (mixer.written_frames, current.is_some_and(|s| s.is_ready()))
+        });
+        let stopped = {
+            let mut state = self.state.lock().unwrap();
+            let should_render = state.wants_to_play && ready;
+            state.render_watch.stopped_for(now, written, should_render)
+        };
+        if let Some(stopped) = stopped {
+            recovery::restart(&self.backend, &self.restarting, stopped);
+        }
+    }
+
+    fn tick(self: &Arc<Self>, now: Instant) {
+        self.restart_if_stopped(now);
         let latency = self.backend.latency();
         let (heard, notes, released, current) = self.with_mixer(|mixer| {
             let frame = mixer.written_frames - (latency * mixer.rate as f64) as i64;
@@ -569,7 +594,6 @@ impl Core {
             state.is_buffering = state.wants_to_play && !heard.is_moving;
             let tick =
                 (state.wants_to_play || moved).then_some((state.elapsed, state.wants_to_play && heard.is_moving));
-            // Reported once what is heard has reached the held track.
             let unreachable = match &current {
                 Some(c) if c.serial == heard.serial && c.is_unreachable() && state.reported_unreachable != c.serial => {
                     state.reported_unreachable = c.serial;

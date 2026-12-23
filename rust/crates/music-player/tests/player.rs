@@ -1,7 +1,3 @@
-//! The whole player -- sources, mixer, queue output -- driven frame by frame through the
-//! manual output: what the speakers would get, checked sample by sample.
-//! Fixtures are generated (silence with clicks at known samples, tones); no ffmpeg needed.
-
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -24,7 +20,6 @@ fn dir() -> PathBuf {
     d
 }
 
-/// A stereo 16-bit WAV: `value(frame)` per frame.
 fn wav(path: &Path, frames: usize, value: impl Fn(usize) -> f32) {
     let mut data = Vec::with_capacity(frames * 4);
     for i in 0..frames {
@@ -59,7 +54,6 @@ fn song(id: &str, seconds: i64) -> Song {
 
 struct TestPolicy {
     paths: HashMap<String, PathBuf>,
-    /// Stands for the server's conversion of a song.
     fallbacks: HashMap<String, PathBuf>,
     fades: Mutex<HashMap<(String, String), f64>>,
 }
@@ -127,9 +121,8 @@ fn rig_with(paths: &[(&str, PathBuf)], fallbacks: &[(&str, PathBuf)], fades: &[(
     }
 }
 
-/// Pulls in 1024-frame buffers until `n` frames of left channel are collected. Waits for the
-/// decoders: a buffer that came back all silence while a track is still opening is pulled
-/// again after a moment (a real output would play it as a stall; here only the music counts).
+/// A buffer that came back all silence while a track is still opening is pulled again: a real
+/// output would play it as a stall; here only the music counts.
 fn pull(rig: &Rig, n: usize, skip_leading_silence: bool) -> Vec<f32> {
     let mut out = Vec::with_capacity(n);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -147,7 +140,6 @@ fn pull(rig: &Rig, n: usize, skip_leading_silence: bool) -> Vec<f32> {
     out
 }
 
-/// Lets every decoder fill its ring, so pulls are never short of data.
 fn settle() {
     std::thread::sleep(Duration::from_millis(150));
 }
@@ -209,12 +201,9 @@ fn a_crossfade_starts_its_overlap_before_the_end() {
     rig.output.play();
     settle();
     let got = pull(&rig, 5 * RATE as usize, true);
-    // Before the fade: only a.
     assert!((got[RATE as usize] - 0.5).abs() < 1e-3);
-    // Through the fade (2 s to 3 s): both, equal power.
     let mid = (2.5 * RATE as f64) as usize;
     assert!(got[mid] > 0.6 && got[mid] < 0.75, "mid-fade {}", got[mid]);
-    // After it: only b, on its own.
     assert!((got[(3.5 * RATE as f64) as usize] - 0.5).abs() < 1e-3);
 }
 
@@ -364,4 +353,63 @@ fn a_track_whose_fallback_fails_too_is_still_joined_past() {
             .any(|e| matches!(e, PlayerEvent::CouldNotOpen(id, true) if id == "x")),
         "{events:?}"
     );
+}
+
+struct DeadOutput {
+    inner: ManualBackend,
+    restarts: std::sync::atomic::AtomicUsize,
+}
+
+impl Backend for DeadOutput {
+    fn rate(&self) -> u32 {
+        self.inner.rate()
+    }
+    fn set_render(&self, render: music_player::backend::RenderFn) {
+        self.inner.set_render(render);
+    }
+    fn set_playing(&self, playing: bool) {
+        self.inner.set_playing(playing);
+    }
+    fn with_rendering_held(&self, flush: bool, body: &mut dyn FnMut()) {
+        self.inner.with_rendering_held(flush, body);
+    }
+    fn latency(&self) -> f64 {
+        0.0
+    }
+    fn restart(&self) {
+        self.restarts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn an_output_that_stops_asking_is_opened_again_only_while_playing() {
+    let path = dir().join("dead-output.wav");
+    wav(&path, RATE as usize * 2, |_| 0.25);
+    let backend = Arc::new(DeadOutput {
+        inner: ManualBackend::new(RATE),
+        restarts: Default::default(),
+    });
+    let policy = Arc::new(TestPolicy {
+        paths: HashMap::from([("dead".to_string(), path)]),
+        fallbacks: HashMap::new(),
+        fades: Mutex::default(),
+    });
+    let (tx, _events) = channel();
+    let mut output = QueueOutput::new(backend.clone() as Arc<dyn Backend>, policy, tx);
+    let restarts = || backend.restarts.load(std::sync::atomic::Ordering::SeqCst);
+    output.load(&[song("dead", 2)], 0.0);
+    std::thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    output.tick_at(start);
+    output.tick_at(start + Duration::from_secs(60));
+    assert_eq!(restarts(), 0, "paused");
+
+    output.play();
+    output.tick_at(start + Duration::from_secs(61));
+    output.tick_at(start + Duration::from_secs(72));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while restarts() == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(restarts(), 1);
 }
