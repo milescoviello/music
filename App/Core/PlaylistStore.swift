@@ -17,9 +17,6 @@ final class PlaylistStore {
     private(set) var isLoading = false
     var lastMessage: String?
 
-    /// A request to show Add to Playlist. A menu cannot present a sheet of its own, so its
-    /// button sets this and the screen on top shows it — the phone only; the desktop's
-    /// menu item opens its dialog directly.
     struct Pick: Identifiable, Sendable {
         let id = UUID()
         let songs: [Song]
@@ -29,8 +26,6 @@ final class PlaylistStore {
 
     var picking: Pick?
 
-    /// The playlists songs can be added to: not the smart ones, nor anyone else's. Every
-    /// library's: adding to one is asked for by name.
     var writable: [Playlist] { playlists.filter { $0.readonly != true } }
 
     var shown: [Playlist] {
@@ -39,6 +34,8 @@ final class PlaylistStore {
     }
     private(set) var held: Set<String>?
     private(set) var isCutting = false
+    private var isKnown = false
+    var isSettled: Bool { isKnown && !isLoading && !isCutting }
     @ObservationIgnored private var cutGeneration = 0
     @ObservationIgnored private var isAwaitingLibrary = false
     @ObservationIgnored private var holding = PlaylistHolding.saved()
@@ -53,6 +50,7 @@ final class PlaylistStore {
 
     func reset() {
         playlists = []
+        isKnown = false
         lastMessage = nil
     }
 
@@ -64,13 +62,13 @@ final class PlaylistStore {
         // for the whole request timeout away from home, where the server never answers.
         if playlists.isEmpty, let saved = await appState.cache.load([Playlist].self, for: CacheKey.playlists) {
             playlists = Self.sorted(saved)
+            isKnown = true
         }
-        // Then the server's, saved for next time. The tracks are on the phone too, because
-        // playlists are kept downloaded by default.
         if let fetched: [Playlist] = await appState.cached(CacheKey.playlists, {
             try await client.playlists()
         }) {
             playlists = Self.sorted(fetched)
+            isKnown = true
         }
         isLoading = false
         if !isAwaitingLibrary { await cut(to: appState.libraryFilter, afresh: false) }
@@ -123,8 +121,6 @@ final class PlaylistStore {
 
     @ObservationIgnored private var loadedAt: Date?
 
-    /// A download folder's picture: for a playlist, the playlist's own, as the library
-    /// shows it, not its first song's cover, which is what Downloads showed instead.
     func cover(for folder: DownloadFolders.Folder) -> String? {
         guard folder.kind == .playlist,
               let playlist = playlists.first(where: { $0.id == folder.key }), let cover = playlist.coverArt
@@ -141,7 +137,6 @@ final class PlaylistStore {
         await load()
     }
 
-    /// Loads once. Used by menus, which must not re-fetch every time they open.
     func loadIfNeeded() async {
         guard playlists.isEmpty, !isLoading else { return }
         await load()
@@ -230,7 +225,6 @@ final class PlaylistStore {
         case added(Int, skipped: Int)
         case alreadyThere
         case failed
-        /// No server to tell: waiting in the outbox, and on the saved copy already.
         case queued
     }
 
@@ -257,9 +251,6 @@ final class PlaylistStore {
         }
     }
 
-    /// Songs for a playlist with no server to tell: they wait in the outbox, which adds what
-    /// the playlist doesn't have by then once the server answers, and the saved copy -- what
-    /// its page shows meanwhile -- has them now.
     private func queueAdding(_ songs: [Song], to playlist: Playlist) async -> Outcome {
         guard let appState else { return .failed }
         let saved = await appState.savedPlaylist(playlist.id)
@@ -274,8 +265,6 @@ final class PlaylistStore {
         return .queued
     }
 
-    /// As `queueAdding`, for a song taken off: the saved copy loses the copy nearest where it
-    /// was shown, and the outbox takes it off the server's once it answers.
     private func queueRemoving(_ song: Song, shownAt index: Int, from playlistID: String) async -> Bool {
         guard let appState else { return false }
         await appState.outbox.enqueuePlaylist(removing: song.id, shownAt: index, from: playlistID)
@@ -291,7 +280,6 @@ final class PlaylistStore {
     }
 
     private func didAdd() async {
-        // A downloaded playlist's download follows: the new songs come down too.
         appState?.playlistSync.syncSoon()
         await load()
     }
@@ -306,9 +294,6 @@ final class PlaylistStore {
 
     @ObservationIgnored private var editing: Task<Bool, Never>?
 
-    /// Takes `song`, shown at `index`, out of the playlist. Returns true so the detail view
-    /// knows to reload.
-    ///
     /// The server removes by position, and the position is looked up in the playlist as
     /// the server has it now, one removal at a time. The row's own index went stale as
     /// soon as one removal landed: the list is only reloaded afterwards, so a second song
@@ -325,9 +310,6 @@ final class PlaylistStore {
         return await task.value
     }
 
-    /// Moves `song`, shown at `index`, in front of `anchor`, shown at `anchorIndex` -- or to
-    /// the end when `anchor` is nil.
-    ///
     /// Navidrome moves by position too, so this is done the way removal is: in turn, with
     /// both songs looked up in the playlist as the server has it then. Sent as the rows'
     /// indices, two moves made quickly could reach the server in either order, and the
@@ -361,11 +343,9 @@ final class PlaylistStore {
             } else {
                 target = ids.count
             }
-            // In front of itself or of the song after it: already there.
             guard target != position, target != position + 1 else { return }
             // Both 1-based on the server.
             try await native.movePlaylistTrack(playlistID: playlistID, from: position + 1, insertBefore: target + 1)
-            // The downloaded copy's order follows.
             appState?.playlistSync.syncSoon()
         } catch {
             await Diagnostics.shared.record("playlist", "reorder failed: \(error)")
@@ -382,13 +362,11 @@ final class PlaylistStore {
         if appState?.isServerUnreachable == true { return await queueRemoving(song, shownAt: index, from: playlistID) }
         do {
             let ids = try await client.playlistDetail(id: playlistID).songs.map(\.id)
-            // The same song can be on a playlist twice: the copy nearest where it was shown.
             guard let position = ids.indices
                 .filter({ ids[$0] == song.id })
                 .min(by: { abs($0 - index) < abs($1 - index) })
             else { return true }
             try await client.removeFromPlaylist(id: playlistID, indices: [position])
-            // And its download: the song leaves it, deleted unless something else has it.
             appState?.playlistSync.syncSoon()
             return true
         } catch let error as SubsonicClient.ClientError where error.isTransport {

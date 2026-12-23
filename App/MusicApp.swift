@@ -12,7 +12,6 @@ struct MusicApp: App {
     init() {
         let appState = AppState()
         _appState = State(initialValue: appState)
-        // Where every stretch of the log starts: which build, on what.
         let launched = "launched \(SettingsView.version) on \(LogReport.currentSystem)"
         let signed = "signed: \(SigningInfo.summary)"
         Task {
@@ -20,15 +19,12 @@ struct MusicApp: App {
             await Diagnostics.shared.record("app", signed)
         }
         _remotePlayers = State(initialValue: RemotePlayers(appState: appState, browser: NetworkRemoteBrowser()))
-        // The desktop can play to the phone too, when it is allowed in Settings.
         RemoteControlServer.shared.start(app: appState, advertiser: BonjourAdvertiser())
-        // And a car: what only this app can serve it, covers to the spectrum (`CarProvider`).
         RemoteControlServer.shared.carProvider = CarProvider(app: appState)
         RemoteControlServer.shared.carNavigator = CarNavigation.shared
         // Each album, playlist or artist put on, told to Siri so it learns to send a plain
         // "play ..." here.
         RustPlaybackController.onOrigin = SiriPlayMedia.donate
-        // The widgets' buttons, run here (`WidgetControl`).
         WidgetControl.handler = { action in
             guard let appState = await MusicIntentBridge.state() else {
                 await Diagnostics.shared.record("widget", "\(action.written): the app was not ready")
@@ -50,7 +46,6 @@ struct MusicApp: App {
             let now = appState.player.isPlaying ? "playing" : "paused"
             await Diagnostics.shared.record("widget", "\(action.written) done, now \(now): \(appState.player.currentSong?.title ?? "nothing")")
         }
-        // And the presses the system ran in the widget instead, handed over (`WidgetRelay`).
         WidgetRelayListener.start()
     }
 
@@ -83,7 +78,6 @@ struct MusicApp: App {
                 .environment(appState.streamCache)
                 .environment(remotePlayers)
                 .remotePairingPrompt()
-                // The desktop's pairing QR code, opened by the camera.
                 .onOpenURL { url in
                     guard url.scheme == PairingLink.scheme else { return }
                     Task { await remotePlayers.pair(link: url) }
@@ -112,25 +106,23 @@ struct MusicApp: App {
                     Text(playing.isEmpty ? "Move it here, or play here and leave it playing there?"
                          : "\(playing). Move it here, or play here and leave it playing there?")
                 }
-                // Siri's names for playlists, artists and albums, as soon as there are any.
                 .onChange(of: appState.phase == .ready) { _, ready in
                     if ready {
                         MusicShortcuts.refreshNamesIfStale(force: true)
                         SpotlightLibrary.refreshIfChanged()
                     }
                 }
-                // How big the library is, for Siri (`SiriPlayMedia.tellSiri`).
                 .onChange(of: appState.sonic.status?.tracks) { _, tracks in
                     if let tracks, tracks > 0 { SiriPlayMedia.tellSiri(libraryCount: tracks) }
                 }
-                // The log to the server every 15 minutes (`AutoLogs`).
                 .task { AutoLogs.shared.start(app: appState, version: SettingsView.version) }
-                // And again when a playlist is made, renamed or deleted.
                 .onChange(of: appState.playlistStore.playlists.map(\.name)) { _, _ in
                     MusicShortcuts.refreshNamesIfStale(force: true)
                     SpotlightLibrary.refreshIfChanged()
                 }
-                // Today's mixes, for the Made for You widget, whenever they change.
+                .onChange(of: appState.playlistStore.isSettled) { _, settled in
+                    if settled { SpotlightLibrary.refreshIfChanged() }
+                }
                 .task(id: appState.mixes.mixes.map(\.id)) {
                     await WidgetPublisher.shared.mixes(appState.mixes.mixes, artwork: appState.artwork)
                 }
@@ -139,7 +131,6 @@ struct MusicApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
-                        // Whether the app was on screen when something went wrong.
                         Task { await Diagnostics.shared.record("app", "foreground") }
                         WidgetRelayListener.check(at: "the app coming to the front")
                         // Some apps interrupt playback and then never release the
@@ -155,9 +146,7 @@ struct MusicApp: App {
                         // again after listening offline: what is owed and what moved
                         // on, once a quick question says the server is there.
                         appState.cameBack()
-                        // Siri's names for playlists, artists and albums, read again.
                         MusicShortcuts.refreshNamesIfStale()
-                        // The library in Spotlight, for Siri, when a name in it changed.
                         SpotlightLibrary.refreshIfChanged()
                         SiriPlayMedia.askForSiriIfNeeded()
                         appState.handoff?.setActive(true)
@@ -167,7 +156,6 @@ struct MusicApp: App {
                         // No looks at requests under way while nothing shows them, the
                         // Requests screen left open included.
                         appState.grab.setInFront(false)
-                        // Tonight's catching up, on the charger (`OvernightSync`).
                         OvernightSync.schedule()
                         Task { await Diagnostics.shared.record("app", "background") }
                         // What happened up to now, before iOS can end the app: with the

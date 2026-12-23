@@ -1,9 +1,5 @@
-import CryptoKit
 import Foundation
 
-/// The library's whole listing, as the Rust core keeps it for search (`library_listing_json`):
-/// what Spotlight is given, and what Siri's music is looked up in by id without asking the
-/// server. Only the fields those need are read.
 struct LibraryListing: Decodable, Sendable {
     struct ListedSong: Decodable, Sendable {
         let id: String
@@ -37,7 +33,6 @@ struct LibraryListing: Decodable, Sendable {
         self.artists = artists
     }
 
-    /// What the chosen library holds of it (`LibraryFilter`), or all of it.
     func kept(by filter: LibraryFilter?) -> LibraryListing {
         guard let filter else { return self }
         return LibraryListing(
@@ -49,17 +44,18 @@ struct LibraryListing: Decodable, Sendable {
         )
     }
 
-    /// What changes when anything Spotlight shows changes: names and ids, not play counts.
-    func digest(playlists: [Playlist]) -> String {
-        var hash = SHA256()
-        func add(_ parts: String?...) {
-            for part in parts { hash.update(data: Data((part ?? "").utf8)); hash.update(data: Data([0x1F])) }
+    /// Names and ids, not play counts: those change with every play and Spotlight never shows them.
+    func spotlightItems(playlists: [Playlist]) -> [String: UInt64] {
+        typealias Contents = SpotlightContents
+        var items: [String: UInt64] = [:]
+        items.reserveCapacity(songs.count + albums.count + artists.count + playlists.count)
+        for song in songs {
+            items["song:\(song.id)"] = Contents.hash(song.title, song.displayArtist ?? song.artist, song.album)
         }
-        for song in songs { add(song.id, song.title, song.displayArtist ?? song.artist, song.album, song.albumId) }
-        for album in albums { add(album.id, album.name, album.artist) }
-        for artist in artists { add(artist.id, artist.name) }
-        for playlist in playlists { add(playlist.id, playlist.name, playlist.owner) }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        for album in albums { items["album:\(album.id)"] = Contents.hash(album.name, album.artist) }
+        for artist in artists { items["artist:\(artist.id)"] = Contents.hash(artist.name) }
+        for playlist in playlists { items["playlist:\(playlist.id)"] = Contents.hash(playlist.name) }
+        return items
     }
 }
 
@@ -70,8 +66,6 @@ actor LibraryListingStore {
 
     private var kept: (listing: LibraryListing, songs: [String: Int], albums: [String: Int], artists: [String: Int], at: Date)?
 
-    /// The listing, read again when the kept copy is an hour old (the core fetches it anew
-    /// every six); nil until the core has fetched it once.
     func listing() -> LibraryListing? {
         if let kept, Date.now.timeIntervalSince(kept.at) < 3600 { return kept.listing }
         guard let json = libraryListingJson() else { return kept?.listing }

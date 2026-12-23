@@ -2,21 +2,16 @@ import AppIntents
 import CoreSpotlight
 import Foundation
 
-/// The whole library in Spotlight, as `LibraryItemEntity`: Siri looks there first, without
-/// opening the app, and its tools find music nowhere else; its search goes by meaning as well
-/// as by name, so "that sad album" can be found. Put there again only when a name in the
-/// library changed (`LibraryListing.digest`), as the app comes forward, and when the library
-/// switch changes: only the chosen library is there.
+/// Siri looks in Spotlight first, without opening the app, and its tools find music nowhere
+/// else; that search goes by meaning as well as by name, so "that sad album" can be found.
 @MainActor
 enum SpotlightLibrary {
     private nonisolated static let indexName = "library"
-
-    private static let digestKey = "siri.libraryIndexDigest"
-    /// Spotlight takes the entities a few hundred at a time.
     private nonisolated static let batch = 500
+    private nonisolated static let batchesPerSave = 10
+    private nonisolated static let contentsFile = Paths.metadata.appendingPathComponent("spotlight-contents.json")
+
     private static var running = false
-    /// Asked for while one was under way: run again after it, as the library may have
-    /// changed under it.
     private static var askedAgain = false
 
     static func refreshIfChanged() {
@@ -42,50 +37,65 @@ enum SpotlightLibrary {
             return
         }
         await appState.playlistStore.loadIfNeeded()
+        // Until then `shown` is empty, and every playlist was taken out and put back.
+        guard appState.playlistStore.isSettled else { return }
         let filter = appState.libraryFilter
-        let listing = await Task.detached(priority: .utility) { whole.kept(by: filter) }.value
         let playlists = appState.playlistStore.shown
-        let digest = await Task.detached(priority: .utility) { listing.digest(playlists: playlists) }.value
-        guard force || UserDefaults.standard.string(forKey: digestKey) != digest else { return }
-
         let started = Date.now
         do {
-            try await replace(with: [
-                listing.artists.map { LibraryItemEntity(Artist(id: $0.id, name: $0.name)) },
-                listing.albums.map(LibraryItemEntity.init),
-                playlists.map(LibraryItemEntity.init),
-                listing.songs.map(LibraryItemEntity.init),
-            ])
+            let changes = try await Task.detached(priority: .utility) {
+                try await update(to: whole.kept(by: filter), playlists: playlists, force: force)
+            }.value
+            guard !changes.isEmpty else { return }
+            let took = Diagnostics.duration(Date.now.timeIntervalSince(started))
+            MusicIntentBridge.log("Spotlight: \(changes.put.count) put in, \(changes.removed.count) taken out in \(took)")
         } catch {
             MusicIntentBridge.log("Spotlight: the library was not put in: \(error.localizedDescription)")
             throw error
         }
-        UserDefaults.standard.set(digest, forKey: digestKey)
-        let took = Diagnostics.duration(Date.now.timeIntervalSince(started))
-        MusicIntentBridge.log(
-            "Spotlight: \(listing.songs.count) songs, \(listing.albums.count) albums, \(listing.artists.count) artists, \(playlists.count) playlists in \(took)"
-        )
     }
 
-    /// The ones Spotlight asked for again.
     static func put(_ identifiers: [String]) async throws {
-        try await put(LibraryItemQuery().entities(for: identifiers), in: CSSearchableIndex(name: indexName))
-    }
-
-    private nonisolated static func replace(with groups: [[LibraryItemEntity]]) async throws {
         let index = CSSearchableIndex(name: indexName)
-        try await index.deleteAllSearchableItems()
-        for entities in groups {
-            try await put(entities, in: index)
+        for some in batches(try await LibraryItemQuery().entities(for: identifiers)) {
+            try await index.indexAppEntities(some)
         }
     }
 
-    private nonisolated static func put(_ entities: [LibraryItemEntity], in index: CSSearchableIndex) async throws {
-        var start = 0
-        while start < entities.count {
-            let end = min(start + batch, entities.count)
-            try await index.indexAppEntities(Array(entities[start..<end]))
-            start = end
+    private nonisolated static func update(
+        to listing: LibraryListing, playlists: [Playlist], force: Bool
+    ) async throws -> SpotlightContents.Changes {
+        let index = CSSearchableIndex(name: indexName)
+        let wanted = listing.spotlightItems(playlists: playlists)
+        var contents = SpotlightContents()
+        if !force, let saved = SpotlightContents.saved(at: contentsFile) {
+            contents = saved
+        } else {
+            try? FileManager.default.removeItem(at: contentsFile)
+            try await index.deleteAllSearchableItems()
         }
+        let changes = contents.changes(to: wanted)
+        guard !changes.isEmpty else { return changes }
+
+        for ids in batches(Array(changes.removed)) {
+            try await index.deleteAppEntities(identifiedBy: ids, ofType: LibraryItemEntity.self)
+            contents.remove(ids)
+        }
+        var entities: [LibraryItemEntity] = listing.artists.map { .init(Artist(id: $0.id, name: $0.name)) }
+        entities += listing.albums.map { .init($0) }
+        entities += playlists.map { .init($0) }
+        entities += listing.songs.map { .init($0) }
+        // Saved on the way: iOS suspends or ends the app part way through a long update.
+        for (number, some) in batches(entities.filter { changes.put.contains($0.id) }).enumerated() {
+            try await index.indexAppEntities(some)
+            contents.put(some.map(\.id), from: wanted)
+            if number % batchesPerSave == batchesPerSave - 1 { try contents.save(to: contentsFile) }
+        }
+        try contents.save(to: contentsFile)
+        return changes
+    }
+
+    private nonisolated static func batches<T>(_ items: [T]) -> [[T]] {
+        stride(from: 0, to: items.count, by: batch).map { Array(items[$0..<min($0 + batch, items.count)]) }
     }
 }
