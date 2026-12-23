@@ -1,6 +1,3 @@
-//! Our own sonic analysis service (`server/sonic`, running beside Navidrome): Plex's
-//! sonic analysis, rebuilt. Port of the client half of `SonicClient.swift`.
-//!
 //! Every call is optional by design: a track not analysed yet answers 404, which is
 //! nil here, and a service that cannot be reached is an error the caller treats as "use
 //! what Navidrome has instead".
@@ -20,9 +17,7 @@ pub enum SonicErrorKind {
     BadURL,
     NotFound,
     Status(u16),
-    /// The service read the request and said no, in its own words.
     Refused(String),
-    /// A transport failure (unreachable, refused, timed out).
     Transport(String),
 }
 
@@ -64,8 +59,6 @@ impl std::fmt::Display for SonicError {
 
 impl std::error::Error for SonicError {}
 
-/// Paths and queries, so they are tested: sorted, "+" kept a "+", spaces in a path
-/// segment percent-encoded.
 pub fn build_url(base: &Url, route: Option<&ServerRoute>, path: &str, query: &[(String, String)]) -> Option<Url> {
     let base = match route {
         Some(route) => route.resolve(base),
@@ -97,7 +90,6 @@ fn percent_encode(value: &str) -> String {
     out
 }
 
-/// The client. One per configured service.
 #[derive(Clone)]
 pub struct SonicClient {
     http: reqwest::Client,
@@ -116,12 +108,9 @@ pub struct Configuration {
     pub token: Option<String>,
 }
 
-/// The service's port where it runs, beside the music server.
 pub const PORT: u16 = 8650;
 
 impl Configuration {
-    /// The service on the music server's own machine, at its port: where it runs, beside
-    /// Navidrome, unless Settings names another address. None for an address with no host.
     pub fn beside(server: &str) -> Option<Configuration> {
         let mut base_url = Url::parse(server).ok()?;
         base_url.host_str()?;
@@ -132,7 +121,6 @@ impl Configuration {
         Some(Configuration { base_url, token: None })
     }
 
-    /// Before any server is signed in to: this machine, where nothing may answer.
     pub fn unconfigured() -> Configuration {
         Configuration {
             base_url: Url::parse("http://localhost:8650").unwrap(),
@@ -166,7 +154,6 @@ impl SonicClient {
         request
     }
 
-    /// Nil for a 404 — not analysed, or not known — and an error for anything else.
     pub async fn get_if_present<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -234,8 +221,6 @@ impl SonicClient {
         Ok((data.to_vec(), status))
     }
 
-    /// Momentary loudness (BS.1770, 400 ms windows) through the whole track, in LUFS,
-    /// floored at −40 — Plex's `/levels`. Nil when the track has not been analysed yet.
     pub async fn levels(&self, song_id: &str, points: i64) -> Result<Option<Levels>, SonicError> {
         self.get_if_present(
             &format!("v1/tracks/{song_id}/levels"),
@@ -245,7 +230,6 @@ impl SonicClient {
         .await
     }
 
-    /// Nil when the track has not been analysed yet.
     pub async fn rhythm(&self, song_id: &str) -> Result<Option<Rhythm>, SonicError> {
         self.get_if_present(
             &format!("v1/tracks/{song_id}/rhythm"),
@@ -255,7 +239,6 @@ impl SonicClient {
         .await
     }
 
-    /// Plexamp's Sonically Similar tracks, nearest first.
     pub async fn similar_tracks(
         &self,
         song_id: &str,
@@ -272,7 +255,6 @@ impl SonicClient {
         .await
     }
 
-    /// Plexamp's Outside Your Comfort Zone: related, but not close.
     pub async fn distant_tracks(&self, song_id: &str, limit: i64) -> Result<Vec<Neighbour>, SonicError> {
         self.items(
             &format!("v1/tracks/{song_id}/distant"),
@@ -281,7 +263,6 @@ impl SonicClient {
         .await
     }
 
-    /// Plexamp's Sonic Adventure: the tracks between two, in order, not including either.
     pub async fn path(&self, from: &str, to: &str, steps: i64) -> Result<Vec<Neighbour>, SonicError> {
         self.items(
             "v1/path",
@@ -294,7 +275,6 @@ impl SonicClient {
         .await
     }
 
-    /// A radio around one or more seeds, leaving out what has played.
     pub async fn radio(
         &self,
         seeds: &[String],
@@ -312,8 +292,6 @@ impl SonicClient {
         .await
     }
 
-    /// The tracks that sound most like one of the model's 50 tags ("chill", "sad",
-    /// "party"…), at most two per artist.
     pub async fn tagged(&self, tag: &str, limit: i64) -> Result<Vec<Neighbour>, SonicError> {
         self.items(&format!("v1/tags/{tag}/tracks"), &[("limit".into(), limit.to_string())])
             .await
@@ -323,14 +301,11 @@ impl SonicClient {
         self.get("v1/status", &[], std::time::Duration::from_secs(10)).await
     }
 
-    /// What the library's names in other languages mean in English, by the id of the song,
-    /// album or artist: for the search on the device. Nil from a service without them.
     pub async fn search_meanings(&self) -> Result<Option<std::collections::HashMap<String, Vec<String>>>, SonicError> {
         self.get_if_present("v1/search/aliases", &[], std::time::Duration::from_secs(60))
             .await
     }
 
-    /// New releases by the artists actually played, that the library does not have.
     pub async fn radar(&self) -> Result<Radar, SonicError> {
         self.get("v1/radar", &[], std::time::Duration::from_secs(10)).await
     }
@@ -362,7 +337,6 @@ impl SonicClient {
         Err(SonicError::status(status))
     }
 
-    /// Nil when the service has no Ticketmaster key: no shelf.
     pub async fn shows(&self) -> Result<Option<Vec<Show>>, SonicError> {
         #[derive(serde::Deserialize)]
         struct ShowList {
@@ -374,9 +348,6 @@ impl SonicClient {
             .map(|l| l.items))
     }
 
-    /// An album held in both libraries, its copies weakest first (`duplicates.py`).
-    /// Smooth Shuffle's order: `ids` put in a sonically smooth order starting from `start`.
-    /// `None` from a service too old to know. (Swift: `SonicClient.smooth`.)
     pub async fn smooth(&self, ids: &[String], start: Option<&str>) -> Result<Option<Vec<String>>, SonicError> {
         #[derive(serde::Serialize)]
         struct Body<'a> {
@@ -407,7 +378,6 @@ impl SonicClient {
             .items)
     }
 
-    /// Every reading, unsampled: the track's whole shape.
     pub async fn all_levels(&self, song_id: &str) -> Result<Option<Levels>, SonicError> {
         self.levels(song_id, 0).await
     }
@@ -456,8 +426,6 @@ impl SonicClient {
             .unwrap_or_default())
     }
 
-    /// Hands a Send Logs report to the service, which keeps it as a file in its `data/logs`
-    /// on the server. Returns the file's name. A service too old to take one answers 404.
     pub async fn send_logs(
         &self,
         text: &str,
@@ -467,8 +435,6 @@ impl SonicClient {
         self.post_logs("v1/logs", text, source, timeout).await
     }
 
-    /// One piece of the log sent by itself (`AutoLogs`): the service appends it to that
-    /// device's file for the day, `data/logs/auto/<source>/<date>.log`.
     pub async fn send_auto_logs(&self, text: &str, source: &str) -> Result<(), SonicError> {
         self.post_logs("v1/logs/auto", text, source, std::time::Duration::from_secs(20))
             .await
@@ -526,19 +492,14 @@ impl SonicClient {
     }
 }
 
-/// Tracks Navidrome has, and what the service has made of them.
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    /// Tracks Navidrome has.
     pub tracks: i64,
-    /// Tracks with a sonic vector and loudness levels.
     pub analysed: i64,
-    /// Whether an analysis pass is running now.
     pub analysing: bool,
     pub model: String,
     pub version: i64,
-    /// The machine's other addresses (its Tailscale one), for `ServerRoute`.
     #[serde(default, rename = "alsoAt")]
     pub also_at: Option<Vec<String>>,
 }
@@ -553,8 +514,6 @@ pub struct Levels {
     pub levels: Vec<f32>,
 }
 
-/// Beats, tempo and key — not something Plex has; for beat-matched crossfades.
-///
 /// `beats` are seconds from the start of the file, from Essentia's multi-feature beat
 /// tracker; `confidence` is its own, 0 to about 5.3, where above 3.5 is excellent,
 /// 1.5–3.5 usable and under 1 not to be trusted. `bpm` is nil and `beats` empty when no
@@ -578,6 +537,8 @@ pub struct Rhythm {
     pub duration: Option<f64>,
     #[serde(default)]
     pub loudness: Option<f64>,
+    #[serde(default)]
+    pub section_starts: Vec<f64>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
@@ -587,17 +548,13 @@ pub struct Neighbour {
     pub distance: f64,
 }
 
-/// A new release by an artist played, that the library does not have yet.
-/// (Swift: `SonicClient.RadarItem`.)
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
 pub struct RadarItem {
     pub id: String,
     pub artist: String,
     pub title: String,
-    /// "Album", "EP", "Single".
     #[serde(rename = "type")]
     pub kind: String,
-    /// `yyyy-mm-dd`.
     pub date: String,
     pub upcoming: bool,
     #[serde(default)]
@@ -616,16 +573,12 @@ pub struct Radar {
     pub refreshing: bool,
 }
 
-/// A concert by an artist played lots, near home (`shows.py`).
-/// (Swift: `SonicClient.Show`.)
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
 pub struct Show {
     pub id: String,
     pub artist: String,
     pub name: String,
-    /// "2026-12-05", the venue's own date.
     pub date: String,
-    /// "20:00:00", when it is known.
     #[serde(default)]
     pub time: Option<String>,
     pub venue: String,
@@ -635,13 +588,10 @@ pub struct Show {
     pub image: Option<String>,
 }
 
-/// An album held in both libraries, its copies weakest first (`duplicates.py`).
-/// (Swift: `SonicClient.DuplicateAlbum`.)
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
 pub struct DuplicateAlbum {
     pub name: String,
     pub artist: String,
-    /// Every copy the same format, depth, rate and track count.
     pub alike: bool,
     pub copies: Vec<DuplicateCopy>,
 }
@@ -664,7 +614,6 @@ pub struct DuplicateCopy {
 }
 
 impl DuplicateAlbum {
-    /// The copies' album ids joined, as the pair's identity.
     pub fn id(&self) -> String {
         self.copies
             .iter()
@@ -674,7 +623,6 @@ impl DuplicateAlbum {
     }
 }
 
-/// A song with a line of lyrics matching a search, and that line.
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
 pub struct LyricHit {
     pub id: String,
@@ -683,7 +631,6 @@ pub struct LyricHit {
     pub line: String,
     /// 4 the phrase in one line, 3 across two, 2 every word in one, 1 in the song.
     pub score: i64,
-    /// Milliseconds into the track the line starts, when the lyrics are synced.
     #[serde(default)]
     pub at: Option<i64>,
 }

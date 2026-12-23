@@ -233,6 +233,7 @@ fn rhythm(song_id: &str) -> Rhythm {
         key_strength: None,
         duration: Some(200.0),
         loudness: None,
+        section_starts: Vec::new(),
     }
 }
 

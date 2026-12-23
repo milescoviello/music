@@ -666,6 +666,7 @@ impl AudioSettings {
                 key_strength: r.key_strength,
                 duration: r.duration,
                 loudness: r.loudness,
+                section_starts: r.section_starts,
             },
         );
         t.rhythm_order.push(id.to_string());

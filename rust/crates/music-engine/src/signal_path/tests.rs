@@ -344,6 +344,7 @@ fn a_planned_fade_says_whether_it_is_beat_matched_and_why_not() {
             ease_out: 4.0,
             beats: 16,
             cut: 0.0,
+            at_section_start: false,
         }),
         plain_because: None,
     };
@@ -362,12 +363,13 @@ fn a_planned_fade_says_whether_it_is_beat_matched_and_why_not() {
             ease_out: 4.0,
             beats: 16,
             cut: 8.0,
+            at_section_start: true,
         }),
         plain_because: None,
     };
     assert_eq!(
         fade_detail(early),
-        "8 s into the next track, ending 8 s early, beat-matched: 16 beats at about 120 BPM"
+        "8 s into the next track from a section change, ending 8 s early, beat-matched: 16 beats at about 120 BPM"
     );
     let plain = FadePlan {
         outgoing_serial: 1,

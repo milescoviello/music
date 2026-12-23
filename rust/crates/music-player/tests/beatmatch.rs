@@ -13,6 +13,7 @@ fn rhythm(bpm: f64, first_beat: f64, duration: f64, confidence: f64, beats: Opti
         key_strength: None,
         duration: Some(duration),
         loudness: None,
+        section_starts: Vec::new(),
     }
 }
 
@@ -188,6 +189,7 @@ fn untrusted_or_missing_beats_are_left_alone() {
         key_strength: None,
         duration: Some(200.0),
         loudness: None,
+        section_starts: Vec::new(),
     };
     assert!(plan_of(&no_tempo, &steady, 6.0).is_none());
     assert!(plan_of(&steady, &no_tempo, 6.0).is_none());
@@ -298,6 +300,7 @@ fn real_beats_from_the_service() {
         key_strength: None,
         duration: Some(130.31),
         loudness: None,
+        section_starts: Vec::new(),
     };
     let incoming = Rhythm {
         id: "incoming-a".to_string(),
@@ -314,6 +317,7 @@ fn real_beats_from_the_service() {
         key_strength: None,
         duration: Some(128.92),
         loudness: None,
+        section_starts: Vec::new(),
     };
 
     let plan = plan_of(&outgoing, &incoming, 6.0).expect("a plan");
@@ -344,6 +348,7 @@ fn a_real_ritardando_is_matched_where_it_settles() {
         key_strength: None,
         duration: Some(349.59),
         loudness: None,
+        section_starts: Vec::new(),
     };
     let plan = plan_of(&outgoing, &steady(115.0), 8.0).expect("a plan where the tempo settles");
     lands_on_the_beat(&outgoing, &plan, &steady(115.0), 0.03);
@@ -388,4 +393,42 @@ fn the_grid_is_fitted_through_a_missed_beat() {
     assert_eq!(grid.span, 7);
     assert!(grid.maximum_deviation < 1e-9);
     assert!(Grid::fit(&[1.0, 2.0, 3.0]).is_none());
+}
+
+fn with_sections(track: Rhythm, starts: &[f64]) -> Rhythm {
+    Rhythm {
+        section_starts: starts.to_vec(),
+        ..track
+    }
+}
+
+fn first_beat_lands_at(plan: &Plan, incoming: &Rhythm) -> f64 {
+    plan.start + incoming.beats[0] / plan.rate
+}
+
+#[test]
+fn a_fade_starts_where_a_section_does() {
+    let outgoing = with_sections(steady(120.0), &[60.0, 228.4]);
+    let incoming = steady(124.0);
+    let plan = plan_of(&outgoing, &incoming, 8.0).expect("a plan");
+    assert!(plan.at_section_start);
+    assert!((first_beat_lands_at(&plan, &incoming) - 228.4).abs() < 0.03, "{plan:?}");
+    lands_on_the_beat(&outgoing, &plan, &incoming, 0.03);
+}
+
+#[test]
+fn a_section_that_starts_early_ends_the_fade_early_and_no_more_than_ten_seconds() {
+    let incoming = steady(120.0);
+    let within = plan_of(&with_sections(steady(120.0), &[224.4]), &incoming, 8.0).expect("a plan");
+    assert!(
+        within.at_section_start && within.cut > 0.0 && within.cut <= MAXIMUM_CUT,
+        "{within:?}"
+    );
+
+    let too_early = with_sections(steady(120.0), &[212.4]);
+    assert_eq!(
+        plan_of(&too_early, &incoming, 8.0),
+        plan_of(&steady(120.0), &incoming, 8.0),
+        "a section out of reach changes nothing"
+    );
 }

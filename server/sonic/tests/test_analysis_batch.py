@@ -47,6 +47,14 @@ class Batch(unittest.TestCase):
         headers, content = handler.wfile.getvalue().split(b"\r\n\r\n")
         return int(headers.split()[1]), json.loads(content)
 
+    def test_beats_come_with_where_sections_start(self):
+        rhythm = lambda i: Service.rhythm(self.service, i)
+        self.save("a", {"sections": [{"start": 0.0, "end": 8.12345}, {"start": 8.12345, "end": 30.0}]})
+        self.assertEqual(rhythm("a")["sectionStarts"], [8.123])
+        self.save("b", {})
+        self.assertEqual(rhythm("b")["sectionStarts"], [])
+        self.assertIsNone(rhythm("missing"))
+
     def test_projection_preserves_false_zero_and_unknown(self):
         self.save("a", {"vocals": {"instrumental": False}, "summary": {"energy": 0},
                         "loudness": {"integrated": -23}, "tempo": {"bpm": 120.5},
