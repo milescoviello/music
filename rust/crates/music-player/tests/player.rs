@@ -413,3 +413,56 @@ fn an_output_that_stops_asking_is_opened_again_only_while_playing() {
     }
     assert_eq!(restarts(), 1);
 }
+
+struct BeatMatched {
+    paths: HashMap<String, PathBuf>,
+}
+
+impl Policy for BeatMatched {
+    fn locate(&self, song: &Song) -> Option<MediaLocation> {
+        self.paths.get(&song.id).map(|p| file(p))
+    }
+    fn make_chain(&self, _song: &Song) -> Option<DspChain> {
+        None
+    }
+    fn transition(&self, _from: &Song, _to: &Song) -> Option<Fade> {
+        Some(Fade {
+            overlap: 2.0,
+            beats: Some(music_player::beatmatch::Plan {
+                start: 2.0,
+                outgoing_duration: 4.0,
+                rate: 1.0,
+                ease_out: 0.5,
+                beats: 4,
+                cut: 0.0,
+                at_section_start: false,
+            }),
+            plain_because: None,
+        })
+    }
+}
+
+#[test]
+fn a_beat_matched_fade_says_so_only_while_it_is_heard() {
+    let (a, b) = (dir().join("matched-a.wav"), dir().join("matched-b.wav"));
+    wav(&a, RATE as usize * 4, |_| 0.25);
+    wav(&b, RATE as usize * 4, |_| 0.25);
+    let backend = Arc::new(ManualBackend::new(RATE));
+    let policy = Arc::new(BeatMatched {
+        paths: HashMap::from([("a".to_string(), a), ("b".to_string(), b)]),
+    });
+    let (tx, _events) = channel();
+    let mut output = QueueOutput::new(backend.clone() as Arc<dyn Backend>, policy, tx);
+    output.load(&[song("a", 4), song("b", 4)], 0.0);
+    output.play();
+    output.tick();
+    std::thread::sleep(Duration::from_millis(400));
+    let heard_after = |seconds: f64| {
+        backend.pull((seconds * RATE as f64) as usize);
+        output.tick();
+        output.is_beat_matching()
+    };
+    assert!(!heard_after(1.0), "before the fade");
+    assert!(heard_after(2.0), "in the fade");
+    assert!(!heard_after(1.5), "after it");
+}

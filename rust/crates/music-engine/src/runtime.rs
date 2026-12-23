@@ -15,10 +15,8 @@ use serde::Serialize;
 use crate::controller::{Job as ControllerJob, PlayTrouble, PlaybackController};
 use crate::models::RepeatMode;
 
-/// Something to run on the engine thread.
 pub type Job = Box<dyn FnOnce(&mut Engine) + Send>;
 
-/// What the engine owns. Services join it as they are ported.
 pub struct Engine {
     pub playback: PlaybackController,
     quit: bool,
@@ -30,15 +28,13 @@ impl Engine {
     }
 }
 
-/// What playback looks like now, for every screen: published after each change.
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackSnapshot {
     pub current: Option<Song>,
     pub is_playing: bool,
     pub is_buffering: bool,
-    /// The playhead is moving -- playing, or showing a followed place. What the lyrics
-    /// screen checks before it draws the line.
+    pub is_mixing: bool,
     pub is_time_moving: bool,
     pub elapsed: f64,
     pub duration: f64,
@@ -62,7 +58,6 @@ pub struct PlaybackSnapshot {
     /// Whether the queue tops itself up (a station, or a mix that extends): the Autoplay
     /// carousel asks before offering to extend it.
     pub is_self_extending: bool,
-    /// Whether what plays now comes over the network right now.
     pub is_streaming: bool,
     /// The current track while it has still not opened: what a handoff waits on before
     /// moving to the other device's place.
@@ -70,11 +65,8 @@ pub struct PlaybackSnapshot {
     /// When the local queue was last written to disk, in unix seconds: what QueueSync and
     /// Handoff compare a remote queue against.
     pub last_saved_at: Option<f64>,
-    /// How the playing track reaches the speaker, once it has opened: the signal path's
-    /// source, rates and what acts on the samples now (`SignalPath` is what screens show).
     #[serde(skip)]
     pub playing_format: Option<music_player::output::PlayingFormat>,
-    /// Where the current song's bytes were found.
     #[serde(skip)]
     pub delivery: Option<crate::context::Delivery>,
 }
@@ -86,6 +78,7 @@ impl PlaybackSnapshot {
             current: p.current_song.clone(),
             is_playing: p.is_playing,
             is_buffering: p.is_buffering,
+            is_mixing: p.is_playing && p.output().is_beat_matching(),
             is_time_moving: p.is_time_moving(),
             elapsed: p.elapsed(),
             duration: p.duration,
@@ -113,13 +106,10 @@ impl PlaybackSnapshot {
     }
 }
 
-/// The queue around the song playing, as the queue pane lists it: each song with its
-/// place in the play order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct QueueView {
     pub position: usize,
     pub count: usize,
-    /// What already played, most recent first.
     pub earlier: Vec<(usize, Song)>,
     pub up_next: Vec<(usize, Song)>,
     pub source: String,
@@ -151,7 +141,6 @@ impl QueueView {
 
 type Listener = Box<dyn Fn(&PlaybackSnapshot) + Send>;
 
-/// The way in from any thread: cheap to clone.
 #[derive(Clone)]
 pub struct EngineHandle {
     jobs: Sender<Job>,
@@ -160,7 +149,6 @@ pub struct EngineHandle {
 }
 
 impl EngineHandle {
-    /// Runs `job` on the engine thread, later.
     pub fn send(&self, job: impl FnOnce(&mut Engine) + Send + 'static) {
         let _ = self.jobs.send(Box::new(job));
     }
@@ -191,8 +179,6 @@ impl EngineHandle {
     }
 }
 
-/// Starts the engine thread. `make` builds the engine on it, given the channel the
-/// controller sends its worker answers into.
 pub fn start(
     player_events: Receiver<PlayerEvent>,
     make: impl FnOnce(std::sync::mpsc::Sender<ControllerJob>) -> Engine + Send + 'static,

@@ -218,13 +218,13 @@ pub struct MixerState {
     pub fading: Vec<Voice>,
     pub plan: Option<FadePlan>,
     pub speed: f64,
-    /// The sleep timer's fade. Multiplies with any crossfade, never replaces it.
     pub volume: f32,
     pub spectrum: Option<Arc<Mutex<SampleBuffer>>>,
     pub written_frames: i64,
     pub released: Vec<Arc<TrackSource>>,
     pub notes: Vec<String>,
     pub is_stalled: bool,
+    beat_matched: Option<std::ops::Range<i64>>,
     pub timeline: Timeline,
     voice_left: Vec<f32>,
     voice_right: Vec<f32>,
@@ -248,6 +248,7 @@ impl MixerState {
             released: Vec::with_capacity(32),
             notes: Vec::with_capacity(16),
             is_stalled: false,
+            beat_matched: None,
             timeline: Timeline::default(),
             voice_left: vec![0.0; 16_384],
             voice_right: vec![0.0; 16_384],
@@ -280,7 +281,7 @@ impl MixerState {
         }
         let mut cursor = 0;
         while cursor < frames {
-            if self.begin_fade_if_due() {
+            if self.begin_fade_if_due(self.written_frames + cursor as i64) {
                 continue;
             }
             let segment = (frames - cursor).min(self.frames_until_fade().unwrap_or(frames)).max(1);
@@ -417,7 +418,7 @@ impl MixerState {
         Some(((seconds * self.rate as f64).ceil() as i64).max(1) as usize)
     }
 
-    fn begin_fade_if_due(&mut self) -> bool {
+    fn begin_fade_if_due(&mut self, at: i64) -> bool {
         let (Some(plan), Some(active)) = (self.plan.clone(), self.active.as_ref()) else {
             return false;
         };
@@ -459,6 +460,9 @@ impl MixerState {
             (source.duration() - source.position()).max(MINIMUM_OVERLAP)
         };
         let length = ((seconds * self.rate as f64) as usize).max(1);
+        if plan.beats.is_some() {
+            self.beat_matched = Some(at..at + length as i64);
+        }
         active.fade(0.0, length, Curve::EqualPowerOut);
         incoming.gain = 0.0;
         incoming.fade(1.0, length, Curve::EqualPowerIn);
@@ -491,6 +495,10 @@ impl MixerState {
         None
     }
 
+    pub fn is_beat_matching(&self, frame: i64) -> bool {
+        self.beat_matched.as_ref().is_some_and(|fade| fade.contains(&frame))
+    }
+
     pub fn heard(&self, frame: i64) -> Option<Reading> {
         self.timeline.reading(frame)
     }
@@ -510,9 +518,8 @@ impl MixerState {
         all
     }
 
-    /// Every track back to its own tempo at once: for a seek, a pause, or anything else
-    /// that ends the matched part of a transition early.
     pub fn settle_tempo(&mut self) {
+        self.beat_matched = None;
         for voice in [self.active.as_mut(), self.incoming.as_mut()].into_iter().flatten() {
             voice.tempo = 1.0;
             voice.ease_after = None;

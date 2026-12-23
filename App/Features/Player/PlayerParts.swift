@@ -24,7 +24,6 @@ struct CompactProgress: View {
     }
 }
 
-/// Where the queue came from: "Glass Harbor", or just "Queue".
 struct QueueSourceText: View {
     @Environment(AppState.self) private var appState
 
@@ -62,10 +61,6 @@ struct RepeatButton: View {
     }
 }
 
-/// The quiet line under the title: what you are actually hearing, the signal path's light
-/// first, and where you are in the queue. Every part is omitted when unknown rather than
-/// shown as a placeholder.
-///
 /// Its own view because of everything it reads: the downloads catalog, the stream cache,
 /// the network, the sleep timer, the Guest DJ. Inside the player's body, a download
 /// finishing anywhere in the library, or a file landing in the cache, re-ran the whole
@@ -80,9 +75,6 @@ struct PlayerDetailLine: View {
 
     private var player: RustPlaybackController { appState.player }
 
-    /// The Linux player's codec line: the format, the track's score and the heart, then
-    /// the rest of what is worth knowing -- the rate, downloaded, plays, where in the
-    /// queue, the Guest DJ, the speed, a sleep timer.
     var body: some View {
         let parts = qualityText(song).components(separatedBy: " · ")
         HStack(spacing: 6) {
@@ -104,7 +96,7 @@ struct PlayerDetailLine: View {
     }
 
     private func details(_ quality: [String]) -> String {
-        var rest = quality + PlayerDetails.line(
+        var rest = (player.isMixing ? ["Mixing"] : []) + quality + PlayerDetails.line(
             downloaded: downloads.isDownloaded(song.id),
             plays: appState.history.count(of: song),
             position: player.queue.position,
@@ -155,7 +147,6 @@ struct PlayerDetailLine: View {
         return parts.isEmpty ? "Streaming" : parts.joined(separator: " · ")
     }
 
-    /// 44100 reads as 44.1, 48000 as 48 -- no trailing ".0".
     private func kilohertz(_ hertz: Int) -> String {
         let value = Double(hertz) / 1000
         return value == value.rounded()
@@ -179,7 +170,6 @@ final class DismissDrag {
         }
     }
 
-    /// Whether the player is off its resting place at all.
     private(set) var isMoved = false
 }
 
