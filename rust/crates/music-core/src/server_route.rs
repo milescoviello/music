@@ -1,6 +1,3 @@
-//! Which address of the server's machine the apps use: the one it was set up with, or
-//! another of the same machine's when that one does not answer.
-//!
 //! A home network's address works away from home only through whatever routes it there,
 //! and on a network that uses the same range it reaches a stranger's device or nothing.
 //! The machine's own Tailscale address works from anywhere Tailscale does. The sonic
@@ -8,10 +5,6 @@
 //! (`SonicClient::Status.also_at`); every client builds its URLs through `resolve`, so
 //! one switch moves the music server, sonic and the videos at once. The address set up
 //! stays what is shown and compared everywhere else.
-//!
-//! The store is a trait: Linux reads and writes `<XDG_CONFIG_HOME>/music.plist` the way
-//! Foundation's UserDefaults does there, and the iOS side implements it over
-//! UserDefaults.
 
 use std::sync::{Arc, Mutex};
 
@@ -72,23 +65,34 @@ pub struct ServerRoute {
 }
 
 struct State {
-    /// The host as set up.
     home: Option<String>,
-    /// The same machine's other hosts.
     others: Vec<String>,
-    /// The one in use (None: as set up).
     current: Option<String>,
 }
 
 impl ServerRoute {
     pub fn new(store: Arc<dyn SettingsStore>) -> Self {
-        let home = store.get_string(HOME_KEY);
+        let state = Mutex::new(Self::saved(&store));
+        Self { store, state }
+    }
+
+    fn saved(store: &Arc<dyn SettingsStore>) -> State {
         let others = store.get_string_list(OTHERS_KEY);
-        let current = store.get_string(CURRENT_KEY).filter(|c| others.contains(c));
-        Self {
-            store,
-            state: Mutex::new(State { home, others, current }),
+        State {
+            home: store.get_string(HOME_KEY),
+            current: store.get_string(CURRENT_KEY).filter(|c| others.contains(c)),
+            others,
         }
+    }
+
+    /// On the phone the Swift side chooses the address and writes the same settings. True when
+    /// that moved the server.
+    pub fn reload(&self) -> bool {
+        let saved = Self::saved(&self.store);
+        let mut state = self.state.lock().unwrap();
+        let moved = (&saved.home, &saved.current) != (&state.home, &state.current);
+        *state = saved;
+        moved
     }
 
     /// The machine at `home` is also at `hosts`. A new home forgets the old one's.
@@ -108,7 +112,6 @@ impl ServerRoute {
         Self::save(&self.store, &state);
     }
 
-    /// The host in use when it is not the one set up.
     pub fn away(&self) -> Option<String> {
         self.state.lock().unwrap().current.clone()
     }
@@ -117,7 +120,6 @@ impl ServerRoute {
         self.state.lock().unwrap().home.clone()
     }
 
-    /// Every host the machine is known by, the one set up first.
     pub fn hosts(&self) -> Vec<String> {
         let state = self.state.lock().unwrap();
         let mut hosts = state.home.iter().cloned().collect::<Vec<_>>();
@@ -125,7 +127,6 @@ impl ServerRoute {
         hosts
     }
 
-    /// Uses `host` from now on; nil or the set-up host, that one again.
     pub fn use_host(&self, host: Option<&str>) {
         let mut state = self.state.lock().unwrap();
         state.current = host
@@ -135,8 +136,6 @@ impl ServerRoute {
         Self::save(&self.store, &state);
     }
 
-    /// `url` at the host in use, when it points at the machine as set up; anything else
-    /// as it is.
     pub fn resolve(&self, url: &Url) -> Url {
         let state = self.state.lock().unwrap();
         let (Some(home), Some(current)) = (&state.home, &state.current) else {
@@ -149,7 +148,6 @@ impl ServerRoute {
         Self::swap_host(url, current)
     }
 
-    /// `url` with its host swapped for `host`.
     pub fn swap_host(url: &Url, host: &str) -> Url {
         // Rebuild from parts so the port, path and query survive the swap.
         let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
@@ -193,6 +191,24 @@ mod tests {
 
         route.use_host(None);
         assert_eq!(route.resolve(&stream()), stream());
+    }
+
+    #[test]
+    fn an_address_chosen_elsewhere_is_taken_up() {
+        let store = Arc::new(MemoryStore::default());
+        let chooses = ServerRoute::new(store.clone());
+        chooses.learn("192.0.2.20", &["198.51.100.103".to_string()]);
+        let follows = ServerRoute::new(store.clone());
+
+        chooses.use_host(Some("198.51.100.103"));
+        assert_eq!(follows.resolve(&stream()), stream(), "not told yet");
+        assert!(follows.reload());
+        assert_eq!(follows.resolve(&stream()).host_str(), Some("198.51.100.103"));
+        assert!(!follows.reload(), "nothing moved since");
+
+        chooses.use_host(None);
+        assert!(follows.reload());
+        assert_eq!(follows.resolve(&stream()), stream());
     }
 
     #[test]

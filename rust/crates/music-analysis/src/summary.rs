@@ -1,10 +1,6 @@
-//! The frames turned into what is shown: the spectrogram picture, the energy curve, the
-//! silence at either end, and the summary figures.
-
 use crate::document::{self, Curve, Loudness, Section, Spectrogram, Summary};
 use crate::features::{FRAME_RATE, IMAGE_BANDS, IMAGE_HIGH, IMAGE_LOW, IMAGE_RATE, SILENCE};
 
-/// The picture's range below its loudest cell.
 const IMAGE_RANGE_DB: f32 = 80.0;
 const CURVE_RATE: f32 = 2.0;
 
@@ -31,7 +27,6 @@ pub fn spectrogram(columns: &[[f32; IMAGE_BANDS]]) -> Spectrogram {
     }
 }
 
-/// RMS in dBFS, twice a second.
 pub fn energy(rms: &[f32]) -> Curve {
     let per = (FRAME_RATE / CURVE_RATE as f64).round() as usize;
     let values = rms
@@ -47,7 +42,6 @@ pub fn energy(rms: &[f32]) -> Curve {
     }
 }
 
-/// Values given at `times` (each held until the next), sampled twice a second.
 pub fn resample_curve(times: &[f32], values: &[f32], duration: f64) -> Curve {
     let count = (duration * CURVE_RATE as f64).ceil() as usize;
     let mut out = Vec::with_capacity(count);
@@ -65,7 +59,6 @@ pub fn resample_curve(times: &[f32], values: &[f32], duration: f64) -> Curve {
     }
 }
 
-/// Seconds of silence (below -50 dBFS) at the start and the end.
 pub fn silence(rms: &[f32]) -> (f32, f32) {
     let lead = rms.iter().position(|r| *r >= SILENCE).unwrap_or(rms.len());
     let tail = rms.iter().rev().position(|r| *r >= SILENCE).unwrap_or(rms.len());
@@ -94,7 +87,7 @@ pub fn summary(i: Inputs<'_>) -> Summary {
             / weights) as f32
     });
     let (mid, side) = i.mid_side;
-    let stereo_width = (mid > 0.0).then(|| (side / mid) as f32);
+    let stereo_width = (mid > 0.0).then_some((side / mid) as f32);
     let (silence_at_start, silence_at_end) = silence(i.rms);
     let intro = i
         .sections

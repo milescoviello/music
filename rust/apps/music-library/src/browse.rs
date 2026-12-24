@@ -1,6 +1,3 @@
-//! Browsing: the libraries, the artist index, an artist, an album, a song, genres, the
-//! directory view older clients walk, and what is known about an artist or an album.
-
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
 
@@ -12,12 +9,10 @@ use crate::{artist_info, times};
 pub type Answer = Result<Map<String, Value>, SubsonicError>;
 
 pub const IGNORED_ARTICLES: &str = "The El La Los Las Le Les Os As O A";
-/// Albums by an artist, oldest first: by the original date, else the year, then the release.
 pub const ALBUMS_BY_DATE: &str = "order by coalesce(nullif(al.original_date, ''), cast(al.max_year as text)), al.release_date, al.name collate nocase";
 pub const SONGS_IN_ALBUM: &str =
     "order by mf.disc_number, mf.track_number, mf.order_artist_name, mf.title collate nocase";
 
-/// An object of lists, each left out when empty, as Subsonic answers them.
 pub fn lists(entries: Vec<(&str, Vec<Value>)>) -> Value {
     Value::Object(
         entries
@@ -65,12 +60,10 @@ pub fn music_folders(context: &Context) -> Answer {
     one("musicFolders", json!({"musicFolder": folders}))
 }
 
-/// The group an artist is listed under: its sort name's first letter, X, Y and Z together,
-/// names in brackets apart, and anything else under `#`.
 pub fn index_group(sort_name: &str) -> String {
     let name = sort_name.to_lowercase();
     match name.chars().next() {
-        Some('x' | 'y' | 'z') => "X-Z".into(),
+        Some('x'..='z') => "X-Z".into(),
         Some('[') => "[Unknown]".into(),
         Some(letter) if letter.is_ascii_lowercase() => letter.to_ascii_uppercase().to_string(),
         _ => "#".into(),
@@ -89,7 +82,6 @@ fn album_artists(context: &Context) -> Result<Vec<Record>, SubsonicError> {
     )
 }
 
-/// When the last scan started, in milliseconds: what the index was built from.
 fn last_modified(context: &Context) -> i64 {
     context
         .rows("select value from property where id = 'LastScanStartTime'", &[])
@@ -208,7 +200,6 @@ pub fn genres(context: &Context) -> Answer {
     one("genres", json!({"genre": listed}))
 }
 
-/// An artist as a folder of its albums, or an album as a folder of its songs.
 pub fn directory(context: &Context) -> Answer {
     let item = context.query.required("id")?;
     let is_artist = !context
@@ -275,7 +266,6 @@ fn images(context: &Context, shape: &mut Map<String, Value>, kind: &str, id: &st
 pub fn artist_info(context: &Context) -> Answer {
     let mut row = context.artist_row(&context.query.required("id")?)?;
     let artist = row.text("id");
-    // Never looked up: now. Looked up more than a day ago: again, in the background.
     match row
         .opt_text("external_info_updated_at")
         .and_then(|t| times::nanoseconds(&t))

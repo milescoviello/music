@@ -127,8 +127,6 @@ pub fn decide(
         .filter(|d| *d > 0.0)
         .ok_or(Refusal::NoLength)?;
 
-    // Rough tempos over the most an overlap can be, for sizing the windows and for
-    // whether one track is at half or double the other's. Loosely: the grids decide.
     let out_window: Vec<f64> = outgoing
         .beats
         .iter()
@@ -139,7 +137,7 @@ pub fn decide(
     let out_period = typical_period(&out_window).ok_or(Refusal::FewBeats)?;
     let in_period = typical_period(&in_window).ok_or(Refusal::FewBeats)?;
     let (multiple, rough_rate) = tempo_match(in_period, out_period, 2.0 * MAXIMUM_RATE_CHANGE)
-        .ok_or_else(|| Refusal::Tempos(60.0 / out_period, 60.0 / in_period))?;
+        .ok_or(Refusal::Tempos(60.0 / out_period, 60.0 / in_period))?;
 
     let bar_seconds = out_period * BEATS_PER_BAR as f64;
     let fewest = MINIMUM_BEATS / BEATS_PER_BAR;
@@ -203,7 +201,6 @@ struct Steps {
     fewest: i64,
 }
 
-/// Seconds left out and seconds longer or shorter than Sweet Fades asked for count alike.
 fn section_windows(
     starts: &[f64],
     end: f64,
@@ -291,16 +288,12 @@ fn window(
         });
     }
 
-    // From the fitted grids, which are finer than any one beat.
     let rate = in_grid.period / (multiple * out_grid.period);
     if (rate - 1.0).abs() > MAXIMUM_RATE_CHANGE {
         return Err(Refusal::Tempos(60.0 / out_grid.period, 60.0 / in_grid.period));
     }
 
     let lead = in_grid.origin / rate;
-    // The outgoing beat that first beat lands on: whichever makes the overlap nearest
-    // `beats` long. Any outgoing beat will do for a track at half or double the tempo
-    // too — its beats then fall on every other one, or on and between them.
     let mut landing = ((end - span + lead - out_grid.origin) / out_grid.period).round() as i64;
     let mut start = out_grid.origin + landing as f64 * out_grid.period - lead;
     while end - start > HORIZON {
@@ -353,8 +346,6 @@ pub fn tempo_match(incoming_period: f64, outgoing_period: f64, within: f64) -> O
     }
 }
 
-/// The median gap between consecutive beats: a tempo that one skipped or doubled beat
-/// does not move. `None` for too few beats to say.
 pub fn typical_period(beats: &[f64]) -> Option<f64> {
     if beats.len() < 4 {
         return None;
@@ -376,10 +367,6 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// Each beat is numbered by rounding its distance from the first in the run's own
-    /// typical gap, so a beat the tracker missed costs only its own absence; then a
-    /// least-squares line through the numbered beats. `None` for fewer than four, or two
-    /// that round to the same number.
     pub fn fit(beats: &[f64]) -> Option<Grid> {
         let gap = typical_period(beats)?;
         let first = *beats.first()?;

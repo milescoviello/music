@@ -223,6 +223,7 @@ final class RustPlaybackController {
             cacheDir: Paths.caches.path,
             settings: UserDefaultsSettingsBridge(.standard)
         )
+        ServerRoute.shared.onChange { serverAddressChanged() }
         let pump = SnapshotPump { [weak self] json in
             Task { @MainActor in self?.apply(json) }
         }
