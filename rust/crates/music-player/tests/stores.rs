@@ -227,6 +227,8 @@ fn rhythm(song_id: &str) -> Rhythm {
         section_starts: Vec::new(),
         start_beats: None,
         end_beats: None,
+        start_downbeats: Vec::new(),
+        end_downbeats: Vec::new(),
     }
 }
 

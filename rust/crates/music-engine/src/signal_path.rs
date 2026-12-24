@@ -196,8 +196,9 @@ fn planned_fade(plan: &music_player::mixer::FadePlan) -> String {
             } else {
                 ""
             };
+            let bars = if beats.on_the_bar { " bar on bar" } else { "" };
             format!(
-                "{} s into the next track{section}, {ending}, beat-matched: {} beats at about {bpm:.0} BPM{speed}",
+                "{} s into the next track{section}, {ending}, beat-matched{bars}: {} beats at about {bpm:.0} BPM{speed}",
                 tenths(beats.overlap()),
                 beats.beats
             )

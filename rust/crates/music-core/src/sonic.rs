@@ -528,6 +528,10 @@ pub struct Rhythm {
     pub start_beats: Option<Vec<f64>>,
     #[serde(default)]
     pub end_beats: Option<Vec<f64>>,
+    #[serde(default)]
+    pub start_downbeats: Vec<f64>,
+    #[serde(default)]
+    pub end_downbeats: Vec<f64>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]

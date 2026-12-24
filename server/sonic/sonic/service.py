@@ -281,6 +281,8 @@ class Service:
             "sectionStarts": [round(section["start"], 3) for section in sections[1:]],
             "startBeats": ends["start"]["beats"] if "start" in ends else None,
             "endBeats": ends["end"]["beats"] if "end" in ends else None,
+            "startDownbeats": ends["start"]["downbeats"] if "start" in ends else [],
+            "endDownbeats": ends["end"]["downbeats"] if "end" in ends else [],
             "bpm": None if bpm is None else round(bpm, 2),
             "confidence": None if confidence is None else round(confidence, 3),
             "beats": [] if beats is None else [round(float(t), 3) for t in np.frombuffer(beats, dtype=np.float32)],
