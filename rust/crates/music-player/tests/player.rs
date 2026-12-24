@@ -405,8 +405,12 @@ fn an_output_that_stops_asking_is_opened_again_only_while_playing() {
     assert_eq!(restarts(), 0, "paused");
 
     output.play();
-    output.tick_at(start + Duration::from_secs(61));
-    output.tick_at(start + Duration::from_secs(72));
+    output.tick_at(start + Duration::from_secs(140));
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(restarts(), 0, "just resumed after a long pause");
+    for quarter in 1..=44 {
+        output.tick_at(start + Duration::from_secs(140) + Duration::from_millis(quarter * 250));
+    }
     let deadline = Instant::now() + Duration::from_secs(2);
     while restarts() == 0 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
