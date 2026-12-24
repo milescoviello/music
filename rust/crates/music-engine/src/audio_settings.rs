@@ -703,91 +703,23 @@ impl AudioSettings {
         let (Some(outgoing), Some(incoming)) = (t.rhythms.get(&from.id), t.rhythms.get(&to.id)) else {
             return Err("no beats from sonic for one of them yet".into());
         };
-        beatmatch::decide(outgoing, incoming, overlap, from.duration.map(|d| d as f64)).map_err(|r| r.to_string())
+        plan_beats(from, outgoing, incoming, overlap).map_err(|r| r.to_string())
     }
+}
+
+/// The library gives a song's length in whole seconds, and the player refuses a plan made for a
+/// length more than half a second from what it decodes.
+fn plan_beats(
+    from: &Song,
+    outgoing: &Rhythm,
+    incoming: &Rhythm,
+    overlap: f64,
+) -> Result<beatmatch::Plan, beatmatch::Refusal> {
+    let length = outgoing
+        .duration
+        .or(from.duration.map(|whole_seconds| whole_seconds as f64));
+    beatmatch::decide(outgoing, incoming, overlap, length)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn song(id: &str, album: &str, track: i64) -> Song {
-        Song {
-            id: id.into(),
-            title: id.into(),
-            album_id: Some(album.into()),
-            track: Some(track),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn sweet_fades_follow_swift() {
-        let (a, b, c) = (song("a", "x", 1), song("b", "x", 2), song("c", "y", 1));
-        assert_eq!(overlap(&a, &b, true, None, None), None, "an album in order is gapless");
-        assert_eq!(overlap(&a, &c, false, None, None), None, "the setting off is gapless");
-        assert_eq!(
-            overlap(&a, &c, true, None, None),
-            Some(sweet_fades::FALLBACK_OVERLAP),
-            "unknown shapes are a guess"
-        );
-        let quiet_end: Vec<f32> = (0..150).map(|i| if i < 140 { -10.0 } else { -40.0 }).collect();
-        let shape = TrackShape::from_levels(&quiet_end, 0.1).unwrap();
-        assert_eq!(shape.intro.levels.len(), 150);
-        let expected = sweet_fades::overlap(
-            Some(&shape.outro),
-            shape.measured_loudness,
-            Some(&shape.intro),
-            shape.measured_loudness,
-        );
-        assert_eq!(
-            overlap(&a, &c, true, Some(&shape), Some(&shape)),
-            expected,
-            "the shapes decide, gapless included"
-        );
-    }
-
-    #[test]
-    fn settings_read_swift_values() {
-        let s = Settings::memory();
-        s.set(
-            "audio.eq.custom",
-            music_core::settings::Value::Data(br#"[{"gains":[-4,0,4,1,-1,0,-1,-2,2,3],"name":"maybe"}]"#.to_vec()),
-        );
-        s.set("audio.eq.profiles", music_core::settings::Value::Data(br#"{"entries":{"x":{"name":"Phones","curve":{"isOn":false,"bands":[0,0,0,0,0,0,0,0,0,0],"preamp":0,"presetName":"Flat"}}}}"#.to_vec()));
-        let audio = AudioSettings::new(&s);
-        let state = audio.state();
-        assert!(state.loudness_leveling && state.limiter && state.sweet_fades && !state.equalizer);
-        assert_eq!(state.preamp, leveling::DEFAULT_PREAMP);
-        assert_eq!(state.custom_presets[0].name, "maybe");
-        assert_eq!(audio.profiles()[0].name, "Phones");
-    }
-
-    #[test]
-    fn a_failed_fetch_is_asked_again_until_its_attempts_run_out() {
-        let mut failures = HashMap::new();
-        assert!(worth_asking(&failures, "s1"));
-        for attempt in 1..FETCH_ATTEMPTS {
-            assert_eq!(failed(&mut failures, "s1"), attempt);
-            assert!(worth_asking(&failures, "s1"));
-        }
-        assert_eq!(failed(&mut failures, "s1"), FETCH_ATTEMPTS);
-        assert!(!worth_asking(&failures, "s1"));
-        assert!(worth_asking(&failures, "s2"));
-    }
-
-    #[test]
-    fn the_service_coming_back_forgets_failed_fetches() {
-        let audio = AudioSettings::new(&Settings::memory());
-        {
-            let mut t = audio.transitions.lock().unwrap();
-            for _ in 0..FETCH_ATTEMPTS {
-                failed(&mut t.rhythm_failures, "s1");
-                failed(&mut t.shape_failures, "s1");
-            }
-        }
-        audio.forget_failed_fetches();
-        let t = audio.transitions.lock().unwrap();
-        assert!(worth_asking(&t.rhythm_failures, "s1") && worth_asking(&t.shape_failures, "s1"));
-    }
-}
+mod tests;
