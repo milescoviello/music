@@ -21,7 +21,6 @@ fn paths_and_queries_are_the_services_contract() {
             .as_str(),
         "http://192.0.2.10:8650/v1/tracks/abc/levels?points=128"
     );
-    // Sorted, so the same request is always the same URL.
     assert_eq!(
         c.url(
             "v1/path",
@@ -45,13 +44,15 @@ fn responses_decode() {
         serde_json::from_str(r#"{"tracks":10,"analysed":4,"analysing":true,"model":"musicnn","version":1}"#).unwrap();
     assert_eq!(status.analysed, 4);
 
-    // The service's real answer, extra keys and all.
     let rhythm: Rhythm = serde_json::from_str(
         r#"{"id":"s","bpm":88.77,"confidence":1.434,"beats":[0.65,1.3,1.95],"key":"A","scale":"major","keyStrength":0.81,"duration":193.5,"loudness":-16.65}"#,
     )
     .unwrap();
     assert_eq!(rhythm.beats.len(), 3);
     assert_eq!(rhythm.key.as_deref(), Some("A"));
+    assert_eq!((rhythm.start_beats, rhythm.end_beats), (None, None));
+    let ends: Rhythm = serde_json::from_str(r#"{"id":"s","beats":[],"startBeats":[0.4,0.9],"endBeats":[]}"#).unwrap();
+    assert_eq!((ends.start_beats, ends.end_beats), (Some(vec![0.4, 0.9]), Some(vec![])));
     let none: Rhythm = serde_json::from_str(
         r#"{"id":"s","bpm":null,"confidence":null,"beats":[],"key":null,"scale":null,"keyStrength":null,"duration":10,"loudness":null}"#,
     )
@@ -152,7 +153,6 @@ fn only_a_failure_of_the_whole_service_stops_the_asking() {
         }
         .is_service_wide()
     );
-    // About the one track: a refusal of it, or a 400.
     assert!(
         !SonicError {
             kind: SonicErrorKind::Refused("no".into())

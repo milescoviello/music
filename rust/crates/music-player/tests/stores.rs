@@ -1,5 +1,3 @@
-//! Ports of `SeekbarLevelsTests` and `RhythmStoreTests`.
-
 use std::sync::{Arc, Mutex};
 
 use music_player::beatmatch::Rhythm;
@@ -8,7 +6,6 @@ use music_player::stores::{
     StoreError, UNREACHABLE_RETRY,
 };
 
-/// A stand-in for the sonic service: answers per song, and a record of what was asked.
 type Answers = std::collections::HashMap<String, Result<Option<Vec<f32>>, StoreError>>;
 
 struct LevelsService {
@@ -81,7 +78,6 @@ fn the_services_levels_are_kept_for_next_time() {
     first.load("a");
     assert_eq!(first.levels("a"), Some(vec![-20.0, -10.0]));
 
-    // A later launch reads them from Caches without asking again.
     let (now, _time) = clock(1_000_000.0);
     let second = SeekbarLevelsStore::new(
         directory,
@@ -107,7 +103,6 @@ fn the_service_is_preferred_to_the_measurement() {
         measured(measurements),
         now,
     );
-    // Before the service has answered, the phone's own shows.
     assert_eq!(store.levels("a"), Some(vec![-30.0]));
     store.load("a");
     assert_eq!(store.levels("a"), Some(vec![-15.0]));
@@ -131,7 +126,6 @@ fn a_track_not_analysed_falls_back_and_is_asked_again_later() {
     store.load("a");
     assert_eq!(*service.asked.lock().unwrap(), vec!["a".to_string()]);
 
-    // Analysed since.
     service.answer("a", Ok(Some(vec![-12.0])));
     *time.lock().unwrap() += NOT_ANALYSED_RETRY;
     store.load("a");
@@ -155,7 +149,6 @@ fn an_unreachable_service_is_left_alone_for_a_while() {
     store.load("a");
     assert_eq!(store.levels("a"), None);
 
-    // Not asked about any track until the back-off is over; measurements still show.
     store.load("b");
     assert_eq!(store.levels("b"), Some(vec![-25.0]));
     assert_eq!(*service.asked.lock().unwrap(), vec!["a".to_string()]);
@@ -215,8 +208,6 @@ fn no_readings_is_no_levels() {
     assert_eq!(store.levels("a"), None);
 }
 
-// MARK: - RhythmStore
-
 struct RhythmService {
     answers: Mutex<std::collections::HashMap<String, Result<Option<Rhythm>, StoreError>>>,
     asked: Mutex<Vec<String>>,
@@ -234,6 +225,8 @@ fn rhythm(song_id: &str) -> Rhythm {
         duration: Some(200.0),
         loudness: None,
         section_starts: Vec::new(),
+        start_beats: None,
+        end_beats: None,
     }
 }
 
@@ -288,7 +281,6 @@ fn a_track_not_analysed_is_asked_again_later() {
     store.load("a");
     assert_eq!(*service.asked.lock().unwrap(), vec!["a".to_string()]);
 
-    // Analysed since.
     service
         .answers
         .lock()
@@ -314,7 +306,6 @@ fn an_unreachable_rhythm_service_is_left_alone_for_a_while() {
     let store = rhythm_store(service.clone(), now);
     store.load("a");
 
-    // Not asked about any track until the back-off is over.
     store.load("b");
     assert_eq!(*service.asked.lock().unwrap(), vec!["a".to_string()]);
 

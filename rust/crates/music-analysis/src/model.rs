@@ -1,15 +1,8 @@
-//! MusiCNN (Essentia's msd-musicnn-1, the network Plex's sonic vectors come from) on the
-//! 16 kHz mono signal: its 50 tag probabilities per three-second patch, averaged into the
-//! similarity vector, and per patch for where the voice is.
-//!
-//! The frontend is Essentia's `TensorflowInputMusiCNN`: 512-sample frames every 256
-//! samples, a Hann window, the power spectrum, 96 Slaney mel bands up to 8 kHz each
-//! normalised to unit area, and log10(1 + 10000 x). Patches are 187 frames end to end; the
-//! last partial one is dropped. The network runs through tract from Essentia's ONNX export.
-
 use std::sync::Arc;
 
 use realfft::{RealFftPlanner, RealToComplex};
+
+use crate::mel::Bank;
 
 pub const RATE: u32 = 16_000;
 const FRAME: usize = 512;
@@ -18,7 +11,6 @@ const BANDS: usize = 96;
 pub const PATCH: usize = 187;
 pub const OUTPUTS: usize = 50;
 
-/// The network's 50 outputs, in order: Last.fm tags from the Million Song Dataset.
 pub const TAGS: [&str; OUTPUTS] = [
     "rock",
     "pop",
@@ -77,8 +69,6 @@ mod network;
 #[cfg(feature = "model")]
 pub use network::Model;
 
-/// Without the `model` feature there is no network to load: an analysis is made without it
-/// (no similarity vector, tags or voice).
 #[cfg(not(feature = "model"))]
 pub enum Model {}
 
@@ -89,7 +79,6 @@ impl Model {
     }
 }
 
-/// The mel frontend, fed the 16 kHz signal as it comes.
 pub struct Frontend {
     fft: Arc<dyn RealToComplex<f32>>,
     window: Vec<f32>,
@@ -102,54 +91,14 @@ pub struct Frontend {
     pub frames: Vec<[f32; BANDS]>,
 }
 
-/// Slaney's mel scale: linear to 1 kHz, logarithmic above.
-fn slaney_mel(hz: f64) -> f64 {
-    let (min_log_hz, linear_step) = (1000.0, 200.0 / 3.0);
-    if hz < min_log_hz {
-        hz / linear_step
-    } else {
-        min_log_hz / linear_step + (hz / min_log_hz).ln() / (6.4f64.ln() / 27.0)
-    }
-}
-
-fn slaney_hz(mel: f64) -> f64 {
-    let (min_log_hz, linear_step) = (1000.0, 200.0 / 3.0);
-    let min_log_mel = min_log_hz / linear_step;
-    if mel < min_log_mel {
-        mel * linear_step
-    } else {
-        min_log_hz * ((mel - min_log_mel) * (6.4f64.ln() / 27.0)).exp()
-    }
-}
-
-/// 96 triangles evenly spaced on the Slaney scale from 0 to 8 kHz, linear in Hz, each
-/// scaled by 2 / its width so its area is one.
-fn mel_bank() -> Vec<Vec<(usize, f32)>> {
-    let bins = FRAME / 2 + 1;
-    let (lo, hi) = (slaney_mel(0.0), slaney_mel(8000.0));
-    let edges: Vec<f64> = (0..BANDS + 2)
-        .map(|i| slaney_hz(lo + (hi - lo) * i as f64 / (BANDS + 1) as f64))
-        .collect();
-    (0..BANDS)
-        .map(|b| {
-            let (left, centre, right) = (edges[b], edges[b + 1], edges[b + 2]);
-            let scale = 2.0 / (right - left);
-            (0..bins)
-                .filter_map(|k| {
-                    let f = k as f64 * RATE as f64 / FRAME as f64;
-                    let w = if f > left && f <= centre {
-                        (f - left) / (centre - left)
-                    } else if f > centre && f < right {
-                        (right - f) / (right - centre)
-                    } else {
-                        0.0
-                    };
-                    (w > 0.0).then_some((k, (w * scale) as f32))
-                })
-                .collect()
-        })
-        .collect()
-}
+const BANK: Bank = Bank {
+    bands: BANDS,
+    rate: RATE,
+    fft: FRAME,
+    low_hz: 0.0,
+    high_hz: 8000.0,
+    unit_area: true,
+};
 
 impl Default for Frontend {
     fn default() -> Self {
@@ -158,7 +107,6 @@ impl Default for Frontend {
 }
 
 impl Frontend {
-    /// The first frame is centred on the first sample, half a frame of silence before it.
     pub fn new() -> Self {
         let fft = RealFftPlanner::<f32>::new().plan_fft_forward(FRAME);
         let window = (0..FRAME)
@@ -171,7 +119,7 @@ impl Frontend {
             scratch: fft.make_scratch_vec(),
             fft,
             window,
-            bank: mel_bank(),
+            bank: BANK.weights(),
             pending,
             samples: 0,
             frames: Vec::new(),
@@ -208,18 +156,15 @@ impl Frontend {
         self.frames.push(out);
     }
 
-    /// Back-to-back patches of 187 frames; the last partial one dropped.
     pub fn patches(&self) -> impl Iterator<Item = &[[f32; BANDS]]> {
         self.frames.as_chunks::<PATCH>().0.iter().map(|patch| &patch[..])
     }
 }
 
-/// The network on every patch: its outputs per patch, or why it could not run.
 pub fn run(model: &Model, frontend: &Frontend) -> Result<Vec<[f32; OUTPUTS]>, String> {
     frontend.patches().map(|patch| model.predict(patch)).collect()
 }
 
-/// The patches' outputs averaged: the similarity vector.
 pub fn average(predictions: &[[f32; OUTPUTS]]) -> Option<Vec<f32>> {
     if predictions.is_empty() {
         return None;
@@ -236,18 +181,6 @@ pub fn average(predictions: &[[f32; OUTPUTS]]) -> Option<Vec<f32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_mel_band_has_unit_area_and_the_scale_is_slaneys() {
-        assert!((slaney_hz(slaney_mel(3000.0)) - 3000.0).abs() < 1e-6);
-        assert!((slaney_mel(1000.0) - 15.0).abs() < 1e-9);
-        let bank = mel_bank();
-        assert_eq!(bank.len(), BANDS);
-        // Area in Hz: the weights times the bin width, about one where the band spans bins.
-        let bin = RATE as f32 / FRAME as f32;
-        let area: f32 = bank[60].iter().map(|(_, w)| w * bin).sum();
-        assert!((area - 1.0).abs() < 0.1, "{area}");
-    }
 
     #[test]
     fn frames_come_every_256_samples_and_patches_are_187_frames() {

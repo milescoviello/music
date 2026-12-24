@@ -28,9 +28,6 @@ impl SonicError {
         }
     }
 
-    /// Whether a failure is the service's as a whole — not reached, not let in, or
-    /// failing — rather than about the one track asked after.
-    ///
     /// A reply that arrived but could not be read is about that track alone. The service
     /// once sent `NaN` in the levels of every 96 kHz track, 2,887 of them, and a reply
     /// with `NaN` is not JSON; taken for the service being down, any one of those tracks
@@ -66,7 +63,6 @@ pub fn build_url(base: &Url, route: Option<&ServerRoute>, path: &str, query: &[(
     };
     let mut url = base.join(path).ok()?;
     if !query.is_empty() {
-        // Sorted, so the same request is always the same URL.
         let mut sorted: Vec<&(String, String)> = query.iter().collect();
         sorted.sort_by(|a, b| a.0.cmp(&b.0));
         let encoded = sorted
@@ -102,8 +98,6 @@ pub struct SonicClient {
 pub struct Configuration {
     #[serde(rename = "baseURL")]
     pub base_url: Url,
-    /// Sent as `X-Sonic-Token` when set. The service is LAN-only; this is for a host
-    /// that wants one anyway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
 }
@@ -310,8 +304,6 @@ impl SonicClient {
         self.get("v1/radar", &[], std::time::Duration::from_secs(10)).await
     }
 
-    /// A release's cover image, through the service, which fetches it from the archive
-    /// once. Nil when it has none; an error for anything else.
     pub async fn radar_cover(&self, path: &str) -> Result<Option<Vec<u8>>, SonicError> {
         let url = self.url(path, &[]).ok_or(SonicError {
             kind: SonicErrorKind::BadURL,
@@ -504,9 +496,6 @@ pub struct Status {
     pub also_at: Option<Vec<String>>,
 }
 
-/// Momentary loudness through the whole track, in LUFS, floored at −40 — Plex's
-/// `/levels`. `hop` is the seconds between readings *before* subsampling; with `points`
-/// asked for, the readings are that many bucket means.
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
 pub struct Levels {
     pub id: String,
@@ -514,10 +503,6 @@ pub struct Levels {
     pub levels: Vec<f32>,
 }
 
-/// `beats` are seconds from the start of the file, from Essentia's multi-feature beat
-/// tracker; `confidence` is its own, 0 to about 5.3, where above 3.5 is excellent,
-/// 1.5–3.5 usable and under 1 not to be trusted. `bpm` is nil and `beats` empty when no
-/// beat was found.
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Rhythm {
@@ -539,12 +524,15 @@ pub struct Rhythm {
     pub loudness: Option<f64>,
     #[serde(default)]
     pub section_starts: Vec<f64>,
+    #[serde(default)]
+    pub start_beats: Option<Vec<f64>>,
+    #[serde(default)]
+    pub end_beats: Option<Vec<f64>>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, PartialEq)]
 pub struct Neighbour {
     pub id: String,
-    /// Cosine distance, 0 for identical; Plex's "maxDistance" is on this scale.
     pub distance: f64,
 }
 
@@ -629,7 +617,6 @@ pub struct LyricHit {
     pub title: String,
     pub artist: String,
     pub line: String,
-    /// 4 the phrase in one line, 3 across two, 2 every word in one, 1 in the song.
     pub score: i64,
     #[serde(default)]
     pub at: Option<i64>,

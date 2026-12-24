@@ -1,40 +1,11 @@
-//! The music server's analysis worker.
-//!
-//!     music-analyse serve MODEL.onnx [THREADS]
-//!
-//! reads one job a line on standard input, `{"id", "path", "duration"}`, and writes one
-//! result a line as each finishes: the columns the store keeps (the binary ones in
-//! base64) and the whole document under `analysis`, or `{"id", "error"}`. It uses every
-//! core unless THREADS says otherwise; the server starts it at the lowest CPU priority.
-//! A file the decoder cannot read (Opus, WMA) is read through `ffmpeg` when installed.
-//!
-//!     music-analyse checksum FILE
-//!
-//! prints a digest of the file's encoded audio packets: what a tag edit must not change.
-//!
-//!     music-analyse detail FILE
-//!
-//! prints the file's spectrogram in detail, as the document's `spectrogram` is written,
-//! for a player that shows it.
-//!
-//!     music-analyse duplicates [THREADS]
-//!
-//! reads one track a line, `{"id", "seconds", "fingerprint"}` (the document's base64
-//! words), and prints `{"groups": [[id, ...], ...]}`: the copies of one recording.
-//!
-//!     music-analyse bandwidth [THREADS]
-//!
-//! reads one job a line, `{"id", "path"}`, and writes `{"id", "bandwidth": {"reach"}}` (the
-//! document's spectrum check) or `{"id", "error"}` a line as each finishes: for tracks
-//! analysed before the check was part of the analysis.
-
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::process::{Command, ExitCode};
+use std::sync::Mutex;
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
 
 use music_analysis::document::{Bandwidth, encode, f32_bytes, levels_f16};
+use music_analysis::end_beats::{EndBeats, Network, end_beats_of_file, end_beats_of_samples};
 use music_analysis::{
     Failure, MAX_SECONDS, Model, Outcome, analyse_file, analyse_samples, detail_file, detail_samples,
 };
@@ -47,7 +18,6 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
-/// The rate `ffmpeg` is asked to decode to.
 const FALLBACK_RATE: u32 = 48_000;
 const THREAD_STACK: usize = 16 << 20;
 
@@ -59,30 +29,22 @@ struct Job {
     duration: f64,
 }
 
+const USAGE: &str = "usage: music-analyse serve MODEL.onnx [THREADS] | end-beats NETWORK.onnx [THREADS] | \
+     bandwidth [THREADS] | duplicates [THREADS] | detail FILE | checksum FILE";
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
+    let threads = |at: usize| {
+        args.get(at)
+            .and_then(|t| t.parse().ok())
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+            .max(1)
+    };
     match args.get(1).map(String::as_str) {
-        Some("serve") if args.len() >= 3 => {
-            let threads = args
-                .get(3)
-                .and_then(|t| t.parse().ok())
-                .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
-            serve(Path::new(&args[2]), threads.max(1))
-        }
-        Some("bandwidth") => {
-            let threads = args
-                .get(2)
-                .and_then(|t| t.parse().ok())
-                .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
-            bandwidth(threads.max(1))
-        }
-        Some("duplicates") => {
-            let threads = args
-                .get(2)
-                .and_then(|t| t.parse().ok())
-                .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
-            duplicates(threads)
-        }
+        Some("serve") if args.len() >= 3 => serve(Path::new(&args[2]), threads(3)),
+        Some("end-beats") if args.len() >= 3 => end_beats(Path::new(&args[2]), threads(3)),
+        Some("bandwidth") => answer_each_job(threads(2), checked),
+        Some("duplicates") => duplicates(threads(2)),
         Some("detail") if args.len() == 3 => match detail(Path::new(&args[2])) {
             Ok(picture) => {
                 println!("{picture}");
@@ -104,122 +66,97 @@ fn main() -> ExitCode {
             }
         },
         _ => {
-            eprintln!(
-                "usage: music-analyse serve MODEL.onnx [THREADS] | music-analyse detail FILE | music-analyse checksum FILE | music-analyse duplicates [THREADS] | music-analyse bandwidth [THREADS]"
-            );
+            eprintln!("{USAGE}");
             ExitCode::from(2)
         }
     }
 }
 
 fn serve(model_path: &Path, threads: usize) -> ExitCode {
-    let model = match Model::load(model_path) {
-        Ok(m) => Arc::new(m),
-        Err(why) => {
-            eprintln!("music-analyse: {why}");
-            return ExitCode::FAILURE;
+    match Model::load(model_path) {
+        Ok(model) => answer_each_job(threads, |job| result(job, Some(&model))),
+        Err(why) => stopped(&why),
+    }
+}
+
+fn end_beats(network_path: &Path, threads: usize) -> ExitCode {
+    match Network::load(network_path) {
+        Ok(network) => answer_each_job(threads, |job| found_end_beats(job, &network)),
+        Err(why) => stopped(&why),
+    }
+}
+
+fn stopped(why: &str) -> ExitCode {
+    eprintln!("music-analyse: {why}");
+    ExitCode::FAILURE
+}
+
+fn answer_each_job(threads: usize, answer: impl Fn(&Job) -> Value + Sync) -> ExitCode {
+    let (sender, receiver) = mpsc::channel::<Job>();
+    let (receiver, out) = (Mutex::new(receiver), Mutex::new(std::io::stdout()));
+    let say = |line: Value| {
+        let mut out = out.lock().unwrap();
+        writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
+    };
+    let work = || {
+        loop {
+            let job = receiver.lock().unwrap().recv();
+            let Ok(job) = job else { break };
+            if !say(answer(&job)) {
+                break;
+            }
         }
     };
-    let (sender, receiver) = mpsc::channel::<Job>();
-    let receiver = Arc::new(Mutex::new(receiver));
-    let out = Arc::new(Mutex::new(std::io::stdout()));
-    let mut workers = Vec::with_capacity(threads);
-    for n in 0..threads {
-        let (receiver, out, model) = (receiver.clone(), out.clone(), model.clone());
-        let spawned = std::thread::Builder::new()
-            .name(format!("analyse {n}"))
-            .stack_size(THREAD_STACK)
-            .spawn(move || {
-                loop {
-                    let job = receiver.lock().unwrap().recv();
-                    let Ok(job) = job else { break };
-                    let line = result(&job, Some(&model)).to_string();
-                    let mut out = out.lock().unwrap();
-                    if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+    std::thread::scope(|scope| {
+        let started = (0..threads)
+            .filter(|n| {
+                std::thread::Builder::new()
+                    .name(format!("worker {n}"))
+                    .stack_size(THREAD_STACK)
+                    .spawn_scoped(scope, work)
+                    .inspect_err(|why| eprintln!("music-analyse: thread {n} did not start: {why}"))
+                    .is_ok()
+            })
+            .count();
+        if started == 0 {
+            return ExitCode::FAILURE;
+        }
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if line.trim().is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<Job>(&line) {
+                Ok(job) => {
+                    if sender.send(job).is_err() {
                         break;
                     }
                 }
-            });
-        match spawned {
-            Ok(handle) => workers.push(handle),
-            Err(why) => eprintln!("music-analyse: thread {n} did not start: {why}"),
-        }
-    }
-    if workers.is_empty() {
-        return ExitCode::FAILURE;
-    }
-    for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        match serde_json::from_str::<Job>(&line) {
-            Ok(job) => {
-                if sender.send(job).is_err() {
-                    break;
+                Err(why) => {
+                    say(json!({ "error": format!("unreadable job: {why}") }));
                 }
             }
-            Err(why) => {
-                let mut out = out.lock().unwrap();
-                let _ = writeln!(out, "{}", json!({ "error": format!("unreadable job: {why}") }));
-            }
         }
-    }
-    drop(sender);
-    for worker in workers {
-        let _ = worker.join();
-    }
-    ExitCode::SUCCESS
+        drop(sender);
+        ExitCode::SUCCESS
+    })
 }
 
-fn bandwidth(threads: usize) -> ExitCode {
-    let (sender, receiver) = mpsc::channel::<Job>();
-    let receiver = Arc::new(Mutex::new(receiver));
-    let out = Arc::new(Mutex::new(std::io::stdout()));
-    let workers: Vec<_> = (0..threads)
-        .filter_map(|n| {
-            let (receiver, out) = (receiver.clone(), out.clone());
-            std::thread::Builder::new()
-                .name(format!("bandwidth {n}"))
-                .spawn(move || {
-                    loop {
-                        let job = receiver.lock().unwrap().recv();
-                        let Ok(job) = job else { break };
-                        let line = checked(&job).to_string();
-                        let mut out = out.lock().unwrap();
-                        if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
-                            break;
-                        }
-                    }
-                })
-                .ok()
+fn found_end_beats(job: &Job, network: &Network) -> Value {
+    let path = Path::new(&job.path);
+    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<EndBeats, Failure> {
+        end_beats_of_file(path, network).or_else(|failure| match failure {
+            Failure::Unreadable(why) => {
+                let (left, right) = ffmpeg_stereo(path).map_err(|_| Failure::Unreadable(why))?;
+                end_beats_of_samples(&left, &right, FALLBACK_RATE, network)
+            }
+            other => Err(other),
         })
-        .collect();
-    if workers.is_empty() {
-        return ExitCode::FAILURE;
+    }));
+    match found {
+        Ok(Ok(beats)) => json!({ "id": job.id, "endBeats": beats }),
+        Ok(Err(failure)) => json!({ "id": job.id, "error": failure.to_string() }),
+        Err(_) => json!({ "id": job.id, "error": "finding the beats failed" }),
     }
-    for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        match serde_json::from_str::<Job>(&line) {
-            Ok(job) => {
-                if sender.send(job).is_err() {
-                    break;
-                }
-            }
-            Err(why) => {
-                let mut out = out.lock().unwrap();
-                let _ = writeln!(out, "{}", json!({ "error": format!("unreadable job: {why}") }));
-            }
-        }
-    }
-    drop(sender);
-    for worker in workers {
-        let _ = worker.join();
-    }
-    ExitCode::SUCCESS
 }
 
 fn checked(job: &Job) -> Value {
@@ -231,7 +168,6 @@ fn checked(job: &Job) -> Value {
     }
 }
 
-/// One job's line: the store's columns and the document, or why there are none.
 fn result(job: &Job, model: Option<&Model>) -> Value {
     if job.duration > MAX_SECONDS {
         return json!({ "id": job.id, "error": Failure::TooLong.to_string() });
@@ -257,7 +193,6 @@ fn result(job: &Job, model: Option<&Model>) -> Value {
     }
 }
 
-/// The detailed spectrogram as JSON, through `ffmpeg` when the decoder cannot read the file.
 fn detail(path: &Path) -> Result<Value, Failure> {
     let picture = detail_file(path).or_else(|failure| match failure {
         Failure::Unreadable(why) => {
@@ -269,13 +204,11 @@ fn detail(path: &Path) -> Result<Value, Failure> {
     serde_json::to_value(picture).map_err(|e| Failure::Unreadable(e.to_string()))
 }
 
-/// A file the decoder cannot read, decoded by `ffmpeg` to stereo floats.
 fn through_ffmpeg(path: &Path, model: Option<&Model>) -> Result<Outcome, Failure> {
     let (left, right) = ffmpeg_stereo(path)?;
     analyse_samples(&left, &right, FALLBACK_RATE, model)
 }
 
-/// The file as `ffmpeg` decodes it, left and right at `FALLBACK_RATE`.
 fn ffmpeg_stereo(path: &Path) -> Result<(Vec<f32>, Vec<f32>), Failure> {
     let output = Command::new("ffmpeg")
         .args(["-v", "error", "-nostdin", "-i"])
@@ -322,7 +255,6 @@ fn stored(id: &str, found: &Outcome) -> Value {
     })
 }
 
-/// SHA-256 of the default audio track's packets, in order.
 fn checksum(path: &Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let source = MediaSourceStream::new(Box::new(file), Default::default());
@@ -357,7 +289,6 @@ struct Listed {
     fingerprint: String,
 }
 
-/// The library's copies of one recording, from the fingerprints on standard input.
 fn duplicates(threads: usize) -> ExitCode {
     let mut tracks = Vec::new();
     for (number, line) in std::io::stdin().lock().lines().enumerate() {

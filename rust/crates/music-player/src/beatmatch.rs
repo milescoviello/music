@@ -1,5 +1,5 @@
-//! Bars line up only by luck: the service finds beats, not downbeats, so beat one of one
-//! track can land on beat three of the other. The beats themselves are what this matches.
+//! Bars line up only by luck: only beats are matched, so beat one of one track can land on beat
+//! three of the other.
 
 use crate::dsp::sweet_fades::MAXIMUM_OVERLAP as HORIZON;
 use crate::dsp::sweet_fades::MINIMUM_OVERLAP;
@@ -16,6 +16,15 @@ pub struct Rhythm {
     pub duration: Option<f64>,
     pub loudness: Option<f64>,
     pub section_starts: Vec<f64>,
+    pub start_beats: Option<Vec<f64>>,
+    pub end_beats: Option<Vec<f64>>,
+}
+
+impl Rhythm {
+    fn trusted_beats(&self) -> Option<&[f64]> {
+        let trusted = self.bpm.is_some() && self.confidence.unwrap_or(0.0) >= MINIMUM_CONFIDENCE;
+        trusted.then_some(&self.beats)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,28 +121,25 @@ pub fn decide(
     overlap: f64,
     outgoing_duration: Option<f64>,
 ) -> Result<Plan, Refusal> {
-    if outgoing.bpm.is_none()
-        || incoming.bpm.is_none()
-        || outgoing.confidence.unwrap_or(0.0) < MINIMUM_CONFIDENCE
-        || incoming.confidence.unwrap_or(0.0) < MINIMUM_CONFIDENCE
-    {
+    let out_beats = outgoing.end_beats.as_deref().or(outgoing.trusted_beats());
+    let in_beats = incoming.start_beats.as_deref().or(incoming.trusted_beats());
+    let (Some(out_beats), Some(in_beats)) = (out_beats, in_beats) else {
         return Err(Refusal::Unsure(
             outgoing.confidence.unwrap_or(0.0),
             incoming.confidence.unwrap_or(0.0),
         ));
-    }
+    };
     let end = outgoing_duration
         .or(outgoing.duration)
         .filter(|d| *d > 0.0)
         .ok_or(Refusal::NoLength)?;
 
-    let out_window: Vec<f64> = outgoing
-        .beats
+    let out_window: Vec<f64> = out_beats
         .iter()
         .copied()
         .filter(|b| *b >= end - HORIZON && *b <= end)
         .collect();
-    let in_window: Vec<f64> = incoming.beats.iter().copied().filter(|b| *b <= HORIZON).collect();
+    let in_window: Vec<f64> = in_beats.iter().copied().filter(|b| *b <= HORIZON).collect();
     let out_period = typical_period(&out_window).ok_or(Refusal::FewBeats)?;
     let in_period = typical_period(&in_window).ok_or(Refusal::FewBeats)?;
     let (multiple, rough_rate) = tempo_match(in_period, out_period, 2.0 * MAXIMUM_RATE_CHANGE)
@@ -146,10 +152,12 @@ pub fn decide(
         return Err(Refusal::NoRoom);
     }
     let nearest = ((overlap / bar_seconds).round() as i64).clamp(fewest, most);
-    let lead = incoming.beats.first().copied().unwrap_or(0.0) / rough_rate;
+    let lead = in_beats.first().copied().unwrap_or(0.0) / rough_rate;
     let on_sections = section_windows(&outgoing.section_starts, end, lead, bar_seconds, nearest, fewest..=most);
 
     let steps = Steps {
+        out_beats,
+        in_beats,
         out_period,
         in_period,
         multiple,
@@ -160,7 +168,7 @@ pub fn decide(
     let mut refusal = None;
     for limits in [STRICT, LOOSE] {
         for &(section, cut, bars) in &on_sections {
-            if let Ok(plan) = window(outgoing, incoming, end - cut, bars, steps, limits)
+            if let Ok(plan) = window(end - cut, bars, steps, limits)
                 && (plan.start + lead - section).abs() <= out_period
             {
                 return Ok(Plan {
@@ -173,7 +181,7 @@ pub fn decide(
         }
         let mut cut = 0.0;
         while cut <= MAXIMUM_CUT {
-            match windows(outgoing, incoming, end - cut, steps, limits) {
+            match windows(end - cut, steps, limits) {
                 Ok(plan) => {
                     return Ok(Plan {
                         outgoing_duration: end,
@@ -192,7 +200,9 @@ pub fn decide(
 }
 
 #[derive(Clone, Copy)]
-struct Steps {
+struct Steps<'a> {
+    out_beats: &'a [f64],
+    in_beats: &'a [f64],
     out_period: f64,
     in_period: f64,
     multiple: f64,
@@ -223,10 +233,10 @@ fn section_windows(
     found.into_iter().map(|(_, window)| window).collect()
 }
 
-fn windows(outgoing: &Rhythm, incoming: &Rhythm, end: f64, steps: Steps, limits: Limits) -> Result<Plan, Refusal> {
+fn windows(end: f64, steps: Steps, limits: Limits) -> Result<Plan, Refusal> {
     let mut refusal = Refusal::NoRoom;
     for bars in (steps.fewest..=steps.nearest).rev() {
-        match window(outgoing, incoming, end, bars, steps, limits) {
+        match window(end, bars, steps, limits) {
             Ok(plan) => return Ok(plan),
             Err(why) => refusal = why,
         }
@@ -234,14 +244,7 @@ fn windows(outgoing: &Rhythm, incoming: &Rhythm, end: f64, steps: Steps, limits:
     Err(refusal)
 }
 
-fn window(
-    outgoing: &Rhythm,
-    incoming: &Rhythm,
-    end: f64,
-    bars: i64,
-    steps: Steps,
-    limits: Limits,
-) -> Result<Plan, Refusal> {
+fn window(end: f64, bars: i64, steps: Steps, limits: Limits) -> Result<Plan, Refusal> {
     let Steps {
         out_period,
         in_period,
@@ -253,14 +256,14 @@ fn window(
     let span = beats as f64 * out_period;
     let incoming_span = span * rough_rate.clamp(1.0 - MAXIMUM_RATE_CHANGE, 1.0 + MAXIMUM_RATE_CHANGE);
 
-    let out_beats: Vec<f64> = outgoing
-        .beats
+    let out_beats: Vec<f64> = steps
+        .out_beats
         .iter()
         .copied()
         .filter(|b| *b >= end - span - out_period / 2.0 && *b <= end)
         .collect();
-    let in_beats: Vec<f64> = incoming
-        .beats
+    let in_beats: Vec<f64> = steps
+        .in_beats
         .iter()
         .copied()
         .filter(|b| *b <= incoming_span + in_period / 2.0)

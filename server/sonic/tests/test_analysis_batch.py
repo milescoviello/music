@@ -55,6 +55,18 @@ class Batch(unittest.TestCase):
         self.assertEqual(rhythm("b")["sectionStarts"], [])
         self.assertIsNone(rhythm("missing"))
 
+    def test_beats_at_the_ends_come_once_found_and_an_error_is_none(self):
+        rhythm = lambda i: Service.rhythm(self.service, i)
+        for i in "abc":
+            self.save(i, {})
+        self.store.set_end_beats([
+            ('{"start":{"beats":[0.5,1.0],"downbeats":[0.5]},"end":{"beats":[],"downbeats":[]}}', "a"),
+            ('{"error":"could not read it"}', "b"),
+        ])
+        self.assertEqual((rhythm("a")["startBeats"], rhythm("a")["endBeats"]), ([0.5, 1.0], []))
+        self.assertEqual((rhythm("b")["startBeats"], rhythm("b")["endBeats"]), (None, None))
+        self.assertEqual((rhythm("c")["startBeats"], rhythm("c")["endBeats"]), (None, None))
+
     def test_projection_preserves_false_zero_and_unknown(self):
         self.save("a", {"vocals": {"instrumental": False}, "summary": {"energy": 0},
                         "loudness": {"integrated": -23}, "tempo": {"bpm": 120.5},

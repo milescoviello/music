@@ -14,6 +14,8 @@ fn rhythm(bpm: f64, first_beat: f64, duration: f64, confidence: f64, beats: Opti
         duration: Some(duration),
         loudness: None,
         section_starts: Vec::new(),
+        start_beats: None,
+        end_beats: None,
     }
 }
 
@@ -190,6 +192,8 @@ fn untrusted_or_missing_beats_are_left_alone() {
         duration: Some(200.0),
         loudness: None,
         section_starts: Vec::new(),
+        start_beats: None,
+        end_beats: None,
     };
     assert!(plan_of(&no_tempo, &steady, 6.0).is_none());
     assert!(plan_of(&steady, &no_tempo, 6.0).is_none());
@@ -301,6 +305,8 @@ fn real_beats_from_the_service() {
         duration: Some(130.31),
         loudness: None,
         section_starts: Vec::new(),
+        start_beats: None,
+        end_beats: None,
     };
     let incoming = Rhythm {
         id: "incoming-a".to_string(),
@@ -318,6 +324,8 @@ fn real_beats_from_the_service() {
         duration: Some(128.92),
         loudness: None,
         section_starts: Vec::new(),
+        start_beats: None,
+        end_beats: None,
     };
 
     let plan = plan_of(&outgoing, &incoming, 6.0).expect("a plan");
@@ -349,6 +357,8 @@ fn a_real_ritardando_is_matched_where_it_settles() {
         duration: Some(349.59),
         loudness: None,
         section_starts: Vec::new(),
+        start_beats: None,
+        end_beats: None,
     };
     let plan = plan_of(&outgoing, &steady(115.0), 8.0).expect("a plan where the tempo settles");
     lands_on_the_beat(&outgoing, &plan, &steady(115.0), 0.03);
@@ -431,4 +441,60 @@ fn a_section_that_starts_early_ends_the_fade_early_and_no_more_than_ten_seconds(
         plan_of(&steady(120.0), &incoming, 8.0),
         "a section out of reach changes nothing"
     );
+}
+
+fn every(period: f64, from: f64, to: f64) -> Vec<f64> {
+    (0..)
+        .map(|i| from + i as f64 * period)
+        .take_while(|t| *t <= to)
+        .collect()
+}
+
+#[test]
+fn beats_found_at_the_ends_are_used_instead_of_the_whole_tracks() {
+    let off_the_beat = rhythm(120.0, 0.65, 240.0, 5.0, None);
+    let outgoing = Rhythm {
+        end_beats: Some(every(0.5, 210.4, 239.9)),
+        ..off_the_beat.clone()
+    };
+    let incoming = Rhythm {
+        start_beats: Some(every(0.5, 0.4, 29.9)),
+        ..off_the_beat
+    };
+    let plan = plan_of(&outgoing, &incoming, 8.0).expect("a plan");
+    let on_the_beat = steady(120.0);
+    let landed = heard(&on_the_beat, &plan);
+    assert!(worst_offset(&landed[..16], &on_the_beat.beats) < 0.01, "{plan:?}");
+}
+
+#[test]
+fn beats_found_at_the_ends_need_no_confidence_in_the_whole_track() {
+    let doubtful = rhythm(120.0, 0.4, 240.0, 0.0, None);
+    let outgoing = Rhythm {
+        end_beats: Some(every(0.5, 210.4, 239.9)),
+        ..doubtful.clone()
+    };
+    let incoming = Rhythm {
+        start_beats: Some(every(0.5, 0.4, 29.9)),
+        ..doubtful.clone()
+    };
+    assert!(plan_of(&outgoing, &incoming, 8.0).is_some());
+    assert!(plan_of(&outgoing, &doubtful, 8.0).is_none());
+    assert!(plan_of(&doubtful, &incoming, 8.0).is_none());
+}
+
+#[test]
+fn an_end_without_a_beat_is_not_matched_however_sure_the_whole_track_is() {
+    let sure = steady(120.0);
+    let fades_away = Rhythm {
+        end_beats: Some(vec![]),
+        ..sure.clone()
+    };
+    let comes_in_slowly = Rhythm {
+        start_beats: Some(vec![]),
+        ..sure.clone()
+    };
+    assert!(plan_of(&sure, &sure, 8.0).is_some());
+    assert!(plan_of(&fades_away, &sure, 8.0).is_none());
+    assert!(plan_of(&sure, &comes_in_slowly, 8.0).is_none());
 }
