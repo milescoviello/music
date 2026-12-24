@@ -42,13 +42,17 @@ from .addresses import also_at
 
 log = logging.getLogger("sonic")
 
+# Each holds about 280 MB while it runs the network, and compose.yaml allows the service 6 GB.
+MOST_BEAT_THREADS = 12
+BEAT_BATCH = 200
+NO_ANSWER = json.dumps({"error": "no answer from the worker"})
+
 
 class Service:
     def __init__(self, config: Config):
         self.config = config
         self.store = Store(config.database)
         self.taste = TasteStore(config.data_dir / "taste.db")
-        # Scores, picks and notes: the same kind of log, apart from the plays (`opinions`).
         self.opinions = TasteStore(config.data_dir / "opinions.db", opinions.KINDS, opinions.EVENT_BYTES)
         self.radar = Radar(config.navidrome_db, config.data_dir / "radar.json")
         self.shows = Shows(config.ticketmaster_key, config.shows_place, config.shows_radius,
@@ -57,17 +61,13 @@ class Service:
         self.song_about = SongAbout(config.data_dir)
         self.record_about = RecordAbout(config.data_dir)
         self.about_flags = AboutFlags(config.data_dir)
-        # The library's songs at the last pass, for what a song is without a copy of the
-        # database: title, artist, album, length.
         self.songs: dict = {}
         self._duplicates: tuple[float, list] | None = None
         self._loudness: tuple[float, float | None] | None = None
         self.index = Index(self.store.rows())
-        # Filled by the first sync, a few seconds after start.
         self.lyrics = LyricIndex([])
         self.readings = Readings()
         self.translations = Translations(config.data_dir, config.ollama, config.translate_model)
-        # What the library's names in other languages mean, from dictionaries, for the apps' search.
         self.search_meanings = SearchMeanings(config.data_dir, config.navidrome_db)
         threading.Thread(target=self.search_meanings.run_forever, name="search-meanings", daemon=True).start()
         self.videos = Videos(config.data_dir)
@@ -83,7 +83,6 @@ class Service:
         self.last_sync: float | None = None
         self._wake = threading.Event()
 
-    # MARK: - Answers
 
     def status(self) -> dict:
         counts = self.store.counts()
@@ -96,7 +95,6 @@ class Service:
             "model": MODEL_NAME,
             "version": ANALYSIS_VERSION,
             "lastSync": self.last_sync,
-            # Where else the apps can reach this machine, and the music server on it.
             "alsoAt": also_at(self.config.also_at),
         }
 
@@ -182,21 +180,40 @@ class Service:
         were checked. One the worker cannot read is kept with its error, not tried again."""
         done = 0
         while rows := self.store.bandwidth_missing(200):
-            lines = "".join(json.dumps({"id": track_id, "path": path}) + "\n" for track_id, path in rows)
             try:
-                finished = subprocess.run([str(self.config.analyser), "bandwidth", str(self.config.workers)],
-                                          input=lines, capture_output=True, text=True, timeout=3600,
-                                          preexec_fn=_lowest_priority, check=True)
+                output = self._ask_worker(rows, "bandwidth", str(self.config.workers))
             except (OSError, subprocess.SubprocessError) as error:
                 log.warning("could not check the spectrum of %d tracks: %s", len(rows), error)
                 return done
-            checked = bandwidth_rows(finished.stdout)
+            checked = bandwidth_rows(output)
             answered = {track_id for _, track_id in checked}
-            checked += [(json.dumps({"error": "no answer from the worker"}), track_id)
-                        for track_id, _ in rows if track_id not in answered]
+            checked += [(NO_ANSWER, track_id) for track_id, _ in rows if track_id not in answered]
             self.store.set_bandwidth(checked)
             done += len(checked)
         return done
+
+    def _ask_worker(self, rows: list[tuple[str, str]], *arguments: str) -> str:
+        lines = "".join(json.dumps({"id": track_id, "path": path}) + "\n" for track_id, path in rows)
+        return subprocess.run([str(self.config.analyser), *arguments], input=lines, capture_output=True, text=True,
+                              timeout=3600, preexec_fn=_lowest_priority, check=True).stdout
+
+    def find_end_beats(self) -> None:
+        network = self.config.beat_network
+        if not network.exists():
+            log.warning("no beat network at %s: fades use the beats of the whole track", network)
+            return
+        threads = min(self.config.workers, MOST_BEAT_THREADS)
+        done = 0
+        while not self._wake.is_set() and (rows := self.store.end_beats_missing(BEAT_BATCH)):
+            try:
+                output = self._ask_worker(rows, "end-beats", str(network), str(threads))
+            except (OSError, subprocess.SubprocessError) as error:
+                log.warning("could not find the beats at the ends of %d tracks: %s", len(rows), error)
+                return
+            found = {track_id: answer for answer, track_id in worker_rows(output, "endBeats")}
+            self.store.set_end_beats([(found.get(track_id, NO_ANSWER), track_id) for track_id, _ in rows])
+            done += len(rows)
+            log.info("beats at the ends of %d tracks", done)
 
     def bandwidth(self, track_id: str) -> dict | None:
         """`GET /v1/tracks/<id>/bandwidth`: `{id, reach}`, where the track's spectrum stops; None
@@ -256,11 +273,14 @@ class Service:
         row = self.store.rhythm(track_id)
         if row is None:
             return None
-        bpm, confidence, beats, key, scale, strength, duration, loudness = row
+        bpm, confidence, beats, key, scale, strength, duration, loudness, stored = row
+        ends = json.loads(stored) if stored else {}
         sections = (self.analysis(track_id) or {}).get("sections") or []
         return {
             "id": track_id,
             "sectionStarts": [round(section["start"], 3) for section in sections[1:]],
+            "startBeats": ends["start"]["beats"] if "start" in ends else None,
+            "endBeats": ends["end"]["beats"] if "end" in ends else None,
             "bpm": None if bpm is None else round(bpm, 2),
             "confidence": None if confidence is None else round(confidence, 3),
             "beats": [] if beats is None else [round(float(t), 3) for t in np.frombuffer(beats, dtype=np.float32)],
@@ -471,7 +491,6 @@ class Service:
         if track is not None:
             self.lyrics = self.lyrics.with_track(track)
 
-    # MARK: - Work
 
     def run_forever(self) -> None:
         """Sync, analyse everything pending, rebuild the index; then wait for the next
@@ -482,6 +501,7 @@ class Service:
                 self.sync()
                 self.analyse_pending()
                 self.find_same_recordings()
+                self.find_end_beats()
             except Exception:  # noqa: BLE001 — keep serving whatever the library does
                 log.exception("analysis pass failed")
             self._wake.wait(timeout=self.config.resync_hours * 3600)
@@ -610,8 +630,10 @@ def stored_result(result: dict) -> dict:
 
 
 def bandwidth_rows(output: str) -> list[tuple[str, str]]:
-    """The worker's `bandwidth` lines as (the check as JSON, id); a line without an id is
-    left out."""
+    return worker_rows(output, "bandwidth")
+
+
+def worker_rows(output: str, name: str) -> list[tuple[str, str]]:
     rows = []
     for line in output.splitlines():
         try:
@@ -620,8 +642,8 @@ def bandwidth_rows(output: str) -> list[tuple[str, str]]:
             continue
         if not isinstance(answer, dict) or not isinstance(answer.get("id"), str):
             continue
-        check = answer["bandwidth"] if isinstance(answer.get("bandwidth"), dict) else {"error": str(answer.get("error"))}
-        rows.append((json.dumps(check, separators=(",", ":")), answer["id"]))
+        found = answer[name] if isinstance(answer.get(name), dict) else {"error": str(answer.get("error"))}
+        rows.append((json.dumps(found, separators=(",", ":")), answer["id"]))
     return rows
 
 

@@ -1,5 +1,7 @@
 import tempfile
+import threading
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -46,7 +48,7 @@ class RequeueTests(unittest.TestCase):
         self.store.save(result("broken", [-40, -11, -8]))
         self.assertEqual([job[0] for job in self.store.pending()], ["waiting"])
         self.assertEqual(self.store.requeue_unreadable_levels(), 0)
-        self.assertGreater(ANALYSIS_VERSION, 0)  # version 0 must stay older than any analysis
+        self.assertGreater(ANALYSIS_VERSION, 0)
 
 
 if __name__ == "__main__":
@@ -62,7 +64,6 @@ class FingerprintTests(unittest.TestCase):
         self.store = Store(Path(folder.name) / "sonic.db")
 
     def synced(self, fingerprint):
-        from dataclasses import replace
         self.store.sync([replace(track("s1"), fingerprint=fingerprint)])
 
     def test_same_audio_keeps_its_analysis(self):
@@ -94,7 +95,6 @@ class ShortFileTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.store = Store(Path(folder.name) / "sonic.db")
-        from dataclasses import replace
         self.store.sync([replace(track(name), duration=200.0) for name in ("whole", "cut", "near", "waiting")])
         for name, heard in (("whole", 200.0), ("cut", 30.0), ("near", 196.0)):
             self.store.save({**result(name, [-40, -12]), "duration": heard})
@@ -103,7 +103,6 @@ class ShortFileTests(unittest.TestCase):
         self.assertEqual([(row[0], row[5], row[6]) for row in self.store.short()], [("cut", 200.0, 30.0)])
 
     def test_the_library_length_survives_the_analysis_and_beats_use_the_heard_one(self):
-        from dataclasses import replace
         self.store.sync([replace(track(name), duration=200.0) for name in ("whole", "cut", "near", "waiting")])
         self.assertEqual(len(self.store.short()), 1)
         self.assertEqual(self.store.rhythm("cut")[6], 30.0)
@@ -151,3 +150,77 @@ class BandwidthTests(unittest.TestCase):
                               '{"id":"b","error":"unreadable"}\nnot json\n{"error":"unreadable job"}\n')
         self.assertEqual(rows, [('{"reach":{"kind":"lossySource","cutoff_hz":16000.0}}', "a"),
                                 ('{"error":"unreadable"}', "b")])
+
+
+WORKER = """#!/usr/bin/env python3
+import json, sys
+for line in sys.stdin:
+    job = json.loads(line)
+    if job["id"] == "silent":
+        continue
+    if job["id"] == "broken":
+        print(json.dumps({"id": "broken", "error": "could not read it"}))
+        continue
+    beats = {"beats": [0.5], "downbeats": []}
+    print(json.dumps({"id": job["id"], "endBeats": {"start": beats, "end": beats}}))
+"""
+
+
+class EndBeatTests(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+
+        from sonic.service import Service
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.store = Store(self.folder / "sonic.db")
+        tracks = [replace(track(name), plays=plays, fingerprint="audio:1")
+                  for name, plays in (("rare", 1), ("loved", 90), ("broken", 5), ("silent", 4), ("waiting", 99))]
+        self.store.sync(tracks)
+        for name in ("rare", "loved", "broken", "silent"):
+            self.store.save(result(name, [-40, -12]))
+        worker = self.folder / "worker"
+        worker.write_text(WORKER)
+        worker.chmod(0o755)
+        self.network = self.folder / "network.onnx"
+        self.network.write_bytes(b"")
+        self.service = SimpleNamespace(
+            store=self.store, _wake=threading.Event(),
+            config=SimpleNamespace(analyser=worker, beat_network=self.network, workers=2))
+        self.service._ask_worker = lambda rows, *arguments: Service._ask_worker(self.service, rows, *arguments)
+        self.find = lambda: Service.find_end_beats(self.service)
+
+    def missing(self):
+        return [track_id for track_id, _ in self.store.end_beats_missing(10)]
+
+    def test_the_most_played_analysed_tracks_go_first(self):
+        self.assertEqual(self.missing(), ["loved", "broken", "silent", "rare"])
+
+    def test_every_track_is_asked_about_once_whatever_the_worker_says(self):
+        self.find()
+        self.assertEqual(self.missing(), [])
+        stored = {name: self.store.rhythm(name)[8] for name in ("loved", "broken", "silent")}
+        self.assertEqual(stored["loved"], '{"start":{"beats":[0.5],"downbeats":[]},"end":{"beats":[0.5],"downbeats":[]}}')
+        self.assertEqual(stored["broken"], '{"error":"could not read it"}')
+        self.assertIn("no answer", stored["silent"])
+
+    def test_a_changed_file_is_asked_about_again(self):
+        self.find()
+        self.store.sync([replace(track("loved"), fingerprint="audio:2")])
+        self.store.save(result("loved", [-40, -12]))
+        self.assertEqual(self.missing(), ["loved"])
+
+    def test_a_nudge_stops_it_for_new_music(self):
+        self.service._wake.set()
+        self.find()
+        self.assertEqual(len(self.missing()), 4)
+
+    def test_without_the_network_or_with_a_worker_that_fails_nothing_is_marked(self):
+        with self.assertLogs("sonic", level="WARNING"):
+            self.service.config.analyser = self.folder / "missing"
+            self.find()
+            self.network.unlink()
+            self.find()
+        self.assertEqual(len(self.missing()), 4)

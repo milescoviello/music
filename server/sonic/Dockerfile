@@ -23,6 +23,12 @@ RUN cargo build --release --locked -p music-web --target wasm32-unknown-unknown 
     && wasm-bindgen --target web --no-typescript --out-dir /web target/wasm32-unknown-unknown/release/music_web.wasm \
     && cp apps/music-web/static/* /web/
 
+FROM python:3.12-slim AS beats
+WORKDIR /src
+COPY beat-network .
+RUN pip install --no-cache-dir -r requirements.txt \
+    && python export.py /beat-this-small.onnx
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1
@@ -39,6 +45,7 @@ COPY requirements-api.txt .
 RUN pip install --no-cache-dir -r requirements-api.txt
 COPY --from=analyser /music-analyse /music-library /usr/local/bin/
 COPY --from=web /web /usr/local/share/music-web
+COPY --from=beats /beat-this-small.onnx /usr/local/share/beat-this-small.onnx
 COPY sonic ./sonic
 
 EXPOSE 8650

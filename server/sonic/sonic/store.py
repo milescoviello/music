@@ -40,7 +40,6 @@ create table if not exists same_recording (
 );
 """
 
-# Added after the first schema; applied to an existing table one by one.
 COLUMNS = {
     "bpm": "real",
     "beat_confidence": "real",
@@ -48,18 +47,14 @@ COLUMNS = {
     "key": "text",
     "scale": "text",
     "key_strength": "real",
-    # The Rust worker's whole document, zlib-compressed JSON.
     "analysis": "blob",
     # How long the audio decoded to, where `duration` is the length the library gives.
     "heard": "real",
-    # The part of the track with a voice in it (0 to 1), and whether it is mostly without one.
     "voice": "real",
     "instrumental": "integer",
-    # The fingerprint's words (little-endian u32), for finding copies of one recording.
     "print": "blob",
-    # The spectrum check as JSON, `{"reach"}` (the document's `bandwidth`), or `{"error"}`
-    # for a file it could not read; null until checked.
     "bandwidth": "text",
+    "end_beats": "text",
 }
 
 
@@ -99,7 +94,7 @@ class Store:
                     # A fingerprint from before they described the audio ("size:updated_at")
                     # says nothing about it: take the new one without analysing again.
                     legacy = not known[track.id].startswith("audio:")
-                    reset = ", vector = null, levels = null, analysed_at = null, error = null" \
+                    reset = ", vector = null, levels = null, analysed_at = null, error = null, end_beats = null" \
                         if known[track.id] != track.fingerprint and not legacy else ""
                     if reset:
                         changed += 1
@@ -174,8 +169,8 @@ class Store:
     def rhythm(self, track_id: str) -> tuple | None:
         with self._lock:
             return self._db.execute(
-                "select bpm, beat_confidence, beats, key, scale, key_strength, coalesce(heard, duration), loudness "
-                "from tracks "
+                "select bpm, beat_confidence, beats, key, scale, key_strength, coalesce(heard, duration), loudness, "
+                "end_beats from tracks "
                 "where id = ? and analysed_at is not null",
                 (track_id,),
             ).fetchone()
@@ -308,6 +303,19 @@ class Store:
         with self._lock:
             row = self._db.execute("select bandwidth from tracks where id = ?", (track_id,)).fetchone()
             return row[0] if row else None
+
+    def end_beats_missing(self, limit: int) -> list[tuple[str, str]]:
+        with self._lock:
+            return list(self._db.execute(
+                "select id, path from tracks where analysed_at is not null and end_beats is null "
+                "order by plays desc, id limit ?",
+                (limit,),
+            ))
+
+    def set_end_beats(self, rows: list[tuple[str, str]]) -> None:
+        with self._lock:
+            self._db.executemany("update tracks set end_beats = ? where id = ?", rows)
+            self._db.commit()
 
     def analysis(self, track_id: str) -> bytes | None:
         with self._lock:

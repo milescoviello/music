@@ -32,7 +32,7 @@ Plex is used at runtime.
 |---|---|
 | `/v1/status` | tracks, analysed, failed, indexed, analysing |
 | `/v1/tracks/{id}/levels?points=128` | `{id, hop, levels}` — loudness in LUFS, bucket means; `points=0` for every reading |
-| `/v1/tracks/{id}/rhythm` | `{id, bpm, confidence, beats[], sectionStarts[], key, scale, keyStrength, duration, loudness}`: `sectionStarts` leaves out the first section, which starts with the track |
+| `/v1/tracks/{id}/rhythm` | `{id, bpm, confidence, beats[], startBeats[], endBeats[], sectionStarts[], key, scale, keyStrength, duration, loudness}`: `sectionStarts` leaves out the first section, which starts with the track; `startBeats` and `endBeats` are the beats in the first and the last 30 seconds, for beat-matched fades, null until [found](#beats-at-the-ends) |
 | `/v1/tracks/{id}/analysis` | the whole analysis document (`music_analysis::Analysis`): loudness, levels, tempo, key, chords, sections, novelty and energy curves, spectrogram, vocals, tags, fingerprint, summary, `bandwidth` (where its spectrum stops: `{"reach": {"kind": "full"|"lossySource"|"upsampled", "cutoff_hz"}}`, `reach` null when too quiet to tell); and under `library`, the library's average loudness and the track's other copies of its recording. `?detail=1` puts the spectrogram in detail in place of the coarse one (`music-analyse detail`, kept under `spectrograms/`) |
 | `POST /v1/tracks/analysis` | read-only [batch analysis](#batch-analysis) for up to 100 candidate IDs |
 | `/v1/tracks/{id}/bandwidth` | `{"id", "reach"}`: the document's spectrum check alone, 404 until checked. Tracks analysed before the check was part of the analysis are checked once in the background (`music-analyse bandwidth`), at the lowest CPU priority; the library server answers it to the web player as `getSpectrumCheck` |
@@ -263,6 +263,17 @@ standard-library server in `http.py` still answers `/v1` exactly as before (on t
 The reference is `/docs` (and `/openapi.json`); keys, webhooks and devices are on `/admin`.
 It listens on the home network and Tailscale only: no tunnel points here.
 
+## Beats at the ends
+
+A beat-matched fade needs the right beats where one song ends and the next begins, which is where a tracker following the
+whole song is weakest. After each analysis pass the worker (`music-analyse end-beats`) finds them again with the small
+[beat_this](https://github.com/CPJKU/beat_this) network (Foscarin, Schlüter and Widmer, ISMIR 2024; code and weights under
+the MIT licence), run on the first and the last 30 seconds, the most played tracks first. A track takes about 8 seconds on one core.
+
+The image is built with the network: `beat-network/export.py` fetches the published weights, checks them and writes the
+ONNX file the worker reads. `SONIC_BEAT_NETWORK` names another file; without one the apps use the whole track's beats.
+Downbeats are kept beside the beats in `end_beats`, so a later use of them needs no second pass.
+
 ## Running it
 
 On the music server's host, from a copy of this directory at `~/sonic`, with the host's own
@@ -280,7 +291,8 @@ Settings are environment variables (`compose.yaml`): `SONIC_NAVIDROME_DB` (the l
 database), `SONIC_PATH_MAP` (the library's roots, as its database names them, to where the
 files are mounted; the library server reads it too), `SONIC_WORKERS` (the worker's threads,
 every core unless set), `SONIC_ANALYSER` (the worker's path), `SONIC_RESYNC_HOURS`,
-`SONIC_PORT`, `SONIC_TOKEN`. The image builds the worker, the library server and the web
+`SONIC_PORT`, `SONIC_TOKEN`, `SONIC_ALSO_AT` (the machine's other addresses for the apps, found
+by themselves when unset), `SONIC_OLLAMA` and `SONIC_TRANSLATE_MODEL` (lyric translations). The image builds the worker, the library server and the web
 player from the repository's `rust/`, or the copy `SONIC_RUST` names in `.env`.
 
 The web player (`rust/apps/music-web`) is the desktop app's pages and look in a browser, served
