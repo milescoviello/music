@@ -64,7 +64,9 @@ class Batch(unittest.TestCase):
             ('{"error":"could not read it"}', "b"),
         ])
         self.assertEqual((rhythm("a")["startBeats"], rhythm("a")["endBeats"]), ([0.5, 1.0], []))
+        self.assertEqual((rhythm("a")["startDownbeats"], rhythm("a")["endDownbeats"]), ([0.5], []))
         self.assertEqual((rhythm("b")["startBeats"], rhythm("b")["endBeats"]), (None, None))
+        self.assertEqual((rhythm("b")["startDownbeats"], rhythm("b")["endDownbeats"]), ([], []))
         self.assertEqual((rhythm("c")["startBeats"], rhythm("c")["endBeats"]), (None, None))
 
     def test_projection_preserves_false_zero_and_unknown(self):

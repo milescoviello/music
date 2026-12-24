@@ -669,6 +669,8 @@ impl AudioSettings {
                 section_starts: r.section_starts,
                 start_beats: r.start_beats,
                 end_beats: r.end_beats,
+                start_downbeats: r.start_downbeats,
+                end_downbeats: r.end_downbeats,
             },
         );
         t.rhythm_order.push(id.to_string());

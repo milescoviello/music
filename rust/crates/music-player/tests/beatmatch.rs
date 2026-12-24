@@ -16,6 +16,8 @@ fn rhythm(bpm: f64, first_beat: f64, duration: f64, confidence: f64, beats: Opti
         section_starts: Vec::new(),
         start_beats: None,
         end_beats: None,
+        start_downbeats: Vec::new(),
+        end_downbeats: Vec::new(),
     }
 }
 
@@ -194,6 +196,8 @@ fn untrusted_or_missing_beats_are_left_alone() {
         section_starts: Vec::new(),
         start_beats: None,
         end_beats: None,
+        start_downbeats: Vec::new(),
+        end_downbeats: Vec::new(),
     };
     assert!(plan_of(&no_tempo, &steady, 6.0).is_none());
     assert!(plan_of(&steady, &no_tempo, 6.0).is_none());
@@ -307,6 +311,8 @@ fn real_beats_from_the_service() {
         section_starts: Vec::new(),
         start_beats: None,
         end_beats: None,
+        start_downbeats: Vec::new(),
+        end_downbeats: Vec::new(),
     };
     let incoming = Rhythm {
         id: "incoming-a".to_string(),
@@ -326,6 +332,8 @@ fn real_beats_from_the_service() {
         section_starts: Vec::new(),
         start_beats: None,
         end_beats: None,
+        start_downbeats: Vec::new(),
+        end_downbeats: Vec::new(),
     };
 
     let plan = plan_of(&outgoing, &incoming, 6.0).expect("a plan");
@@ -359,6 +367,8 @@ fn a_real_ritardando_is_matched_where_it_settles() {
         section_starts: Vec::new(),
         start_beats: None,
         end_beats: None,
+        start_downbeats: Vec::new(),
+        end_downbeats: Vec::new(),
     };
     let plan = plan_of(&outgoing, &steady(115.0), 8.0).expect("a plan where the tempo settles");
     lands_on_the_beat(&outgoing, &plan, &steady(115.0), 0.03);
@@ -497,4 +507,94 @@ fn an_end_without_a_beat_is_not_matched_however_sure_the_whole_track_is() {
     assert!(plan_of(&sure, &sure, 8.0).is_some());
     assert!(plan_of(&fades_away, &sure, 8.0).is_none());
     assert!(plan_of(&sure, &comes_in_slowly, 8.0).is_none());
+}
+
+fn with_ends(bpm: f64, first_beat: f64, bar_starts_on: usize) -> Rhythm {
+    let track = rhythm(bpm, first_beat, 240.0, 0.0, None);
+    let within = |from: f64, to: f64, step: usize| -> Vec<f64> {
+        let beats = track.beats.iter().skip(if step == 4 { bar_starts_on } else { 0 });
+        beats
+            .step_by(step)
+            .copied()
+            .filter(|t| (from..=to).contains(t))
+            .collect()
+    };
+    Rhythm {
+        start_beats: Some(within(0.0, 30.0, 1)),
+        end_beats: Some(within(210.0, 240.0, 1)),
+        start_downbeats: within(0.0, 30.0, 4),
+        end_downbeats: within(210.0, 240.0, 4),
+        ..track.clone()
+    }
+}
+
+fn worst_bar(outgoing: &Rhythm, incoming: &Rhythm, plan: &Plan) -> f64 {
+    let landed: Vec<f64> = incoming
+        .start_downbeats
+        .iter()
+        .map(|b| plan.start + b / plan.rate)
+        .filter(|t| *t <= outgoing.end_downbeats[outgoing.end_downbeats.len() - 1] + 0.05)
+        .collect();
+    assert!(landed.len() >= 2, "{landed:?}");
+    worst_offset(&landed, &outgoing.end_downbeats)
+}
+
+#[test]
+fn bars_land_on_bars_whichever_beat_each_track_starts_on() {
+    for (out_bar, in_bar) in [(0, 0), (1, 0), (0, 3), (2, 1), (3, 2)] {
+        let (outgoing, incoming) = (with_ends(120.0, 0.4, out_bar), with_ends(124.0, 0.3, in_bar));
+        let plan = plan_of(&outgoing, &incoming, 8.0).expect("a plan");
+        assert!(plan.on_the_bar);
+        assert!(
+            worst_bar(&outgoing, &incoming, &plan) < 0.03,
+            "{out_bar} {in_bar}: {plan:?}"
+        );
+        lands_on_the_beat(&outgoing, &plan, &incoming, 0.03);
+        assert!((plan.overlap() - 8.0).abs() < 1.6, "{plan:?}");
+        assert!(
+            (60.0 * plan.beats as f64 / plan.overlap() - 120.0).abs() < 8.0,
+            "{plan:?}"
+        );
+    }
+}
+
+#[test]
+fn a_track_at_half_the_tempo_lands_its_bars_on_every_second_one() {
+    let (outgoing, incoming) = (with_ends(140.0, 0.4, 2), with_ends(70.0, 0.3, 1));
+    let plan = plan_of(&outgoing, &incoming, 10.0).expect("a plan");
+    assert!(plan.on_the_bar);
+    assert!(worst_bar(&outgoing, &incoming, &plan) < 0.03, "{plan:?}");
+}
+
+#[test]
+fn downbeats_that_disagree_or_are_missing_change_nothing() {
+    let (outgoing, incoming) = (with_ends(120.0, 0.4, 2), with_ends(124.0, 0.3, 1));
+    let without = |track: &Rhythm| Rhythm {
+        start_downbeats: Vec::new(),
+        end_downbeats: Vec::new(),
+        ..track.clone()
+    };
+    let beats_only = plan_of(&without(&outgoing), &without(&incoming), 8.0).expect("a plan");
+    assert!(!beats_only.on_the_bar);
+    assert_eq!(plan_of(&outgoing, &without(&incoming), 8.0).as_ref(), Some(&beats_only));
+    assert_eq!(plan_of(&without(&outgoing), &incoming, 8.0).as_ref(), Some(&beats_only));
+    let scattered = Rhythm {
+        end_downbeats: outgoing.end_beats.clone().unwrap().into_iter().step_by(5).collect(),
+        ..outgoing
+    };
+    assert_eq!(plan_of(&scattered, &incoming, 8.0).as_ref(), Some(&beats_only));
+}
+
+#[test]
+fn a_track_that_starts_within_a_bar_has_its_first_full_bar_on_the_section() {
+    let incoming = with_ends(120.0, 0.3, 2);
+    let outgoing = with_ends(120.0, 0.4, 0);
+    let section = outgoing.end_downbeats[outgoing.end_downbeats.len() - 5];
+    let plan = plan_of(&with_sections(outgoing.clone(), &[section]), &incoming, 8.0).expect("a plan");
+    assert!(plan.at_section_start && plan.on_the_bar, "{plan:?}");
+    let first_full_bar = plan.start + incoming.start_downbeats[0] / plan.rate;
+    assert!(
+        (first_full_bar - section).abs() < 0.03,
+        "{first_full_bar} and {section}: {plan:?}"
+    );
 }

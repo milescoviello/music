@@ -32,7 +32,7 @@ Plex is used at runtime.
 |---|---|
 | `/v1/status` | tracks, analysed, failed, indexed, analysing |
 | `/v1/tracks/{id}/levels?points=128` | `{id, hop, levels}` — loudness in LUFS, bucket means; `points=0` for every reading |
-| `/v1/tracks/{id}/rhythm` | `{id, bpm, confidence, beats[], startBeats[], endBeats[], sectionStarts[], key, scale, keyStrength, duration, loudness}`: `sectionStarts` leaves out the first section, which starts with the track; `startBeats` and `endBeats` are the beats in the first and the last 30 seconds, for beat-matched fades, null until [found](#beats-at-the-ends) |
+| `/v1/tracks/{id}/rhythm` | `{id, bpm, confidence, beats[], startBeats[], endBeats[], startDownbeats[], endDownbeats[], sectionStarts[], key, scale, keyStrength, duration, loudness}`: `sectionStarts` leaves out the first section, which starts with the track; `startBeats` and `endBeats` are the beats in the first and the last 30 seconds, for beat-matched fades, null until [found](#beats-at-the-ends), and `startDownbeats` and `endDownbeats` the ones of them that start a bar |
 | `/v1/tracks/{id}/analysis` | the whole analysis document (`music_analysis::Analysis`): loudness, levels, tempo, key, chords, sections, novelty and energy curves, spectrogram, vocals, tags, fingerprint, summary, `bandwidth` (where its spectrum stops: `{"reach": {"kind": "full"|"lossySource"|"upsampled", "cutoff_hz"}}`, `reach` null when too quiet to tell); and under `library`, the library's average loudness and the track's other copies of its recording. `?detail=1` puts the spectrogram in detail in place of the coarse one (`music-analyse detail`, kept under `spectrograms/`) |
 | `POST /v1/tracks/analysis` | read-only [batch analysis](#batch-analysis) for up to 100 candidate IDs |
 | `/v1/tracks/{id}/bandwidth` | `{"id", "reach"}`: the document's spectrum check alone, 404 until checked. Tracks analysed before the check was part of the analysis are checked once in the background (`music-analyse bandwidth`), at the lowest CPU priority; the library server answers it to the web player as `getSpectrumCheck` |
@@ -272,7 +272,7 @@ the MIT licence), run on the first and the last 30 seconds, the most played trac
 
 The image is built with the network: `beat-network/export.py` fetches the published weights, checks them and writes the
 ONNX file the worker reads. `SONIC_BEAT_NETWORK` names another file; without one the apps use the whole track's beats.
-Downbeats are kept beside the beats in `end_beats`, so a later use of them needs no second pass.
+The network also hears which beats start a bar, so a fade can land bar on bar.
 
 ## Running it
 

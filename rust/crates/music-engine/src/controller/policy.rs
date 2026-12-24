@@ -143,11 +143,12 @@ impl Policy for PlaybackPolicy {
                     from,
                     to,
                     &format!(
-                        "beat-matched: {} beats ({:.1} s, about {:.0} BPM), the incoming one at {:.1}% speed{}{}",
+                        "beat-matched: {} beats ({:.1} s, about {:.0} BPM), the incoming one at {:.1}% speed{}{}{}",
                         plan.beats,
                         plan.overlap(),
                         bpm,
                         plan.rate * 100.0,
+                        if plan.on_the_bar { ", bar on bar" } else { "" },
                         if plan.at_section_start {
                             ", from a section change"
                         } else {

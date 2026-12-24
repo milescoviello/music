@@ -440,6 +440,7 @@ impl Policy for BeatMatched {
                 beats: 4,
                 cut: 0.0,
                 at_section_start: false,
+                on_the_bar: false,
             }),
             plain_because: None,
         })
