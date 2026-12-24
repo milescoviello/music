@@ -1,12 +1,5 @@
-//! The phone's side of playback: playing to another device, a video in the track's place, the hooks the
-//! phone gives the engine, and what it tells the engine changed.
-
 use super::*;
 
-// MARK: - Playing to another device
-
-/// The phone's side of a device it plays to: each command as its wire JSON, the same
-/// camelCase shape the desktop reads.
 #[uniffi::export(with_foreign)]
 pub trait RemoteLink: Send + Sync {
     fn send(&self, command_json: String);
@@ -22,19 +15,16 @@ impl music_engine::controller::RemoteLink for RemoteBridge {
     }
 }
 
-/// Plays to another device from now on (Swift: `RemotePlayers` handing the session over).
 #[uniffi::export]
 pub fn control(link: std::sync::Arc<dyn RemoteLink>) {
     with_engine(move |e| e.send(move |g| g.playback.control(Box::new(RemoteBridge(link)))));
 }
 
-/// Back to this device: its own queue from disk, paused (Swift: `controlLocally`).
 #[uniffi::export]
 pub fn control_locally() {
     with_engine(|e| e.send(|g| g.playback.control_locally()));
 }
 
-/// What the device being controlled says it is doing (Swift: `PlaybackController.mirror`).
 #[uniffi::export]
 pub fn mirror(
     queue_json: String,
@@ -63,9 +53,6 @@ pub fn mirror(
     });
 }
 
-// MARK: - A video in the track's place
-
-/// The phone's video stand-in: the transport goes to it while it stands in.
 #[uniffi::export(with_foreign)]
 pub trait VideoStandInLink: Send + Sync {
     fn play(&self);
@@ -87,20 +74,13 @@ impl music_engine::controller::VideoStandIn for VideoBridge {
     }
 }
 
-/// The phone's Swift side, for what it keeps itself: the log (it shows and sends it), and the
-/// plays and skips the player counts (its history and skip log, which its Stats, mixes and
-/// Taste sync read). Register before `start_engine`, so the first lines go there too.
+/// Register before `start_engine`, so the first lines go there too.
 #[uniffi::export(with_foreign)]
 pub trait PhoneHooks: Send + Sync {
     fn log(&self, area: String, message: String);
-    /// `song_json` played, counted at `at_unix`.
     fn played(&self, song_json: String, at_unix: f64);
-    /// `song_json` skipped by hand, `position` seconds in.
     fn skipped(&self, song_json: String, position: f64);
-    /// The sleep timer's end of track (or album) came, and the player stopped.
     fn sleep_stopped(&self);
-    /// Autoplay's songs for the end of the queue, as a JSON array: the ones the phone shows
-    /// under the queue, for the engine to add. `[]` when Autoplay is off or found nothing.
     /// Asked from a worker thread, never the main one, and waited for.
     fn autoplay_songs(&self) -> String;
 }
@@ -142,9 +122,7 @@ impl music_engine::app::PlayHooks for PhonePlays {
     }
 }
 
-/// The phone's sleep timer, set to stop at a track's end: the player, which knows when a
-/// track ends, stops there. `mode` is "track", "album" (with `album_id`) or "off". A timer
-/// with a deadline stays the Swift side's, which fades the player out itself.
+/// A timer with a deadline stays the Swift side's, which fades the player out itself.
 #[uniffi::export]
 pub fn set_sleep_at_track_end(mode: String, album_id: Option<String>) {
     let Some(app) = app_slot().lock().unwrap().clone() else {
@@ -168,15 +146,9 @@ pub fn register_phone_hooks(hooks: std::sync::Arc<dyn PhoneHooks>) {
     }
 }
 
-/// The phone's video side, told when the song changes or play is pressed with Video
-/// chosen: it shows the song's video (`begin_video`) or hands back the track (`end_video`).
-/// While video mode is on, a new song waits silent for that answer.
 #[uniffi::export(with_foreign)]
 pub trait VideoFollower: Send + Sync {
-    /// `song_json` is the song now playing, or nil; `changed` for a change of song (from
-    /// 0), else play pressed at `at`.
     fn follow(&self, song_json: Option<String>, at: f64, playing: bool, changed: bool);
-    /// Another device is being played to: the video stops.
     fn went_remote(&self);
 }
 
@@ -204,7 +176,7 @@ pub(crate) fn video_mode_slot() -> &'static std::sync::atomic::AtomicBool {
     &MODE
 }
 
-/// The phone's video side, for the player to tell. Registered once the engine has started.
+/// Registered once the engine has started.
 #[uniffi::export]
 pub fn register_video_follower(follower: std::sync::Arc<dyn VideoFollower>) {
     let Some(app) = app_slot().lock().unwrap().clone() else {
@@ -213,14 +185,11 @@ pub fn register_video_follower(follower: std::sync::Arc<dyn VideoFollower>) {
     *app.video_hooks.write().unwrap() = Some(Box::new(FollowerHooks { follower }));
 }
 
-/// Video chosen on the switch and the video service answering (Swift: `wantsVideo &&
-/// isAvailable`): while it is, a new song waits silent for its video.
 #[uniffi::export]
 pub fn set_video_mode(on: bool) {
     video_mode_slot().store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// The video takes over: the track pauses where it is (Swift: `VideoService` opening it).
 #[uniffi::export]
 pub fn begin_video(stand_in: std::sync::Arc<dyn VideoStandInLink>, showing_json: Option<String>) {
     let showing: Option<music_core::models::Song> = showing_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
@@ -232,33 +201,26 @@ pub fn begin_video(stand_in: std::sync::Arc<dyn VideoStandInLink>, showing_json:
     });
 }
 
-/// The video closed, and the track carries on (Swift: `VideoService`'s `endVideo`).
 #[uniffi::export]
 pub fn end_video(resuming_at: Option<f64>, play: bool) {
     with_engine(move |e| e.send(move |g| g.playback.end_video(resuming_at, play)));
 }
 
-/// The video played to its end: the track carries on (Swift: `VideoService`).
 #[uniffi::export]
 pub fn video_finished() {
     with_engine(|e| e.send(|g| g.playback.video_finished()));
 }
 
-/// The video's own time and state, shown as the player's (Swift: `mirrorVideo`).
 #[uniffi::export]
 pub fn mirror_video(elapsed: f64, duration: f64, playing: bool, buffering: bool) {
     with_engine(move |e| e.send(move |g| g.playback.mirror_video(elapsed, duration, playing, buffering)));
 }
 
-/// The network changed under the player (Swift: `networkChanged`).
 #[uniffi::export]
 pub fn network_changed() {
     with_engine(|e| e.send(|g| g.playback.network_changed()));
 }
 
-/// The network the phone is on now: "wifi", "cellular" (or Low Data Mode, a hotspot) or
-/// "offline". The streaming settings follow it, the player plans again, and plays recorded
-/// offline go up when it comes back. (Swift: `Reachability.network`.)
 #[uniffi::export]
 pub fn set_network(network: String) {
     let network = match network.as_str() {
@@ -273,39 +235,39 @@ pub fn set_network(network: String) {
     }
 }
 
-/// The streaming settings changed, so the next track's plan is made again (Swift:
-/// `streamingSettingsChanged`).
 #[uniffi::export]
 pub fn streaming_settings_changed() {
     with_engine(|e| e.send(|g| g.playback.streaming_settings_changed()));
 }
 
-/// Sweet Fades or Beat-Matched Fades was switched (Swift: `transitionSettingsChanged`).
 #[uniffi::export]
 pub fn transition_settings_changed() {
     with_engine(|e| e.send(|g| g.playback.transition_settings_changed()));
 }
 
-/// The track's source changed -- a video was picked for it, say (Swift:
-/// `sourceChanged`).
 #[uniffi::export]
 pub fn source_changed(song_id: String) {
     with_engine(move |e| e.send(move |g| g.playback.source_changed(&song_id)));
 }
 
-/// The server went silent: the player holds what it has (Swift: `serverWentSilent`).
 #[uniffi::export]
 pub fn server_went_silent() {
     with_engine(|e| e.send(|g| g.playback.server_went_silent()));
 }
 
-/// Fades out and pauses over `seconds` (Swift: `fadeOutAndPause`).
+#[uniffi::export]
+pub fn server_address_changed() {
+    let app = app_slot().lock().unwrap().clone();
+    if let Some(app) = app {
+        app.server_address_changed();
+    }
+}
+
 #[uniffi::export]
 pub fn fade_out_and_pause(seconds: f64) {
     with_engine(move |e| e.send(move |g| g.playback.fade_out_and_pause(seconds)));
 }
 
-/// A music video as the service knows it (Swift: `VideoClient.Video`).
 #[derive(uniffi::Record, Clone, Debug)]
 pub struct Video {
     pub id: String,
@@ -314,7 +276,6 @@ pub struct Video {
     pub duration: Option<f64>,
     pub verified: Option<bool>,
     pub views: Option<i64>,
-    /// The service's reading of what the video is of, for asking the library to get it.
     pub artist: Option<String>,
     pub song: Option<String>,
 }
@@ -334,7 +295,6 @@ impl From<music_core::video::Video> for Video {
     }
 }
 
-/// A song's video: chosen by hand, found by the service, or none.
 #[derive(uniffi::Record, Clone, Debug)]
 pub struct Match {
     pub video: Option<Video>,
@@ -352,8 +312,6 @@ impl From<music_core::video::Match> for Match {
     }
 }
 
-/// What the player opens: the tallest video stream and the best audio, as paths on the
-/// service.
 #[derive(uniffi::Record, Clone, Debug)]
 pub struct Streams {
     pub id: String,
@@ -383,7 +341,6 @@ impl From<music_core::video::Streams> for Streams {
     }
 }
 
-/// A video's length as the screens say it: "3:41", or "1:02:05" past the hour.
 #[uniffi::export]
 pub fn video_duration_text(duration: Option<f64>) -> Option<String> {
     let duration = duration.filter(|duration| *duration > 0.0)?;
@@ -395,7 +352,6 @@ pub fn video_duration_text(duration: Option<f64>) -> Option<String> {
     })
 }
 
-/// "Channel · 3:41", for a row's second line.
 #[uniffi::export]
 pub fn video_subtitle(channel: String, duration: Option<f64>) -> String {
     let channel = if channel.is_empty() { None } else { Some(channel) };
@@ -403,8 +359,6 @@ pub fn video_subtitle(channel: String, duration: Option<f64>) -> String {
     parts.iter().flatten().cloned().collect::<Vec<_>>().join(" · ")
 }
 
-/// The video id in a YouTube link someone pasted, or nil. Takes watch, share, Shorts,
-/// embed and YouTube Music links, and a bare id.
 #[uniffi::export]
 pub fn video_id_from_link(text: String) -> Option<String> {
     music_core::video::VideoClient::video_id_from_link(&text)

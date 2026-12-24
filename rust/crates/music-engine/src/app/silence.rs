@@ -143,6 +143,26 @@ impl App {
             .is_ok()
     }
 
+    pub fn server_address_changed(&self) {
+        if !self.route.reload() {
+            return;
+        }
+        let host = self.route.away().or_else(|| self.route.set_up());
+        self.log(
+            "network",
+            &format!(
+                "the engine asks the server at {} too",
+                host.as_deref().unwrap_or("its address")
+            ),
+        );
+        self.ask_again_at_new_address();
+    }
+
+    fn ask_again_at_new_address(&self) {
+        self.audio.forget_failed_fetches();
+        self.engine_send(|e| e.playback.prepare_transitions());
+    }
+
     pub(super) async fn try_other_addresses(&self) -> bool {
         let _one_at_a_time = self.rerouting.lock().await;
         let client = self.tasks_client();
@@ -155,6 +175,7 @@ impl App {
                 continue;
             }
             self.route.use_host(Some(&host));
+            self.ask_again_at_new_address();
             self.log(
                 "network",
                 &format!(
@@ -332,6 +353,22 @@ mod tests {
                 let _ = socket.write_all(response.as_bytes()).await;
             });
         }
+    }
+
+    #[test]
+    fn an_address_chosen_by_the_phone_is_what_the_engine_asks() {
+        let dir = std::env::temp_dir().join(format!("address-{}", uuid::Uuid::new_v4()));
+        let settings = Settings::memory();
+        let app = App::with(Paths::new(Some(dir.clone()), Some(dir.clone())), settings.clone());
+        app.route.learn("192.0.2.1", &["198.51.100.1".to_string()]);
+        let phone = music_core::server_route::ServerRoute::new(Arc::new(RouteSettings(settings)));
+        phone.use_host(Some("198.51.100.1"));
+        let configured = url::Url::parse("http://192.0.2.1:8650/v1/status").unwrap();
+        assert_eq!(app.route.resolve(&configured).host_str(), Some("192.0.2.1"));
+
+        app.server_address_changed();
+        assert_eq!(app.route.resolve(&configured).host_str(), Some("198.51.100.1"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

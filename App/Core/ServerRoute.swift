@@ -1,8 +1,5 @@
 import Foundation
 
-/// Which address of the server's machine the apps use: the one it was set up with, or another
-/// of the same machine's when that one does not answer.
-///
 /// A home network's address works away from home only through whatever routes it there, and on
 /// a network that uses the same range it reaches a stranger's device or nothing. The machine's
 /// own Tailscale address works from anywhere Tailscale does. The sonic service, on the same
@@ -14,10 +11,10 @@ final class ServerRoute: @unchecked Sendable {
 
     private let lock = NSLock()
     private let defaults: UserDefaults
-    /// The host as set up, the same machine's other hosts, and the one in use (nil: as set up).
     private var home: String?
     private var others: [String] = []
     private var current: String?
+    private var changed: (@Sendable () -> Void)?
 
     private static let homeKey = "route.home"
     private static let othersKey = "route.others"
@@ -33,7 +30,7 @@ final class ServerRoute: @unchecked Sendable {
     /// The machine at `home` is also at `hosts`. A new home forgets the old one's.
     func learn(home host: String, others hosts: [String]) {
         let hosts = hosts.filter { !$0.isEmpty && $0 != host }
-        locked {
+        change {
             if home != host { current = nil }
             home = host
             others = hosts
@@ -42,21 +39,17 @@ final class ServerRoute: @unchecked Sendable {
         }
     }
 
-    /// The host in use when it is not the one set up.
     var away: String? { locked { current } }
     var setUp: String? { locked { home } }
-    /// Every host the machine is known by, the one set up first.
     var hosts: [String] { locked { (home.map { [$0] } ?? []) + others } }
 
-    /// Uses `host` from now on; nil or the set-up host, that one again.
     func use(_ host: String?) {
-        locked {
+        change {
             current = host == home ? nil : host.flatMap { others.contains($0) ? $0 : nil }
             save()
         }
     }
 
-    /// `url` at the host in use, when it points at the machine as set up; anything else as it is.
     func resolve(_ url: URL) -> URL {
         guard let route = locked({ () -> (home: String, current: String)? in
             guard let home, let current else { return nil }
@@ -65,11 +58,26 @@ final class ServerRoute: @unchecked Sendable {
         return Self.url(url, at: route.current)
     }
 
-    /// `url` with its host swapped for `host`.
     static func url(_ url: URL, at host: String) -> URL {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.host = host
         return components?.url ?? url
+    }
+
+    /// The Rust engine reads the same settings, and only when told: it went on asking the
+    /// address set up while the phone was away from it.
+    func onChange(_ action: @escaping @Sendable () -> Void) {
+        locked { changed = action }
+    }
+
+    /// Told outside the lock: the listener reads the settings back.
+    private func change(_ body: () -> Void) {
+        let tell = locked { () -> (@Sendable () -> Void)? in
+            let before = (home, current)
+            body()
+            return before == (home, current) ? nil : changed
+        }
+        tell?()
     }
 
     private func locked<T>(_ body: () -> T) -> T {
