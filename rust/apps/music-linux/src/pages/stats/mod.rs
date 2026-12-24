@@ -1,8 +1,3 @@
-//! Stats and the listening pages: everything the play log says, an artist's, album's or
-//! song's own listening, one day's plays, and the charts. (Swift: `StatsPage`, `ChartsPage`,
-//! `ListeningPage`, `ListeningDayPage`, `ListeningPanel`, `ListeningUI`,
-//! `StatsInsightSections`.)
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -12,7 +7,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use music_core::models::Song;
 use music_engine::charts::{self, ChartMeasure, ChartPeriod, ChartRow, ChartSpan, Hemisphere};
 use music_engine::history::Play;
 use music_engine::insights::{self, ListeningSubject, SubjectKind};
@@ -33,8 +27,6 @@ pub use subject::*;
 pub use top_charts::*;
 
 const TINT: (f64, f64, f64) = (0.98, 0.28, 0.36);
-
-// MARK: Little pieces (Swift: `ListeningUI`)
 
 pub fn grouped(n: i64) -> String {
     let s = n.abs().to_string();
@@ -71,7 +63,6 @@ pub fn local(unix: f64) -> chrono::DateTime<Local> {
     Local.timestamp_opt(unix as i64, 0).single().unwrap_or_else(Local::now)
 }
 
-/// "Dec 7, 2026", as Foundation's abbreviated date.
 pub fn day_text(date: NaiveDate) -> String {
     date.format("%b %-d, %Y").to_string()
 }
@@ -80,7 +71,6 @@ fn month_year(date: NaiveDate) -> String {
     date.format("%b %Y").to_string()
 }
 
-/// "3 days ago", as Foundation's relative formatter says it.
 pub fn relative(unix: f64) -> String {
     crate::pages::home::last_played_text(Some(unix))
 }
@@ -181,20 +171,11 @@ pub fn section(title: &str, footer: Option<&str>, content: &impl IsA<gtk::Widget
     column.upcast()
 }
 
-/// Plays songs by id, in order, once each is fetched.
 pub fn play_ids(env: &Env, ids: Vec<String>, source: &str) {
     let client = env.client();
     let (e, source) = (env.clone(), source.to_string());
     env.load(
-        async move {
-            let found = futures::future::join_all(ids.iter().map(|id| {
-                let client = client.clone_for_tasks();
-                let id = id.clone();
-                async move { client.song(&id).await.ok() }
-            }))
-            .await;
-            found.into_iter().flatten().collect::<Vec<Song>>()
-        },
+        async move { client.songs(&ids).await.unwrap_or_default() },
         move |songs| {
             if !songs.is_empty() {
                 e.play(songs, 0, &source, false);
@@ -203,7 +184,6 @@ pub fn play_ids(env: &Env, ids: Vec<String>, source: &str) {
     );
 }
 
-/// Bars for values, tallest the tallest, with labels under. (Swift: `StatsPage.bars`.)
 pub fn bars(values: Vec<f64>, height: i32, labels: &[String], centered: bool) -> gtk::Widget {
     let peak = values.iter().cloned().fold(1.0, f64::max).max(1.0);
     let chart = gtk::DrawingArea::new();
@@ -259,7 +239,6 @@ fn rounded(cairo: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) 
     cairo.close_path();
 }
 
-/// A year as squares of days, darker the longer. (Swift: `StatsPage.yearGrid`.)
 fn year_grid(year: insights::CalendarYear, on_tap: impl Fn(NaiveDate) + 'static) -> gtk::Widget {
     let (side, step) = (11.0, 13.0);
     let grid = gtk::DrawingArea::new();
@@ -322,7 +301,6 @@ pub fn clear(b: &gtk::Box) {
     }
 }
 
-/// Runs `work` on the history once loaded, off the main thread, then `then` with its answer.
 pub fn with_plays<T: Send + 'static>(
     env: &Env,
     work: impl FnOnce(&[Play]) -> T + Send + 'static,
@@ -346,8 +324,6 @@ pub fn with_plays<T: Send + 'static>(
         },
     );
 }
-
-// MARK: The panel (Swift: `ListeningPanel`)
 
 pub fn panel(env: &Env, subject: ListeningSubject) -> gtk::Widget {
     let summary = label("", &["side-fact"]);
@@ -380,7 +356,6 @@ pub fn panel(env: &Env, subject: ListeningSubject) -> gtk::Widget {
                 parts.push(format!("since {}", local(first).format("%b %Y")));
             }
             summary.set_text(&parts.join(" · "));
-            // As Swift's label setter does: the text alone, the icon gone.
             open.set_label("See All");
             let _ = &e;
         },

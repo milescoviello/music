@@ -4,26 +4,13 @@ import Observation
 import UIKit
 #endif
 
-/// Keeps the songs most likely to be played downloaded, in their original quality, so
-/// they play from the device instead of over a connection that may give out.
-///
-/// Away from home everything comes through the tunnel at about a megabyte a second: a
-/// lossless song takes a minute or two, and on 2026-11-03 a quarter of an hour of a
-/// flaky link left ten songs in a row to stream as they came up. The most-played songs
-/// are, by definition, most of what gets played, so having them here takes most
-/// listening off the network altogether.
-///
-/// Which songs: the same ranking as Heavy Rotation (plays on every device, the play log,
-/// recent ones weighted up), less the ones skipped early lately. A download group of its
-/// own, so a song that falls out of the top is removed unless another download has it.
-/// When: only while charging, and only while nothing is streaming, a few at a time, so
-/// it never competes with what is playing.
+/// Over a slow connection a lossless song takes a minute or two, and a quarter of an hour of a
+/// dropping one left ten songs in a row to stream as they came up.
 @MainActor
 @Observable
 final class MostPlayedDownloads {
     static let groupID = "most-played"
     static let groupName = "Most Played"
-    /// The sizes offered; 0 is off.
     static let choices = [0, 100, 300, 500, 1_000]
 
     private enum Key {
@@ -36,7 +23,6 @@ final class MostPlayedDownloads {
     /// Queued at a time: enough to keep a charger busy, few enough that a song started
     /// meanwhile is not waiting behind an hour of them.
     private static let batch = 8
-    /// Free space never used for this.
     private static let keepFree: Int64 = 8 << 30
 
     var count: Int {
@@ -48,14 +34,11 @@ final class MostPlayedDownloads {
         }
     }
 
-    /// The songs that should be here, best first.
     private(set) var wanted: [String]
 
     @ObservationIgnored private weak var appState: AppState?
     @ObservationIgnored private var isRefreshing = false
-    /// Wanted, and not yet downloaded or on its way.
     @ObservationIgnored private var missing: [String] = []
-    /// Why nothing is being fetched, logged once each time it changes.
     @ObservationIgnored private var lastHold: String?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var timer: Task<Void, Never>?
@@ -90,7 +73,6 @@ final class MostPlayedDownloads {
         #endif
     }
 
-    /// How many of the wanted songs are here now.
     var downloadedCount: Int {
         guard let catalog = appState?.downloads.catalog else { return 0 }
         return wanted.filter { catalog.entries[$0] != nil }.count
@@ -101,9 +83,6 @@ final class MostPlayedDownloads {
         return catalog.entries.values.filter { $0.isMember(of: Self.groupID) }.reduce(0) { $0 + $1.byteCount }
     }
 
-    // MARK: - What should be here
-
-    /// Once a day, at launch or on coming back, or at once when the size changes.
     func refresh(force: Bool = false) async {
         guard let appState, !isRefreshing else { return }
         if count == 0 {
@@ -140,8 +119,6 @@ final class MostPlayedDownloads {
         reconcile()
     }
 
-    /// Takes out what fell out of the top, files songs already downloaded for something
-    /// else under this too, and lists what is left to fetch.
     private func reconcile() {
         guard let appState else { return }
         let downloads = appState.downloads
@@ -165,11 +142,6 @@ final class MostPlayedDownloads {
         advance()
     }
 
-    // MARK: - Fetching
-
-    /// Queues the next few, if now is a good time. Called when a download finishes, a
-    /// track starts, the charger is plugged in, and on a timer where there is no
-    /// notification for that.
     @discardableResult
     func advance() -> Task<Void, Never>? {
         guard let appState, count > 0 else { return nil }
@@ -193,9 +165,9 @@ final class MostPlayedDownloads {
         missing.removeFirst(next.count)
         let left = missing.count
         return Task { [weak self] in
-            var songs: [Song] = []
-            for id in next {
-                if let song = try? await appState.client.song(id: id) { songs.append(song) }
+            guard let songs = try? await appState.client.songs(ids: next) else {
+                self?.missing.insert(contentsOf: next, at: 0)
+                return
             }
             guard let self, !songs.isEmpty, count > 0 else { return }
             appState.downloads.download(songs, groupID: Self.groupID, groupName: Self.groupName)
@@ -218,10 +190,6 @@ final class MostPlayedDownloads {
 }
 
 extension AppState {
-    /// Every song with a play, ranked by how much lately: from the server's counts across
-    /// all devices (the most played and the most recently played, so a song on repeat this
-    /// week is in before it has many plays) and the play log here, early skips counting
-    /// against. Heavy Rotation and the most-played downloads both read it.
     func rankPlays() async -> [MixEngine.Played] {
         async let most = native.mostPlayed(limit: 500)
         async let recent = native.recentlyPlayed(limit: 500)
@@ -251,7 +219,6 @@ extension AppState {
     }
 }
 
-/// Whether the device is on a charger. Downloading hundreds of lossless songs is for then.
 @MainActor
 enum PowerSource {
     static var isCharging: Bool {

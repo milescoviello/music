@@ -1,11 +1,3 @@
-//! A year in music, as one long page: what the play log says about it. This year from Stats,
-//! or any earlier one in the log from Earlier Years there. In the order the 2026 Wrapped tells
-//! it, with what it added, worked out in the engine as on the phone: the first song, the top
-//! three and when each was found, receipts behind the top lists, the artists as cards, Sound
-//! Status, Listening Age, Listening Place, the year as a book and the Time Machine. Then, from
-//! ListenBrainz through the service, as they come: each card artist's standing among their
-//! listeners, the Audio Twin and the Wrapped Party. (Swift: `RecapPage`.)
-
 use std::collections::HashMap;
 
 use chrono::{Datelike, Local};
@@ -14,7 +6,6 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use music_core::models::Song;
 use music_engine::recap::{self, Entry, Listener, Party, Recap};
 
 use crate::artwork::{ArtworkView, Shape, Size};
@@ -23,7 +14,6 @@ use crate::env::Env;
 use crate::page::{self, Page, PageOptions};
 use crate::pages::stats;
 
-/// The year's counts are all usize; `stats::grouped` takes i64.
 fn grouped(n: usize) -> String {
     stats::grouped(n as i64)
 }
@@ -366,8 +356,6 @@ fn fill(env: &Env, body: &gtk::Box, recap: Recap, wanted: i32) {
     body.append(&group);
 }
 
-/// A top list with its receipt: the first ten, the rest to twenty under them, and each
-/// one opening to its months, as Spotify's Listening Receipts.
 fn receipt(
     body: &gtk::Box,
     env: &Env,
@@ -454,8 +442,6 @@ fn receipt_box(
     group.upcast()
 }
 
-/// The standings, the listeners like you and the party, each into its place as it comes;
-/// a service that cannot answer leaves the places empty. (Swift: `RecapPage.loadCompany`.)
 fn load_company(
     env: &Env,
     recap: &Recap,
@@ -465,7 +451,6 @@ fn load_company(
 ) {
     let cards: Vec<(String, usize)> = recap.artist_cards.iter().map(|c| (c.name.clone(), c.plays)).collect();
     let range = recap::listen_brainz_range(recap.year, Local::now().timestamp() as f64);
-    // Each card artist's standing among their listeners.
     if let (Some(range), false) = (range, cards.is_empty()) {
         let (app, _e, labels, cards2) = (env.app.clone(), env.clone(), fan_labels.clone(), cards.clone());
         env.load(
@@ -487,7 +472,6 @@ fn load_company(
             },
         );
     }
-    // The Audio Twin and the Wrapped Party.
     if range.is_some() && !recap.artist_plays.is_empty() {
         let (app, e, year) = (env.app.clone(), env.clone(), recap.year);
         let artists = recap.artist_plays.clone();
@@ -510,8 +494,6 @@ fn load_company(
     }
 }
 
-/// Spotify's Audio Twin: the listener whose year was most like yours, on ListenBrainz, and a
-/// song of theirs you have never played.
 fn audio_twin(env: &Env, twin: &Listener) -> adw::PreferencesGroup {
     let mut facts: Vec<String> = vec!["The listener on ListenBrainz whose year sounded most like yours.".to_string()];
     if !twin.shared.is_empty() {
@@ -569,8 +551,6 @@ fn audio_twin(env: &Env, twin: &Listener) -> adw::PreferencesGroup {
     group
 }
 
-/// Spotify's Wrapped Party, with the listeners most like you on ListenBrainz for guests:
-/// the year side by side, the awards and the quiz.
 fn wrapped_party(party: &Party) -> Vec<gtk::Widget> {
     let guests = adw::PreferencesGroup::new();
     guests.set_title("Your Wrapped Party");
@@ -625,8 +605,6 @@ fn wrapped_party(party: &Party) -> Vec<gtk::Widget> {
     widgets
 }
 
-/// The year's top songs, as songs to play: each fetched by the id of the copy last
-/// played, in the recap's order. (Swift: `AppState.playRecap`.)
 fn play_recap(env: &Env, year: i32) {
     let e = env.clone();
     let ec = e.clone();
@@ -655,15 +633,7 @@ fn play_recap(env: &Env, year: i32) {
             let client = ec.client();
             let (e2, source) = (ec.clone(), format!("Your {year}"));
             ec.load(
-                async move {
-                    let found = futures::future::join_all(ids.iter().map(|id| {
-                        let client = client.clone_for_tasks();
-                        let id = id.clone();
-                        async move { client.song(&id).await.ok() }
-                    }))
-                    .await;
-                    found.into_iter().flatten().collect::<Vec<Song>>()
-                },
+                async move { client.songs(&ids).await.unwrap_or_default() },
                 move |songs| {
                     if songs.is_empty() {
                         e2.toast("Couldn't reach the server for those songs");
@@ -676,7 +646,6 @@ fn play_recap(env: &Env, year: i32) {
     );
 }
 
-/// When a song was first played, as its line says it: "found May 2024", or a day this year.
 fn found_line(entry: &Entry, recap: &Recap) -> Option<String> {
     let first = entry.first_played?;
     let d = stats::local(first);
@@ -695,9 +664,6 @@ fn artwork_prefix(env: &Env, cover: Option<&str>, name: &str, row: &adw::ActionR
     row.add_prefix(&artwork.root);
 }
 
-/// One of the top five artists as a trading card: how the year was spent with them, and
-/// the one thing that set them apart. The last line is filled in when the service says
-/// where you stand among their listeners.
 fn trading_card(env: &Env, card: &recap::ArtistCard, year: i32) -> (gtk::Widget, gtk::Label) {
     let artwork = ArtworkView::new(Some(150), Shape::Card);
     artwork.show(env, card.cover_art.as_deref(), Size::Full, &card.name);
@@ -736,14 +702,12 @@ fn trading_card(env: &Env, card: &recap::ArtistCard, year: i32) -> (gtk::Widget,
         box_.append(&line(&format!("Top song: {song}"), &["caption"], 2));
     }
     box_.append(&line(&card.standout, &["caption", "accent"], 3));
-    // Filled in when the service says where you stand among their listeners.
     let fan = line("", &["caption"], 3);
     fan.set_visible(false);
     box_.append(&fan);
     (box_.upcast(), fan)
 }
 
-/// Spotify's Listening Age, with last year's to guess against first when there is one.
 fn listening_age(_env: &Env, age: &recap::ListeningAge) -> gtk::Widget {
     let group = adw::PreferencesGroup::new();
     group.set_title("Listening Age");

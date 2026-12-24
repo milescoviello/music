@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
 
@@ -181,6 +183,21 @@ pub fn album(context: &Context) -> Answer {
 pub fn song(context: &Context) -> Answer {
     let row = context.song_row(&context.query.required("id")?)?;
     one("song", context.songs(&[row])?.remove(0))
+}
+
+pub fn songs(context: &Context) -> Answer {
+    let ids = context.query.all("id");
+    if ids.is_empty() {
+        return Err(SubsonicError::missing("id"));
+    }
+    let rows = context.song_rows_of(&ids)?;
+    let shaped: HashMap<String, Value> = rows
+        .iter()
+        .map(|row| row.text("id"))
+        .zip(context.songs(&rows)?)
+        .collect();
+    let found: Vec<&Value> = ids.iter().filter_map(|id| shaped.get(id)).collect();
+    one("songs", json!({"song": found}))
 }
 
 pub fn genres(context: &Context) -> Answer {
@@ -380,6 +397,9 @@ pub fn user(context: &Context) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalogue::Query;
+    use crate::database::{Library, records};
+    use crate::state::{Config, State};
 
     #[test]
     fn artists_are_grouped_as_the_index_lists_them() {
@@ -388,5 +408,55 @@ mod tests {
         assert_eq!(index_group("[unknown artist]"), "[Unknown]");
         assert_eq!(index_group("(g)i-dle"), "#");
         assert_eq!(index_group("кино"), "#");
+    }
+
+    fn library() -> (tempfile::TempDir, Library) {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(&dir.path().join("library.db")).unwrap();
+        library
+            .write(|t| {
+                t.execute_batch(
+                    "create table user_library (user_id text, library_id integer);
+                     create table media_file (id text, title text, suffix text, library_id integer, missing integer);
+                     create table annotation (user_id text, item_id text, item_type text, play_count integer,
+                                              play_date text, rating integer, starred integer, starred_at text);
+                     insert into user_library values ('u1', 1);
+                     insert into media_file values ('song-a', 'Song A', 'flac', 1, 0), ('song-b', 'Song B', 'flac', 1, 0),
+                         ('song-gone', 'Gone', 'flac', 1, 1), ('song-hidden', 'Hidden', 'flac', 2, 0);
+                     insert into annotation values ('u1', 'song-a', 'media_file', 3, null, 4, 0, null);",
+                )
+            })
+            .unwrap();
+        (dir, library)
+    }
+
+    fn ask(library: &Library, ids: &[&str]) -> Answer {
+        let state = State::new(Config::from_env());
+        let user = records(&library.read().unwrap(), "select 'u1' as id", [])
+            .unwrap()
+            .remove(0);
+        let query = Query::new(ids.iter().map(|id| ("id".to_string(), id.to_string())).collect());
+        songs(&Context::new(library, &state, user, query, String::new(), 0.0)?)
+    }
+
+    #[test]
+    fn many_songs_come_in_the_order_asked_without_the_ones_that_are_gone() {
+        let (_dir, library) = library();
+        let answer = ask(
+            &library,
+            &["song-b", "song-gone", "song-hidden", "song-a", "song-unknown"],
+        )
+        .unwrap();
+        let found = answer["songs"]["song"].as_array().unwrap();
+        let titles: Vec<_> = found.iter().map(|song| song["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, ["Song B", "Song A"]);
+        assert_eq!(found[1]["userRating"], 4);
+        assert_eq!(found[1]["suffix"], "flac");
+    }
+
+    #[test]
+    fn many_songs_without_an_id_are_refused() {
+        let (_dir, library) = library();
+        assert_eq!(ask(&library, &[]).unwrap_err().code, 10);
     }
 }

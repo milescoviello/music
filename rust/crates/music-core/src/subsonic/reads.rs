@@ -1,5 +1,8 @@
 use super::*;
 
+/// The ids go in the address, and common proxies refuse one past 8 KiB: a hundred take up to 3.6.
+const SONGS_PER_REQUEST: usize = 100;
+
 impl SubsonicClient {
     pub async fn albums(
         &self,
@@ -309,5 +312,14 @@ impl SubsonicClient {
             .get::<FetchedSong>("getSong.view", &[("id".into(), Some(id.to_string()))], &[])
             .await?;
         Ok(fetched.song)
+    }
+
+    pub async fn songs(&self, ids: &[String]) -> Result<Vec<crate::models::Song>, ClientError> {
+        let batches = ids.chunks(SONGS_PER_REQUEST).map(|batch| async move {
+            let repeated: Vec<(String, String)> = batch.iter().map(|id| ("id".into(), id.clone())).collect();
+            self.get::<FetchedSongs>("getSongs.view", &[], &repeated).await
+        });
+        let fetched = futures_util::future::try_join_all(batches).await?;
+        Ok(fetched.into_iter().flat_map(|songs| songs.song).collect())
     }
 }

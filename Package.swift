@@ -2,11 +2,8 @@
 import Foundation
 import PackageDescription
 
-// The pure logic of the iPhone app, tested with `swift test` on macOS: no simulator, no
-// second Xcode target, and no risk of a bad project-file edit breaking the app build. It
-// compiles the *same* files the app compiles, listed explicitly rather than by directory:
-// every file here must be Foundation-only, and naming them keeps a future UIKit import from
-// silently breaking the test job. The app itself is built by Music.xcodeproj.
+// Listed by name rather than by directory: every file here must be Foundation-only, and naming
+// them keeps a UIKit import elsewhere from breaking the test job.
 
 func logicPackage() -> Package {
     Package(
@@ -18,6 +15,10 @@ func logicPackage() -> Package {
                 path: "App/Core",
                 sources: [
                     "Models.swift",
+                    "ServerDate.swift",
+                    "SubsonicPayloads.swift",
+                    "SubsonicResponse.swift",
+                    "TestCopy.swift",
                     "Paths.swift",
                     "PlaybackQueue.swift",
                     "PlayTracker.swift",

@@ -1,14 +1,5 @@
 import SwiftUI
 
-/// Plexamp's charts — "Aural Fixations": your top tracks, albums and artists for a week,
-/// a month, a season, a year, a decade or all time, stepping back through earlier ones.
-///
-/// Built from the play history, which is the server's own log of every play from any
-/// player, with what this app and the other devices recorded. Opens on All Time, like
-/// every statistic; the shorter spans are for stepping back through.
-///
-/// Sections, not a screen: Charts is part of Stats (asked for 11-27: one place, not two), so
-/// these sit in Stats' own list under the all-time figures, in place of its top lists.
 struct ChartsSections: View {
     @Environment(AppState.self) private var appState
     @Environment(ListeningHistory.self) private var history
@@ -106,16 +97,11 @@ struct ChartsSections: View {
         }
     }
 
-    // MARK: - Ranking
-
-    /// One chart, and what it was ranked for.
     private struct Ranked {
         let key: RankKey
         let rows: [ChartRow]
     }
 
-    /// What a chart depends on: which chart, the period, its length, and the play log, by
-    /// its length and its two ends.
     private struct RankKey: Equatable, Sendable {
         let kind: Kind
         let period: ChartPeriod
@@ -124,7 +110,6 @@ struct ChartsSections: View {
         let count: Int
         let first: UUID?
         let last: UUID?
-        /// Which library's plays (`ListeningHistory.filterRevision`).
         let library: Int
     }
 
@@ -136,7 +121,6 @@ struct ChartsSections: View {
         )
     }
 
-    /// The chart on screen, or nil for the moment it takes to rank.
     private var rows: [ChartRow]? {
         guard let ranked, ranked.key == rankKey else { return nil }
         return ranked.rows
@@ -160,8 +144,6 @@ struct ChartsSections: View {
         ranked = Ranked(key: key, rows: rows)
     }
 
-    // MARK: - Rows
-
     @ViewBuilder
     private var trackRows: some View {
         if let rows {
@@ -174,7 +156,6 @@ struct ChartsSections: View {
         if rows.isEmpty {
             empty
         } else {
-            // A tap opens the song's own story; touch and hold to play the chart from it.
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 NavigationLink(value: Destination.listening(.song(row.title, artist: row.subtitle ?? "", id: row.songID,
                                                                  albumID: row.albumID, artistID: row.artistID, coverArt: row.coverArt))) {
@@ -261,23 +242,12 @@ struct ChartsSections: View {
             .foregroundStyle(.secondary)
     }
 
-    /// Plays the chart from the tapped track down, fetching the songs it names.
     private func play(fromTrack index: Int, rows: [ChartRow]) {
         let ids = rows[index...].compactMap(\.songID)
         let client = appState.client
         let source = "Charts · \(shown.title(hemisphere: hemisphere))"
         Task {
-            // All at once, reassembled in chart order.
-            var found: [Int: Song] = [:]
-            await withTaskGroup(of: (Int, Song?).self) { group in
-                for (offset, id) in ids.enumerated() {
-                    group.addTask { (offset, try? await client.song(id: id)) }
-                }
-                for await (offset, song) in group {
-                    if let song { found[offset] = song }
-                }
-            }
-            let songs = ids.indices.compactMap { found[$0] }
+            guard let songs = try? await client.songs(ids: ids) else { return }
             appState.player.play(songs: songs, startingAt: 0, source: source)
         }
     }

@@ -1,15 +1,7 @@
-//! Plays that point at ids the server has since replaced. (Swift: `HistoryRepair`.)
-//!
 //! Navidrome gives an album a new id when it is imported again (moved between the two
 //! libraries, retagged, its folder renamed), and a song a new id when its file moves. The
 //! history keeps the ids from the moment of each play, so a chart or a Most Played row could
 //! show an album as initials and open nothing.
-//!
-//! Runs at most once a day. Every song played is looked up by id, a hundred per request. A
-//! song whose album has a new id takes that album's id and artwork. A song the server no
-//! longer has is looked for by title and artist, and taken only when it is plainly the same
-//! recording. Ones no search would find are linked by hand on the sonic server, and the rest
-//! are named in the log, so they can be.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -28,7 +20,6 @@ use crate::history::{Link, Play};
 /// A new key when the repair learns something, so the next build runs it at once rather
 /// than a day after the last run: `.2` brought links made by hand, `.3` genres.
 const RAN_KEY: &str = "history.relinkedAt.3";
-/// Searches for songs that are gone, per run. A long history could hold hundreds.
 const SEARCH_LIMIT: usize = 60;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -64,7 +55,6 @@ fn ran_recently(app: &App) -> bool {
         .unwrap_or(true)
 }
 
-/// Once a day at most, with a network: the history's ids checked against the server's.
 pub async fn run_if_due(app: &Arc<App>) {
     if ran_recently(app) || app.network() == Network::Offline {
         return;
@@ -77,7 +67,6 @@ pub async fn run_if_due(app: &Arc<App>) {
     let _ = tokio::task::spawn_blocking(move || history.wait_loaded()).await;
     let plays: Vec<Play> = app.history.plays().clone();
 
-    // The latest play of each song, for looking one up that is gone.
     let mut played: HashMap<String, Play> = HashMap::new();
     for play in &plays {
         let newer = played.get(&play.song_id).is_none_or(|p| play.at.0 >= p.at.0);
@@ -138,8 +127,6 @@ pub async fn run_if_due(app: &Arc<App>) {
         }
     }
 
-    // Gone: the same recording under a new id, if the server has it. A link made by hand
-    // comes first; it costs no search.
     let mut gone: Vec<&Play> = played.values().filter(|p| !alive.contains_key(&p.song_id)).collect();
     gone.sort_by(|a, b| b.at.0.partial_cmp(&a.at.0).unwrap_or(std::cmp::Ordering::Equal));
     let by_hand: HashMap<String, String> = if gone.is_empty() {
@@ -147,13 +134,19 @@ pub async fn run_if_due(app: &Arc<App>) {
     } else {
         app.sonic.client(app).history_links().await.unwrap_or_default()
     };
+    let linked: Vec<String> = gone.iter().filter_map(|p| by_hand.get(&p.song_id).cloned()).collect();
+    let linked_songs: HashMap<String, Song> = client
+        .songs(&linked)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|song| (song.id.clone(), song))
+        .collect();
     let (mut found, mut found_by_hand, mut searched) = (0usize, 0usize, 0usize);
     let mut not_found: Vec<&Play> = Vec::new();
     for play in &gone {
-        if let Some(id) = by_hand.get(&play.song_id)
-            && let Ok(song) = client.song(id).await
-        {
-            links.insert(play.song_id.clone(), link_of(&song));
+        if let Some(song) = by_hand.get(&play.song_id).and_then(|id| linked_songs.get(id)) {
+            links.insert(play.song_id.clone(), link_of(song));
             found += 1;
             found_by_hand += 1;
             continue;
@@ -204,7 +197,6 @@ pub async fn run_if_due(app: &Arc<App>) {
         line.push_str(&format!("; {unchecked} more to look for next time"));
     }
     app.log("history", &line);
-    // By name, so each can be linked by hand on the server.
     for play in not_found.iter().take(30) {
         app.log(
             "history",

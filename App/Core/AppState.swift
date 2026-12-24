@@ -12,23 +12,14 @@ final class AppState {
 
     private(set) var phase: Phase = .loading
     private(set) var credentials: SubsonicClient.Credentials? {
-        // The Rust engine streams, scrobbles and syncs with it; the Keychain stays its home.
         didSet { if credentials != oldValue { player.useCredentials(credentials) } }
     }
-    /// Synchronous URL builder for media endpoints, held here so the player and the
-    /// artwork cache can build URLs without awaiting the client actor.
     private(set) var signer: SubsonicSigner?
     var isShowingCachedData = false
-    /// Since when the music server has answered nothing: set by a request that got no
-    /// answer at all, cleared by the next answer to anything. While it is set, whatever has
-    /// a saved copy shows it at once instead of waiting out every request's eight seconds
-    /// first -- the library screens (`cached`) and the lyrics. Away from home over a link
-    /// that reaches nothing, each screen opened was a spinner for eight seconds and then
-    /// the copy it could have shown from the start (11-22).
+    /// Over a link that reaches nothing, each screen opened was a spinner for eight seconds and then
+    /// the copy it could have shown from the start.
     private(set) var serverSilentSince: Date?
     var isServerSilent: Bool { serverSilentSince != nil }
-    /// Counts the server's returns after a silence. Screens that showed saved copies meanwhile
-    /// watch it and load again, rather than keeping the saved copy until they are reopened.
     private(set) var serverReturns = 0
     var isServerUnreachable: Bool { isServerSilent || reachability.network == .offline }
 
@@ -36,8 +27,6 @@ final class AppState {
         downloads.localURL(for: song) != nil || streamCache.anyFile(for: song.id) != nil
     }
 
-    /// What is waiting to reach the server, by kind (`ServerOutbox.summary`): the banner and
-    /// Settings say so, so nothing done offline looks lost.
     private(set) var waitingToSync: [ServerOutbox.Kind: Int] = [:]
     var waitingToSyncText: String? { ServerOutbox.waitingText(waitingToSync) }
 
@@ -45,7 +34,6 @@ final class AppState {
         Task { waitingToSync = await outbox.summary() }
     }
 
-    /// Launch's server work, held because the server answered nothing (`restore`).
     @ObservationIgnored private var launchWaits = false
 
     let client = SubsonicClient()
@@ -150,12 +138,9 @@ final class AppState {
         }
         reachability.onNetworkChange = { [weak self] in
             guard let self else { return }
-            // What explains a run of timeouts: the phone left Wi-Fi.
             let network = reachability.network
             Task { await Diagnostics.shared.record("network", "now \(network)") }
             player.networkChanged()
-            // Whether this network reaches the server, told in seconds, before anything
-            // asks and waits out its whole timeout.
             if network != .offline, credentials != nil {
                 Task {
                     await self.preferSetUpAddress()
@@ -173,11 +158,9 @@ final class AppState {
         MusicIntentBridge.appState = self
 
         streamCache.onSongCached = { [weak self] song in self?.downloadExtras.keepCached(song) }
-        // Queue uploads wait while the server answers nothing; `catchUp` sends the queue.
         queueSync.isHeld = { [weak self] in self?.isServerSilent ?? false }
         queueSync.isPlaceShared = { ServerLink.shared.status == .linked }
 
-        // Any answer after saved copies went up means the server is there again.
         let client = client
         Task {
             await client.setOnAnswer { [weak self] sent in
@@ -216,13 +199,8 @@ final class AppState {
         artwork.configure(signer: signer)
         downloads.resumeWaiting()
         phase = .ready
-        // Whether the server answers, asked at once: screens opened from three seconds on show
-        // their saved copies straight away when it doesn't.
         async let answers = serverAnswersQuickly()
-        // Launched on the other address: the one set up again if it answers now, beside the
-        // launch rather than ahead of it.
         Task { await preferSetUpAddress() }
-        // Once a day, and not in the launch's own rush of requests.
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 20 * 1_000_000_000)
             await self?.mostPlayed.refresh()
@@ -250,19 +228,14 @@ final class AppState {
         await flushOutbox()
         await refreshRequests()
 
-        // Both are cheap when there is nothing to do, and both want to happen once the
-        // credentials are known rather than at construction.
         await resume.refresh()
         handoff?.look()
         await playlistSync.sync()
         await loadServerContext()
     }
 
-    /// Back in the foreground (the phone), or the window shown again (the desktop): what is
-    /// owed, and what moved on meanwhile. One quick question first, as at launch: while the
-    /// server answers nothing, it all waits for it to answer. Before, every return to the
-    /// app sent about ten requests that each waited out eight seconds on a link that reached
-    /// nothing (11-22).
+    /// One quick question first: every return to the app sent about ten requests that each waited
+    /// out eight seconds on a link that reached nothing.
     func cameBack() {
         guard phase == .ready else { return }
         Task {
@@ -272,9 +245,7 @@ final class AppState {
         }
     }
 
-    /// The overnight run (`OvernightSync` on the phone): everything the app catches up on
-    /// while it is open, and every download's extras filled in, waited for so iOS keeps the
-    /// app awake for it. False when there was no server, or the time ran out.
+    /// Waited for, so iOS keeps the app awake for it.
     func overnightSync() async -> Bool {
         guard credentials != nil else { return false }
         await Diagnostics.shared.record("app", "overnight sync: started")
@@ -293,24 +264,18 @@ final class AppState {
         return finished
     }
 
-    /// Whether the server answers within a few seconds. When it doesn't, it is silent from
-    /// now (`serverSilentSince`): saved copies show at once, and what waits on it waits.
     func serverAnswersQuickly() async -> Bool {
         do {
             try await client.ping(timeout: 3)
             return true
         } catch {
-            // Not at this address: at another of the machine's, if one answers.
             guard await tryOtherAddresses() else { return false }
             return (try? await client.ping(timeout: 3)) != nil
         }
     }
 
-    /// Another of the server machine's addresses, when the one in use answers nothing: the
-    /// first of them to answer is used from now on (`ServerRoute`). Away from home the address
-    /// set up reaches the server only through another machine, and not at all on a network
-    /// that uses the same range of addresses; on 11-28 it answered nothing for 25 minutes on
-    /// another Wi-Fi. True when one answered.
+    /// Away from home the address set up can reach nothing: on a network that uses the same range
+    /// of addresses it answered nothing for 25 minutes.
     @discardableResult
     private func tryOtherAddresses() async -> Bool {
         if let rerouting { return await rerouting.value }
@@ -335,8 +300,6 @@ final class AppState {
 
     @ObservationIgnored private var rerouting: Task<Bool, Never>?
 
-    /// Back to the address set up when it answers again, which needs nothing in between: on a
-    /// new network, and on coming back to the app.
     private func preferSetUpAddress() async {
         let route = ServerRoute.shared
         guard route.away != nil, let home = route.setUp, await client.answers(at: home, timeout: 2) else { return }
@@ -354,18 +317,12 @@ final class AppState {
         Task { await mostPlayed.refresh() }
         Task { await playlistStore.refreshIfStale() }
         queueSync.pushNow(queue: player.queue, elapsed: player.elapsed)
-        // Nothing playing here: catch up with wherever the music is, so a press of play
-        // carries on from it.
         handoff?.look()
     }
 
     #if targetEnvironment(simulator)
-    /// Simulator only (the macOS build VM): signs in from the launch environment, so a
-    /// fresh simulator can be tested without typing on the setup screen. `simctl launch`
-    /// passes variables prefixed `SIMCTL_CHILD_`, so the caller sets
-    /// `SIMCTL_CHILD_MUSIC_SERVER`, `_MUSIC_USER` and `_MUSIC_PASSWORD`; the values live on
-    /// the build machine, never in the repo. They take the same path as the setup screen
-    /// (ping first, then the Keychain). None of this exists in a device build.
+    /// `simctl launch` passes variables prefixed `SIMCTL_CHILD_`, so a fresh simulator signs in
+    /// without typing on the setup screen.
     private func signInFromLaunchEnvironment() async -> Bool {
         let environment = ProcessInfo.processInfo.environment
         guard let server = environment["MUSIC_SERVER"], let baseURL = URL(string: server),
@@ -425,26 +382,16 @@ final class AppState {
 
     var radio: RadioBuilder { RadioBuilder(client: client, native: native) }
 
-    /// Starts a mix and plays it. Here rather than in a view because three different
-    /// screens start radio and none of them should own the sequencing.
-    ///
-    /// With a `station`, the queue tops itself up as it plays, the way Plexamp's radios do.
     func startRadio(named name: String, songs: [Song], shuffled: Bool = false, station: Station? = nil) {
         guard !songs.isEmpty else { return }
         player.play(songs: songs, startingAt: 0, source: name, shuffled: shuffled, station: station)
     }
 
-    /// Called at launch, on foreground, and on regaining a network. Cheap when the
-    /// outbox is empty, which is the normal case.
     func flushOutbox() async {
-        // Sent once it answers (`catchUp`): each kind would wait out its timeout first.
         guard credentials != nil, !isServerSilent else { return }
-        // What downloads still lack -- lyrics, a translation, covers -- once there is a
-        // server to ask; returns at once, as it runs on its own.
         downloadExtras.sweep()
         let hadPlaylistEdits = await outbox.hasPlaylistEdits()
         _ = await outbox.flush(using: client)
-        // Playlist edits made offline, now on the server: the lists and downloads follow.
         if hadPlaylistEdits {
             await playlistStore.load()
             playlistSync.syncSoon()
@@ -463,8 +410,6 @@ final class AppState {
         _ key: String,
         _ fetch: @escaping @Sendable () async throws -> T
     ) async -> T? {
-        // The server answering nothing: the saved copy at once, and the server asked all the
-        // same, behind it, so the next look is fresh and an answer ends the silence.
         if isServerSilent, let saved = await cache.load(T.self, for: key) {
             let cache = cache
             Task.detached(priority: .utility) { _ = await cache.value(for: key, fetch: fetch) }
@@ -476,8 +421,6 @@ final class AppState {
         // Only ever raised here, never lowered. Home loads four shelves concurrently, so
         // an assignment here meant the last fetch to finish decided the answer for all of
         // them -- one stale shelf among three fresh ones silently cleared the flag.
-        // `beginLoadPass()` lowers it before a screen starts loading, and `serverAnswered`
-        // once the server answers something asked after this.
         if isStale, value != nil {
             isShowingCachedData = true
             cachedDataSince = .now
@@ -487,10 +430,6 @@ final class AppState {
 
     @ObservationIgnored private var cachedDataSince: Date?
 
-    /// The server answered a request sent at `sent`. Sent after the saved copies went up,
-    /// it means the server is there again, and the app stops saying otherwise. Before,
-    /// only a few screens' reloads lowered it, never Search's, which said "Offline" over
-    /// results that had just come from the server (2026-11-08).
     func serverAnswered(sentAt sent: Date) {
         if let silent = serverSilentSince {
             serverSilentSince = nil
@@ -528,10 +467,8 @@ final class AppState {
     private func serverWentSilent() {
         guard serverSilentSince == nil else { return }
         serverSilentSince = .now
-        // Songs this device hasn't got may be on another one: asked now, not at the next track.
         PeerMedia.shared.refresh()
         Task { await Diagnostics.shared.record("network", "the server isn't answering: saved copies first until it does") }
-        // At another of its addresses, perhaps; its answer there ends the silence.
         Task { [weak self] in
             guard let self, await self.tryOtherAddresses() else { return }
             try? await self.client.ping(timeout: 3)
@@ -541,10 +478,6 @@ final class AppState {
         autoplay.serverChanged()
     }
 
-    /// The smallest request there is, now and then while the server answers nothing: what
-    /// waits on it ("Can't reach the music server" over the lyrics) comes back by itself
-    /// when it does. It used to wait for something else to happen to ask -- a song change,
-    /// coming back to the foreground -- and a paused screen could say "can't reach" for good.
     private func probeWhileSilent() {
         guard silenceProbe == nil else { return }
         silenceProbe = Task { [weak self] in
@@ -561,16 +494,12 @@ final class AppState {
 
     @ObservationIgnored private var silenceProbe: Task<Void, Never>?
 
-    /// Call before a screen begins a round of loads. Resets the staleness flag so it
-    /// reflects this pass rather than the last one.
     func beginLoadPass() {
         isShowingCachedData = false
     }
 
-    /// Lyrics timed by hand, saved into the song's file on the server through the sonic
-    /// service, and into the copy kept with a download. Returns the lyrics as saved, for
-    /// the screen to show at once: Navidrome serves them once its watcher has scanned the
-    /// folder again, a few seconds later.
+    /// Returned as saved: Navidrome serves them only once its watcher has scanned the folder again,
+    /// a few seconds later.
     func saveLyrics(_ timing: LyricsTiming, from lyrics: StructuredLyrics, songID: String) async throws -> StructuredLyrics {
         let signIn = try sonicSignIn()
         try await SonicClient(configuration: sonic.configuration).saveLyrics(songID: songID, timing: timing, signIn: signIn)
@@ -580,10 +509,6 @@ final class AppState {
         return saved
     }
 
-    /// Words timed by hand (`WordTimingSession`), kept by the sonic service before any it
-    /// found, and as the song's kept word timing, so the read-along lights them at once.
-    /// Each line timed then starts with its first word: `lyrics`, the set the session was
-    /// made from, saved with the lines moved.
     func saveWords(_ session: WordTimingSession, from lyrics: StructuredLyrics, songID: String) async throws {
         let signIn = try sonicSignIn()
         let lines = session.saved()
@@ -605,8 +530,6 @@ final class AppState {
         }
     }
 
-    /// LRCLIB's lyrics for a song with none, saved beside it on the server by the sonic
-    /// service, and with the download when the song is one.
     func findLyrics(songID: String) async throws -> SonicClient.FoundLyrics {
         let signIn = try sonicSignIn()
         let answer = try await SonicClient(configuration: sonic.configuration).findLyrics(songID: songID, signIn: signIn)
@@ -632,26 +555,17 @@ final class AppState {
         )
     }
 
-    /// Triggers a server rescan. Used after requesting music, because otherwise new
-    /// files only appear when Navidrome next scans on its own schedule.
     @discardableResult
     func rescanLibrary() async -> ScanStatus? {
         try? await client.startScan()
     }
 
-    /// Checks whether music asked for has landed (`GrabService`). Called at launch, on
-    /// foreground and after a rescan: getting music takes minutes to hours, so the useful
-    /// moments to look are the ones where the app is coming back anyway.
     func refreshRequests() async {
         guard credentials != nil else { return }
         await grab.refresh()
     }
 
-    /// Best-effort: neither the folder list nor the capability list is worth
-    /// blocking the UI on, and both are absent when offline.
     private func loadServerContext() async {
-        await client.loadCapabilities()
-
         // Cached so the scope switcher still exists after a cold launch with no network;
         // without it the control simply vanishes and the app looks single-library.
         let client = self.client

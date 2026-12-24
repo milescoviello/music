@@ -1,8 +1,5 @@
 import Foundation
 
-/// The one-tap starts: Siri, Shortcuts and the Action button on the phone, the launcher's
-/// right-click menu and `music --action=NAME` on the desktop. Here once, so both say and
-/// do the same.
 enum QuickPlay: String, CaseIterable, Sendable {
     case heavyRotation = "play-heavy-rotation"
     case madeForYou = "play-made-for-you"
@@ -23,21 +20,17 @@ enum QuickPlay: String, CaseIterable, Sendable {
     }
 }
 
-/// What can be done to the song playing, by voice or from the command line.
 enum SongAction: String, CaseIterable, Sendable {
     case love
     case radio
     case addToPlaylist = "add-to-playlist"
 }
 
-/// A start with something to say: which mix, which playlist. What a second
-/// launch of the desktop app hands the one already running, as one string.
 enum QuickCommand: Equatable, Sendable {
     case play(QuickPlay, mix: Int = 1)
     case playlist(name: String, shuffled: Bool)
     case artist(name: String, shuffled: Bool)
     case album(name: String, shuffled: Bool)
-    /// `playlist`: the name of the one to add to, for `.addToPlaylist`.
     case song(SongAction, playlist: String? = nil)
 
     var encoded: String {
@@ -84,7 +77,6 @@ enum QuickCommand: Equatable, Sendable {
 }
 
 extension AppState {
-    /// Starts it, and returns what to say. `mix` counts from 1, for Made for You.
     func quickPlay(_ what: QuickPlay, mix number: Int = 1) async -> String {
         switch what {
         case .heavyRotation:
@@ -106,7 +98,6 @@ extension AppState {
                 : "Playing \(mix.title)."
 
         case .mostPlayed:
-            // The downloaded ones, so it plays with no network at all.
             let songs = downloads.catalog.entries.values
                 .filter { $0.isMember(of: MostPlayedDownloads.groupID) }
                 .map(\.song)
@@ -159,7 +150,6 @@ extension AppState {
         }
     }
 
-    /// The playlist called `name`, or failing that the first whose name holds it.
     func playPlaylist(named name: String, shuffled: Bool) async -> String {
         guard let target = await findPlaylist(named: name) else { return "I couldn't find a playlist called \(name)." }
         return await play(target, shuffled: shuffled)
@@ -170,8 +160,6 @@ extension AppState {
         return LibraryFacets.named(name, in: playlistStore.shown, by: \.name)
     }
 
-    /// The songs a playlist, an artist or an album plays, in order, and its name; or what to
-    /// say when there are none.
     enum Songs {
         case found([Song], name: String)
         case missing(String)
@@ -188,7 +176,6 @@ extension AppState {
         start(await songs(of: target), shuffled: shuffled)
     }
 
-    /// Plays `songs` from the top, or says why it can't.
     private func start(_ songs: Songs, shuffled: Bool) -> String {
         switch songs {
         case let .missing(said):
@@ -199,22 +186,18 @@ extension AppState {
         }
     }
 
-    // MARK: - Artists and albums, by name
-
-    /// The artist called `name` in the library being browsed, by the server's search.
     func findArtist(named name: String) async -> Artist? {
         let found = try? await client.search(query: name, artistCount: 20, albumCount: 0, songCount: 0, scope: scope.scope)
         return LibraryFacets.named(name, in: found?.artists ?? [], by: \.name)
     }
 
-    /// The album called `name`. Of an album held in both folders, the copy played more.
+    /// Of an album held in both folders, the copy played more.
     func findAlbum(named name: String) async -> Album? {
         let found = try? await client.search(query: name, artistCount: 0, albumCount: 30, songCount: 0, scope: scope.scope)
         let albums = (found?.albums ?? []).map { (album: $0, plays: $0.allTimePlays) }.sorted { $0.plays > $1.plays }.map(\.album)
         return LibraryFacets.named(name, in: albums, by: \.name)
     }
 
-    /// The artist's songs in their page's order (`LibraryFacets.popular`).
     func songs(of artist: Artist) async -> Songs {
         let client = self.client
         let id = artist.id
@@ -222,7 +205,6 @@ extension AppState {
         async let catalogue: [Song]? = cached(CacheKey.artistSongs(id)) {
             try await client.artistSongs(id: id)
         }
-        // An artist in both libraries: only the library chosen's songs of theirs.
         let scope = scope.scope
         let songs = LibraryFacets.popular(
             chart: await radio.keeping(await chart ?? [], in: scope),
@@ -248,8 +230,6 @@ extension AppState {
         start(await songs(of: album), shuffled: shuffled)
     }
 
-    /// The most played albums and their artists, for Siri to know by name before it is
-    /// asked: what a voice is likeliest to ask for.
     func mostPlayedArtistsAndAlbums(limit: Int) async -> (artists: [Artist], albums: [Album]) {
         let albums = (try? await client.mostPlayedAlbums(size: limit * 2, scope: scope.scope)) ?? []
         var seen: Set<String> = []
@@ -261,9 +241,6 @@ extension AppState {
         return (Array(artists.prefix(limit)), Array(albums.prefix(limit)))
     }
 
-    // MARK: - The song playing
-
-    /// Loves the song playing, starts a radio from it, or adds it to `playlist`.
     func songAction(_ action: SongAction, playlist: Playlist? = nil) async -> String {
         guard let song = player.currentSong else { return "Nothing is playing." }
         switch action {
@@ -288,19 +265,9 @@ extension AppState {
 }
 
 extension AppState {
-    /// The year's top songs, as songs to play: each fetched by the id of the copy last
-    /// played, in the recap's order.
     func playRecap(_ recap: Recap) async -> Bool {
         let ids = history.recap(year: recap.year, limit: 50).topSongs.compactMap(\.songID)
-        var found: [Int: Song] = [:]
-        await withTaskGroup(of: (Int, Song?).self) { group in
-            for (index, id) in ids.enumerated() {
-                group.addTask { [client] in (index, try? await client.song(id: id)) }
-            }
-            for await (index, song) in group { found[index] = song }
-        }
-        let songs = ids.indices.compactMap { found[$0] }
-        guard !songs.isEmpty else { return false }
+        guard let songs = try? await client.songs(ids: ids), !songs.isEmpty else { return false }
         player.play(songs: songs, startingAt: 0, source: "Your \(recap.year)")
         return true
     }

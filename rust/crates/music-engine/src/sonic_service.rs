@@ -267,16 +267,9 @@ impl SonicService {
             let songs = self.songs.lock().unwrap();
             ids.iter().filter(|id| !songs.contains_key(*id)).cloned().collect()
         };
-        let fetched = futures::future::join_all(missing.iter().map(|id| {
-            let client = client.clone_for_tasks();
-            let id = id.clone();
-            async move { client.song(&id).await.ok() }
-        }))
-        .await;
+        let fetched = client.songs(&missing).await.unwrap_or_default();
         let mut songs = self.songs.lock().unwrap();
-        for song in fetched.into_iter().flatten() {
-            songs.insert(song.id.clone(), song);
-        }
+        songs.extend(fetched.into_iter().map(|song| (song.id.clone(), song)));
         let result: Vec<Song> = ids.iter().filter_map(|id| songs.get(id).cloned()).collect();
         (!result.is_empty()).then_some(result)
     }

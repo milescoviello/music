@@ -1,6 +1,3 @@
-//! The recipes behind each mix: what was played lately, and the songs each kind of mix
-//! picks from it.
-
 use super::*;
 
 pub(super) async fn samples(app: &App) -> Vec<Sample> {
@@ -46,7 +43,6 @@ pub(super) async fn samples(app: &App) -> Vec<Sample> {
     samples
 }
 
-/// Songs played, ranked for Heavy Rotation: the server's counts with the local plays.
 pub async fn rank_plays(app: &App) -> Vec<Played> {
     let (most, recent) = tokio::join!(app.native.most_played(500), app.native.recently_played(500));
     let counted: Vec<_> = most
@@ -187,7 +183,6 @@ pub(super) fn first_artists(songs: &[Song]) -> String {
     artists.into_iter().take(3).collect::<Vec<_>>().join(", ")
 }
 
-/// The songs for picked recordings: the copy in the library browsed, else found by name.
 pub(super) async fn songs_for(app: &App, picked: &[Played], scope: &LibraryScope) -> Vec<Song> {
     let mut copies: Vec<Option<String>> = picked.iter().map(|p| p.ids.first().cloned()).collect();
     if let Some(library_id) = scope.folder_id() {
@@ -203,13 +198,22 @@ pub(super) async fn songs_for(app: &App, picked: &[Played], scope: &LibraryScope
             .collect();
     }
     let client = api(app);
+    let ids: Vec<String> = copies.iter().flatten().cloned().collect();
+    let by_id: HashMap<String, Song> = client
+        .songs(&ids)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|song| (song.id.clone(), song))
+        .collect();
     let found = futures::future::join_all(picked.iter().zip(copies).map(|(entry, id)| {
         let client = client.clone_for_tasks();
         let scope = scope.clone();
         let entry = entry.clone();
+        let known = id.map(|id| by_id.get(&id).cloned());
         async move {
-            if let Some(id) = id {
-                return client.song(&id).await.ok();
+            if let Some(known) = known {
+                return known;
             }
             let query = format!("{} {}", entry.title, entry.artist.clone().unwrap_or_default());
             let results = client.search_in(&query, 0, 0, 8, &scope).await.ok()?;

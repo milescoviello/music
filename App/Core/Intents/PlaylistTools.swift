@@ -1,8 +1,7 @@
 import AppIntents
 import Foundation
 
-/// What Siri says when a tool that hands back music can't: a tool that returns a value has no
-/// answer to give instead, so it throws, and Siri reads the message.
+/// A tool that returns a value has no answer to give instead, so it throws, and Siri reads the message.
 enum SiriToolError: Error, CustomLocalizedStringResourceConvertible {
     case notSignedIn
     case nothingPlayed(from: Date, to: Date)
@@ -20,8 +19,6 @@ enum SiriToolError: Error, CustomLocalizedStringResourceConvertible {
     }
 }
 
-/// The songs played most between two dates, from the listening history kept on the phone, as
-/// songs Siri can hand on, to Create Playlist or to play.
 struct MostPlayedSongsIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Most Played Songs"
     static let description = IntentDescription(
@@ -51,14 +48,17 @@ struct MostPlayedSongsIntent: AppIntent {
         MusicIntentBridge.log("Most Played: \(count) from \(start.formatted(.iso8601)) to \(until.formatted(.iso8601))")
         guard let appState = await MusicIntentBridge.state() else { throw SiriToolError.notSignedIn }
         let top = appState.history.mostPlayedSongs(from: start, to: until, limit: count)
-        var songs: [LibraryItemEntity] = []
+        var known: [String: LibraryItemEntity] = [:]
         for entry in top {
             if let listed = await LibraryListingStore.shared.song(entry.songID) {
-                songs.append(LibraryItemEntity(listed))
-            } else if let song = try? await appState.client.song(id: entry.songID) {
-                songs.append(LibraryItemEntity(song))
+                known[entry.songID] = LibraryItemEntity(listed)
             }
         }
+        let unlisted = top.map(\.songID).filter { known[$0] == nil }
+        for song in (try? await appState.client.songs(ids: unlisted)) ?? [] {
+            known[song.id] = LibraryItemEntity(song)
+        }
+        let songs = top.compactMap { known[$0.songID] }
         guard !songs.isEmpty else { throw SiriToolError.nothingPlayed(from: start, to: until) }
         let first = top.prefix(3).map { "\($0.title) by \($0.artist) (\($0.count))" }.joined(separator: ", ")
         let said = "\(songs.count == 1 ? "1 song" : "\(songs.count) songs"), most played first: \(first)."
@@ -67,8 +67,6 @@ struct MostPlayedSongsIntent: AppIntent {
     }
 }
 
-/// A new playlist of the music given, in its order: songs as they are, and an album, an artist
-/// or another playlist as its songs.
 struct CreatePlaylistIntent: AppIntent {
     static let title: LocalizedStringResource = "Create Playlist"
     static let description = IntentDescription(

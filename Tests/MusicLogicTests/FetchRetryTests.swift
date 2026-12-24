@@ -6,8 +6,6 @@ import Testing
 
 @testable import MusicLogic
 
-/// A song the cache could not fetch because the connection dropped is tried again, later
-/// each time; one the server refused is not.
 struct FetchRetryTests {
     private let now = Date(timeIntervalSince1970: 1_793_700_000)
 
@@ -46,8 +44,39 @@ struct FetchRetryTests {
         #expect(retry.isWaiting("a", at: now.addingTimeInterval(45)))
         retry.networkReturned(at: now.addingTimeInterval(5))
         #expect(!retry.isWaiting("a", at: now.addingTimeInterval(6)))
-        // Its next failure still waits longer: it has failed twice already.
         let next = retry.failed("a", at: now.addingTimeInterval(6))
         #expect(next == 120)
+    }
+}
+
+struct BatchTests {
+    @Test func aLongListIsFetchedInBatchesAndComesBackInItsOwnOrder() async throws {
+        let ids = (0..<250).map { "song-\($0)" }
+        let found = try await ids.inBatches(of: 100) { batch -> [String] in
+            if batch.first == "song-0" { try await Task.sleep(for: .milliseconds(30)) }
+            return ["\(batch.count)"] + batch.filter { $0 != "song-7" }
+        }
+        #expect(found.filter { !$0.hasPrefix("song") } == ["100", "100", "50"])
+        #expect(found.filter { $0.hasPrefix("song") } == ids.filter { $0 != "song-7" })
+    }
+
+    @Test func anEmptyListFetchesNothing() async throws {
+        let found = try await [String]().inBatches(of: 100) { _ -> [String] in ["asked"] }
+        #expect(found.isEmpty)
+    }
+
+    @Test func aBatchThatFailsFailsTheWholeFetch() async {
+        await #expect(throws: URLError.self) {
+            try await ["a", "b"].inBatches(of: 1) { batch -> [String] in
+                if batch == ["b"] { throw URLError(.timedOut) }
+                return batch
+            }
+        }
+    }
+
+    @Test func manySongsAreReadFromTheirOwnKey() throws {
+        let answer = Data(#"{"subsonic-response":{"status":"ok","songs":{"song":[{"id":"a","title":"Song A"}]}}}"#.utf8)
+        let decoded = try JSONDecoder().decode(SubsonicEnvelope<FetchedSongs>.self, from: answer)
+        #expect(decoded.subsonicResponse.payload?.song.map(\.id) == ["a"])
     }
 }
