@@ -3,14 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// When a song the cache could not fetch is tried again.
-///
-/// A fetch that failed used to be given up on until the app restarted, which is right for
-/// a song the server refuses and wrong for a connection that dropped: a quarter of an hour
-/// of a flaky tunnel left ten songs in a row uncached for the rest of the day, and each
-/// then streamed over that same connection when its turn came. Those failures are tried
-/// again, half a minute later at first and less often each time, up to every ten minutes.
-/// A refusal is still final.
+/// A quarter of an hour of a dropping connection left ten songs in a row uncached for the rest of
+/// the day, each then streamed over that same connection when its turn came.
 struct FetchRetry: Sendable {
     private struct Waiting: Sendable {
         var failures: Int
@@ -43,12 +37,10 @@ struct FetchRetry: Sendable {
         -1200, // secure connection failed
     ]
 
-    /// Seconds to wait after this many failures in a row.
     static func delay(afterFailures failures: Int) -> TimeInterval {
         min(firstDelay * pow(2, Double(max(0, failures - 1))), longestDelay)
     }
 
-    /// Records a failure, and returns how long until the song may be tried again.
     @discardableResult
     mutating func failed(_ songID: String, at now: Date = .now) -> TimeInterval {
         let failures = (waiting[songID]?.failures ?? 0) + 1
@@ -66,7 +58,6 @@ struct FetchRetry: Sendable {
         return entry.notBefore > now
     }
 
-    /// The soonest any of `songIDs` may be tried again, if any of them is waiting.
     func nextTry(among songIDs: some Sequence<String>, after now: Date = .now) -> Date? {
         songIDs.compactMap { waiting[$0]?.notBefore }.filter { $0 > now }.min()
     }
@@ -78,15 +69,27 @@ struct FetchRetry: Sendable {
     }
 }
 
-/// Lookups made by the dozen in the background -- a mix's songs, a radio's hundred and
-/// fifty candidates -- a few at a time.
-///
+extension Array where Element: Sendable {
+    func inBatches<Answer: Sendable>(
+        of size: Int, _ fetch: @escaping @Sendable ([Element]) async throws -> [Answer]
+    ) async throws -> [Answer] {
+        try await withThrowingTaskGroup(of: (Int, [Answer]).self) { group in
+            for start in stride(from: 0, to: count, by: size) {
+                let batch = Array(self[start..<Swift.min(start + size, count)])
+                group.addTask { (start, try await fetch(batch)) }
+            }
+            var found: [Int: [Answer]] = [:]
+            for try await (start, answers) in group { found[start] = answers }
+            return found.sorted { $0.key < $1.key }.flatMap(\.value)
+        }
+    }
+}
+
 /// All at once, they filled the connections to the server. Building the day's mixes on
 /// 2026-11-08 sent 155 song lookups in a second; each took four seconds to answer, and
 /// what was tapped meanwhile queued behind them: a playlist took 3.5 s to open and a
 /// search as long. A few at a time leaves room for what is waited on.
 actor RequestLane {
-    /// For the mixes and the sonic radios: three of the six connections to the server.
     static let background = RequestLane(limit: 3)
 
     private let limit: Int
@@ -97,7 +100,6 @@ actor RequestLane {
         self.limit = max(1, limit)
     }
 
-    /// Runs `work` once one of the lane's places is free.
     func run<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
         if running < limit {
             running += 1

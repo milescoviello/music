@@ -1,6 +1,3 @@
-//! One request's view of the library: who asks, from which libraries, their parameters, and
-//! the rows and shapes of what they ask for, each with that user's plays, rating and star.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -13,7 +10,6 @@ use crate::envelope::SubsonicError;
 use crate::shapes;
 use crate::state::State;
 
-/// A request's parameters; a name may repeat (`id=a&id=b`).
 #[derive(Debug, Clone, Default)]
 pub struct Query {
     pairs: Vec<(String, String)>,
@@ -76,7 +72,6 @@ impl Query {
     }
 }
 
-/// `limit ? offset ?` from a count and an offset parameter.
 pub fn page(query: &Query, count: &str, offset: &str, default: i64, most: i64) -> Result<String, SubsonicError> {
     Ok(format!(
         "limit {} offset {}",
@@ -95,7 +90,6 @@ pub struct Context<'a> {
     pub state: &'a State,
     pub user: Record,
     pub query: Query,
-    /// The address the request came to, up to `/rest`, and its sign-in, for image addresses.
     pub base_url: String,
     pub now: f64,
     user_libraries: Vec<i64>,
@@ -133,7 +127,6 @@ impl<'a> Context<'a> {
         })
     }
 
-    /// The same request with other parameters.
     pub fn asking(&self, pairs: Vec<(String, String)>) -> Result<Context<'a>, SubsonicError> {
         Context::new(
             self.library,
@@ -153,7 +146,6 @@ impl<'a> Context<'a> {
         self.user.flag("is_admin")
     }
 
-    /// The libraries this user may see, narrowed to `musicFolderId` when asked.
     pub fn libraries(&self) -> Vec<i64> {
         let asked: Vec<i64> = self
             .query
@@ -172,7 +164,6 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// `column in (...)` for this request's libraries, the ids written in.
     pub fn in_libraries(&self, column: &str) -> String {
         let chosen = self.libraries();
         let list = if chosen.is_empty() {
@@ -201,7 +192,6 @@ impl<'a> Context<'a> {
         self.song_rows_with("", &[], filter, parameters, order, limit)
     }
 
-    /// Songs through a join (a search's index): its parameters come before the filter's.
     pub fn song_rows_with(
         &self,
         join: &str,
@@ -226,6 +216,15 @@ impl<'a> Context<'a> {
             .into_iter()
             .next()
             .ok_or_else(|| SubsonicError::not_found("Song"))
+    }
+
+    pub fn song_rows_of(&self, ids: &[String]) -> Result<Vec<Record>, SubsonicError> {
+        let mut found = Vec::new();
+        for chunk in ids.chunks(500) {
+            let parameters: Vec<Sql> = chunk.iter().map(|id| Sql::Text(id.clone())).collect();
+            found.extend(self.song_rows(&format!("mf.id in ({})", marks(chunk.len())), &parameters, "", "")?);
+        }
+        Ok(found)
     }
 
     pub fn album_rows(
@@ -278,13 +277,10 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// Each artist's counts by role in this request's libraries, added up across them.
     pub fn artist_stats(&self, ids: &[String]) -> Result<HashMap<String, Map<String, Value>>, SubsonicError> {
         self.artist_stats_in(ids, None)
     }
 
-    /// The same, from only the libraries where the artist has songs in `role`: the index
-    /// lists album artists by what they are album artists of.
     pub fn artist_stats_in(
         &self,
         ids: &[String],
@@ -321,7 +317,6 @@ impl<'a> Context<'a> {
         Ok(found)
     }
 
-    /// The hash an item's artwork is kept under, if it has one.
     pub fn artwork_hash(&self, kind: &str, id: &str) -> String {
         let key = (kind.to_string(), id.to_string());
         if let Some(found) = self.hashes.borrow().get(&key) {
@@ -341,7 +336,6 @@ impl<'a> Context<'a> {
         found
     }
 
-    /// The user's plays, rating and star for each id of one kind of item.
     pub fn notes(&self, kind: &str, ids: &[String]) -> Result<HashMap<String, Record>, SubsonicError> {
         let mut found = HashMap::new();
         for chunk in ids.chunks(500) {
@@ -378,13 +372,10 @@ impl<'a> Context<'a> {
             .collect())
     }
 
-    /// Artists, their albums those they are the album artist of.
     pub fn artists(&self, rows: &[Record]) -> Result<Vec<Value>, SubsonicError> {
         self.artists_counting(rows, "albumartist", None)
     }
 
-    /// Artists, their albums counted in one role, from the libraries where they have it
-    /// when `only` says so (`albumartist` for the index).
     pub fn artists_counting(
         &self,
         rows: &[Record],
@@ -409,7 +400,6 @@ impl<'a> Context<'a> {
             .collect())
     }
 
-    /// An address for an image, fetched as the client signed in to this request.
     pub fn image_url(&self, cover: &str, size: i64) -> String {
         let mut query = form_urlencoded::Serializer::new(String::new());
         for (key, value) in self.query.pairs() {

@@ -1,8 +1,5 @@
 import Foundation
 
-/// All of this exists because of one number: 95% of this library has never been played.
-/// A client that only ever shows recently-added and most-played is a client that shows the
-/// same 5% forever.
 enum Rediscovery {
     /// Main-actor because `RelativeDateTimeFormatter` is not `Sendable` and building one
     /// per row is measurably slow in a list.
@@ -55,22 +52,13 @@ enum Rediscovery {
             .sorted { $0.at > $1.at }
     }
 
-    /// `getSong.view`, one request each, which is why the caller passes a handful rather
-    /// than a day's listening. A track that has since been deleted from the library simply
-    /// drops out — better than a row that does nothing when tapped.
     @MainActor
     static func resolve(
         _ plays: [ListeningHistory.Play],
         appState: AppState,
         limit: Int = 12
     ) async -> [Song] {
-        var songs: [Song] = []
-        for play in plays.prefix(limit) {
-            if let song = try? await appState.client.song(id: play.songID) {
-                songs.append(song)
-            }
-        }
-        return songs
+        (try? await appState.client.songs(ids: plays.prefix(limit).map(\.songID))) ?? []
     }
 }
 
@@ -81,7 +69,6 @@ extension ForgottenFavourites {
     func remaining(after history: ListeningHistory, limit: Int = .max) -> [Song] {
         let since = Date.now.addingTimeInterval(-30 * 86_400)
         var played: Set<String> = []
-        // Oldest first, so the month is at the end.
         for play in history.plays.reversed() {
             guard play.at >= since else { break }
             played.insert(MixEngine.identity(title: play.title, artist: play.artist))

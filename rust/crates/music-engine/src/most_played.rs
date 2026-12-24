@@ -89,7 +89,6 @@ pub fn is_charging() -> bool {
 pub struct MostPlayed {
     missing: Mutex<Vec<String>>,
     refreshing: AtomicBool,
-    /// Why nothing is being fetched, logged once each time it changes.
     last_hold: Mutex<Option<String>>,
 }
 
@@ -222,7 +221,6 @@ impl MostPlayed {
                 ),
             );
         }
-        // Songs already here or on their way for something else: this group takes them too.
         let present: Vec<Song> = {
             let mut store = app.downloads.lock().unwrap();
             let catalog = store.catalog();
@@ -301,13 +299,10 @@ impl MostPlayed {
         }
         let a = app.clone();
         app.runtime.spawn(async move {
-            let client = a.tasks_client();
-            let mut songs = Vec::new();
-            for id in &next {
-                if let Ok(song) = client.song(id).await {
-                    songs.push(song);
-                }
-            }
+            let Ok(songs) = a.tasks_client().songs(&next).await else {
+                a.most_played.missing.lock().unwrap().splice(0..0, next);
+                return;
+            };
             if songs.is_empty() || Self::count(&a) == 0 {
                 return;
             }
@@ -360,8 +355,6 @@ mod tests {
         App::with(Paths::new(Some(dir), None), Settings::memory())
     }
 
-    /// On a charger, the space unknown, nothing streaming, online: downloads may go on,
-    /// whatever the machine the tests run on.
     fn ready() -> Conditions {
         Conditions {
             charging: true,

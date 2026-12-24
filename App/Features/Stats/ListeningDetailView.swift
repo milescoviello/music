@@ -1,13 +1,10 @@
 import SwiftUI
 
-/// What the play log's statistics are worked out from, by its length, its two ends and the day:
-/// none of them changes until one of those does.
 struct PlayLogKey: Hashable, Sendable {
     let count: Int
     let first: UUID?
     let last: UUID?
     let day: Date
-    /// Which library's plays (`ListeningHistory.filterRevision`).
     let library: Int
 
     @MainActor
@@ -22,32 +19,15 @@ struct PlayLogKey: Hashable, Sendable {
 }
 
 extension AppState {
-    /// Plays songs named by id, in order, from the first: what a chart row, a day's plays or
-    /// On Repeat carries. Fetched all at once and put back in order; a song the server no longer
-    /// has is left out.
     func playSongs(ids: [String], source: String) {
         let client = client
         Task {
-            var found: [Int: Song] = [:]
-            await withTaskGroup(of: (Int, Song?).self) { group in
-                for (offset, id) in ids.enumerated() {
-                    group.addTask { (offset, try? await client.song(id: id)) }
-                }
-                for await (offset, song) in group {
-                    if let song { found[offset] = song }
-                }
-            }
-            let songs = ids.indices.compactMap { found[$0] }
-            guard !songs.isEmpty else { return }
+            guard let songs = try? await client.songs(ids: ids), !songs.isEmpty else { return }
             player.play(songs: songs, startingAt: 0, source: source)
         }
     }
 }
 
-/// One artist, album or song in the play log: how much, since when, how it ranks, its months,
-/// and for an artist or an album, which of its songs and albums were played most.
-///
-/// Opened from Charts, Stats' other lists and the artist and album pages' Your Listening row.
 struct ListeningDetailView: View {
     @Environment(AppState.self) private var appState
     @Environment(ListeningHistory.self) private var history
@@ -116,8 +96,6 @@ struct ListeningDetailView: View {
         made = (key, focus)
     }
 
-    // MARK: - Header
-
     private var header: some View {
         HStack(spacing: 16) {
             if subject.kind == .artist {
@@ -144,8 +122,6 @@ struct ListeningDetailView: View {
         }
         .padding(.vertical, 4)
     }
-
-    // MARK: - Figures
 
     private func figuresSection(_ focus: ListeningInsights.Focus) -> some View {
         Section {
@@ -216,8 +192,6 @@ struct ListeningDetailView: View {
         return "\(Int(value.rounded()))%"
     }
 
-    // MARK: - Its songs and albums
-
     private func topSongsSection(_ rows: [ChartRow]) -> some View {
         Section {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -252,8 +226,6 @@ struct ListeningDetailView: View {
             }
         }
     }
-
-    // MARK: - Out to the library
 
     @ViewBuilder
     private var linksSection: some View {
@@ -299,8 +271,6 @@ struct ListeningDetailView: View {
     }
 }
 
-/// One day of the play log: how long, who, and every play in order. Opened from a square in
-/// Every Day, your biggest day, or an artist's or song's most-in-one-day.
 struct ListeningDayView: View {
     @Environment(AppState.self) private var appState
     @Environment(ListeningHistory.self) private var history
@@ -419,8 +389,6 @@ struct ListeningDayView: View {
     }
 }
 
-/// A numbered row with artwork, a title, maybe a subtitle and a figure at the end: the shape of
-/// every ranked list in Stats.
 struct StatsRankRow: View {
     let rank: Int?
     let title: String
@@ -459,7 +427,6 @@ struct StatsRankRow: View {
     }
 }
 
-/// Plays a month as bars, oldest at the left, with the first and last month underneath.
 struct MonthBars: View {
     let months: [MonthPlays]
 
@@ -487,13 +454,9 @@ struct MonthBars: View {
     }
 }
 
-/// The artist and album pages' way into their listening page: how much it was played, its rank
-/// and since when, in one row. The page works the figures out (`focus(of:in:)`) and leaves the
-/// row out for something never played.
 struct YourListeningRow: View {
     let subject: ListeningSubject
     let focus: ListeningInsights.Focus
-    /// A card of its own, for a page that is not a list.
     var boxed = false
 
     var body: some View {
@@ -535,7 +498,6 @@ struct YourListeningRow: View {
         return parts.joined(separator: " · ")
     }
 
-    /// The figures for a page's row, off the main thread.
     @MainActor
     static func focus(of subject: ListeningSubject, in history: ListeningHistory) async -> ListeningInsights.Focus {
         let plays = history.shown
@@ -545,7 +507,6 @@ struct YourListeningRow: View {
     }
 }
 
-/// A song's loudness over its length, from its analysis: where it builds and where it rests.
 private struct SongEnergySection: View {
     @Environment(AppState.self) private var appState
     let songID: String

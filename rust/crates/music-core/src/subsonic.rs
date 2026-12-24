@@ -77,9 +77,6 @@ impl SubsonicAuth {
         routed: bool,
         client: &str,
     ) -> Option<Url> {
-        // Routed through the machine's in-use address when one is known; the address
-        // set up otherwise (Swift: ServerRoute.shared always exists, here the client
-        // may run without one).
         let base = match (routed, route) {
             (true, Some(route)) => route.resolve(base_url),
             _ => base_url.clone(),
@@ -125,8 +122,6 @@ fn uuid_v4() -> String {
     out
 }
 
-/// Builds authenticated URLs for endpoints that return *media* rather than JSON.
-///
 /// Media URLs are handed to the player and to the artwork cache, both of which key on
 /// the URL. The salt is therefore fixed for the life of the session: a fresh salt per
 /// call would produce a different URL for the same image on every access, so nothing
@@ -210,9 +205,6 @@ impl ClientError {
         matches!(self, ClientError::Unanswered(_))
     }
 
-    /// A reqwest failure, classified the way Swift classed URLError codes: a timeout or
-    /// a dropped connection is `Unanswered` (the server may have acted), anything else
-    /// unreachable is `Transport`.
     pub fn from_request_error(error: &reqwest::Error) -> ClientError {
         let text = error.to_string();
         if error.is_timeout() {
@@ -222,8 +214,6 @@ impl ClientError {
         }
     }
 
-    /// A dropped or timed-out connection, or no route to the server: worth another try.
-    /// A refusal is not.
     pub fn is_transient(&self) -> bool {
         self.is_transport()
     }
@@ -237,9 +227,6 @@ impl std::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// Endpoints whose whole point is changing the server. `MUSIC_TEST_COPY=1` blocks every
-/// one of them (AGENTS.md: a test copy never writes): a copy run to check it keeps its hands off what the
-/// real devices share.
 const WRITE_ENDPOINTS: &[&str] = &[
     "star.view",
     "unstar.view",
@@ -271,8 +258,6 @@ type SilenceHook = Arc<dyn Fn(bool) + Send + Sync>;
 
 #[derive(Default)]
 struct Hooks {
-    /// Told of every answer, with when its request was sent: the app's "showing saved
-    /// copies" ends once a request sent after it began is answered.
     on_answer: std::sync::RwLock<Option<AnswerHook>>,
     /// Told of every request that got no answer at all -- refused, timed out, no route.
     /// `confirmed`: the quick question itself went unanswered. Any other request can go
@@ -453,7 +438,6 @@ impl SubsonicClient {
         query: &[(String, Option<String>)],
         repeated: &[(String, String)],
     ) -> Result<serde_json::Value, ClientError> {
-        // The one road to the server for data: a test copy never writes, whoever asks.
         if write_blocked(endpoint) {
             return Err(ClientError::Server("A test copy does not write to the server.".into()));
         }
@@ -468,8 +452,6 @@ impl SubsonicClient {
         repeated: &[(String, String)],
     ) -> Result<T, ClientError> {
         if write_blocked(endpoint) {
-            // A test copy: the write is skipped, and the caller sees an empty answer
-            // rather than a refusal. The payload key stands in as "nothing".
             return Err(ClientError::Server("Server returned no data.".into()));
         }
         let envelope = self.fetch(endpoint, query, repeated).await?;
@@ -488,10 +470,7 @@ impl SubsonicClient {
                 .to_string();
             return Err(ClientError::Rejected(message));
         }
-        decode_payload::<T>(response).map_err(|e| {
-            // Thrown and, behind a `try?`, gone: so said here.
-            ClientError::Server(format!("unreadable answer: {e}"))
-        })
+        decode_payload::<T>(response).map_err(|e| ClientError::Server(format!("unreadable answer: {e}")))
     }
 
     async fn status(&self, data: &serde_json::Value, _endpoint: &str) -> Result<Option<String>, ClientError> {
@@ -597,6 +576,15 @@ pub struct FetchedSong {
 
 impl PayloadKeyed for FetchedSong {
     const PAYLOAD_KEY: &'static str = "song";
+}
+
+#[derive(serde::Deserialize)]
+struct FetchedSongs {
+    song: Vec<crate::models::Song>,
+}
+
+impl PayloadKeyed for FetchedSongs {
+    const PAYLOAD_KEY: &'static str = "songs";
 }
 
 mod reads;

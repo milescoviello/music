@@ -1,12 +1,13 @@
-//! SubsonicClient against a local fake server: the paths, the envelope, the refusals
-//! and the test-copy block. Mirrors what Tests/MusicLogicTests pins for the Swift client.
-
 use music_core::subsonic::{ClientError, Credentials, SubsonicClient};
 use url::Url;
 
-/// A fake Subsonic server: answers every request with `body`, and records every request
-/// line it saw in the shared list the test reads.
 async fn fake_server(body: &'static str) -> (Url, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    fake_server_answering(move |_| body.to_string()).await
+}
+
+async fn fake_server_answering(
+    answer: impl Fn(&str) -> String + Send + 'static,
+) -> (Url, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorder = seen.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -18,10 +19,10 @@ async fn fake_server(body: &'static str) -> (Url, std::sync::Arc<std::sync::Mute
             };
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             let mut buf = vec![0u8; 8192];
-            // One read is enough for the request line and headers on a LAN request.
             let n = socket.read(&mut buf).await.unwrap_or(0);
             let request = String::from_utf8_lossy(&buf[..n]).to_string();
             let line = request.lines().next().unwrap_or("").to_string();
+            let body = answer(&line);
             recorder.lock().unwrap().push(line);
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -35,7 +36,6 @@ async fn fake_server(body: &'static str) -> (Url, std::sync::Arc<std::sync::Mute
     (Url::parse(&format!("http://{addr}")).unwrap(), seen)
 }
 
-/// Waits (briefly) for the request to land, so assertions see it.
 async fn settle(seen: &std::sync::Arc<std::sync::Mutex<Vec<String>>>, count: usize) {
     for _ in 0..50 {
         if seen.lock().unwrap().len() >= count {
@@ -72,7 +72,6 @@ async fn ping_succeeds_and_the_query_carries_the_auth() {
     assert!(query.contains("v=1.16.1"), "{query}");
     assert!(query.contains("c=Music"), "{query}");
     assert!(query.contains("f=json"), "{query}");
-    // The token is the md5 of password+salt; salt is 12 hex chars.
     assert!(
         query.split('&').any(|p| p.starts_with("s=") && p[2..].len() == 12),
         "{query}"
@@ -128,7 +127,6 @@ async fn a_test_copy_sends_no_scrobbles() {
     let mut client = SubsonicClient::new();
     client.configure(Some(credentials(base.clone())));
     client.scrobble("s1", true, Some(1_793_473_337_000)).await.unwrap();
-    // A read still goes out.
     let _ = client.albums("newest", 10, 0, None).await;
     settle(&seen, 1).await;
     let seen = seen.lock().unwrap().clone();
@@ -137,9 +135,6 @@ async fn a_test_copy_sends_no_scrobbles() {
     unsafe { std::env::remove_var("MUSIC_TEST_COPY") };
 }
 
-/// Live read-only check: the sonic server proxies any Subsonic call at
-/// `/v2/subsonic/{method}` with the key, so a ping through it proves the shape the Rust
-/// client will meet. Skipped when MUSIC_SERVER is not set.
 #[tokio::test]
 async fn the_live_server_answers_a_read() {
     let Some(base) = std::env::var("MUSIC_SERVER").ok().filter(|s| !s.is_empty()) else {
@@ -150,7 +145,6 @@ async fn the_live_server_answers_a_read() {
         eprintln!("MUSIC_KEY not set; skipping");
         return;
     };
-    // The proxy answers with the payload itself, no envelope.
     let url = format!(
         "{}/v2/subsonic/getAlbumList2?type=newest&size=1",
         base.trim_end_matches('/')
@@ -165,4 +159,46 @@ async fn the_live_server_answers_a_read() {
         .await
         .unwrap();
     assert!(answer.contains("albumList2"), "{answer}");
+}
+
+fn ids_in(line: &str) -> Vec<String> {
+    let address = line.split(' ').nth(1).unwrap_or("");
+    let url = Url::parse("http://server").unwrap().join(address).unwrap();
+    url.query_pairs()
+        .filter(|(name, _)| name == "id")
+        .map(|(_, id)| id.into_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn many_songs_come_a_hundred_per_request_in_the_order_asked() {
+    let (base, seen) = fake_server_answering(|line| {
+        let songs: Vec<_> = ids_in(line)
+            .iter()
+            .filter(|id| *id != "song-7")
+            .map(|id| serde_json::json!({"id": id, "title": "Song"}))
+            .collect();
+        serde_json::json!({"subsonic-response": {"status": "ok", "songs": {"song": songs}}}).to_string()
+    })
+    .await;
+    let mut client = SubsonicClient::new();
+    client.configure(Some(credentials(base)));
+    let ids: Vec<String> = (0..250).map(|n| format!("song-{n}")).collect();
+
+    let found: Vec<String> = client.songs(&ids).await.unwrap().into_iter().map(|s| s.id).collect();
+
+    let expected: Vec<String> = ids.iter().filter(|id| *id != "song-7").cloned().collect();
+    assert_eq!(found, expected);
+    let mut sizes: Vec<usize> = seen.lock().unwrap().iter().map(|line| ids_in(line).len()).collect();
+    sizes.sort();
+    assert_eq!(sizes, [50, 100, 100]);
+}
+
+#[tokio::test]
+async fn no_songs_asked_for_is_no_request() {
+    let (base, seen) = fake_server(REFUSED).await;
+    let mut client = SubsonicClient::new();
+    client.configure(Some(credentials(base)));
+    assert!(client.songs(&[]).await.unwrap().is_empty());
+    assert!(seen.lock().unwrap().is_empty());
 }

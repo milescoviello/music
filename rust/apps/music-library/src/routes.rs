@@ -1,7 +1,3 @@
-//! The routes: Subsonic under `/rest/` (`name` or `name.view`, GET or a form POST, JSON with
-//! `f=json` and XML otherwise; failures are answered with status 200 and an error, as Subsonic
-//! does), the web API under `/auth` and `/api`, and the web player under `/app/`.
-
 use std::process::Stdio;
 use std::sync::Arc;
 
@@ -51,6 +47,7 @@ fn handler(name: &str) -> Option<Handler> {
         "getArtist" => A(browse::artist),
         "getAlbum" => A(browse::album),
         "getSong" => A(browse::song),
+        "getSongs" => A(browse::songs),
         "getGenres" => A(browse::genres),
         "getMusicDirectory" => A(browse::directory),
         "getArtistInfo" | "getArtistInfo2" => A(browse::artist_info),
