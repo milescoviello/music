@@ -197,7 +197,7 @@ impl MostPlayed {
         Self::reconcile_with(app, Conditions::now(app));
     }
 
-    fn reconcile_with(app: &Arc<App>, conditions: Conditions) {
+    fn reconcile_with(app: &Arc<App>, conditions: Conditions) -> Vec<String> {
         let wanted = Self::wanted(app);
         let (members, here, pending): (HashSet<String>, HashSet<String>, HashSet<String>) = {
             let mut store = app.downloads.lock().unwrap();
@@ -245,17 +245,24 @@ impl MostPlayed {
             .cloned()
             .collect();
         *app.most_played.missing.lock().unwrap() = missing;
-        Self::advance_with(app, conditions);
+        Self::advance_with(app, conditions)
     }
 
     pub fn advance(app: &Arc<App>) {
         Self::advance_with(app, Conditions::now(app));
     }
 
-    fn advance_with(app: &Arc<App>, conditions: Conditions) {
-        let count = Self::count(app);
-        if count == 0 {
-            return;
+    fn advance_with(app: &Arc<App>, conditions: Conditions) -> Vec<String> {
+        let next = Self::next_to_fetch(app, conditions);
+        if !next.is_empty() {
+            Self::fetch(app, next.clone());
+        }
+        next
+    }
+
+    fn next_to_fetch(app: &Arc<App>, conditions: Conditions) -> Vec<String> {
+        if Self::count(app) == 0 {
+            return Vec::new();
         }
         let (in_flight, missing) = {
             let mut store = app.downloads.lock().unwrap();
@@ -267,40 +274,45 @@ impl MostPlayed {
         };
         if missing.is_empty() {
             Self::hold(app, None);
-            return;
+            return Vec::new();
         }
         if in_flight >= BATCH / 2 {
-            return;
+            return Vec::new();
         }
         if !conditions.charging {
             Self::hold(app, Some("waiting for a charger"));
-            return;
+            return Vec::new();
         }
         if conditions.streaming {
             Self::hold(app, Some("waiting while music streams"));
-            return;
+            return Vec::new();
         }
         if conditions.free_bytes != 0 && conditions.free_bytes <= KEEP_FREE {
             Self::hold(app, Some("stopped: less than 8 GB free"));
-            return;
+            return Vec::new();
         }
         if !conditions.online {
             Self::hold(app, Some("waiting for a network"));
-            return;
+            return Vec::new();
         }
         Self::hold(app, None);
         let next: Vec<String> = missing.iter().take(BATCH - in_flight).cloned().collect();
-        let left = missing.len() - next.len();
-        {
-            let mut missing = app.most_played.missing.lock().unwrap();
-            for id in &next {
-                missing.retain(|m| m != id);
-            }
-        }
+        app.most_played.missing.lock().unwrap().retain(|id| !next.contains(id));
+        next
+    }
+
+    fn put_back(&self, ids: Vec<String>) {
+        let mut missing = self.missing.lock().unwrap();
+        missing.retain(|id| !ids.contains(id));
+        missing.splice(0..0, ids);
+    }
+
+    fn fetch(app: &Arc<App>, next: Vec<String>) {
+        let left = app.most_played.missing.lock().unwrap().len();
         let a = app.clone();
         app.runtime.spawn(async move {
             let Ok(songs) = a.tasks_client().songs(&next).await else {
-                a.most_played.missing.lock().unwrap().splice(0..0, next);
+                a.most_played.put_back(next);
                 return;
             };
             if songs.is_empty() || Self::count(&a) == 0 {
@@ -423,23 +435,28 @@ mod tests {
         }
         a.settings
             .set_strings(KEY_WANTED, &["s1".to_string(), "s2".to_string()]);
-        MostPlayed::reconcile_with(&a, ready());
+        let fetched = MostPlayed::reconcile_with(&a, ready());
+        assert_eq!(fetched, ["s2"], "s2 is fetched, not left waiting");
         {
             let mut store = a.downloads.lock().unwrap();
             let catalog = store.catalog();
             assert!(catalog.entries.contains_key("s1"), "still wanted, still here");
             assert!(!catalog.pending.contains_key("s2"));
         }
-        assert!(
-            a.most_played.missing.lock().unwrap().is_empty(),
-            "s2 was queued for fetching, not left waiting"
-        );
         a.settings.set_strings(KEY_WANTED, &["s2".to_string()]);
-        MostPlayed::reconcile_with(&a, ready());
+        assert_eq!(MostPlayed::reconcile_with(&a, ready()), ["s2"], "s2 is fetched again");
         let mut store = a.downloads.lock().unwrap();
         let catalog = store.catalog();
         assert!(!catalog.entries.contains_key("s1"), "removed with the group");
-        assert!(a.most_played.missing.lock().unwrap().is_empty(), "s2 queued again");
+    }
+
+    #[test]
+    fn songs_whose_lookup_failed_are_listed_once() {
+        let most_played = MostPlayed::default();
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        *most_played.missing.lock().unwrap() = ids(&["s1", "s2", "s3"]);
+        most_played.put_back(ids(&["s2", "s4"]));
+        assert_eq!(*most_played.missing.lock().unwrap(), ["s2", "s4", "s1", "s3"]);
     }
 
     #[test]
