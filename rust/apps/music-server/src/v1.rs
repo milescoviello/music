@@ -2,12 +2,16 @@ use axum::http::{HeaderMap, Method};
 use serde_json::{Value, json};
 
 use crate::config::TAGS;
+use crate::history;
 use crate::index::Hit;
 use crate::query::Query;
 use crate::reply::{Answer, Refused, found, ok};
 use crate::service::Service;
 
 const KILOBYTE: usize = 1024;
+const MEGABYTE: usize = 1024 * KILOBYTE;
+/// An Apple data export with its media lists is a few hundred megabytes.
+const HISTORY_EXPORT: usize = 768 * MEGABYTE;
 
 pub struct Asked<'a> {
     pub method: &'a Method,
@@ -27,12 +31,13 @@ fn no_such_endpoint() -> Answer {
 
 pub fn most_bytes(path: &[&str]) -> usize {
     match path {
-        ["smooth"] => 4 * KILOBYTE * KILOBYTE,
+        ["smooth" | "taste" | "opinions"] => 4 * MEGABYTE,
+        ["history", "import"] => HISTORY_EXPORT,
         _ => 64 * KILOBYTE,
     }
 }
 
-fn object(asked: &Asked) -> Result<Value, Refused> {
+pub fn object(asked: &Asked) -> Result<Value, Refused> {
     let most = most_bytes(asked.path);
     if asked.body.is_empty() || asked.body.len() > most {
         return Err(Refused::new(400, format!("between 1 byte and {most} bytes")));
@@ -50,6 +55,9 @@ pub fn answer(service: &Service, asked: &Asked) -> Answer {
     let given = asked.headers.get("x-sonic-token").and_then(|given| given.to_str().ok());
     if !token.is_empty() && given != Some(token) {
         return Err(Refused::new(401, "token required"));
+    }
+    if let Some(answered) = history::answer(service, asked) {
+        return answered;
     }
     match *asked.method {
         Method::GET => get(service, asked),

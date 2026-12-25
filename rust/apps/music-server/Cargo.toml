@@ -13,15 +13,23 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 base64 = "0.22"
+caseless = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+csv = "1"
 flate2 = "1"
 form_urlencoded = "1"
 half = "2"
+html-escape = "0.2"
+libm = "0.2"
 percent-encoding = "2"
 rand = "0.9"
 regex = "1"
 sha2 = "0.10"
 tempfile = "3"
+unicode-normalization = "0.1"
 ureq = "3"
+uuid = { version = "1", features = ["v5"] }
+zip = { version = "4", default-features = false, features = ["deflate-flate2", "deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

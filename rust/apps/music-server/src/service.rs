@@ -12,14 +12,19 @@ use crate::addresses::also_at;
 use crate::alike::{self, Alike};
 use crate::batch;
 use crate::config::{ANALYSIS_VERSION, Config, MODEL_NAME};
+use crate::event_log::EventLog;
+use crate::fetch;
 use crate::index::{Index, bucket_levels, stored_levels};
 use crate::library::Track;
+use crate::names::Aliases;
 use crate::numbers::rounded;
 use crate::python_random::PythonRandom;
 use crate::reply::Refused;
 use crate::smooth;
 use crate::spectrograms::{Spectrograms, unpacked};
+use crate::standing::Standing;
 use crate::store::Store;
+use crate::twin::Twins;
 
 const LOUDNESS_KEPT: Duration = Duration::from_secs(600);
 
@@ -35,6 +40,11 @@ pub struct Service {
     pub analysing: AtomicBool,
     pub last_sync: Mutex<Option<f64>>,
     pub wake: Wake,
+    pub plays: EventLog,
+    pub opinions: EventLog,
+    pub aliases: Aliases,
+    pub standing: Arc<Standing>,
+    pub twins: Arc<Twins>,
     loudness: Mutex<Option<(Instant, Option<f64>)>>,
 }
 
@@ -88,7 +98,26 @@ impl Service {
         std::fs::create_dir_all(&config.data).map_err(|e| format!("{}: {e}", config.data.display()))?;
         let store = Store::open(&config.database()).map_err(|e| format!("{}: {e}", config.database().display()))?;
         let index = Index::new(store.index_rows().map_err(|e| e.to_string())?);
+        let log = |open: fn(&Path) -> rusqlite::Result<EventLog>, name: &str| {
+            open(&config.data.join(name)).map_err(|e| format!("{name}: {e}"))
+        };
+        let standing = Arc::new(Standing::new(
+            &config.data,
+            config.library_db.clone(),
+            Arc::new(fetch::json),
+        ));
+        let twins = Twins::new(
+            &config.data,
+            config.library_db.clone(),
+            standing.clone(),
+            Arc::new(fetch::json),
+        );
         Ok(Service {
+            plays: log(EventLog::plays, "taste.db")?,
+            opinions: log(EventLog::opinions, "opinions.db")?,
+            aliases: Aliases::read(&config.data.join("artist-aliases.json"))?,
+            standing,
+            twins: Arc::new(twins),
             spectrograms: Spectrograms::new(config.data.join("spectrograms"), config.analyser.clone()),
             store,
             index: RwLock::new(Arc::new(index)),
