@@ -95,33 +95,23 @@ pub trait PlayHooks: Send + Sync {
     fn played(&self, song: &Song, at_unix: f64);
     fn skipped(&self, song: &Song, position: f64);
     fn sleep_stopped(&self) {}
-    /// Whether the app has its own Autoplay (the phone's), which works out and shows what
-    /// comes after the queue: the engine's own then stays out of it.
     fn has_autoplay(&self) -> bool {
         false
     }
-    /// That Autoplay's songs for the end of the queue, for the engine to add: what it shows
-    /// is what goes on. Asked from a worker thread, and waits for the answer.
     fn autoplay_songs(&self) -> Vec<Song> {
         Vec::new()
     }
-    /// Whether the app runs its own Guest DJ (the phone's, which its menu drives): the
-    /// engine's own then never acts, and leaves the DJ's saved settings to it.
     fn has_guest_dj(&self) -> bool {
         false
     }
 }
 
-/// Whether this engine runs the app's background syncs itself: Taste sync, opinions, the
-/// download center, playlist sync, the downloads' lyrics sweep, history repair. The desktop's
-/// does. On the phone the Swift side still runs its own (its stores, its URLSession
-/// downloads, its Taste sync) and the engine only plays: with both, the phone sent its whole
-/// play history every fifteen minutes and two sides wrote the same files.
+/// The phone's Swift side runs its own syncs: with both, the phone sent its whole play history every
+/// fifteen minutes and two sides wrote the same files.
 pub const RUNS_BACKGROUND_SYNC: bool = !cfg!(target_os = "ios");
 
-/// A panic on any thread, into the log as well as onto stderr: a thread that dies (the
-/// engine's, a ticker's) stops what it was doing with nothing else to say why, and the log is
-/// what reaches the server. Once per process; the default report still follows.
+/// A thread that dies stops what it was doing with nothing else to say why, and the log is what reaches
+/// the server.
 fn record_panics() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -204,9 +194,7 @@ pub struct App {
     pub grab: crate::grab_service::GrabService,
     pub video: crate::video_service::VideoService,
     pub video_hooks: RwLock<Option<Box<dyn crate::video_service::VideoHooks>>>,
-    /// Where the plays and skips the player counts go instead of this engine's own history
-    /// and skip log: the phone's Swift side, whose stores its Stats, mixes and Taste sync
-    /// read and which owns those files there. Unset on the desktop.
+    /// The phone's Swift side owns the files its Stats, mixes and Taste sync read, so its plays go there.
     pub play_hooks: RwLock<Option<Box<dyn PlayHooks>>>,
     pub about_flags: crate::about::AboutFlags,
     pub seekbar_levels: crate::seekbar_levels::SeekbarLevels,
@@ -360,10 +348,15 @@ impl App {
                     app.request_unanswered(confirmed);
                 }
             });
+            let weak = Arc::downgrade(&app);
+            app.route.set_on_unanswered(move || {
+                if let Some(app) = weak.upgrade() {
+                    app.request_unanswered(false);
+                }
+            });
         }
         {
-            // The server went silent or came back: Autoplay works its options out again, from
-            // this device or from the server. Spawned: subscribers run inside `emit`.
+            // Spawned: subscribers run inside `emit`.
             let weak = Arc::downgrade(&app);
             app.subscribe(move |event| {
                 if matches!(event, Event::ServerReturned | Event::ServerSilent)
@@ -393,8 +386,6 @@ impl App {
             if RUNS_BACKGROUND_SYNC && a.phase() == Phase::Ready && !a.is_server_silent() {
                 // Before any sync: files a lost catalog left behind come back as downloads.
                 crate::downloads::DownloadCenter::readopt_untracked(&a).await;
-                // What downloads still lack -- lyrics, a translation, covers -- once there
-                // is a server to ask; returns at once, as it runs on its own.
                 crate::download_extras::DownloadExtras::sweep(&a, false).await;
                 crate::playlist_sync::PlaylistSync::sync(&a).await;
                 // After the syncs, which may bring in other devices' plays under old ids too.
@@ -410,8 +401,6 @@ impl App {
         app
     }
 
-    /// The account's name and password, for the sonic service to check with Navidrome
-    /// before it writes into the library.
     pub fn sign_in_secret(&self) -> Option<(String, String)> {
         self.credentials
             .read()
@@ -463,9 +452,8 @@ impl App {
         }
     }
 
-    /// A copy of the music server's client for one task. The lock is let go before the copy
-    /// is used: read in the same statement as an `.await`, its guard was held for the whole
-    /// request, and a sign-in waiting to swap the client waited on the network.
+    /// The lock is let go before the copy is used: read in the same statement as an `.await`, its guard was
+    /// held for the whole request, and a sign-in waiting to swap the client waited on the network.
     pub fn tasks_client(&self) -> SubsonicClient {
         self.client.read().unwrap().clone_for_tasks()
     }
@@ -496,8 +484,7 @@ impl App {
         self.save_remote_devices(&devices);
     }
 
-    /// This installation's stable id (Swift's `remote.id`): made on the first read, so
-    /// pairing survives restarts and the mDNS TXT record keeps its meaning.
+    /// Kept from its first read, so that pairing survives a restart.
     pub fn remote_id(&self) -> String {
         if let Some(id) = self.settings.string("remote.id").filter(|id| !id.is_empty()) {
             return id;
@@ -670,10 +657,8 @@ impl App {
 
 type Subscriber = Box<dyn Fn(Event) + Send + Sync>;
 
-/// This computer's name, as the phone shows it: the host name before its first dot. On the
-/// phone, which has no host name to read, "iPhone" (its app names it in `remote.name`
-/// before the engine starts): a phone that called itself "Desktop" saved its queue as
-/// another device's, and every device, itself included, took it for a handoff.
+/// The phone has no host name to read, and one that called itself "Desktop" saved its queue as another
+/// device's, which every device, itself included, took for a handoff.
 fn host_name() -> String {
     if cfg!(target_os = "ios") {
         return "iPhone".into();

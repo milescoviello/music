@@ -1,14 +1,9 @@
-//! Send Logs, on both apps: the report from what the app knows now, and the sonic service
-//! as where it goes, since that is the one service on the server the app already talks to
-//! that is our own. (Swift: `AppState.logReport` / `sendOrKeepLogs` / `flushUnsentLogs`.)
-
 use music_core::log_report::{LogReport, Row, Section, UnsentLogs};
 use music_core::outbox::Kind;
 use music_core::sonic::SonicError;
 
 use crate::app::App;
 
-/// The kind as the server's outbox files it under (Swift `Kind.rawValue`).
 fn kind_raw(kind: Kind) -> &'static str {
     match kind {
         Kind::Scrobble => "scrobble",
@@ -21,18 +16,14 @@ fn kind_raw(kind: Kind) -> &'static str {
     }
 }
 
-/// "22 Nov 2026 at 10:14:03", for a report's times.
 fn log_time(at: chrono::DateTime<chrono::Utc>) -> String {
     at.format("%d %b %Y at %H:%M:%S").to_string()
 }
 
 impl App {
-    /// The report as Settings' Send Logs sends it. `version` is the build as Settings
-    /// shows it, which each platform reads its own way.
     pub fn log_report(&self, version: &str, note: &str) -> LogReport {
         let snapshot = self.engine().map(|e| e.snapshot());
 
-        // Playback: what is playing, and what went wrong with it.
         let mut playback: Vec<Row> = Vec::new();
         match snapshot.as_ref().filter(|s| s.current.is_some()) {
             Some(s) => {
@@ -92,7 +83,6 @@ impl App {
             playback.push(Row::new("Playing to", "Another device"));
         }
 
-        // Connection: the server, the network, and what the app is showing.
         let host = self
             .base_url()
             .and_then(|url| url::Url::parse(&url).ok())
@@ -132,7 +122,6 @@ impl App {
             ),
         ];
 
-        // Sync: what is waiting to go up, and what is on this computer.
         let pending = self.outbox.summary();
         let mut kinds: Vec<(Kind, usize)> = pending.into_iter().collect();
         kinds.sort_by_key(|(kind, _)| kind_raw(*kind));
@@ -170,13 +159,11 @@ impl App {
         if stalled > 0 {
             sync.push(Row::new("Stalled downloads", &stalled.to_string()));
         }
-        // Which songs are waiting, how far, and whether a transfer is behind them.
         for (index, line) in self.waiting_lines().iter().enumerate() {
             sync.push(Row::new(&format!("Waiting {}", index + 1), line));
         }
         sync.push(Row::new("Daily mixes", &format!("{} built", self.mixes.mixes().len())));
 
-        // The settings that change what playback and caching do.
         let policy = self.streaming_policy();
         let on = |flag: bool| if flag { "on" } else { "off" };
         let state = self.audio.state();
@@ -232,14 +219,10 @@ impl App {
                 Section::new("Sync", sync),
                 Section::new("Settings", settings),
             ],
-            // The failure log, oldest first, as much as fits.
             log: self.diagnostics.export(256 * 1024),
         }
     }
 
-    /// The waiting downloads, oldest first, each one's title, how far it is, and whether a
-    /// transfer is behind it. (Swift: `DownloadCenter.waitingSummary`; the transfer's own
-    /// state is the sound server's, so what is here is the progress and the wait.)
     fn waiting_lines(&self) -> Vec<String> {
         use music_core::download_catalog::REFERENCE_OFFSET;
         let mut store = self.downloads.lock().unwrap();
@@ -266,8 +249,6 @@ impl App {
             .collect()
     }
 
-    /// Sends `report`, or keeps it to send later. Returns the name the server filed it
-    /// under, or nil when it was kept.
     pub async fn send_or_keep_logs(&self, report: &LogReport) -> Result<String, SonicError> {
         let unsent = UnsentLogs::new(&self.paths.root);
         match self.send_logs(report).await {
@@ -283,32 +264,24 @@ impl App {
         }
     }
 
-    /// The kept reports, oldest first, each marked as late. Stops at the first that fails:
-    /// the rest would only fail the same way.
     pub async fn flush_unsent_logs(&self) {
-        crate::log_report::flush_unsent_logs(&self.settings, &self.paths.root).await
+        crate::log_report::flush_unsent_logs(&self.sonic.client(self), &self.paths.root).await
     }
 
-    /// The report, to the service as it is.
     async fn send_logs(&self, report: &LogReport) -> Result<String, SonicError> {
         self.send_logs_text(&report.text(music_core::log_report::default_zone()))
             .await
     }
 
-    /// The text, to the service under its own source name.
     async fn send_logs_text(&self, text: &str) -> Result<String, SonicError> {
-        let client = music_core::sonic::SonicClient::new(self.sonic.configuration());
-        client
+        self.sonic
+            .client(self)
             .send_logs(text, &LogReport::source(), std::time::Duration::from_secs(20))
             .await
     }
 }
 
-/// The kept reports, oldest first, each marked as late. Stops at the first that fails:
-/// the rest would only fail the same way. (Swift: `AppState.flushUnsentLogs`, called from
-/// `flushOutbox` -- so a failed send goes up with the next flush.)
-pub async fn flush_unsent_logs(settings: &music_core::settings::Settings, root: &std::path::Path) {
-    let client = music_core::sonic::SonicClient::new(crate::sonic_service::configured(settings));
+pub async fn flush_unsent_logs(client: &music_core::sonic::SonicClient, root: &std::path::Path) {
     let unsent = UnsentLogs::new(root);
     for file in unsent.waiting() {
         let Ok(text) = std::fs::read_to_string(&file) else {

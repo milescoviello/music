@@ -1,18 +1,7 @@
-//! A home network's address works away from home only through whatever routes it there,
-//! and on a network that uses the same range it reaches a stranger's device or nothing.
-//! The machine's own Tailscale address works from anywhere Tailscale does. The sonic
-//! service, on the same machine, says what its other addresses are
-//! (`SonicClient::Status.also_at`); every client builds its URLs through `resolve`, so
-//! one switch moves the music server, sonic and the videos at once. The address set up
-//! stays what is shown and compared everywhere else.
-
 use std::sync::{Arc, Mutex};
 
 use url::Url;
 
-/// The persisted settings the core needs: strings, string lists and blobs, keyed.
-/// Linux implements this over `<XDG_CONFIG_HOME>/music.plist` the way Foundation's
-/// UserDefaults does there; the iOS side implements it over UserDefaults.
 pub trait SettingsStore: Send + Sync {
     fn get_string(&self, key: &str) -> Option<String>;
     fn set_string(&self, key: &str, value: Option<&str>);
@@ -59,9 +48,12 @@ const HOME_KEY: &str = "route.home";
 const OTHERS_KEY: &str = "route.others";
 const CURRENT_KEY: &str = "route.current";
 
+type Hook = Arc<dyn Fn() + Send + Sync>;
+
 pub struct ServerRoute {
     store: Arc<dyn SettingsStore>,
     state: Mutex<State>,
+    on_unanswered: Mutex<Option<Hook>>,
 }
 
 struct State {
@@ -73,7 +65,22 @@ struct State {
 impl ServerRoute {
     pub fn new(store: Arc<dyn SettingsStore>) -> Self {
         let state = Mutex::new(Self::saved(&store));
-        Self { store, state }
+        Self {
+            store,
+            state,
+            on_unanswered: Mutex::default(),
+        }
+    }
+
+    pub fn set_on_unanswered(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self.on_unanswered.lock().unwrap() = Some(Arc::new(hook));
+    }
+
+    pub fn unanswered(&self) {
+        let hook = self.on_unanswered.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook();
+        }
     }
 
     fn saved(store: &Arc<dyn SettingsStore>) -> State {
@@ -95,7 +102,6 @@ impl ServerRoute {
         moved
     }
 
-    /// The machine at `home` is also at `hosts`. A new home forgets the old one's.
     pub fn learn(&self, home: &str, others: &[String]) {
         let hosts: Vec<String> = others
             .iter()
@@ -149,7 +155,6 @@ impl ServerRoute {
     }
 
     pub fn swap_host(url: &Url, host: &str) -> Url {
-        // Rebuild from parts so the port, path and query survive the swap.
         let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
         let new = format!(
             "{}://{host}{port}{}{}",

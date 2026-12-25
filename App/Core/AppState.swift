@@ -170,6 +170,9 @@ final class AppState {
             await client.setOnSilence { [weak self] confirmed in
                 Task { @MainActor in self?.requestUnanswered(confirmed: confirmed) }
             }
+            ServerRoute.shared.onUnanswered { [weak self] in
+                Task { @MainActor in self?.requestUnanswered(confirmed: false) }
+            }
             await outbox.setOnChange { [weak self] in
                 Task { @MainActor in self?.refreshWaitingToSync() }
             }

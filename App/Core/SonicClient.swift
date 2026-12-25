@@ -228,7 +228,7 @@ struct SonicClient: Sendable {
 
     func sendLogs(_ text: String, source: String) async throws -> String {
         guard let request = logsRequest(text, source: source) else { throw SonicError.badURL }
-        let (data, response) = try await session.fetch(request)
+        let (data, response) = try await fetched(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(status) else { throw SonicError.status(status) }
         return (try? JSONDecoder().decode(Kept.self, from: data))?.name ?? ""
@@ -236,7 +236,7 @@ struct SonicClient: Sendable {
 
     func sendAutoLogs(_ text: String, source: String) async throws {
         guard let request = logsRequest(text, source: source, to: "v1/logs/auto") else { throw SonicError.badURL }
-        let (_, response) = try await session.fetch(request)
+        let (_, response) = try await fetched(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(status) else { throw SonicError.status(status) }
     }
@@ -509,8 +509,12 @@ struct SonicClient: Sendable {
         request.httpBody = try JSONEncoder().encode(body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         authorise(&request)
-        let (data, response) = try await session.fetch(request)
+        let (data, response) = try await fetched(request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    func fetched(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        try await ServerRoute.shared.reporting { try await session.fetch(request) }
     }
 
     func authorise(_ request: inout URLRequest) {
@@ -551,7 +555,7 @@ struct SonicClient: Sendable {
         guard let url = url(path, query) else { throw SonicError.badURL }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         authorise(&request)
-        let (data, response) = try await session.fetch(request)
+        let (data, response) = try await fetched(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 { return nil }
         guard (200...299).contains(status) else { throw SonicError.status(status) }

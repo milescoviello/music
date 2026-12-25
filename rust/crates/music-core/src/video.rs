@@ -327,9 +327,7 @@ impl VideoClient {
         {
             request = request.header("X-Sonic-Token", token);
         }
-        let answer = request.send().await.map_err(|e| SonicError {
-            kind: SonicErrorKind::Transport(e.to_string()),
-        })?;
+        let answer = request.send().await.map_err(|e| self.sonic.unanswered(&e))?;
         let status = answer.status().as_u16();
         if status == 404 {
             return Err(SonicError {
@@ -339,13 +337,7 @@ impl VideoClient {
         if !(200..300).contains(&status) {
             return Err(SonicError::status(status));
         }
-        Ok(answer
-            .bytes()
-            .await
-            .map_err(|e| SonicError {
-                kind: SonicErrorKind::Transport(e.to_string()),
-            })?
-            .to_vec())
+        Ok(answer.bytes().await.map_err(|e| self.sonic.unanswered(&e))?.to_vec())
     }
 }
 
