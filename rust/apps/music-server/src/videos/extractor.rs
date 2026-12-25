@@ -5,11 +5,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{Timelike, Utc};
-use chrono_tz::America::Los_Angeles;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::fetch::{self, Bytes};
+use crate::times::ZONE;
 
 const RELEASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
 const ARCHIVE: &str = "yt-dlp_linux.zip";
@@ -154,7 +154,7 @@ impl Extractor {
     pub fn update_weekly(self: &Arc<Extractor>) -> ! {
         loop {
             std::thread::sleep(Duration::from_secs(1800));
-            let is_night = NIGHT.contains(&Utc::now().with_timezone(&Los_Angeles).hour());
+            let is_night = NIGHT.contains(&Utc::now().with_timezone(&ZONE).hour());
             let checked = self
                 .folder
                 .join(".checked")

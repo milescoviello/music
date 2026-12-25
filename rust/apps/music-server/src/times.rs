@@ -1,7 +1,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono_tz::America::New_York;
+use chrono_tz::Tz;
 use serde_json::Value;
+
+pub const ZONE: Tz = New_York;
 
 pub fn now() -> f64 {
     SystemTime::now()

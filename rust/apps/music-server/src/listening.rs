@@ -5,7 +5,6 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
-use chrono_tz::America::Los_Angeles;
 use chrono_tz::Tz;
 use regex::Regex;
 use rusqlite::Connection;
@@ -16,8 +15,8 @@ use crate::library::live;
 use crate::names::{Aliases, pattern};
 use crate::numbers::rounded;
 use crate::reply::Refused;
+use crate::times::ZONE;
 
-pub const ZONE: Tz = Los_Angeles;
 const KEPT: Duration = Duration::from_secs(60);
 const SAME_START: f64 = 90.0;
 /// More starts than this in a minute are a log played back into the server, not listening.
@@ -182,10 +181,12 @@ pub struct Period {
 }
 
 fn seconds(moment: NaiveDateTime) -> f64 {
-    let local = ZONE.from_local_datetime(&moment);
-    let moment = local
+    let an_hour_on = moment + chrono::TimeDelta::hours(1);
+    let moment = ZONE
+        .from_local_datetime(&moment)
         .earliest()
-        .unwrap_or_else(|| ZONE.from_utc_datetime(&(moment + chrono::TimeDelta::hours(8))));
+        .or_else(|| ZONE.from_local_datetime(&an_hour_on).earliest())
+        .unwrap_or_else(|| ZONE.from_utc_datetime(&moment));
     moment.timestamp_micros() as f64 / 1e6
 }
 
