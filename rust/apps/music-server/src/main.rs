@@ -1,3 +1,4 @@
+mod about;
 mod addresses;
 mod alike;
 mod batch;
@@ -98,7 +99,7 @@ fn fill_lyrics(config: &Config, options: &[String]) -> Result<(), String> {
     }
     let limit = number("--limit", option("--limit"))?;
     let delay: f64 = number("--delay", option("--delay"))?.unwrap_or(1.0);
-    let lrclib = fetch::client(fetch::LRCLIB_AGENT, Duration::from_secs(15));
+    let lrclib = fetch::client(fetch::PROJECT, Duration::from_secs(15));
     lyrics::filling::fill(config, lrclib, limit, Duration::from_secs_f64(delay.max(0.0)))
 }
 

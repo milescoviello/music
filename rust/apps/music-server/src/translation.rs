@@ -49,6 +49,7 @@ struct WholeSong {
     english: Vec<Option<String>>,
     notes: Option<Vec<Option<String>>>,
     engine: Option<String>,
+    language: Option<String>,
 }
 
 pub struct Asked<'a> {
@@ -124,6 +125,10 @@ impl Translations {
         let is_a_name = !song.is_empty() && !song.contains('/') && !song.starts_with('.');
         let text = std::fs::read(self.songs.join(format!("{song}.json"))).ok()?;
         serde_json::from_slice(&text).ok().filter(|_| is_a_name)
+    }
+
+    pub fn language_of(&self, song: &str) -> Option<String> {
+        self.whole_song(song)?.language
     }
 
     /// By the lines' words, so the app can ask for only the lines it needs, in any order and with

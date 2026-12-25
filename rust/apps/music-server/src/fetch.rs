@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub const AGENT: &str = "sonic/1 ( https://github.com/milescoviello/music )";
-pub const LRCLIB_AGENT: &str = "sonic (https://github.com/milescoviello/music)";
+pub const PROJECT: &str = "sonic (https://github.com/milescoviello/music)";
 
 #[derive(Debug, Clone)]
 pub struct Failed {

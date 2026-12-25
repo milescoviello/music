@@ -1,6 +1,7 @@
 use axum::http::{HeaderMap, Method};
 use serde_json::{Value, json};
 
+use crate::about;
 use crate::config::TAGS;
 use crate::history;
 use crate::index::Hit;
@@ -60,6 +61,7 @@ pub fn answer(service: &Service, asked: &Asked) -> Answer {
         return Err(Refused::new(401, "token required"));
     }
     let elsewhere = history::answer(service, asked).or_else(|| lyrics::api::answer(service, asked));
+    let elsewhere = elsewhere.or_else(|| about::api::answer(service, asked));
     if let Some(answered) = elsewhere {
         return answered;
     }
