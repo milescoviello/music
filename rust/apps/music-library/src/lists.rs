@@ -208,7 +208,6 @@ const WEIGHTS: &[(&str, &str)] = &[
     ("album_fts", "10.0, 1.0, 3.0, 2.0, 1.0, 1.0, 1.0, 1.0"),
     ("artist_fts", "10.0, 1.0, 10.0"),
 ];
-/// The columns a substring search reads, for words the index cannot split.
 const LIKE_COLUMNS: &[(&str, &[&str])] = &[
     ("mf", &["title", "album", "artist", "album_artist"]),
     ("al", &["name", "album_artist"]),
@@ -371,8 +370,8 @@ pub fn top_songs(context: &Context) -> Answer {
             seconds: r.real("duration").unwrap_or(0.0),
         })
         .collect();
-    let chosen = crate::database::in_order(&artist_info::pick(&tracks, &songs, count), rows);
-    one("topSongs", lists(vec![("song", context.songs(&chosen)?)]))
+    let chosen = crate::database::in_order(&artist_info::pick(&tracks, &songs, count), &rows);
+    one("topSongs", lists(vec![("song", context.songs(chosen)?)]))
 }
 
 pub fn similar_songs(context: &Context) -> Answer {

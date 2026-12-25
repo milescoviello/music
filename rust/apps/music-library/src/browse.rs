@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
 
@@ -165,7 +163,7 @@ pub fn artist(context: &Context) -> Answer {
     let albums = artist_albums(context, &row.text("id"))?;
     let mut shaped = context.artists(std::slice::from_ref(&row))?.remove(0);
     shaped["albumCount"] = json!(albums.len());
-    shaped["album"] = json!(context.albums(&albums)?);
+    shaped["album"] = context.albums(&albums)?.into();
     one("artist", shaped)
 }
 
@@ -176,7 +174,7 @@ pub fn album_songs(context: &Context, album_id: &str) -> Result<Vec<Record>, Sub
 pub fn album(context: &Context) -> Answer {
     let row = context.album_row(&context.query.required("id")?)?;
     let mut shaped = context.albums(std::slice::from_ref(&row))?.remove(0);
-    shaped["song"] = json!(context.songs(&album_songs(context, &row.text("id"))?)?);
+    shaped["song"] = context.songs(&album_songs(context, &row.text("id"))?)?.into();
     one("album", shaped)
 }
 
@@ -190,14 +188,9 @@ pub fn songs(context: &Context) -> Answer {
     if ids.is_empty() {
         return Err(SubsonicError::missing("id"));
     }
-    let rows = context.song_rows_of(&ids)?;
-    let shaped: HashMap<String, Value> = rows
-        .iter()
-        .map(|row| row.text("id"))
-        .zip(context.songs(&rows)?)
-        .collect();
-    let found: Vec<&Value> = ids.iter().filter_map(|id| shaped.get(id)).collect();
-    one("songs", json!({"song": found}))
+    let mut songs = Map::new();
+    songs.insert("song".into(), context.songs_of(&ids)?.into());
+    one("songs", songs.into())
 }
 
 pub fn genres(context: &Context) -> Answer {

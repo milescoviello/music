@@ -350,13 +350,8 @@ mod tests {
 
     fn song(suffix: &str, bit_rate: i64) -> Record {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
-        connection
-            .query_row(
-                &format!("select '{suffix}' as suffix, {bit_rate} as bit_rate"),
-                [],
-                Record::from_row,
-            )
-            .unwrap()
+        let row = format!("select '{suffix}' as suffix, {bit_rate} as bit_rate");
+        crate::database::records(&connection, &row, []).unwrap().remove(0)
     }
 
     fn query(pairs: &[(&str, &str)]) -> Query {

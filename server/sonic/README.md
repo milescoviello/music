@@ -321,6 +321,11 @@ docker compose up -d
 row of every table it checks is the same in both; it fails otherwise, and Navidrome can be
 started again as it was.
 
+The library server's other commands, run the same way: `backup` makes a dated copy of the
+database now (serving makes one a day), `scan [full]` brings the library up to date with its
+folders (serving does every 15 minutes, and when a client asks; `full` reads every file again),
+and `tags FILE` lists a file's tags as the scan reads them.
+
 Checking it against Plex, once it has analysed some of the library:
 
 ```sh

@@ -1,14 +1,8 @@
-//! Subsonic's answer around every result, in JSON (`f=json`) or XML (the default, and what
-//! older clients read), and its errors.
-
 use serde_json::{Map, Value, json};
 
 pub const VERSION: &str = "1.16.1";
 pub const SERVER: &str = "sonic";
 
-/// An answer with `status="failed"`: 0 a generic failure, 10 a missing parameter, 40 a wrong
-/// username or password, 43 conflicting sign-ins, 44 a wrong API key, 50 not allowed, 70 not
-/// found.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubsonicError {
     pub code: i64,
@@ -38,23 +32,30 @@ impl From<rusqlite::Error> for SubsonicError {
     }
 }
 
-pub fn answer(payload: Map<String, Value>, failed: Option<&SubsonicError>) -> Value {
-    let mut body = json!({
-        "status": if failed.is_some() { "failed" } else { "ok" },
-        "version": VERSION, "type": SERVER, "serverVersion": env!("CARGO_PKG_VERSION"), "openSubsonic": true,
-    });
-    if let Some(error) = failed {
-        body["error"] = json!({"code": error.code, "message": error.message});
-    }
-    for (key, value) in payload {
-        body[key] = value;
-    }
-    json!({ "subsonic-response": body })
+pub fn head(is_ok: bool) -> Map<String, Value> {
+    let fields = [
+        ("status", json!(if is_ok { "ok" } else { "failed" })),
+        ("version", json!(VERSION)),
+        ("type", json!(SERVER)),
+        ("serverVersion", json!(env!("CARGO_PKG_VERSION"))),
+        ("openSubsonic", json!(true)),
+    ];
+    fields
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect()
 }
 
-/// The same answer as Subsonic's XML: plain values are attributes, objects and lists of
-/// objects are elements, and a list of plain values repeats its element with the value as
-/// text (`<isrc>...</isrc>`).
+pub fn answer(payload: Map<String, Value>, failed: Option<&SubsonicError>) -> Value {
+    let mut body = head(failed.is_none());
+    if let Some(error) = failed {
+        let error = json!({"code": error.code, "message": error.message});
+        body.insert("error".into(), error);
+    }
+    body.extend(payload);
+    Map::from_iter([("subsonic-response".to_string(), body.into())]).into()
+}
+
 pub fn to_xml(document: &Value) -> String {
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     if let Some(body) = document.get("subsonic-response") {

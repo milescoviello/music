@@ -5,10 +5,12 @@ use rusqlite::Connection;
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value};
 
-use crate::database::{Library, Record, records};
+use crate::database::{Library, Record, in_order, records};
 use crate::envelope::SubsonicError;
 use crate::shapes;
 use crate::state::State;
+
+pub const SONGS_AT_ONCE: usize = 500;
 
 #[derive(Debug, Clone, Default)]
 pub struct Query {
@@ -220,11 +222,20 @@ impl<'a> Context<'a> {
 
     pub fn song_rows_of(&self, ids: &[String]) -> Result<Vec<Record>, SubsonicError> {
         let mut found = Vec::new();
-        for chunk in ids.chunks(500) {
+        for chunk in ids.chunks(SONGS_AT_ONCE) {
             let parameters: Vec<Sql> = chunk.iter().map(|id| Sql::Text(id.clone())).collect();
             found.extend(self.song_rows(&format!("mf.id in ({})", marks(chunk.len())), &parameters, "", "")?);
         }
         Ok(found)
+    }
+
+    pub fn songs_of(&self, ids: &[String]) -> Result<Vec<Value>, SubsonicError> {
+        let mut songs = Vec::with_capacity(ids.len());
+        for some in ids.chunks(SONGS_AT_ONCE) {
+            let rows = self.song_rows_of(some)?;
+            songs.extend(self.songs(in_order(some, &rows))?);
+        }
+        Ok(songs)
     }
 
     pub fn album_rows(
@@ -354,7 +365,8 @@ impl<'a> Context<'a> {
         Ok(found)
     }
 
-    pub fn songs(&self, rows: &[Record]) -> Result<Vec<Value>, SubsonicError> {
+    pub fn songs<'r>(&self, rows: impl IntoIterator<Item = &'r Record>) -> Result<Vec<Value>, SubsonicError> {
+        let rows: Vec<&Record> = rows.into_iter().collect();
         let ids: Vec<String> = rows.iter().map(|row| row.text("id")).collect();
         let notes = self.notes("media_file", &ids)?;
         Ok(rows

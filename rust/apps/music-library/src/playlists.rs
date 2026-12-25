@@ -8,6 +8,7 @@ use crate::browse::{Answer, one};
 use crate::catalogue::Context;
 use crate::database::Record;
 use crate::envelope::SubsonicError;
+use crate::songs_answer::SongsAnswer;
 use crate::{smart, times};
 
 pub const SMART_FRESH_SECONDS: f64 = 5.0;
@@ -52,7 +53,7 @@ fn owner_name(context: &Context, owner: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn shape(context: &Context, row: &Record) -> Value {
+pub fn shape(context: &Context, row: &Record) -> Map<String, Value> {
     let id = row.text("id");
     let mut body = Map::new();
     body.insert("id".into(), json!(id));
@@ -88,7 +89,7 @@ pub fn shape(context: &Context, row: &Record) -> Value {
             json!(times::api(&times::stored(evaluated + SMART_FRESH_SECONDS, 9))),
         );
     }
-    Value::Object(body)
+    body
 }
 
 pub fn replace_tracks(
@@ -171,25 +172,18 @@ pub fn playlists(context: &Context) -> Answer {
                 .as_ref()
                 .is_none_or(|name| owner_name(context, &row.text("owner_id")).to_lowercase() == *name)
         })
-        .map(|row| shape(context, row))
+        .map(|row| shape(context, row).into())
         .collect();
     one("playlists", json!({"playlist": listed}))
 }
 
-pub fn playlist(context: &Context) -> Answer {
+pub fn playlist(context: &Context) -> Result<Option<SongsAnswer>, SubsonicError> {
     let row = refreshed(context, playlist_row(context, &context.query.required("id")?)?)?;
-    let id = row.text("id");
-    let ids = track_ids(&context.connection, &id)?;
-    let rows = context.song_rows(
-        "mf.id in (select media_file_id from playlist_tracks where playlist_id = ?)",
-        &[Sql::Text(id)],
-        "",
-        "",
-    )?;
-    let ordered = crate::database::in_order(&ids, rows);
-    let mut body = shape(context, &row);
-    body["entry"] = json!(context.songs(&ordered)?);
-    one("playlist", body)
+    Ok(Some(SongsAnswer {
+        key: "playlist",
+        about: shape(context, &row),
+        ids: track_ids(&context.connection, &row.text("id"))?,
+    }))
 }
 
 pub fn create(context: &Context) -> Answer {
@@ -223,7 +217,8 @@ pub fn create(context: &Context) -> Answer {
         replace_tracks(t, &id, &songs, context.now, false)?;
         Ok(())
     })?;
-    playlist(&context.asking(vec![("id".into(), id)])?)
+    let asking = context.asking(vec![("id".into(), id)])?;
+    playlist(&asking)?.map_or_else(|| Ok(Map::new()), |made| made.whole(&asking))
 }
 
 pub fn update(context: &Context) -> Answer {
