@@ -1,14 +1,6 @@
-//! It starts as a copy of Navidrome's database ([`copy_from`]), so every id, play, star,
-//! rating, playlist, bookmark, the play queue and the users carry over as they are;
-//! [`differences`] says what a copy does not hold that the source does, and a copy with any
-//! is not used. Navidrome's file is only ever read, from a snapshot of it and its log.
-//!
-//! Every change is one transaction under one lock, on disk before it returns
-//! (`synchronous = FULL`), so a change the server has answered for is kept. [`Library::backup`]
-//! keeps dated copies made with SQLite's online backup.
-
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusqlite::types::Value;
@@ -114,8 +106,7 @@ impl Library {
     }
 }
 
-/// A copy of `source` and its write-ahead log, taken together into `scratch`: a reader on the
-/// live file can trip over a checkpoint, and the source is never written.
+/// A reader on the live file can trip over a checkpoint, so the file and its log are copied first.
 fn snapshot(source: &Path, scratch: &Path) -> std::io::Result<PathBuf> {
     let name = source
         .file_name()
@@ -203,28 +194,26 @@ pub fn differences(source: &Connection, copy: &Path) -> Result<Vec<Difference>> 
     found
 }
 
-/// A row by column name: the library's tables are wide, and each answer reads some of them.
 #[derive(Debug, Clone, Default)]
 pub struct Record {
-    columns: Vec<(String, Value)>,
+    places: Arc<Places>,
+    values: Vec<Value>,
 }
 
+type Places = HashMap<String, usize>;
+
 impl Record {
-    pub fn from_row(row: &Row) -> Result<Record> {
-        let statement = row.as_ref();
-        let mut columns = Vec::with_capacity(statement.column_count());
-        for index in 0..statement.column_count() {
-            columns.push((statement.column_name(index)?.to_string(), row.get::<_, Value>(index)?));
-        }
-        Ok(Record { columns })
+    fn read(places: &Arc<Places>, row: &Row) -> Result<Record> {
+        let count = row.as_ref().column_count();
+        Ok(Record {
+            places: places.clone(),
+            values: (0..count).map(|place| row.get(place)).collect::<Result<_>>()?,
+        })
     }
 
     pub fn value(&self, name: &str) -> &Value {
-        self.columns
-            .iter()
-            .find(|(column, _)| column == name)
-            .map(|(_, value)| value)
-            .unwrap_or(&Value::Null)
+        let place = self.places.get(name);
+        place.and_then(|place| self.values.get(*place)).unwrap_or(&Value::Null)
     }
 
     pub fn text(&self, name: &str) -> String {
@@ -243,7 +232,7 @@ impl Record {
         }
     }
 
-    /// A whole number, 0 for null; a real one is cut short as Go's int conversion does.
+    /// A real number is cut short, not rounded, as the Go server this took over from did.
     pub fn int(&self, name: &str) -> i64 {
         match self.value(name) {
             Value::Integer(number) => *number,
@@ -269,13 +258,18 @@ impl Record {
 
 pub fn records(connection: &Connection, sql: &str, params: impl Params) -> Result<Vec<Record>> {
     let mut statement = connection.prepare(sql)?;
-    let rows = statement.query_map(params, Record::from_row)?;
+    let mut places = Places::new();
+    for (place, name) in statement.column_names().into_iter().enumerate() {
+        places.entry(name.to_string()).or_insert(place);
+    }
+    let places = Arc::new(places);
+    let rows = statement.query_map(params, |row| Record::read(&places, row))?;
     rows.collect()
 }
 
-pub fn in_order(ids: &[String], rows: Vec<Record>) -> Vec<Record> {
-    let by_id: std::collections::HashMap<String, Record> = rows.into_iter().map(|r| (r.text("id"), r)).collect();
-    ids.iter().filter_map(|id| by_id.get(id).cloned()).collect()
+pub fn in_order<'r>(ids: &[String], rows: &'r [Record]) -> Vec<&'r Record> {
+    let by_id: HashMap<String, &Record> = rows.iter().map(|row| (row.text("id"), row)).collect();
+    ids.iter().filter_map(|id| by_id.get(id).copied()).collect()
 }
 
 #[cfg(test)]
@@ -293,7 +287,7 @@ mod tests {
             .unwrap();
         let rows = records(&connection, "select * from song", []).unwrap();
         let ids: Vec<String> = ["s3", "s1", "gone", "s3"].iter().map(|s| s.to_string()).collect();
-        let titles: Vec<String> = in_order(&ids, rows).iter().map(|r| r.text("title")).collect();
+        let titles: Vec<String> = in_order(&ids, &rows).iter().map(|r| r.text("title")).collect();
         assert_eq!(titles, ["Song C", "Song A", "Song C"]);
     }
 

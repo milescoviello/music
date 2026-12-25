@@ -1,13 +1,14 @@
 use rusqlite::types::Value as Sql;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 
 use crate::browse::{Answer, one};
-use crate::catalogue::{Context, marks};
+use crate::catalogue::Context;
 use crate::envelope::SubsonicError;
 use crate::playlists::new_id;
+use crate::songs_answer::SongsAnswer;
 use crate::times;
 
-pub fn play_queue(context: &Context) -> Answer {
+pub fn play_queue(context: &Context) -> Result<Option<SongsAnswer>, SubsonicError> {
     let Some(row) = context
         .rows(
             "select * from playqueue where user_id = ?",
@@ -17,27 +18,23 @@ pub fn play_queue(context: &Context) -> Answer {
         .next()
         .filter(|row| row.opt_text("items").is_some())
     else {
-        return Ok(Map::new());
+        return Ok(None);
     };
     let ids: Vec<String> = row.text("items").split(',').map(String::from).collect();
-    let rows = context.song_rows(
-        &format!("mf.id in ({})", marks(ids.len())),
-        &ids.iter().map(|id| Sql::Text(id.clone())).collect::<Vec<_>>(),
-        "",
-        "",
-    )?;
-    let ordered = crate::database::in_order(&ids, rows);
-    let mut body = Map::new();
-    body.insert("entry".into(), json!(context.songs(&ordered)?));
+    let mut about = Map::new();
     let current = row.int("current");
     if let Some(id) = usize::try_from(current).ok().and_then(|i| ids.get(i)) {
-        body.insert("current".into(), json!(id));
+        about.insert("current".into(), json!(id));
     }
-    body.insert("position".into(), json!(row.int("position")));
-    body.insert("username".into(), json!(context.user.text("user_name")));
-    body.insert("changed".into(), json!(times::api(&row.text("updated_at"))));
-    body.insert("changedBy".into(), json!(row.text("changed_by")));
-    one("playQueue", Value::Object(body))
+    about.insert("position".into(), json!(row.int("position")));
+    about.insert("username".into(), json!(context.user.text("user_name")));
+    about.insert("changed".into(), json!(times::api(&row.text("updated_at"))));
+    about.insert("changedBy".into(), json!(row.text("changed_by")));
+    Ok(Some(SongsAnswer {
+        key: "playQueue",
+        about,
+        ids,
+    }))
 }
 
 pub fn save_play_queue(context: &Context) -> Answer {

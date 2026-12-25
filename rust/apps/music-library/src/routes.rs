@@ -19,6 +19,7 @@ use crate::database::Library;
 use crate::envelope::{SubsonicError, answer, to_xml};
 use crate::media::{self, Media};
 use crate::native::{self, NativeError};
+use crate::songs_answer::SongsAnswer;
 use crate::state::State;
 use crate::{annotations, lists, playlists, queue, scan, times};
 
@@ -32,11 +33,12 @@ const SLOW: std::time::Duration = std::time::Duration::from_secs(1);
 
 enum Handler {
     Answer(fn(&Context) -> Answer),
+    Songs(fn(&Context) -> Result<Option<SongsAnswer>, SubsonicError>),
     Media(fn(&Context) -> Result<Media, SubsonicError>),
 }
 
 fn handler(name: &str) -> Option<Handler> {
-    use Handler::{Answer as A, Media as M};
+    use Handler::{Answer as A, Media as M, Songs as S};
     Some(match name {
         "ping" => A(browse::ping),
         "getLicense" => A(browse::license),
@@ -67,11 +69,11 @@ fn handler(name: &str) -> Option<Handler> {
         "scrobble" => A(annotations::scrobble),
         "getNowPlaying" => A(annotations::now_playing),
         "getPlaylists" => A(playlists::playlists),
-        "getPlaylist" => A(playlists::playlist),
+        "getPlaylist" => S(playlists::playlist),
         "createPlaylist" => A(playlists::create),
         "updatePlaylist" => A(playlists::update),
         "deletePlaylist" => A(playlists::delete),
-        "getPlayQueue" => A(queue::play_queue),
+        "getPlayQueue" => S(queue::play_queue),
         "savePlayQueue" => A(queue::save_play_queue),
         "getBookmarks" => A(queue::bookmarks),
         "createBookmark" => A(queue::create_bookmark),
@@ -87,6 +89,7 @@ fn handler(name: &str) -> Option<Handler> {
 
 enum Outcome {
     Document(Value),
+    Json(String),
     Media(Media),
 }
 
@@ -150,6 +153,10 @@ fn subsonic(server: &Server, name: &str, query: Query, base_url: String) -> Outc
             Ok(payload) => Outcome::Document(answer(payload, None)),
             Err(error) => failed(error),
         },
+        Handler::Songs(work) => match work(&context).and_then(|found| songs(&context, found)) {
+            Ok(outcome) => outcome,
+            Err(error) => failed(error),
+        },
         Handler::Media(work) => match work(&context) {
             Ok(media) => Outcome::Media(media),
             Err(error) => failed(error),
@@ -157,9 +164,27 @@ fn subsonic(server: &Server, name: &str, query: Query, base_url: String) -> Outc
     }
 }
 
+fn songs(context: &Context, found: Option<SongsAnswer>) -> Result<Outcome, SubsonicError> {
+    let Some(found) = found else {
+        return Ok(Outcome::Document(answer(Map::new(), None)));
+    };
+    if context
+        .query
+        .get("f")
+        .is_some_and(|format| format.eq_ignore_ascii_case("json"))
+    {
+        return Ok(Outcome::Json(found.json(context)?));
+    }
+    Ok(Outcome::Document(answer(found.whole(context)?, None)))
+}
+
+fn json_response(text: String) -> Response {
+    ([(header::CONTENT_TYPE, "application/json")], text).into_response()
+}
+
 fn document_response(document: &Value, query: &Query) -> Response {
     match query.get("f").unwrap_or("xml").to_lowercase().as_str() {
-        "json" => ([(header::CONTENT_TYPE, "application/json")], document.to_string()).into_response(),
+        "json" => json_response(document.to_string()),
         "jsonp" => {
             let callback = query.get("callback").unwrap_or("callback");
             (
@@ -213,6 +238,7 @@ async fn rest(Shared(server): Shared<Arc<Server>>, Path(name): Path<String>, req
     }
     match outcome {
         Outcome::Document(document) => document_response(&document, &query),
+        Outcome::Json(text) => json_response(text),
         Outcome::Media(media) => media_response(media, parts.headers).await,
     }
 }

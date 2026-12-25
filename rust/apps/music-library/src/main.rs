@@ -1,30 +1,3 @@
-//! The library server: the Subsonic API and the web API the apps use, answered from the
-//! music server's own library database (Navidrome's schema).
-//!
-//!     music-library copy
-//!
-//! copies Navidrome's database (`LIBRARY_NAVIDROME_DB`) and its kept artwork into
-//! `LIBRARY_DATA`, and uses the copy only if every row of every table that matters is in it.
-//!
-//!     music-library serve
-//!
-//! answers on `LIBRARY_PORT`, serves the web player (`LIBRARY_WEB`) at `/app/`, and keeps a
-//! dated backup of the database every day.
-//!
-//!     music-library backup
-//!
-//! makes one now.
-//!
-//!     music-library scan [full]
-//!
-//! brings the library up to date with its folders now; `full` reads every file again. While
-//! serving, a scan runs every [`SCAN_EVERY`] and when a client asks (`startScan`), and artist
-//! information is fetched from Deezer in the background (see `artist_info`).
-//!
-//!     music-library tags FILE
-//!
-//! lists a file's tags as the scan reads them: each key, the name it is kept under, its value.
-
 #![recursion_limit = "256"]
 
 mod annotations;
@@ -46,6 +19,7 @@ mod scan;
 mod scanner;
 mod shapes;
 mod smart;
+mod songs_answer;
 mod spectrum;
 mod state;
 mod times;
@@ -60,7 +34,6 @@ use crate::state::{Config, State};
 
 const BACKUP_EVERY: Duration = Duration::from_secs(24 * 3600);
 const SCAN_EVERY: Duration = Duration::from_secs(15 * 60);
-/// How often waiting artist lookups and missing artist pictures are fetched from Deezer.
 const LOOK_UP_EVERY: Duration = Duration::from_secs(30);
 
 fn stamp() -> String {
