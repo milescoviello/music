@@ -64,13 +64,17 @@ pub fn answer(service: &Service, asked: &Asked) -> Option<Answer> {
     })
 }
 
-/// An album goes with its track count, which tells its copies on Soulseek apart: the deluxe one has
-/// more.
 fn post(service: &Service, asked: &Asked, rest: &str) -> Answer {
     let mut body = json!({});
     if !asked.body.is_empty() {
         body = crate::v1::object(asked)?;
     }
+    Ok(ask(service, rest, body))
+}
+
+/// An album goes with its track count, which tells its copies on Soulseek apart: the deluxe one has
+/// more.
+pub fn ask(service: &Service, rest: &str, mut body: Value) -> Reply {
     let is_song = body["kind"] == "song";
     let wants_the_album = body["kind"] == "album" || body["album_too"] == true;
     let has_tracks = body["tracks"].as_i64().unwrap_or(0) > 0;
@@ -88,7 +92,7 @@ fn post(service: &Service, asked: &Asked, rest: &str) -> Answer {
             Err(why) => eprintln!("music-server: no track count for album {id}: {why}"),
         }
     }
-    Ok(service.requests.forward(rest, Some(&body)))
+    service.requests.forward(rest, Some(&body))
 }
 
 fn add_album(body: &mut Value, album: &Value, is_song: bool) {

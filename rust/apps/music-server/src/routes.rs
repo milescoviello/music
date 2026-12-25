@@ -8,11 +8,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use percent_encoding::percent_decode_str;
 
+use crate::api::{self, Api};
+use crate::mcp;
 use crate::query::Query;
 use crate::reply::{Refused, Reply, ok};
 use crate::service::Service;
 use crate::v1::{self, Asked};
 use crate::videos;
+
+const READ_ANYWAY: usize = 8 << 20;
 
 fn segments(uri: &Uri) -> Vec<String> {
     uri.path()
@@ -22,14 +26,17 @@ fn segments(uri: &Uri) -> Vec<String> {
         .collect()
 }
 
+/// Read past the limit, up to a point: an answer sent before the body is read breaks the sender's
+/// pipe, and it never sees the 413.
 async fn read(body: Body, most: usize) -> Result<Vec<u8>, Refused> {
-    to_bytes(body, most)
-        .await
+    let read = to_bytes(body, most.max(READ_ANYWAY)).await;
+    read.ok()
+        .filter(|body| body.len() <= most)
         .map(Vec::from)
-        .map_err(|_| Refused::new(413, format!("at most {most} bytes")))
+        .ok_or_else(|| Refused::new(413, format!("at most {most} bytes")))
 }
 
-async fn first_version(State(service): State<Arc<Service>>, request: Request) -> Response {
+pub async fn first_version(State(service): State<Arc<Service>>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
     let path = segments(&parts.uri);
     let borrowed: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -83,6 +90,13 @@ pub fn router(service: Arc<Service>) -> Router {
         .route("/healthz", get(healthy))
         .route("/v1/{*rest}", any(first_version))
         .with_state(service)
+}
+
+pub fn all(api: &Arc<Api>) -> Router {
+    let asked = api::router(api);
+    router(api.service.clone())
+        .merge(mcp::router(api, asked.clone()))
+        .merge(asked)
 }
 
 #[cfg(test)]

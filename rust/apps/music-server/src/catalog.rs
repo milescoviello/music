@@ -156,7 +156,13 @@ impl Catalog {
         have
     }
 
-    fn search(&self, music: &YouTubeMusic, library: Arc<Songs>, query: &str, limit: usize) -> Result<Value, String> {
+    pub fn search(
+        &self,
+        music: &YouTubeMusic,
+        library: Arc<Songs>,
+        query: &str,
+        limit: usize,
+    ) -> Result<Value, String> {
         if query.is_empty() {
             return Ok(json!({"songs": [], "albums": []}));
         }

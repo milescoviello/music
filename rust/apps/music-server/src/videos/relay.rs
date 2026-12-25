@@ -2,17 +2,13 @@ use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::{Body, Bytes};
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
-use tokio::sync::mpsc;
 
 use super::streams::Headers;
 use super::{Done, Trouble, Videos, locked};
+use crate::fetch::streamed;
 
-const PIECE: usize = 64 << 10;
-/// Held for a slow player, before YouTube is made to wait.
-const PIECES_AHEAD: usize = 8;
 const MOST_TEXT: u64 = 16 << 20;
 const PASSED_ON: [HeaderName; 2] = [header::CONTENT_LENGTH, header::CONTENT_RANGE];
 
@@ -64,27 +60,7 @@ impl Upstream {
 
 fn passed_on(answer: Answer, kind: &'static str) -> Response {
     let (parts, body) = answer.into_parts();
-    let (send, mut pieces) = mpsc::channel::<std::io::Result<Bytes>>(PIECES_AHEAD);
-    std::thread::spawn(move || {
-        let mut body = body.into_reader();
-        loop {
-            let mut piece = vec![0; PIECE];
-            let piece = match body.read(&mut piece) {
-                Ok(0) => return,
-                Ok(read) => {
-                    piece.truncate(read);
-                    Ok(Bytes::from(piece))
-                }
-                Err(error) => Err(error),
-            };
-            let is_over = piece.is_err();
-            if send.blocking_send(piece).is_err() || is_over {
-                return;
-            }
-        }
-    });
-    let pieces = futures_util::stream::poll_fn(move |context| pieces.poll_recv(context));
-    let mut response = Response::new(Body::from_stream(pieces));
+    let mut response = Response::new(streamed(body));
     *response.status_mut() = StatusCode::from_u16(parts.status.as_u16()).unwrap_or(StatusCode::OK);
     let headers = response.headers_mut();
     for name in PASSED_ON {
