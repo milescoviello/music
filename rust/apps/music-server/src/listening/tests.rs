@@ -61,16 +61,20 @@ fn a_period_is_days_on_the_wall_clock() {
     assert_eq!((hours("today"), hours("yesterday")), (9.5, 24.0));
     assert_eq!(hours("week"), 7.0 * 24.0 - 1.0);
     assert_eq!(hours("last-year"), 365.0 * 24.0);
+    assert_eq!(period("today", None, None, now).unwrap().from, 1773115200.0);
+    let into_the_gap = ZONE.with_ymd_and_hms(2026, 3, 15, 2, 30, 0).unwrap();
+    let week = period("week", None, None, into_the_gap).unwrap();
+    assert_eq!((week.to - week.from) / 3600.0, 7.0 * 24.0 - 1.0);
     let dates = period("week", Some("2026-01-02"), Some("2026-01-03"), now).unwrap();
     assert_eq!(
         (dates.to - dates.from, dates.label.as_str()),
         (172_800.0, "2026-01-02 to 2026-01-03")
     );
-    assert_eq!(dates.from, 1767340800.0);
+    assert_eq!(dates.from, 1767330000.0);
     let open = period("", None, Some("2026-01-03"), now).unwrap();
     assert_eq!(
         (open.from, open.label.as_str()),
-        (946713600.0, "the start to 2026-01-03")
+        (946702800.0, "the start to 2026-01-03")
     );
     assert_eq!(period("decade", None, None, now).unwrap_err().status, 400);
     assert_eq!(period("", Some("soon"), None, now).unwrap_err().status, 400);

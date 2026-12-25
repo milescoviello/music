@@ -250,7 +250,8 @@ The service is the music server's front door: beside `/v1`, on the same port, ar
   with the paths it serves itself. `POST /v2/play`, `/v2/control`, `/v2/queue` act where
   music is playing now, else on the device used last.
 - **History and stats**: every play, the apps' log and Navidrome's merged with
-  the apps' 90-second rule; totals and top artists, albums and songs by period.
+  the apps' 90-second rule; totals and top artists, albums and songs by period. Days
+  begin at midnight Eastern, and the recaps go out at 8 in the morning there.
 - **Events**: playback, likes, ratings, playlists, plays, albums added, scans,
   Soulseek requests, daily and weekly recaps, milestones. `GET /v2/events/stream` (server-sent
   events, `Last-Event-ID` resumes), `/v2/events/ws`, and webhooks signed with HMAC-SHA256
