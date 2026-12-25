@@ -1,0 +1,80 @@
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::{Request, State};
+use axum::http::Uri;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get};
+use percent_encoding::percent_decode_str;
+
+use crate::query::Query;
+use crate::reply::{Refused, Reply, ok};
+use crate::service::Service;
+use crate::v1::{self, Asked};
+
+fn segments(uri: &Uri) -> Vec<String> {
+    uri.path()
+        .split('/')
+        .skip(2)
+        .map(|part| percent_decode_str(part).decode_utf8_lossy().into_owned())
+        .collect()
+}
+
+async fn read(body: Body, most: usize) -> Result<Vec<u8>, Refused> {
+    to_bytes(body, most)
+        .await
+        .map(Vec::from)
+        .map_err(|_| Refused::new(413, format!("at most {most} bytes")))
+}
+
+async fn first_version(State(service): State<Arc<Service>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let path = segments(&parts.uri);
+    let borrowed: Vec<&str> = path.iter().map(String::as_str).collect();
+    let body = match read(body, v1::most_bytes(&borrowed)).await {
+        Ok(body) => body,
+        Err(refused) => return Reply::from(refused).into_response(),
+    };
+    let answered = tokio::task::spawn_blocking(move || {
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        let asked = Asked {
+            method: &parts.method,
+            path: &path,
+            query: &Query::parse(parts.uri.query().unwrap_or("")),
+            headers: &parts.headers,
+            body: &body,
+        };
+        v1::answer(&service, &asked).unwrap_or_else(|refused| {
+            if refused.status >= 500 {
+                eprintln!(
+                    "music-server: {} {}: {}",
+                    parts.method,
+                    parts.uri.path(),
+                    refused.message
+                );
+            }
+            Reply::from(refused)
+        })
+    })
+    .await;
+    answered
+        .unwrap_or_else(|error| Reply::from(Refused::new(500, error.to_string())))
+        .into_response()
+}
+
+async fn healthy() -> Response {
+    ok(serde_json::json!({"ok": true}))
+        .unwrap_or_else(Reply::from)
+        .into_response()
+}
+
+pub fn router(service: Arc<Service>) -> Router {
+    Router::new()
+        .route("/healthz", get(healthy))
+        .route("/v1/{*rest}", any(first_version))
+        .with_state(service)
+}
+
+#[cfg(test)]
+mod tests;

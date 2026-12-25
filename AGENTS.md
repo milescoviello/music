@@ -20,6 +20,7 @@ and music API, `cli/` the terminal client (mcli).
 - `rust/crates/music-ffi`: the UniFFI bridge the iPhone app calls; `tools/ios-core/build.sh` builds it.
 - `rust/apps/music-linux`: the desktop app. `App/`: the iPhone app.
 - `rust/apps/music-library`: the library server (the Subsonic and web APIs, from its own library database).
+- `rust/apps/music-server`: the companion service in Rust, taking over from `server/` a part at a time (#272).
 - `rust/apps/music-web`: the web player (WebAssembly, the desktop app's look), served by the library server at `/app/`.
 
 ## Before every push

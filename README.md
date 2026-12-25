@@ -202,6 +202,7 @@ redrawn that did not change.
 | `rust/apps/music-linux` | The Linux app in GTK 4 and libadwaita: every page, Settings, the full player with its three layouts, the queue, lyrics, each song's analysis, Plexamp's visualisers in GL, music video, Play On and the desktop's media controls |
 | `rust/crates/music-analysis` | A song's analysis in one pass: loudness, spectrogram, rhythm, key, chords, sections, fingerprint, voice and tags; `rust/apps/music-analyse` runs it on the server |
 | `rust/apps/music-library` | The library server: the Subsonic API and the web API the apps use, from its own library database (see [The library server](#the-library-server)) |
+| `rust/apps/music-server` | The music server's Rust version, taking over from [server/sonic](server/sonic) a part at a time: so far the analysis passes and everything served from them |
 | `rust/apps/music-web` | The web player, as WebAssembly, served by the library server at `/app/` |
 
 ```sh

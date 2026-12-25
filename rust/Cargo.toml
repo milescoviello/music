@@ -12,6 +12,7 @@ members = [
     "apps/music-linux",
     "apps/music-analyse",
     "apps/music-library",
+    "apps/music-server",
     "apps/music-web",
 ]
 

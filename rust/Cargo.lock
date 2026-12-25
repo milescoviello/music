@@ -2623,6 +2623,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "music-server"
+version = "0.2.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "flate2",
+ "form_urlencoded",
+ "half",
+ "percent-encoding",
+ "rand 0.9.5",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tower",
+ "ureq",
+]
+
+[[package]]
 name = "music-web"
 version = "0.2.0"
 dependencies = [
