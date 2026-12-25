@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-const AGENT: &str = "sonic/1 ( https://github.com/milescoviello/music )";
-const PATIENCE: Duration = Duration::from_secs(12);
+pub const AGENT: &str = "sonic/1 ( https://github.com/milescoviello/music )";
+pub const LRCLIB_AGENT: &str = "sonic (https://github.com/milescoviello/music)";
 
 #[derive(Debug, Clone)]
 pub struct Failed {
@@ -21,23 +21,22 @@ fn unanswered(error: impl std::fmt::Display) -> Failed {
     }
 }
 
-pub fn json(url: &str) -> Result<Value, Failed> {
+pub fn client(agent: &str, patience: Duration) -> Fetch {
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(PATIENCE))
-        .user_agent(AGENT)
+        .timeout_global(Some(patience))
+        .user_agent(agent)
         .build()
         .into();
-    let mut answer = agent
-        .get(url)
-        .header("Accept", "application/json")
-        .call()
-        .map_err(|error| Failed {
+    Arc::new(move |url| {
+        let answer = agent.get(url).header("Accept", "application/json").call();
+        let mut answer = answer.map_err(|error| Failed {
             status: match error {
                 ureq::Error::StatusCode(status) => Some(status),
                 _ => None,
             },
             message: error.to_string(),
         })?;
-    let body = answer.body_mut().read_to_vec().map_err(unanswered)?;
-    serde_json::from_slice(&body).map_err(unanswered)
+        let body = answer.body_mut().read_to_vec().map_err(unanswered)?;
+        serde_json::from_slice(&body).map_err(unanswered)
+    })
 }

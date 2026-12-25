@@ -2,6 +2,8 @@ mod addresses;
 mod alike;
 mod batch;
 mod config;
+mod damage;
+mod duplicate_albums;
 mod event_log;
 mod fetch;
 mod history;
@@ -10,6 +12,7 @@ mod imports;
 mod index;
 mod kept;
 mod library;
+mod lyrics;
 mod names;
 mod numbers;
 mod passes;
@@ -33,12 +36,13 @@ mod worker;
 
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::config::Config;
 use crate::service::Service;
 use crate::store::Store;
 
-const USAGE: &str = "usage: music-server serve | requeue-unreadable-levels";
+const USAGE: &str = "usage: music-server serve | requeue-unreadable-levels | scan-damage | fill-lyrics [--limit SONGS] [--delay SECONDS]";
 
 async fn serve(config: Config) -> Result<(), String> {
     let address = format!("{}:{}", config.host, config.port);
@@ -78,12 +82,31 @@ fn requeue(config: &Config) -> Result<(), String> {
     Ok(())
 }
 
+fn fill_lyrics(config: &Config, options: &[String]) -> Result<(), String> {
+    let option = |name: &str| {
+        let at = options.iter().position(|option| option == name)?;
+        Some(options.get(at + 1).map_or("", String::as_str))
+    };
+    fn number<T: std::str::FromStr>(name: &str, given: Option<&str>) -> Result<Option<T>, String> {
+        given
+            .map(|given| given.parse().map_err(|_| format!("{name} takes a number")))
+            .transpose()
+    }
+    let limit = number("--limit", option("--limit"))?;
+    let delay: f64 = number("--delay", option("--delay"))?.unwrap_or(1.0);
+    let lrclib = fetch::client(fetch::LRCLIB_AGENT, Duration::from_secs(15));
+    lyrics::filling::fill(config, lrclib, limit, Duration::from_secs_f64(delay.max(0.0)))
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
-    let done = match (Config::from_env(), std::env::args().nth(1).as_deref()) {
+    let options: Vec<String> = std::env::args().skip(1).collect();
+    let done = match (Config::from_env(), options.first().map(String::as_str)) {
         (Err(why), _) => Err(why),
         (Ok(config), Some("serve")) => serve(config).await,
         (Ok(config), Some("requeue-unreadable-levels")) => requeue(&config),
+        (Ok(config), Some("scan-damage")) => damage::scan(&config),
+        (Ok(config), Some("fill-lyrics")) => fill_lyrics(&config, &options[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

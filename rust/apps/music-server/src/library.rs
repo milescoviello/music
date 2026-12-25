@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::config::Config;
 
@@ -20,6 +20,27 @@ pub struct Track {
     pub year: i64,
     pub plays: i64,
     pub fingerprint: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Located {
+    pub path: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration: f64,
+}
+
+impl Track {
+    pub fn located(&self) -> Located {
+        Located {
+            path: self.path.clone(),
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            album: self.album.clone(),
+            duration: self.duration,
+        }
+    }
 }
 
 /// The audio's identity, not the file's: a retag rewrites the file without touching a sample, and
@@ -151,4 +172,47 @@ pub fn read(connection: &Connection, config: &Config) -> rusqlite::Result<Vec<Tr
         });
     }
     Ok(tracks)
+}
+
+pub fn locate(config: &Config, id: &str) -> Result<Option<Located>, String> {
+    let snapshot = Snapshot::of(&config.library_db)?;
+    located(&snapshot.connection, config, id).map_err(|e| e.to_string())
+}
+
+fn located(connection: &Connection, config: &Config, id: &str) -> rusqlite::Result<Option<Located>> {
+    let present = columns(connection, "media_file")?;
+    let has_libraries = present.contains("library_id") && !columns(connection, "library")?.is_empty();
+    let (root, join) = if has_libraries {
+        ("l.path", "join library l on l.id = mf.library_id")
+    } else {
+        ("''", "")
+    };
+    let here = if present.contains("missing") {
+        "and mf.missing = 0"
+    } else {
+        ""
+    };
+    let found = connection
+        .query_row(
+            &format!(
+                "select {root}, mf.path, mf.title, mf.artist, mf.album, mf.duration \
+                 from media_file mf {join} where mf.id = ?1 {here}"
+            ),
+            [id],
+            |row| {
+                let text = |at: usize| row.get::<_, Option<String>>(at).map(Option::unwrap_or_default);
+                Ok(Located {
+                    path: joined(&text(0)?, &text(1)?),
+                    title: text(2)?,
+                    artist: text(3)?,
+                    album: text(4)?,
+                    duration: row.get::<_, Option<f64>>(5)?.unwrap_or(0.0),
+                })
+            },
+        )
+        .optional()?;
+    Ok(found.and_then(|found| {
+        let path = config.local_path(&found.path)?;
+        Some(Located { path, ..found })
+    }))
 }
