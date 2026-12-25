@@ -1,37 +1,24 @@
 import Foundation
 
-// The stories the 2026 Wrapped added, worked out from the play log the same way on both
-// clients (asked for 12-02: "make sure we have all the things it covers"). What needs other
-// people's listening -- Audio Twin, the party, top-fan percentages -- has nothing here to
-// work from and is left out.
-
 extension Recap {
-    /// One of the top five artists as a trading card: how the year was spent with them, and
-    /// the one thing that set them apart.
     struct ArtistCard: Sendable, Equatable, Identifiable {
         var id: String
-        /// 1–5.
         var rank: Int
         var name: String
         var coverArt: String?
         var minutes: Int
         var plays: Int
-        /// Different songs of theirs played.
         var songs: Int
-        /// Of all the year's minutes, 0–1.
         var share: Double
         var topSong: String?
         var topSongPlays = 0
         var firstPlayed: Date?
-        /// First played this year.
         var isNew = false
         var peakMonth: Int?
-        /// The most days in a row they were played.
         var longestRun = 0
         var standout: String
 
-        /// `hasEarlierYears`: whether the log reaches back before the year; in a log that starts
-        /// in it, every artist was "new this year".
+        /// In a log that starts in the year, every artist would be "new this year".
         static func make(_ top: ArraySlice<Entry>, plays: [Play], recap: Recap, hasEarlierYears: Bool, calendar: Calendar) -> [ArtistCard] {
             top.enumerated().map { place, entry in
                 let theirs = plays.filter { Recap.artistKey($0) == entry.id }
@@ -53,7 +40,6 @@ extension Recap {
             }
         }
 
-        /// What sets them apart, the first of these that holds.
         private static func standout(_ card: ArtistCard, topped: [Int], calendar: Calendar) -> String {
             let percent = Int((card.share * 100).rounded())
             if card.rank == 1, percent >= 15 {
@@ -78,9 +64,6 @@ extension Recap {
         }
     }
 
-    /// How committed the year's listening was, as a relationship: Spotify's Sound Status,
-    /// one of six, from how the days were shared between artists, how many were new and how
-    /// often a song was skipped.
     struct SoundStatus: Sendable, Equatable {
         enum Kind: String, Sendable, CaseIterable {
             case married, loveTriangle, single, complicated, situationship, steady
@@ -107,7 +90,6 @@ extension Recap {
             let started = recap.plays + recap.skips
             let skipRate = started > 0 ? Double(recap.skips) / Double(started) : 0
 
-            // The days whose most played artist was the year's.
             let days = Dictionary(grouping: plays) { calendar.startOfDay(for: $0.at) }
             let loyal = days.values.filter { day in
                 let byArtist = Dictionary(grouping: day) { Recap.artistKey($0) ?? "" }
@@ -141,7 +123,6 @@ extension Recap {
             if skipRate >= 0.3 {
                 return SoundStatus(kind: .complicated, line: "You skipped \(recap.skips.formatted()) songs, \(percentText(skipRate)) of what you started.")
             }
-            // The top artist's time packed into two months of a year that ran longer.
             let byMonth = top.monthlyMinutes.enumerated().sorted { $0.element > $1.element }
             let activeMonths = recap.months.count
             if activeMonths >= 4, byMonth.count >= 2, Double(byMonth[0].element + byMonth[1].element) >= Double(top.minutes) * 0.6 {
@@ -153,12 +134,10 @@ extension Recap {
         }
     }
 
-    /// How old the music sounds: Spotify's Listening Age, from the release years of what was
-    /// played. People hold on to the music of their late teens, so the age is the years since
-    /// the middle of what was played, plus eighteen.
+    /// People hold on to the music of their late teens, so the age is the years since the middle
+    /// of what was played, plus eighteen.
     struct ListeningAge: Sendable, Equatable {
         var age: Int
-        /// The release year in the middle of the year's listening, by time.
         var era: Int
         var lastYearAge: Int?
         var lastYearEra: Int?
@@ -174,7 +153,6 @@ extension Recap {
             return age < lastYearAge ? .younger : age > lastYearAge ? .older : .same
         }
 
-        /// The comparison with last year, for after the guess.
         var changeLine: String? {
             guard let change, let lastYearAge, let lastYearEra else { return nil }
             let before = Self.name(lastYearEra)
@@ -206,8 +184,6 @@ extension Recap {
             min(99, max(13, year - era + formativeAge))
         }
 
-        /// The release year that half the dated listening time falls on either side of; nil
-        /// with too little dated to say.
         static func middle(_ plays: [Play], releaseYear: (Play) -> Int?) -> Int? {
             let dated = plays.compactMap { play in releaseYear(play).map { (year: $0, weight: max(play.duration, 1)) } }
             guard dated.count >= 20 else { return nil }
@@ -220,7 +196,6 @@ extension Recap {
             return dated.last?.year
         }
 
-        /// "the late 90s", "the early 2010s".
         static func name(_ year: Int) -> String {
             let part = year % 10 < 4 ? "early" : year % 10 < 7 ? "mid" : "late"
             let decade = year - year % 10
@@ -229,12 +204,9 @@ extension Recap {
         }
     }
 
-    /// The kind of place the year sounded like, from the top genre and the hour it was
-    /// mostly played: Spotify's Listening Place, without its film.
     struct ListeningPlace: Sendable, Equatable {
         var name: String
         var reason: String
-        /// An SF Symbol, for the phone.
         var symbol: String
 
         private struct Family {
@@ -243,7 +215,6 @@ extension Recap {
             var day: (String, String)
         }
 
-        // Matched in order on the genre's name: the first family with a word in it.
         private static let families: [Family] = [
             Family(words: ["hip hop", "hip-hop", "rap", "trap", "drill", "grime"],
                    night: ("A car parked outside a gas station at 2 AM", "car.fill"),
@@ -298,8 +269,6 @@ extension Recap {
         }
     }
 
-    /// The year as a book title: Spotify's Your Year as a Book, from the Sound Status, the top
-    /// genre and when the music played.
     struct YearBook: Sendable, Equatable {
         var title: String
         var subtitle: String
@@ -332,7 +301,6 @@ extension Recap {
         }
     }
 
-    /// The years before this one, each by its top artist and song: Spotify's Time Machine.
     struct TimeMachine: Sendable, Equatable {
         struct Look: Sendable, Equatable, Identifiable {
             var year: Int
@@ -344,11 +312,8 @@ extension Recap {
             var id: Int { year }
         }
 
-        /// Newest first.
         var years: [Look]
-        /// The artist in the most of those years' top fives, when that is more than one.
         var constant: (name: String, years: Int)?
-        /// The year with the most minutes.
         var biggest: Look?
 
         static func == (a: TimeMachine, b: TimeMachine) -> Bool {
@@ -380,17 +345,13 @@ extension Recap {
         }
     }
 
-    // MARK: - With other listeners
-
-    /// A listener on ListenBrainz whose year was close to yours, as the service finds them
-    /// (`server/sonic/sonic/twin.py`): never by name, only by the artist they play most.
+    /// Never named, only told by the artist they play most.
     struct Listener: Decodable, Sendable, Equatable, Identifiable {
         struct Shared: Decodable, Sendable, Equatable {
             var name: String
             var listens: Int
         }
 
-        /// A song from their year's top songs you have never played: Spotify's gift from the twin.
         struct Gift: Decodable, Sendable, Equatable {
             var title: String
             var artist: String
@@ -400,13 +361,11 @@ extension Recap {
         }
 
         var alias: String
-        /// 0–1, how alike your two years' artists were.
         var similarity: Double
         var listens: Int
         var artists: Int
         var topArtist: String
         var topShare: Double
-        /// Your artists they played too, under your spelling, the most shared first.
         var shared: [Shared]
         var gift: Gift?
         var weekday: String?
@@ -415,15 +374,12 @@ extension Recap {
         var id: String { alias }
     }
 
-    /// The Audio Twin and the listeners for the Wrapped Party, for one year.
     struct Company: Decodable, Sendable, Equatable {
         var range: String?
         var twin: Listener?
         var party: [Listener]
     }
 
-    /// Spotify's Wrapped Party, with the closest listeners on ListenBrainz for friends (no one
-    /// else listens on this server): the year side by side, an award each, and a quiz.
     struct Party: Sendable, Equatable {
         struct Guest: Sendable, Equatable, Identifiable {
             var name: String
@@ -479,8 +435,6 @@ extension Recap {
             return Party(guests: guests, awards: awards, quiz: quiz(recap, company: company))
         }
 
-        /// "Who played X the most this year?", for one of your top artists two or more of the
-        /// party played too.
         private static func quiz(_ recap: Recap, company: Company) -> Quiz? {
             let candidates = recap.topArtists.enumerated().compactMap { place, artist -> (Int, Recap.Entry, [(String, Int)])? in
                 let fans = company.party.compactMap { guest in
@@ -500,14 +454,11 @@ extension Recap {
         }
     }
 
-    /// ListenBrainz's name for a Wrapped year's span, or nil for a year it no longer counts.
     static func listenBrainzRange(for year: Int, now: Date = .now, calendar: Calendar = .current) -> String? {
         let thisYear = calendar.component(.year, from: now)
         return year == thisYear ? "this_year" : year == thisYear - 1 ? "year" : nil
     }
 
-    /// Where you stand among an artist's ListenBrainz listeners, as a trading card says it:
-    /// Spotify's Top Fan percentage, and its Global Fan number when the rank is known.
     struct FanStanding: Sendable, Equatable {
         var headline: String
         var detail: String
@@ -526,9 +477,6 @@ extension Recap {
         }
     }
 
-    // MARK: - Helpers
-
-    /// The most days in a row among `days`.
     static func longestRun(_ days: Set<Date>, calendar: Calendar) -> Int {
         var longest = 0, run = 0
         var previous: Date?
@@ -544,7 +492,6 @@ extension Recap {
         return longest
     }
 
-    /// "A", "A and B", "A, B and C".
     static func list(_ names: [String]) -> String {
         switch names.count {
         case 0: return ""
@@ -553,7 +500,6 @@ extension Recap {
         }
     }
 
-    /// "March", from 1–12.
     static func monthName(_ month: Int, calendar: Calendar = .current) -> String {
         calendar.monthSymbols[max(0, min(11, month - 1))]
     }

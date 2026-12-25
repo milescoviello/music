@@ -1,24 +1,14 @@
 import Foundation
 
-/// What a song is about, for the About sheet: a few sentences written ahead of time, background quoted from the
-/// song's Genius and Wikipedia pages, and Genius's notes on lines of the lyrics. From the companion service
-/// (`server/sonic/sonic/about.py`), which looks a song up the first time it is asked about.
-///
-/// An album's or an artist's About (`record_about.py`) is the same answer without the notes: `title` is the album
-/// or the artist, and `preview(of:)` is what their page shows before "Sources" opens the rest.
 struct SongAbout: Codable, Equatable, Sendable {
     struct Summary: Codable, Equatable, Sendable {
         var text: String
-        /// "sources" when it rests on the background quoted below it; "lyrics" when there was nothing to go on
-        /// but the words, which the sheet says.
         var basis: String
 
         var isReadingOfLyrics: Bool { basis == "lyrics" }
-        /// An album with nothing written about it, summed up from its songs' own pages and lyrics.
         var isReadingOfSongs: Bool { basis == "songs" }
     }
 
-    /// A passage quoted from one of the song's pages: Genius's About, or a section of its Wikipedia article.
     struct Section: Codable, Equatable, Sendable, Identifiable {
         var source: String
         var heading: String
@@ -28,7 +18,6 @@ struct SongAbout: Codable, Equatable, Sendable {
         var id: String { "\(source)/\(heading)" }
     }
 
-    /// A Genius note on a fragment of the lyrics, mostly a listener's.
     struct Note: Codable, Equatable, Sendable, Identifiable {
         var fragment: String
         var text: String
@@ -45,7 +34,6 @@ struct SongAbout: Codable, Equatable, Sendable {
         var id: String { name }
     }
 
-    /// "Flag for a fix", sent from an app and still open: the summary hasn't been written again since.
     struct Flag: Codable, Equatable, Sendable {
         var at: Double?
         var note: String
@@ -74,14 +62,11 @@ struct SongAbout: Codable, Equatable, Sendable {
     var sections: [Section]
     var notes: [Note]
     var links: [Link]
-    /// Genius and Wikipedia could not be reached when the service looked; it tries again within the hour.
     var unavailable: Bool
-    /// Flagged in an app as needing a fix, and not written again since (`flags.py`).
     var flagged: Flag?
 
     var isEmpty: Bool { summary == nil && sections.isEmpty && notes.isEmpty }
 
-    /// "1999 · Ada Marsh, Ben Tully": when it came out and who wrote it, for under the title.
     var facts: String? {
         let year = released.flatMap { date in date.range(of: #"\d{4}"#, options: .regularExpression).map { String(date[$0]) } }
         let parts = [year, writers.isEmpty ? nil : "Written by " + writers.prefix(4).joined(separator: ", ")
@@ -110,13 +95,10 @@ struct SongAbout: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Albums and artists
-
 enum RecordKind: String, Sendable {
     case album, artist
 }
 
-/// What an About answer is about, as the service's flags name it.
 enum AboutKind: String, Sendable {
     case song, album, artist
 }
@@ -126,8 +108,6 @@ extension RecordKind {
 }
 
 extension SongAbout {
-    /// The About section of an album or artist page: Claude's summary, else the first passage quoted from its
-    /// Genius or Wikipedia page; `credit` says whose words they are.
     struct Preview: Equatable, Sendable {
         var text: String
         var credit: String
@@ -143,9 +123,7 @@ extension SongAbout {
         return Preview(text: first.text, credit: "From \(first.source).")
     }
 
-    /// Anything behind "Sources": a quoted passage or a page to open.
     var hasSources: Bool { !sections.isEmpty || links.contains { $0.url != nil } }
 
-    /// "Released July 17, 2015", for under an album's title in the sheet.
     var releasedLine: String? { released.map { "Released \($0)" } }
 }

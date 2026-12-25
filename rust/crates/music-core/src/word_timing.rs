@@ -1,8 +1,3 @@
-//! The words of a song's timed lines being timed by hand: each word held while it is sung,
-//! pressed as it starts and let go as it ends, then the next. Going back a word or a line
-//! clears what was timed from there, to time it again; the screen plays from a little
-//! before it. Undo takes back the last press or going back. (Swift: `WordTimingSession`.)
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::lyrics::{Word as ShownWord, WordLine};
 use crate::models::LyricLine;
 
-/// How long before a place the song plays from when going back, in milliseconds.
 pub const RUN_UP: i64 = 2000;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,9 +16,7 @@ pub struct Word {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
-    /// Where the line is in the lyrics the session was made from.
     pub index: usize,
-    /// When the line starts, as its lyrics are timed.
     pub start: i64,
     pub text: String,
     pub words: Vec<Word>,
@@ -36,7 +28,6 @@ pub struct Place {
     pub word: usize,
 }
 
-/// A line as it is saved: times in milliseconds from the song's start.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SavedLine {
     pub start: i64,
@@ -53,7 +44,6 @@ pub struct SavedWord {
 }
 
 impl SavedLine {
-    /// As the read-along takes word timing.
     pub fn word_line(&self) -> WordLine {
         WordLine {
             start: self.start,
@@ -71,9 +61,6 @@ impl SavedLine {
     }
 }
 
-/// Where a song's line and word timing came from, as the sonic service keeps it
-/// (`wordsync.py`): "manual" (timed by hand), "lrclib", "aligner"; `None` when it doesn't know
-/// (lines: the file's own). (Swift: `SonicClient.TimingSources`.)
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct TimingSources {
     pub lines: Option<String>,
@@ -81,7 +68,6 @@ pub struct TimingSources {
 }
 
 impl TimingSources {
-    /// What the lyrics menu says of it: `None` when neither was timed by hand.
     pub fn by_hand(&self) -> Option<&'static str> {
         let manual = |source: &Option<String>| source.as_deref() == Some("manual");
         match (manual(&self.lines), manual(&self.words)) {
@@ -102,7 +88,6 @@ pub struct WordTimingSession {
 }
 
 impl WordTimingSession {
-    /// The timed lines' words, split at spaces; lines without a time, or words, are left out.
     pub fn new(lines: &[LyricLine]) -> Self {
         let lines: Vec<Line> = lines
             .iter()
@@ -138,7 +123,6 @@ impl WordTimingSession {
     pub fn lines(&self) -> &[Line] {
         &self.lines
     }
-    /// The word the next press times; `None` once every word is timed.
     pub fn place(&self) -> Option<Place> {
         self.place
     }
@@ -185,8 +169,6 @@ impl WordTimingSession {
         self.place = self.after(place);
     }
 
-    /// Back to the word before the one to time next (or the last, once all are timed), it
-    /// and every later word cleared. Returns when to play from.
     pub fn back_word(&mut self) -> Option<i64> {
         let target = match self.place {
             Some(place) => self.before(place).or(Some(place)),
@@ -199,8 +181,6 @@ impl WordTimingSession {
         Some((from - RUN_UP).max(0))
     }
 
-    /// Back to the start of the line being timed, or of the line before when at a line's
-    /// first word, its words and every later one cleared. Returns when to play from.
     pub fn back_line(&mut self) -> Option<i64> {
         let line = match self.place {
             Some(place) if place.word > 0 => place.line,
@@ -212,7 +192,6 @@ impl WordTimingSession {
         Some((self.lines[line].start - RUN_UP).max(0))
     }
 
-    /// Back to before the last press or going back.
     pub fn undo(&mut self) {
         if self.is_holding() {
             return;
@@ -223,8 +202,6 @@ impl WordTimingSession {
         }
     }
 
-    /// Each lyric line with a word timed, by its index in the lyrics the session was made
-    /// from, and when its first timed word starts: where the line's own start moves to.
     pub fn line_starts(&self) -> BTreeMap<usize, i64> {
         self.lines
             .iter()
@@ -239,8 +216,6 @@ impl WordTimingSession {
         self.history.push((self.lines.clone(), self.place));
     }
 
-    /// The timed words, line by line: a line from its first timed word's start to its last's
-    /// end. Lines with no word timed are left out.
     pub fn saved(&self) -> Vec<SavedLine> {
         self.lines
             .iter()

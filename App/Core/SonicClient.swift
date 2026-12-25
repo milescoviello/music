@@ -1,17 +1,11 @@
 import Foundation
 #if canImport(FoundationNetworking)
-// Linux keeps URLSession here; only the test package ever builds there.
 import FoundationNetworking
 #endif
 
-/// Every call is optional by design: a track not analysed yet answers 404, which is nil
-/// here, and a service that cannot be reached is an error the caller treats as "use what
-/// Navidrome has instead".
 struct SonicClient: Sendable {
     struct Configuration: Codable, Equatable, Sendable {
         var baseURL: URL
-        /// Sent as `X-Sonic-Token` when set. The service is LAN-only; this is for a host
-        /// that wants one anyway.
         var token: String?
 
         static let port = 8650
@@ -37,9 +31,6 @@ struct SonicClient: Sendable {
         var alsoAt: [String]?
     }
 
-    /// Momentary loudness (BS.1770, 400 ms windows) through the whole track, in LUFS,
-    /// floored at −40 — Plex's `/levels`. `hop` is the seconds between readings *before*
-    /// subsampling; with `points` asked for, the readings are that many bucket means.
     struct Levels: Decodable, Equatable, Sendable {
         let id: String
         let hop: Double
@@ -60,7 +51,6 @@ struct SonicClient: Sendable {
         let title: String
         let artist: String
         let line: String
-        /// 4 the phrase in one line, 3 across two, 2 every word in one, 1 in the song.
         let score: Int
         let at: Int?
     }
@@ -120,16 +110,10 @@ struct SonicClient: Sendable {
         try await items("v1/tags/\(tag)/tracks", ["limit": String(limit)])
     }
 
-    /// Songs whose stored lyrics have a line like `query`, best first: the service reads
-    /// them from Navidrome's database, so this is one request rather than one per track.
-    /// Empty from a service too old to have the endpoint, which answers 404.
     func lyricSearch(_ query: String, limit: Int = 20) async throws -> [LyricHit] {
         try await getIfPresent("v1/lyrics/search", ["q": query, "limit": String(limit)], as: LyricHits.self)?.items ?? []
     }
 
-    /// Songs to point plays at by hand: old song id → new, for the ones the history repair
-    /// cannot find by name (a translated title, the artist in another script). Kept on the
-    /// server in `data/history-links.json`. Empty from a service too old to have them.
     func historyLinks() async throws -> [String: String] {
         try await getIfPresent("v1/history/links", [:], as: HistoryLinks.self)?.links ?? [:]
     }
@@ -154,7 +138,6 @@ struct SonicClient: Sendable {
 
     struct ServerPlays: Decodable, Sendable {
         var plays: [ServerPlay]
-        /// The cursor for the next page: a row of the log, not a time.
         var after: Int
         var more: Bool
     }
@@ -168,7 +151,6 @@ struct SonicClient: Sendable {
         var seconds: Int
         var first: Double?
         var last: Double?
-        /// The newest row: past it, the copy has not read yet.
         var lastRow: Int
     }
 
@@ -192,16 +174,11 @@ struct SonicClient: Sendable {
         var averagePlays: Double?
         var times: Double?
         var topPercent: Double?
-        /// True when you outplay one of their listed top listeners, so the rank is known; false
-        /// when it is estimated from the spread of everyone's plays.
         var exact: Bool?
         var rank: Int?
         var id: String { name }
     }
 
-    /// `ids` in Smooth Shuffle's order: each next song the best fit, by tempo, key, loudness
-    /// and sound, for the one before (the service's `smooth`). `start` stays first. Nil from
-    /// a service too old to know.
     func smooth(_ ids: [String], start: String?) async throws -> [String]? {
         struct Body: Encodable { var ids: [String]; var start: String? }
         struct Answer: Decodable { var ids: [String] }
@@ -210,10 +187,6 @@ struct SonicClient: Sendable {
         return try JSONDecoder().decode(Answer.self, from: data).ids
     }
 
-    /// Your top artists, most played first, as `(name, plays)`: each one's standing. Empty from a
-    /// service too old to know, or when ListenBrainz could not be reached.
-    /// `range`: ListenBrainz's span, all time when nil; Wrapped asks for its year's
-    /// (`Recap.listenBrainzRange`).
     func standing(_ artists: [(name: String, plays: Int)], range: String? = nil) async throws -> [Standing] {
         struct Artist: Encodable { var name: String; var plays: Int }
         struct Body: Encodable { var artists: [Artist]; var range: String? }
@@ -224,9 +197,6 @@ struct SonicClient: Sendable {
         return try JSONDecoder().decode(Answer.self, from: data).items
     }
 
-    /// A year's Audio Twin and Wrapped Party (the service's `twin`), from that year's top
-    /// artists, most played first. Nil from a service too old to know. The first ask for a
-    /// year takes half a minute, while ListenBrainz is read.
     func company(year: Int, artists: [(name: String, plays: Int)]) async throws -> Recap.Company? {
         struct Artist: Encodable { var name: String; var plays: Int }
         struct Body: Encodable { var year: Int; var artists: [Artist] }
@@ -237,11 +207,7 @@ struct SonicClient: Sendable {
     }
 
     #if os(iOS)
-    /// Hands a Spotify, YouTube (Google Takeout) or Apple Music (Apple data export) history to the
-    /// service, which reads it into the shared play log; every app then takes it in as it takes
-    /// another device's plays. The file goes as it is, zip or not, streamed from disk: an Apple
-    /// export can be hundreds of megabytes. A file the service cannot read comes back as
-    /// `SonicError.refused` with what it said.
+    /// Streamed from disk: an Apple export can be hundreds of megabytes.
     func importHistory(file: URL) async throws -> HistoryImport {
         guard let url = url("v1/history/import") else { throw SonicError.badURL }
         var request = URLRequest(url: url, timeoutInterval: 900)
@@ -260,8 +226,6 @@ struct SonicClient: Sendable {
     }
     #endif
 
-    /// Hands a Send Logs report to the service, which keeps it as a file in its `data/logs`
-    /// on the server. Returns the file's name. A service too old to take one answers 404.
     func sendLogs(_ text: String, source: String) async throws -> String {
         guard let request = logsRequest(text, source: source) else { throw SonicError.badURL }
         let (data, response) = try await session.fetch(request)
@@ -270,8 +234,6 @@ struct SonicClient: Sendable {
         return (try? JSONDecoder().decode(Kept.self, from: data))?.name ?? ""
     }
 
-    /// What the app sends by itself every 15 minutes (`AutoLogs`), added to the day's file
-    /// for this device on the server.
     func sendAutoLogs(_ text: String, source: String) async throws {
         guard let request = logsRequest(text, source: source, to: "v1/logs/auto") else { throw SonicError.badURL }
         let (_, response) = try await session.fetch(request)
@@ -294,7 +256,6 @@ struct SonicClient: Sendable {
         var lines: [String]
         var language: String?
         var id: String?
-        /// A translation already made or a 404: nothing started (`translate(madeOnly:)`).
         var made_only: Bool?
     }
 
@@ -321,10 +282,7 @@ struct SonicClient: Sendable {
     struct Translated: Equatable, Sendable {
         var lines: [String]
         var notes: [String?]
-        /// `draft`: the quick offline model's, which the service replaces with its local
-        /// model's when the server is quiet. Shown, not kept.
         var draft: Bool
-        /// "flash-next" for a whole-song translation made ahead of time.
         var engine: String?
 
         var isWholeSong: Bool { LyricTranslationStore.isWholeSong(engine) }
@@ -332,18 +290,10 @@ struct SonicClient: Sendable {
 
     enum Translation: Equatable, Sendable {
         case done(Translated)
-        /// Started, or still going: ask again in a few seconds.
         case translating
         case failed(String)
     }
 
-    /// One English line per line: the song's whole-song translation when the server has
-    /// one (`songID`), else from the service's local model. The first ask starts the work;
-    /// it can take a minute or two on a busy server, and is kept after.
-    ///
-    /// `madeOnly`: only a translation the service already has, and a 404 (`notFound`) if
-    /// it has none, with no work started -- for keeping downloads' lyrics, which asks about
-    /// every downloaded song, opened or not.
     func translate(_ lines: [String], language: String, songID: String? = nil,
                    timeout: TimeInterval = 20, madeOnly: Bool = false) async throws -> Translation {
         let body = LyricLines(lines: lines, language: language, id: songID, made_only: madeOnly ? true : nil)
@@ -361,8 +311,6 @@ struct SonicClient: Sendable {
         }
     }
 
-    /// The app's Subsonic sign-in, which the service asks Navidrome about: only an admin
-    /// may write into the library's files.
     struct SignIn: Encodable, Sendable {
         var u: String
         var t: String
@@ -386,8 +334,6 @@ struct SonicClient: Sendable {
         var error: String?
     }
 
-    /// Lyrics timed by hand, into the song's own file on the server, in place of the
-    /// lyrics they were made from. Throws `LyricsSaveError` with the service's reason.
     func saveLyrics(songID: String, timing: LyricsTiming, signIn: SignIn) async throws {
         guard timing.canSave else {
             throw LyricsSaveError(message: "Every line needs a time before the lyrics can be saved.")
@@ -457,7 +403,6 @@ struct SonicClient: Sendable {
         var items: [Show]
     }
 
-    /// Nil when the service has no Ticketmaster key: no shelf.
     func shows() async throws -> [Show]? {
         try await getIfPresent("v1/shows", [:], as: ShowList.self)?.items
     }
@@ -482,11 +427,8 @@ struct SonicClient: Sendable {
         try await getIfPresent("v1/lyrics/\(songID)/words", [:], as: WordList.self)?.lines
     }
 
-    /// The About sheet's content; nil when the service doesn't know the song. The first ask for a song looks it up on
-    /// Genius and Wikipedia, which takes a few seconds; later asks answer at once. `refresh` looks again.
-    ///
-    /// `storedOnly`: what the service looked up before, or nil, with nothing looked up now -- for keeping About with
-    /// every download, which would otherwise send hundreds of lookups to Genius in a row.
+    /// `storedOnly` keeps About with every download without sending hundreds of lookups to Genius
+    /// in a row.
     func about(songID: String, refresh: Bool = false, storedOnly: Bool = false) async throws -> SongAbout? {
         var query: [String: String] = [:]
         if refresh { query["refresh"] = "1" }
@@ -494,7 +436,6 @@ struct SonicClient: Sendable {
         return try await getIfPresent("v1/tracks/\(songID)/about", query, as: SongAbout.self, timeout: storedOnly ? 15 : 30)
     }
 
-    /// An album page's About, as `about(songID:)`. The name and artist name an album the service has not read yet.
     func about(albumID: String, name: String, artist: String?, refresh: Bool = false,
                storedOnly: Bool = false) async throws -> SongAbout? {
         var query = ["name": name]
@@ -519,8 +460,6 @@ struct SonicClient: Sendable {
         var clear: Bool?
     }
 
-    /// "Flag for a fix" on an About summary, with what is wrong when it says; `clear` takes the flag back. The
-    /// service keeps it until the summary is written again (`flags.py`).
     func flagAbout(kind: AboutKind, id: String, note: String?, title: String?, artist: String?,
                    clear: Bool = false) async throws {
         let body = AboutFlag(kind: kind.rawValue, id: id, note: note, title: title, artist: artist,
