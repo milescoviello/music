@@ -66,6 +66,7 @@ pub struct Config {
     pub port: u16,
     pub token: String,
     pub also_at: Vec<String>,
+    pub library_url: String,
     pub workers: usize,
     pub analyser: PathBuf,
     pub beat_network: PathBuf,
@@ -116,6 +117,7 @@ impl Config {
             port: number("SONIC_PORT", 8650)?,
             token: text("SONIC_TOKEN", ""),
             also_at: listed(&text("SONIC_ALSO_AT", "")),
+            library_url: text("SONIC_NAVIDROME_URL", "http://127.0.0.1:4533"),
             workers: number("SONIC_WORKERS", cores)?,
             analyser: text("SONIC_ANALYSER", "/usr/local/bin/music-analyse").into(),
             beat_network: text("SONIC_BEAT_NETWORK", "/usr/local/share/beat-this-small.onnx").into(),
@@ -125,6 +127,10 @@ impl Config {
 
     pub fn database(&self) -> PathBuf {
         self.data.join("sonic.db")
+    }
+
+    pub fn lyric_files(&self) -> PathBuf {
+        self.data.join("lyric-files.db")
     }
 
     pub fn model(&self) -> PathBuf {

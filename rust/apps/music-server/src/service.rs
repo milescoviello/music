@@ -12,10 +12,13 @@ use crate::addresses::also_at;
 use crate::alike::{self, Alike};
 use crate::batch;
 use crate::config::{ANALYSIS_VERSION, Config, MODEL_NAME};
+use crate::duplicate_albums;
 use crate::event_log::EventLog;
-use crate::fetch;
+use crate::fetch::{self, Fetch};
 use crate::index::{Index, bucket_levels, stored_levels};
-use crate::library::Track;
+use crate::library::{Located, Snapshot, Track, locate};
+use crate::lyrics::index::LyricIndex;
+use crate::lyrics::word_timing::WordTimings;
 use crate::names::Aliases;
 use crate::numbers::rounded;
 use crate::python_random::PythonRandom;
@@ -27,6 +30,7 @@ use crate::store::Store;
 use crate::twin::Twins;
 
 const LOUDNESS_KEPT: Duration = Duration::from_secs(600);
+const DUPLICATES_KEPT: Duration = Duration::from_secs(600);
 
 type Raw = Box<RawValue>;
 type Found<T> = Result<Option<T>, Refused>;
@@ -45,6 +49,11 @@ pub struct Service {
     pub aliases: Aliases,
     pub standing: Arc<Standing>,
     pub twins: Arc<Twins>,
+    pub lyrics: RwLock<Arc<LyricIndex>>,
+    pub word_timings: WordTimings,
+    pub fetch: Fetch,
+    pub lrclib: Fetch,
+    duplicates: Mutex<Option<(Instant, Value)>>,
     loudness: Mutex<Option<(Instant, Option<f64>)>>,
 }
 
@@ -101,23 +110,22 @@ impl Service {
         let log = |open: fn(&Path) -> rusqlite::Result<EventLog>, name: &str| {
             open(&config.data.join(name)).map_err(|e| format!("{name}: {e}"))
         };
-        let standing = Arc::new(Standing::new(
-            &config.data,
-            config.library_db.clone(),
-            Arc::new(fetch::json),
-        ));
-        let twins = Twins::new(
-            &config.data,
-            config.library_db.clone(),
-            standing.clone(),
-            Arc::new(fetch::json),
-        );
+        let fetch = fetch::client(fetch::AGENT, Duration::from_secs(12));
+        let lrclib = fetch::client(fetch::LRCLIB_AGENT, Duration::from_secs(15));
+        let standing = Arc::new(Standing::new(&config.data, config.library_db.clone(), fetch.clone()));
+        let twins = Twins::new(&config.data, config.library_db.clone(), standing.clone(), fetch.clone());
         Ok(Service {
             plays: log(EventLog::plays, "taste.db")?,
             opinions: log(EventLog::opinions, "opinions.db")?,
             aliases: Aliases::read(&config.data.join("artist-aliases.json"))?,
             standing,
             twins: Arc::new(twins),
+            word_timings: WordTimings::open(config.data.join("word-timings.db"), lrclib.clone())
+                .map_err(|e| format!("word-timings.db: {e}"))?,
+            lyrics: RwLock::default(),
+            duplicates: Mutex::default(),
+            fetch,
+            lrclib,
             spectrograms: Spectrograms::new(config.data.join("spectrograms"), config.analyser.clone()),
             store,
             index: RwLock::new(Arc::new(index)),
@@ -132,6 +140,31 @@ impl Service {
 
     pub fn index(&self) -> Arc<Index> {
         self.index.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn lyrics(&self) -> Arc<LyricIndex> {
+        self.lyrics.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn song(&self, id: &str) -> Result<Option<Located>, Refused> {
+        let songs = self.songs.read().unwrap_or_else(|p| p.into_inner()).clone();
+        match songs.get(id) {
+            Some(track) => Ok(Some(track.located())),
+            None => Ok(locate(&self.config, id)?),
+        }
+    }
+
+    pub fn duplicate_albums(&self) -> Result<Value, Refused> {
+        let mut kept = self.duplicates.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((at, albums)) = &*kept
+            && at.elapsed() < DUPLICATES_KEPT
+        {
+            return Ok(albums.clone());
+        }
+        let albums = duplicate_albums::find(&Snapshot::of(&self.config.library_db)?.connection)?;
+        let answer = json!({"count": albums.len(), "items": albums});
+        *kept = Some((Instant::now(), answer.clone()));
+        Ok(answer)
     }
 
     pub fn status(&self) -> Result<Value, Refused> {

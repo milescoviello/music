@@ -30,6 +30,8 @@ unicode-normalization = "0.1"
 ureq = "3"
 uuid = { version = "1", features = ["v5"] }
 zip = { version = "4", default-features = false, features = ["deflate-flate2", "deflate-flate2-zlib-rs"] }
+lofty = "0.22"
+serde_yaml_ng = "0.10"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

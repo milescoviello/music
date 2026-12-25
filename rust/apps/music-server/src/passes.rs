@@ -10,7 +10,9 @@ use serde_json::json;
 
 use crate::config::MODEL_URL;
 use crate::index::Index;
-use crate::library::{self, Snapshot};
+use crate::library::{self, Snapshot, Track};
+use crate::lyrics::index::LyricIndex;
+use crate::lyrics::{self, SongLyrics, beside};
 use crate::service::Service;
 use crate::spectrograms::unpacked;
 use crate::store::Job;
@@ -68,9 +70,10 @@ impl Service {
     }
 
     pub fn sync(&self) -> Done {
-        let tracks = {
+        let (tracks, in_tags) = {
             let snapshot = Snapshot::of(&self.config.library_db)?;
-            library::read(&snapshot.connection, &self.config).map_err(text)?
+            let tracks = library::read(&snapshot.connection, &self.config).map_err(text)?;
+            (tracks, lyrics::in_tags(&snapshot.connection).map_err(text)?)
         };
         let done = self.store.sync(&tracks).map_err(text)?;
         *self.last_sync.lock().unwrap_or_else(|p| p.into_inner()) = Some(now());
@@ -84,8 +87,26 @@ impl Service {
         if done.removed + done.changed > 0 {
             self.refresh_index()?;
         }
-        let songs = tracks.into_iter().map(|track| (track.id.clone(), track)).collect();
+        let songs = tracks.iter().map(|track| (track.id.clone(), track.clone())).collect();
         *self.songs.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(songs);
+        self.read_lyrics(&tracks, in_tags)
+    }
+
+    /// The files beside the songs take minutes the first time, so the lyrics in tags are searched
+    /// meanwhile.
+    fn read_lyrics(&self, tracks: &[Track], in_tags: Vec<SongLyrics>) -> Done {
+        let set = |index: LyricIndex| {
+            *self.lyrics.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(index);
+        };
+        if self.lyrics().len() == 0 {
+            let mut index = LyricIndex::default();
+            in_tags.iter().cloned().for_each(|song| index.add(song));
+            set(index);
+        }
+        let mut index = LyricIndex::default();
+        beside::each_song(tracks, in_tags, &self.config.lyric_files(), |song| index.add(song)).map_err(text)?;
+        eprintln!("music-server: lyrics: {} tracks", index.len());
+        set(index);
         Ok(())
     }
 

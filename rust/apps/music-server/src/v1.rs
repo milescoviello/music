@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use crate::config::TAGS;
 use crate::history;
 use crate::index::Hit;
+use crate::lyrics;
 use crate::query::Query;
 use crate::reply::{Answer, Refused, found, ok};
 use crate::service::Service;
@@ -32,6 +33,7 @@ fn no_such_endpoint() -> Answer {
 pub fn most_bytes(path: &[&str]) -> usize {
     match path {
         ["smooth" | "taste" | "opinions"] => 4 * MEGABYTE,
+        ["lyrics", "save"] | ["lyrics", "words", "save"] => MEGABYTE,
         ["history", "import"] => HISTORY_EXPORT,
         _ => 64 * KILOBYTE,
     }
@@ -56,7 +58,8 @@ pub fn answer(service: &Service, asked: &Asked) -> Answer {
     if !token.is_empty() && given != Some(token) {
         return Err(Refused::new(401, "token required"));
     }
-    if let Some(answered) = history::answer(service, asked) {
+    let elsewhere = history::answer(service, asked).or_else(|| lyrics::api::answer(service, asked));
+    if let Some(answered) = elsewhere {
         return answered;
     }
     match *asked.method {
@@ -111,6 +114,7 @@ fn get(service: &Service, asked: &Asked) -> Answer {
             &query.list("exclude"),
             query.count("limit", 25, 500),
         )),
+        ["library", "duplicates"] => ok(service.duplicate_albums()?),
         ["tags"] => ok(json!({"tags": TAGS.as_slice()})),
         ["tags", tag, "tracks"] => items(service.index().tagged(tag, query.count("limit", 50, 500))),
         _ => no_such_endpoint(),

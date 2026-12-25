@@ -33,6 +33,7 @@ pub fn config(folder: &Path) -> Config {
         port: 0,
         token: String::new(),
         also_at: vec!["198.51.100.4".into()],
+        library_url: "http://127.0.0.1:1".into(),
         workers: 2,
         analyser: folder.join("worker"),
         beat_network: folder.join("network.onnx"),

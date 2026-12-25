@@ -191,4 +191,11 @@ fn the_libraries_tracks_are_read_with_their_plays_and_places() {
     );
     assert_eq!(songs["b"].album_artist_id, "ar2");
     assert_eq!(songs.len(), 2);
+    let located = crate::library::locate(&fixture.service.config, "b").unwrap().unwrap();
+    assert_eq!((located.title.as_str(), located.duration), ("Song B", 100.0));
+    assert!(
+        crate::library::locate(&fixture.service.config, "gone")
+            .unwrap()
+            .is_none()
+    );
 }
