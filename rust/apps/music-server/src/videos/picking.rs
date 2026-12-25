@@ -8,7 +8,6 @@ use unicode_normalization::UnicodeNormalization;
 use super::youtube_music::Found;
 use crate::names::{casefold, pattern};
 
-/// What YouTube Music calls the artist's official music video, as against an upload of it.
 const OFFICIAL_VIDEO: &str = "MUSIC_VIDEO_TYPE_OMV";
 
 const NOT_THE_SONGS_OWN: [(&str, f64); 41] = [
@@ -90,7 +89,6 @@ pub fn norm(text: &str) -> String {
         .join(" ")
 }
 
-/// A title without what a version adds to it: "(Remastered 2011)", "[Live]", " - Edit".
 pub fn core_title(title: &str) -> String {
     let first = DASH.split(title).next().unwrap_or("");
     let bare = BRACKETS.replace_all(first, "").trim().to_string();
@@ -105,7 +103,6 @@ pub fn core_words(title: &str) -> String {
     norm(&core_title(title))
 }
 
-/// One key for a song in either music folder.
 pub fn song_key(artist: &str, title: &str) -> String {
     format!("{}\u{1f}{}", norm(artist), core_words(title))
 }
@@ -137,7 +134,6 @@ impl Item {
         norm(&self.video.channel).ends_with(" topic")
     }
 
-    /// One of yt-dlp's search results; nothing for a stream under way or a short.
     pub fn read(entry: &Value) -> Option<Item> {
         let text = |name: &str| entry[name].as_str().filter(|text| !text.is_empty());
         let is_live = matches!(entry["live_status"].as_str(), Some("is_live" | "is_upcoming"));
@@ -162,7 +158,6 @@ impl Item {
     }
 }
 
-/// The artist and song a video is of, for asking the library to get it.
 fn guess_song(title: &str, channel: &str) -> (String, String) {
     let title = UPLOAD_NOTES.replace_all(title, "").trim().to_string();
     let mut parts = ARTIST_AND_SONG.splitn(&title, 2).map(str::trim);
@@ -184,7 +179,6 @@ fn has_all<'a>(words: &[&str], wanted: impl IntoIterator<Item = &'a str>) -> boo
     wanted.into_iter().all(|word| words.contains(&word))
 }
 
-/// How likely a search result is the song's official video, 15 and up being likely.
 pub fn score(item: &Item, artist: &str, title: &str, seconds: Option<f64>) -> f64 {
     let name = norm(&item.video.title);
     let words: Vec<&str> = name.split(' ').collect();

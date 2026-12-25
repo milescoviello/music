@@ -62,7 +62,6 @@ impl Upstream {
     }
 }
 
-/// Passed on as it comes, and dropped when the player moves on or seeks.
 fn passed_on(answer: Answer, kind: &'static str) -> Response {
     let (parts, body) = answer.into_parts();
     let (send, mut pieces) = mpsc::channel::<std::io::Result<Bytes>>(PIECES_AHEAD);

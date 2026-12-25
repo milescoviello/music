@@ -9,8 +9,6 @@ use crate::v1::Asked;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
-/// `music-grab serve`, which gets the music asked for: the apps reach it through here, behind this
-/// server's token.
 pub struct Requests {
     agent: ureq::Agent,
     address: String,

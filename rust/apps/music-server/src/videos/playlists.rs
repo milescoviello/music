@@ -168,8 +168,6 @@ pub fn tier(itag: &str, width: u32, height: u32) -> u32 {
     }
 }
 
-/// Every tier, or for a quality chosen in the apps that one, else the nearest under it, else the
-/// smallest.
 pub fn nearest(tiers: impl IntoIterator<Item = u32>, height: Option<u32>) -> Vec<u32> {
     let mut tiers: Vec<u32> = tiers.into_iter().collect();
     tiers.sort_unstable_by(|a, b| b.cmp(a));
@@ -197,7 +195,6 @@ fn itag(address: &str) -> Option<String> {
 #[derive(Debug, Clone)]
 pub struct Master {
     pub playlist: String,
-    /// Where each media playlist comes from, by itag, in the order a player starts on them.
     pub media: Vec<(String, String)>,
     pub tallest: String,
     pub width: u32,

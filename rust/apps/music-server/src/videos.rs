@@ -195,7 +195,6 @@ impl Videos {
         Ok(self.picks.delete(&song_key(artist, title))?)
     }
 
-    /// What a player asks for first, made before it is asked for.
     fn warm(&self, id: &str) {
         let _one_at_a_time = locked(&self.warming);
         let warmed = self.resolve(id).and_then(|resolved| match self.hls(&resolved) {
@@ -361,7 +360,6 @@ impl Videos {
         })
     }
 
-    /// The desktop's: one video stream and the best audio, to open directly.
     pub fn to_open(&self, id: &str, wanted: Wanted) -> Done<ToOpen> {
         let resolved = self.resolve(id)?;
         let answer = |size: [u32; 2], video: String, audio: String, codec: &str| ToOpen {

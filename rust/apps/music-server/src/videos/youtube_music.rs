@@ -53,7 +53,6 @@ pub struct Album {
     pub songs: Vec<Found>,
 }
 
-/// What YouTube Music's own web player asks.
 pub struct YouTubeMusic {
     agent: ureq::Agent,
 }
