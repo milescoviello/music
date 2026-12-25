@@ -1,8 +1,10 @@
+mod about;
 mod addresses;
 mod alike;
 mod batch;
 mod config;
 mod damage;
+mod draft;
 mod duplicate_albums;
 mod event_log;
 mod fetch;
@@ -10,7 +12,9 @@ mod history;
 mod history_links;
 mod imports;
 mod index;
+mod japanese;
 mod kept;
+mod latin;
 mod library;
 mod lyrics;
 mod names;
@@ -18,11 +22,15 @@ mod numbers;
 mod passes;
 mod python_random;
 mod query;
+mod radar;
 mod ratings;
+mod refreshed;
 mod reply;
 mod routes;
+mod search_meanings;
 mod server_plays;
 mod service;
+mod shows;
 mod smooth;
 mod spectrograms;
 mod standing;
@@ -30,10 +38,12 @@ mod store;
 #[cfg(test)]
 mod testing;
 mod times;
+mod translation;
 mod twin;
 mod v1;
 mod worker;
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,6 +59,8 @@ async fn serve(config: Config) -> Result<(), String> {
     let service = Arc::new(Service::open(config)?);
     let passes = service.clone();
     std::thread::spawn(move || passes.run_forever());
+    let meanings = service.search_meanings.clone();
+    std::thread::spawn(move || meanings.run_forever());
     let filling = service.clone();
     std::thread::spawn(move || {
         if let Err(why) = filling.fill_in() {
@@ -94,7 +106,7 @@ fn fill_lyrics(config: &Config, options: &[String]) -> Result<(), String> {
     }
     let limit = number("--limit", option("--limit"))?;
     let delay: f64 = number("--delay", option("--delay"))?.unwrap_or(1.0);
-    let lrclib = fetch::client(fetch::LRCLIB_AGENT, Duration::from_secs(15));
+    let lrclib = fetch::client(fetch::PROJECT, Duration::from_secs(15));
     lyrics::filling::fill(config, lrclib, limit, Duration::from_secs_f64(delay.max(0.0)))
 }
 
@@ -105,6 +117,7 @@ async fn main() -> ExitCode {
         (Err(why), _) => Err(why),
         (Ok(config), Some("serve")) => serve(config).await,
         (Ok(config), Some("requeue-unreadable-levels")) => requeue(&config),
+        (_, Some(draft::COMMAND)) if options.len() == 2 => draft::run(Path::new(&options[1])),
         (Ok(config), Some("scan-damage")) => damage::scan(&config),
         (Ok(config), Some("fill-lyrics")) => fill_lyrics(&config, &options[1..]),
         _ => {

@@ -3,8 +3,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+const MOST_BYTES: u64 = 64 << 20;
 pub const AGENT: &str = "sonic/1 ( https://github.com/milescoviello/music )";
-pub const LRCLIB_AGENT: &str = "sonic (https://github.com/milescoviello/music)";
+pub const PROJECT: &str = "sonic (https://github.com/milescoviello/music)";
 
 #[derive(Debug, Clone)]
 pub struct Failed {
@@ -13,6 +14,7 @@ pub struct Failed {
 }
 
 pub type Fetch = Arc<dyn Fn(&str) -> Result<Value, Failed> + Send + Sync>;
+pub type Bytes = Arc<dyn Fn(&str) -> Result<(String, Vec<u8>), Failed> + Send + Sync>;
 
 fn unanswered(error: impl std::fmt::Display) -> Failed {
     Failed {
@@ -21,14 +23,14 @@ fn unanswered(error: impl std::fmt::Display) -> Failed {
     }
 }
 
-pub fn client(agent: &str, patience: Duration) -> Fetch {
+pub fn bytes(agent: &str, patience: Duration) -> Bytes {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(patience))
         .user_agent(agent)
         .build()
         .into();
     Arc::new(move |url| {
-        let answer = agent.get(url).header("Accept", "application/json").call();
+        let answer = agent.get(url).header("Accept", "application/json, */*").call();
         let mut answer = answer.map_err(|error| Failed {
             status: match error {
                 ureq::Error::StatusCode(status) => Some(status),
@@ -36,7 +38,22 @@ pub fn client(agent: &str, patience: Duration) -> Fetch {
             },
             message: error.to_string(),
         })?;
-        let body = answer.body_mut().read_to_vec().map_err(unanswered)?;
+        let kind = answer.headers().get("content-type").and_then(|kind| kind.to_str().ok());
+        let kind = kind.unwrap_or("").to_string();
+        let body = answer
+            .body_mut()
+            .with_config()
+            .limit(MOST_BYTES)
+            .read_to_vec()
+            .map_err(unanswered)?;
+        Ok((kind, body))
+    })
+}
+
+pub fn client(agent: &str, patience: Duration) -> Fetch {
+    let bytes = bytes(agent, patience);
+    Arc::new(move |url| {
+        let (_, body) = bytes(url)?;
         serde_json::from_slice(&body).map_err(unanswered)
     })
 }

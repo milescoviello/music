@@ -182,15 +182,15 @@ async fn a_token_is_needed_when_there_is_one_and_not_to_ask_if_it_is_up() {
 #[test]
 fn the_libraries_tracks_are_read_with_their_plays_and_places() {
     let fixture = analysed();
-    let songs = fixture.service.songs.read().unwrap().clone();
-    let song = &songs["a"];
+    let songs = fixture.service.songs();
+    let song = songs.get("a").unwrap();
     assert!(song.path.ends_with("/music/first/a.flac"));
     assert_eq!(
         (song.plays, song.fingerprint.as_str()),
         (5, "audio:flac:44100:16:2:200.500")
     );
-    assert_eq!(songs["b"].album_artist_id, "ar2");
-    assert_eq!(songs.len(), 2);
+    assert_eq!(songs.get("b").unwrap().album_artist_id, "ar2");
+    assert_eq!(songs.iter().count(), 2);
     let located = crate::library::locate(&fixture.service.config, "b").unwrap().unwrap();
     assert_eq!((located.title.as_str(), located.duration), ("Song B", 100.0));
     assert!(

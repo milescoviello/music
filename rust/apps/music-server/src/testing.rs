@@ -33,10 +33,16 @@ pub fn config(folder: &Path) -> Config {
         port: 0,
         token: String::new(),
         also_at: vec!["198.51.100.4".into()],
+        ticketmaster_key: String::new(),
+        shows_place: String::new(),
+        shows_radius: 60,
         library_url: "http://127.0.0.1:1".into(),
+        ollama: "http://127.0.0.1:1".into(),
+        translate_model: String::new(),
         workers: 2,
         analyser: folder.join("worker"),
         beat_network: folder.join("network.onnx"),
+        japanese_dictionary: folder.join("unidic"),
         resync_hours: 6.0,
     }
 }

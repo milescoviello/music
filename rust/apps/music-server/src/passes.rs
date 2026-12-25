@@ -10,7 +10,7 @@ use serde_json::json;
 
 use crate::config::MODEL_URL;
 use crate::index::Index;
-use crate::library::{self, Snapshot, Track};
+use crate::library::{self, Snapshot, Songs, Track};
 use crate::lyrics::index::LyricIndex;
 use crate::lyrics::{self, SongLyrics, beside};
 use crate::service::Service;
@@ -87,9 +87,9 @@ impl Service {
         if done.removed + done.changed > 0 {
             self.refresh_index()?;
         }
-        let songs = tracks.iter().map(|track| (track.id.clone(), track.clone())).collect();
-        *self.songs.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(songs);
-        self.read_lyrics(&tracks, in_tags)
+        let songs = Arc::new(Songs::new(tracks));
+        *self.songs.write().unwrap_or_else(|p| p.into_inner()) = songs.clone();
+        self.read_lyrics(songs.tracks(), in_tags)
     }
 
     /// The files beside the songs take minutes the first time, so the lyrics in tags are searched

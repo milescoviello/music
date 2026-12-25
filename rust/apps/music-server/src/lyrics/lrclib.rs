@@ -71,12 +71,14 @@ pub fn searched(fetch: &Fetch, title: &str, artist: &str) -> Result<Vec<Recordin
     Ok(found.unwrap_or_default())
 }
 
+pub fn plain_title(title: &str) -> String {
+    let plain = NOT_THE_TITLE.replace_all(title, "").trim().to_string();
+    if plain.is_empty() { title.to_string() } else { plain }
+}
+
 pub fn spellings(title: &str) -> Vec<String> {
-    let clean = NOT_THE_TITLE.replace_all(title, "").trim().to_string();
-    let mut spellings = vec![title.to_string()];
-    if !clean.is_empty() && clean != title {
-        spellings.push(clean);
-    }
+    let mut spellings = vec![title.to_string(), plain_title(title)];
+    spellings.dedup();
     spellings
 }
 

@@ -1,13 +1,17 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Condvar, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+use crate::about::Web;
+use crate::about::flags::Flags;
+use crate::about::record::RecordAbout;
+use crate::about::song::SongAbout;
 use crate::addresses::also_at;
 use crate::alike::{self, Alike};
 use crate::batch;
@@ -16,17 +20,22 @@ use crate::duplicate_albums;
 use crate::event_log::EventLog;
 use crate::fetch::{self, Fetch};
 use crate::index::{Index, bucket_levels, stored_levels};
-use crate::library::{Located, Snapshot, Track, locate};
+use crate::japanese::Readings;
+use crate::library::{Located, Snapshot, Songs, locate};
 use crate::lyrics::index::LyricIndex;
 use crate::lyrics::word_timing::WordTimings;
 use crate::names::Aliases;
 use crate::numbers::rounded;
 use crate::python_random::PythonRandom;
+use crate::radar::{MusicBrainz, Radar};
 use crate::reply::Refused;
+use crate::search_meanings::SearchMeanings;
+use crate::shows::Shows;
 use crate::smooth;
 use crate::spectrograms::{Spectrograms, unpacked};
 use crate::standing::Standing;
 use crate::store::Store;
+use crate::translation::Translations;
 use crate::twin::Twins;
 
 const LOUDNESS_KEPT: Duration = Duration::from_secs(600);
@@ -39,7 +48,13 @@ pub struct Service {
     pub config: Config,
     pub store: Store,
     pub index: RwLock<Arc<Index>>,
-    pub songs: RwLock<Arc<HashMap<String, Track>>>,
+    pub songs: RwLock<Arc<Songs>>,
+    pub song_about: SongAbout,
+    pub record_about: RecordAbout,
+    pub flags: Flags,
+    pub radar: Arc<Radar>,
+    pub shows: Arc<Shows>,
+    pub search_meanings: Arc<SearchMeanings>,
     pub spectrograms: Spectrograms,
     pub analysing: AtomicBool,
     pub last_sync: Mutex<Option<f64>>,
@@ -52,6 +67,8 @@ pub struct Service {
     pub lyrics: RwLock<Arc<LyricIndex>>,
     pub word_timings: WordTimings,
     pub fetch: Fetch,
+    readings: OnceLock<Readings>,
+    pub translations: Translations,
     pub lrclib: Fetch,
     duplicates: Mutex<Option<(Instant, Value)>>,
     loudness: Mutex<Option<(Instant, Option<f64>)>>,
@@ -111,7 +128,12 @@ impl Service {
             open(&config.data.join(name)).map_err(|e| format!("{name}: {e}"))
         };
         let fetch = fetch::client(fetch::AGENT, Duration::from_secs(12));
-        let lrclib = fetch::client(fetch::LRCLIB_AGENT, Duration::from_secs(15));
+        let lrclib = fetch::client(fetch::PROJECT, Duration::from_secs(15));
+        let library = config.library_db.clone();
+        let musicbrainz = Arc::new(MusicBrainz::new(fetch::client(fetch::AGENT, Duration::from_secs(30))));
+        let images = fetch::bytes(fetch::AGENT, Duration::from_secs(30));
+        let setup = [config.ticketmaster_key.clone(), config.shows_place.clone()];
+        let shows = Shows::new(&config.data, library.clone(), setup, config.shows_radius, fetch.clone());
         let standing = Arc::new(Standing::new(&config.data, config.library_db.clone(), fetch.clone()));
         let twins = Twins::new(&config.data, config.library_db.clone(), standing.clone(), fetch.clone());
         Ok(Service {
@@ -123,13 +145,22 @@ impl Service {
             word_timings: WordTimings::open(config.data.join("word-timings.db"), lrclib.clone())
                 .map_err(|e| format!("word-timings.db: {e}"))?,
             lyrics: RwLock::default(),
+            readings: OnceLock::new(),
+            translations: Translations::new(&config.data, &config.ollama, &config.translate_model)
+                .map_err(|e| format!("translations: {e}"))?,
             duplicates: Mutex::default(),
             fetch,
-            lrclib,
             spectrograms: Spectrograms::new(config.data.join("spectrograms"), config.analyser.clone()),
             store,
             index: RwLock::new(Arc::new(index)),
             songs: RwLock::default(),
+            song_about: SongAbout::open(&config.data, Web(lrclib.clone()))?,
+            record_about: RecordAbout::open(&config.data, Web(lrclib.clone()))?,
+            flags: Flags::new(&config.data),
+            radar: Arc::new(Radar::new(&config.data, library.clone(), musicbrainz, images)),
+            shows: Arc::new(shows),
+            search_meanings: Arc::new(SearchMeanings::new(&config.data, library)),
+            lrclib,
             analysing: AtomicBool::new(false),
             last_sync: Mutex::new(None),
             wake: Wake::default(),
@@ -146,9 +177,20 @@ impl Service {
         self.lyrics.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
+    pub fn readings(&self) -> Result<&Readings, Refused> {
+        if let Some(readings) = self.readings.get() {
+            return Ok(readings);
+        }
+        let readings = Readings::open(&self.config.japanese_dictionary)?;
+        Ok(self.readings.get_or_init(|| readings))
+    }
+
+    pub fn songs(&self) -> Arc<Songs> {
+        self.songs.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
     pub fn song(&self, id: &str) -> Result<Option<Located>, Refused> {
-        let songs = self.songs.read().unwrap_or_else(|p| p.into_inner()).clone();
-        match songs.get(id) {
+        match self.songs().get(id) {
             Some(track) => Ok(Some(track.located())),
             None => Ok(locate(&self.config, id)?),
         }

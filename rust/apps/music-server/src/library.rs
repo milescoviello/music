@@ -31,6 +31,35 @@ pub struct Located {
     pub duration: f64,
 }
 
+#[derive(Default)]
+pub struct Songs {
+    tracks: Vec<Track>,
+    places: HashMap<String, usize>,
+}
+
+impl Songs {
+    pub fn new(tracks: Vec<Track>) -> Songs {
+        let places = tracks
+            .iter()
+            .enumerate()
+            .map(|(at, track)| (track.id.clone(), at))
+            .collect();
+        Songs { tracks, places }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Track> {
+        self.tracks.get(*self.places.get(id)?)
+    }
+
+    pub fn iter(&self) -> std::slice::Iter<'_, Track> {
+        self.tracks.iter()
+    }
+
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+}
+
 impl Track {
     pub fn located(&self) -> Located {
         Located {
