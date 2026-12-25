@@ -100,10 +100,18 @@ async fn serve(config: Config) -> Result<(), String> {
         .await
         .map_err(|e| format!("{address}: {e}"))?;
     eprintln!("music-server: answering on {address}");
-    axum::serve(listener, routes::all(&api))
-        .with_graceful_shutdown(asked_to_stop())
-        .await
-        .map_err(|e| e.to_string())
+    let answering = axum::serve(listener, routes::all(&api)).with_graceful_shutdown(asked_to_stop());
+    tokio::select! {
+        ended = answering => ended.map_err(|e| e.to_string()),
+        () = time_to_finish() => Ok(()),
+    }
+}
+
+/// The devices' links stay open for as long as the server is up, so the last answers get a moment
+/// and the links are cut.
+async fn time_to_finish() {
+    asked_to_stop().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
 }
 
 async fn asked_to_stop() {

@@ -6,8 +6,7 @@ a real library; no device names, host names, addresses, keys or tokens; nothing 
 invented names ("Song A", "Test Artist"). **Reread this file at the start of every task and again before every push.**
 
 Sonic is an iPhone app (SwiftUI screens over a Rust core), a Linux desktop app (GTK 4, Rust) and a web player, with
-the library server they play from. Both apps run the same Rust core and player. `server/` is the companion service
-and music API, `cli/` the terminal client (mcli).
+the servers they play from. Both apps run the same Rust core and player. `cli/` is the terminal client (mcli).
 
 ## Layout
 
@@ -20,7 +19,8 @@ and music API, `cli/` the terminal client (mcli).
 - `rust/crates/music-ffi`: the UniFFI bridge the iPhone app calls; `tools/ios-core/build.sh` builds it.
 - `rust/apps/music-linux`: the desktop app. `App/`: the iPhone app.
 - `rust/apps/music-library`: the library server (the Subsonic and web APIs, from its own library database).
-- `rust/apps/music-server`: the companion service in Rust, taking over from `server/` a part at a time (#272).
+- `rust/apps/music-server`: the companion service and music API (`/v1`, `/v2`, MCP); `server/sonic` holds its image, compose
+  file and documentation.
 - `rust/apps/music-web`: the web player (WebAssembly, the desktop app's look), served by the library server at `/app/`.
 
 ## Before every push

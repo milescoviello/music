@@ -40,10 +40,10 @@ Plex is used at runtime.
 | `/v1/tracks/duplicates` | `{"groups": [[{"id", "title", "artist"}, ...]]}`: copies of one recording, by their fingerprints, found after each analysis pass |
 | `/v1/tracks/voices` | `{"instrumental": [ids], "known": n}`: the tracks mostly without a voice, of the `n` whose voice is known, for the apps' instrumental filter |
 | `/v1/tracks/short` | tracks whose audio ends more than 5 s and 5% before the length the library gives (`listed`), with the length decoded (`heard`): files cut off |
-| `/v1/tracks/{id}/about?refresh=1` | `{id, title, artist, album, summary{text, basis}, released, writers[], sections[{source, heading, text, url}], notes[{fragment, text, url, reviewed}], links[], unavailable?}` — the About sheet: Genius's About and the song's Wikipedia sections quoted, Genius's notes on lines, and the summary in `data/song-about-summaries/{id}.json`; looked up on first ask, kept in `data/song-about.db` (`about.py`) |
-| `/v1/albums/{id}/about?refresh=1` | `{id, kind, title, artist, summary{text, basis}, released, sections[{source, heading, text, url}], links[], unavailable?}` — the album page's About: its Genius write-up and Wikipedia sections quoted, and the summary in `data/album-about-summaries/{id}.json` (`basis` "songs" when nothing is written about the album); kept in `data/record-about.db` (`record_about.py`). `name`/`artist` name an album newer than the last library pass |
+| `/v1/tracks/{id}/about?refresh=1` | `{id, title, artist, album, summary{text, basis}, released, writers[], sections[{source, heading, text, url}], notes[{fragment, text, url, reviewed}], links[], unavailable?}` — the About sheet: Genius's About and the song's Wikipedia sections quoted, Genius's notes on lines, and the summary in `data/song-about-summaries/{id}.json`; looked up on first ask, kept in `data/song-about.db` |
+| `/v1/albums/{id}/about?refresh=1` | `{id, kind, title, artist, summary{text, basis}, released, sections[{source, heading, text, url}], links[], unavailable?}` — the album page's About: its Genius write-up and Wikipedia sections quoted, and the summary in `data/album-about-summaries/{id}.json` (`basis` "songs" when nothing is written about the album); kept in `data/record-about.db`. `name`/`artist` name an album newer than the last library pass |
 | `/v1/artists/{id}/about?refresh=1` | the same for an artist page: Genius, the Wikipedia article's story and style sections (the name's own language's when English has none), and `data/artist-about-summaries/{id}.json` |
-| `/v1/about/flags` | `{items[{kind, id, title, artist, note, at}]}` — the About summaries flagged in the apps as needing a fix and not written again since, oldest first (`flags.py`). Each About answer above carries `flagged{at, note}` while its flag is open |
+| `/v1/about/flags` | `{items[{kind, id, title, artist, note, at}]}` — the About summaries flagged in the apps as needing a fix and not written again since, oldest first. Each About answer above carries `flagged{at, note}` while its flag is open |
 | `/v1/tracks/{id}/similar?limit=&exclude_artist=&max_distance=` | nearest tracks |
 | `/v1/tracks/{id}/distant?limit=` | related but not close, unplayed first |
 | `/v1/tracks/{id}/tags` | the strongest of the 50 tags |
@@ -57,7 +57,7 @@ Lists are `{"items": [{"id", "distance"}]}`, distances cosine (0 identical). Set
 
 ### Music videos
 
-For the apps' Song | Video switch and Search's YouTube side (`sonic/video.py`). A song's
+For the apps' Song | Video switch and Search's YouTube side. A song's
 video is found by a YouTube search through yt-dlp, scored for the official upload, and
 remembered per song by artist and bare title in `data/videos.db`, so both libraries'
 copies of a song share it; a pick made by hand replaces it for good.
@@ -78,8 +78,10 @@ fragmented MP4 with their own index (`sidx`), which is all HLS needs: the playli
 byte ranges of the one file, and the bytes come through the service, since YouTube's
 addresses only work from the address that asked for them -- and refuse every request
 for the first few seconds (`available_at`), which the relay waits out. Nothing is stored.
-yt-dlp is unpinned and kept current at run time (`data/pylib`, see `video.Updater`),
-since an old one stops working when YouTube changes; Deno runs its JavaScript challenge.
+yt-dlp is the one outside program, its standalone build started for each question. The image
+has one; a newer one is fetched into `data/yt-dlp`, checked against its checksum, when it
+fails and weekly at night, since an old one stops working when YouTube changes. Deno runs its
+JavaScript challenge.
 With `SONIC_TOKEN` set, the media addresses carry it as `?token=`, since a player cannot
 add the header.
 
@@ -126,7 +128,7 @@ the NAS won't let it write, 404 for a song or file it can't find, 409 when the f
 aren't `original`, 422 for a file it can't tag. These are the only writes the service makes
 to the music, and why its mounts of it are not read-only.
 
-`POST /v1/lyrics/find` `{id, auth}` is for a song with no lyrics (`sonic/lrclib.py`): the
+`POST /v1/lyrics/find` `{id, auth}` is for a song with no lyrics: the
 same admin check, then LRCLIB, asked the way plexlyrics asked it -- the exact song and
 length first, then a search, taking only a recording within 3 seconds of the file's length,
 timed lyrics before plain ones. What it finds is written beside the song as `<name>.lrc`
@@ -140,7 +142,7 @@ and time are kept with its lines in `data/lyric-files.db`, so only a changed fil
 again. Lyrics saved or found through the two endpoints above are searchable at once.
 
 `GET /v1/lyrics/{id}/words` is when each word of the song is sung, from LRCLIB's word
-timing (`sonic/wordsync.py`): `{id, lines: [{start, end, text, words: [{start, text}]}]}`,
+timing: `{id, lines: [{start, end, text, words: [{start, text}]}]}`,
 taken only for a recording within 3 seconds of the file's length, kept in
 `data/word-timings.db` (a miss is asked about again after a month), and 404 when there is
 none. Nothing is written into the music; the apps line the words up against the lyrics they
@@ -159,12 +161,12 @@ null when the service doesn't know (lines: the file's own; words: none found). L
 timed through `/v1/lyrics/save` count as timed by hand, which an aligner is to leave alone.
 The apps' lyrics menus say when a song was timed by hand.
 
-`python -m sonic fill-lyrics [--limit N] [--delay S]` (`sonic/fill.py`) is Find Lyrics for
+`music-server fill-lyrics [--limit N] [--delay S]` is Find Lyrics for
 the whole library: every recording with no lyrics asked about once, a second apart, its
 `.lrc` written beside every copy. What each run did is in `data/lyrics-fill.json`; a miss is
 not asked about again for a month. Run it at night.
 
-`python -m sonic scan-damage` (`sonic/damage.py`) reads every file end to end for a megabyte
+`music-server scan-damage` reads every file end to end for a megabyte
 or more of zero bytes in its audio, after its tags and FLAC metadata: what a copy cut short
 and padded out looks like, which no decoder reports. Run at night at the lowest priority
 (`ionice -c 3 nice -n 19`); the report is `data/damage-report.json`.
@@ -173,14 +175,14 @@ and padded out looks like, which no decoder reports. Run at night at the lowest 
 
 | Endpoint | Answers |
 |---|---|
-| `GET /v1/library/duplicates` | albums in both libraries, copies weakest first: `{items: [{name, artist, alike, copies: [{albumId, library, format, tracks, plays, size, folder, …}]}]}` (`duplicates.py`). Read-only. |
-| `GET /v1/shows` | concerts coming up near `SONIC_SHOWS_PLACE` (latitude,longitude; none by default) within `SONIC_SHOWS_RADIUS` miles by the radar's artists, from Ticketmaster's Discovery API, kept a day (`shows.py`). 404 without `SONIC_TICKETMASTER_KEY` and a place, which goes in `.env` beside `compose.yaml`, never in git. |
-| `GET /v1/search/aliases` | what the library's names in other languages mean in English, by the id of the song, album or artist, for the apps' search: from Wiktionary's dictionaries (kaikki.org, CC BY-SA), no model. A name is looked up in the language its script is written in, or its song's lyrics are kept in; each language's dictionary is streamed only when there are new words, at most once a day, and only the words found are kept (`data/meanings/`) (`search_meanings.py`). |
+| `GET /v1/library/duplicates` | albums in both libraries, copies weakest first: `{items: [{name, artist, alike, copies: [{albumId, library, format, tracks, plays, size, folder, …}]}]}`. Read-only. |
+| `GET /v1/shows` | concerts coming up near `SONIC_SHOWS_PLACE` (latitude,longitude; none by default) within `SONIC_SHOWS_RADIUS` miles by the radar's artists, from Ticketmaster's Discovery API, kept a day. 404 without `SONIC_TICKETMASTER_KEY` and a place, which goes in `.env` beside `compose.yaml`, never in git. |
+| `GET /v1/search/aliases` | what the library's names in other languages mean in English, by the id of the song, album or artist, for the apps' search: from Wiktionary's dictionaries (kaikki.org, CC BY-SA), no model. A name is looked up in the language its script is written in, or its song's lyrics are kept in; each language's dictionary is streamed only when there are new words, at most once a day, and only the words found are kept (`data/meanings/`). |
 
 ### Scores, picks and notes
 
 His own word on the music, shared by the apps the way the plays and skips are
-(`opinions.py`, the apps' `Opinions` and `OpinionStore`): a score from 0 to 10 in tenths for
+(the apps' `Opinions` and `OpinionStore`): a score from 0 to 10 in tenths for
 a song, an album or an artist, a pick of the better of two songs, a note. Kept as a log in
 `data/opinions.db`, each event as the app sent it under its own id, so sending one twice is
 harmless; the apps fold it up themselves (the latest word on each thing wins; a pick taken
@@ -232,31 +234,29 @@ request only. No approximate matching, file identity check or library changes.
 
 ## The music API (`/v2`) and the MCP server (`/mcp`)
 
-Since 12-04 the service is the music server's front door, on the same port: the
-standard-library server in `http.py` still answers `/v1` exactly as before (on the loopback,
-`SONIC_LEGACY_PORT`, 8649), and a FastAPI server (`app.py`) passes it through and adds:
+The service is the music server's front door: beside `/v1`, on the same port, are:
 
-- **Keys** (`keys.py`): each integration its own, with scopes `read`, `play`, `library`,
+- **Keys**: each integration its own, with scopes `read`, `play`, `library`,
   `get`, `admin`. Made on `/admin`, in either app's Settings → Server API, by
-  `python -m sonic keys create --name ... --scopes read,play`, or by an app linking with its
+  `music-server keys create --name ... --scopes read,play`, or by an app linking with its
   music-server sign-in (`POST /v2/auth/app`, which also gives the service the sign-in it uses
   to act for its user, kept in `data/navidrome-auth.json`, readable by the service only).
   `Authorization: Bearer smk_...`, `X-Music-Key`, or `?key=` for addresses a player fetches.
-- **The library** (`navidrome.py`): search, artists, albums, songs, lyrics, streams and covers
+- **The library**: search, artists, albums, songs, lyrics, streams and covers
   (byte ranges), likes, ratings, playlists, scans; every Subsonic method at
   `/v2/subsonic/<method>` by scope; Navidrome's own API at `/v2/navidrome/<path>` (admin).
-- **Devices** (`devices.py`): the apps link with `GET /v2/link` (an event stream, rpc down,
+- **Devices**: the apps link with `GET /v2/link` (an event stream, rpc down,
   frames and replies posted back), and each linked device is relayed at `/v2/devices/<id>/`
   with the paths it serves itself. `POST /v2/play`, `/v2/control`, `/v2/queue` act where
   music is playing now, else on the device used last.
-- **History and stats** (`history.py`): every play, the apps' log and Navidrome's merged with
+- **History and stats**: every play, the apps' log and Navidrome's merged with
   the apps' 90-second rule; totals and top artists, albums and songs by period.
-- **Events** (`events.py`): playback, likes, ratings, playlists, plays, albums added, scans,
+- **Events**: playback, likes, ratings, playlists, plays, albums added, scans,
   Soulseek requests, daily and weekly recaps, milestones. `GET /v2/events/stream` (server-sent
   events, `Last-Event-ID` resumes), `/v2/events/ws`, and webhooks signed with HMAC-SHA256
   (`X-Music-Signature`); `style: hermes` adds what Hermes's webhook adapter reads.
 - **Soulseek** (`/v2/requests`), and everything `/v1` does under a key at `/v2/sonic/<path>`.
-- **MCP** (`mcp_server.py`): 28 tools at `/mcp` (streamable HTTP, stateless), each a `/v2`
+- **MCP**: 28 tools at `/mcp` (streamable HTTP, stateless), each a `/v2`
   call made with the caller's key. Anything that deletes refuses until called again with
   `confirm=true`, and says to ask the user first.
 
@@ -324,15 +324,14 @@ started again as it was.
 Checking it against Plex, once it has analysed some of the library:
 
 ```sh
-docker compose exec sonic python -m sonic compare-plex \
+docker compose exec sonic music-server compare-plex \
   --plex-db /plex/com.plexapp.plugins.library.db --analysis "/plex/Music Analysis 5" "/plex/Music Analysis 7" \
   --local-root /srv/media
 ```
 
 (with Plex's `Databases` directory mounted read-only at `/plex`).
 
-## Tests
+## The code
 
-```sh
-python3 -m unittest discover -s tests -t .     # needs only NumPy
-```
+`rust/apps/music-server`, one module per subject above; its tests run with the workspace's
+(`cargo test -p music-server`).
