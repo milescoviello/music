@@ -65,4 +65,17 @@ struct ServerRouteTests {
         #expect(route.away == nil)
         #expect(route.resolve(stream) == stream)
     }
+
+    @Test func aRequestThatGoesUnansweredIsToldButNotOneThatWasCancelled() async {
+        final class Count: @unchecked Sendable { var told = 0 }
+        let route = ServerRoute(defaults: defaults())
+        let count = Count()
+        route.onUnanswered { count.told += 1 }
+        #expect(await (try? route.reporting { 4 }) == 4)
+        _ = try? await route.reporting { throw CancellationError() }
+        _ = try? await route.reporting { throw URLError(.cancelled) }
+        #expect(count.told == 0)
+        _ = try? await route.reporting { throw URLError(.timedOut) }
+        #expect(count.told == 1)
+    }
 }

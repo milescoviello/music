@@ -160,7 +160,7 @@ struct VideoClient: Sendable {
         if let token = configuration.token, !token.isEmpty {
             request.setValue(token, forHTTPHeaderField: "X-Sonic-Token")
         }
-        let (data, response) = try await session.loggedData(for: request)
+        let (data, response) = try await ServerRoute.shared.reporting { try await session.loggedData(for: request) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 { throw SonicError.notFound }
         guard (200...299).contains(status) else { throw SonicError.status(status) }

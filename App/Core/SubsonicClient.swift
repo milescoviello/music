@@ -129,13 +129,15 @@ actor SubsonicClient {
             // Recorded rather than only thrown: most callers use `try?` so the screen
             // can fall back to cache, which means the reason would otherwise vanish.
             await Self.recordFailure(endpoint, error, since: started)
-            if !Self.isCancellation(error) { onSilence?(false) }
+            if !error.isCancellation { onSilence?(false) }
             throw ClientError.network(error)
         }
     }
 
     private static func recordFailure(_ endpoint: String, _ error: any Error, since started: Date) async {
-        guard !isCancellation(error) else { return }
+        // Every queue edit made within a few seconds of the last was logged as
+        // "savePlayQueue.view: cancelled", burying the failures that matter.
+        guard !error.isCancellation else { return }
         let elapsed = Diagnostics.duration(Date.now.timeIntervalSince(started))
         await Diagnostics.shared.record(endpoint, "\(Diagnostics.describe(error)) after \(elapsed)")
     }
@@ -147,12 +149,6 @@ actor SubsonicClient {
         guard elapsed > slowRequest else { return }
         let size = bytes >= 1_000_000 ? "\(bytes / 1_000_000) MB" : "\(max(1, bytes / 1_000)) KB"
         await Diagnostics.shared.record(endpoint, "slow: answered after \(Diagnostics.duration(elapsed)), \(size)")
-    }
-
-    /// Not a failure, so not logged as one: every queue edit made within a few seconds of the last
-    /// was logged as "savePlayQueue.view: cancelled", burying the failures that matter.
-    static func isCancellation(_ error: any Error) -> Bool {
-        error is CancellationError || (error as NSError).code == NSURLErrorCancelled
     }
 
     /// Needed because `savePlayQueue` for a 292-track playlist is ~7 KB of repeated
@@ -202,7 +198,7 @@ actor SubsonicClient {
             return data
         } catch {
             await Self.recordFailure(endpoint, error, since: started)
-            if !Self.isCancellation(error) { onSilence?(false) }
+            if !error.isCancellation { onSilence?(false) }
             throw ClientError.network(error)
         }
     }
@@ -270,7 +266,7 @@ actor SubsonicClient {
             _ = try await session.fetch(request)
             onAnswer?(started)
         } catch {
-            if !Self.isCancellation(error) { onSilence?(true) }
+            if !error.isCancellation { onSilence?(true) }
             throw ClientError.network(error)
         }
     }

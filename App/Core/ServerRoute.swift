@@ -1,11 +1,5 @@
 import Foundation
 
-/// A home network's address works away from home only through whatever routes it there, and on
-/// a network that uses the same range it reaches a stranger's device or nothing. The machine's
-/// own Tailscale address works from anywhere Tailscale does. The sonic service, on the same
-/// machine, says what its other addresses are (`SonicClient.Status.alsoAt`); every client builds
-/// its URLs through `resolve`, so one switch moves the music server, sonic and the videos at once.
-/// The address set up stays what is shown and compared everywhere else.
 final class ServerRoute: @unchecked Sendable {
     static let shared = ServerRoute()
 
@@ -15,6 +9,7 @@ final class ServerRoute: @unchecked Sendable {
     private var others: [String] = []
     private var current: String?
     private var changed: (@Sendable () -> Void)?
+    private var unansweredRequest: (@Sendable () -> Void)?
 
     private static let homeKey = "route.home"
     private static let othersKey = "route.others"
@@ -27,7 +22,6 @@ final class ServerRoute: @unchecked Sendable {
         current = defaults.string(forKey: Self.currentKey).flatMap { others.contains($0) ? $0 : nil }
     }
 
-    /// The machine at `home` is also at `hosts`. A new home forgets the old one's.
     func learn(home host: String, others hosts: [String]) {
         let hosts = hosts.filter { !$0.isEmpty && $0 != host }
         change {
@@ -80,6 +74,19 @@ final class ServerRoute: @unchecked Sendable {
         tell?()
     }
 
+    func onUnanswered(_ action: @escaping @Sendable () -> Void) {
+        locked { unansweredRequest = action }
+    }
+
+    func reporting<T: Sendable>(_ request: () async throws -> T) async throws -> T {
+        do {
+            return try await request()
+        } catch {
+            if !error.isCancellation { locked { unansweredRequest }?() }
+            throw error
+        }
+    }
+
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
@@ -90,5 +97,11 @@ final class ServerRoute: @unchecked Sendable {
         defaults.set(home, forKey: Self.homeKey)
         defaults.set(others, forKey: Self.othersKey)
         defaults.set(current, forKey: Self.currentKey)
+    }
+}
+
+extension Error {
+    var isCancellation: Bool {
+        self is CancellationError || (self as NSError).code == NSURLErrorCancelled
     }
 }

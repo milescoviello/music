@@ -1,7 +1,3 @@
-//! Every call is optional by design: a track not analysed yet answers 404, which is
-//! nil here, and a service that cannot be reached is an error the caller treats as "use
-//! what Navidrome has instead".
-
 use serde::de::DeserializeOwned;
 use url::Url;
 
@@ -93,7 +89,6 @@ pub struct SonicClient {
     route: Option<std::sync::Arc<ServerRoute>>,
 }
 
-/// Kept under `sonic.configuration` as Swift's Codable wrote it: `{"baseURL":..,"token":..}`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Configuration {
     #[serde(rename = "baseURL")]
@@ -140,6 +135,15 @@ impl SonicClient {
         build_url(&self.configuration.base_url, self.route.as_deref(), path, query)
     }
 
+    pub fn unanswered(&self, error: &reqwest::Error) -> SonicError {
+        if let Some(route) = &self.route {
+            route.unanswered();
+        }
+        SonicError {
+            kind: SonicErrorKind::Transport(error.to_string()),
+        }
+    }
+
     fn request(&self, url: Url) -> reqwest::RequestBuilder {
         let mut request = self.http.get(url);
         if let Some(token) = self.configuration.token.as_deref().filter(|t| !t.is_empty()) {
@@ -162,9 +166,7 @@ impl SonicClient {
             .timeout(timeout)
             .send()
             .await
-            .map_err(|e| SonicError {
-                kind: SonicErrorKind::Transport(e.to_string()),
-            })?;
+            .map_err(|e| self.unanswered(&e))?;
         let status = answer.status().as_u16();
         if status == 404 {
             return Ok(None);
@@ -172,9 +174,7 @@ impl SonicClient {
         if !(200..300).contains(&status) {
             return Err(SonicError::status(status));
         }
-        let data = answer.bytes().await.map_err(|e| SonicError {
-            kind: SonicErrorKind::Transport(e.to_string()),
-        })?;
+        let data = answer.bytes().await.map_err(|e| self.unanswered(&e))?;
         // A reply with NaN is not JSON, and must not be taken for a working service.
         serde_json::from_slice(&data).map(Some).map_err(|e| SonicError {
             kind: SonicErrorKind::Transport(format!("unreadable: {e}")),
@@ -205,13 +205,9 @@ impl SonicClient {
         if let Some(token) = self.configuration.token.as_deref().filter(|t| !t.is_empty()) {
             request = request.header("X-Sonic-Token", token);
         }
-        let answer = request.send().await.map_err(|e| SonicError {
-            kind: SonicErrorKind::Transport(e.to_string()),
-        })?;
+        let answer = request.send().await.map_err(|e| self.unanswered(&e))?;
         let status = answer.status().as_u16();
-        let data = answer.bytes().await.map_err(|e| SonicError {
-            kind: SonicErrorKind::Transport(e.to_string()),
-        })?;
+        let data = answer.bytes().await.map_err(|e| self.unanswered(&e))?;
         Ok((data.to_vec(), status))
     }
 
@@ -313,16 +309,12 @@ impl SonicClient {
             .timeout(std::time::Duration::from_secs(30))
             .send()
             .await
-            .map_err(|e| SonicError {
-                kind: SonicErrorKind::Transport(e.to_string()),
-            })?;
+            .map_err(|e| self.unanswered(&e))?;
         let status = answer.status().as_u16();
         if status == 404 {
             return Ok(None);
         }
-        let data = answer.bytes().await.map_err(|e| SonicError {
-            kind: SonicErrorKind::Transport(e.to_string()),
-        })?;
+        let data = answer.bytes().await.map_err(|e| self.unanswered(&e))?;
         if status == 200 && !data.is_empty() {
             return Ok(Some(data.to_vec()));
         }
@@ -453,13 +445,9 @@ impl SonicClient {
         if let Some(token) = self.configuration.token.as_deref().filter(|t| !t.is_empty()) {
             request = request.header("X-Sonic-Token", token);
         }
-        let answer = request.send().await.map_err(|e| SonicError {
-            kind: SonicErrorKind::Transport(e.to_string()),
-        })?;
+        let answer = request.send().await.map_err(|e| self.unanswered(&e))?;
         let status = answer.status().as_u16();
-        let data = answer.bytes().await.map_err(|e| SonicError {
-            kind: SonicErrorKind::Transport(e.to_string()),
-        })?;
+        let data = answer.bytes().await.map_err(|e| self.unanswered(&e))?;
         if !(200..300).contains(&status) {
             return Err(SonicError::status(status));
         }

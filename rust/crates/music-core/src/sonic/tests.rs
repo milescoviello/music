@@ -105,8 +105,7 @@ fn duplicates_decode() {
 
 #[test]
 fn a_reply_with_nan_is_not_readable() {
-    // Python's json writes NaN as a bare word unless told not to; the server now
-    // never sends one, and this is why it must not.
+    // An older server wrote NaN as a bare word, which is not JSON.
     let reply = r#"{"id":"a","hop":0.1,"levels":[NaN,-9.0]}"#;
     assert!(serde_json::from_str::<Levels>(reply).is_err());
 }
@@ -166,4 +165,36 @@ fn only_a_failure_of_the_whole_service_stops_the_asking() {
         }
         .is_service_wide()
     );
+}
+
+#[tokio::test]
+async fn only_a_request_that_reached_nothing_is_reported() {
+    use std::io::{Read, Write};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let served = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let _ = socket.read(&mut [0; 4096]).unwrap();
+        let answer = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        socket.write_all(answer.as_bytes()).unwrap();
+    });
+    let route = Arc::new(ServerRoute::new(Arc::new(crate::server_route::MemoryStore::default())));
+    let told = Arc::new(AtomicUsize::new(0));
+    let count = told.clone();
+    route.set_on_unanswered(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    });
+    let configuration = Configuration {
+        base_url: Url::parse(&format!("http://127.0.0.1:{port}")).unwrap(),
+        token: None,
+    };
+    let client = SonicClient::with_route(configuration, Some(route));
+    assert!(client.rhythm("s1").await.unwrap().is_none());
+    assert_eq!(told.load(Ordering::SeqCst), 0);
+    served.join().unwrap();
+    assert!(client.rhythm("s1").await.is_err());
+    assert_eq!(told.load(Ordering::SeqCst), 1);
 }

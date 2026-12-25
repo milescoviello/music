@@ -318,14 +318,13 @@ impl App {
         }
         let client = self.tasks_client();
         let outbox = self.outbox.clone();
-        let settings = self.settings.clone();
+        let logs = self.sonic.client(self);
         let paths = self.paths.clone();
         let done = Arc::new(AtomicBool::new(false));
         let flag = done.clone();
         self.runtime.spawn(async move {
             outbox.flush(&client).await;
-            // The reports kept from failed sends go up with this flush, as Swift's does.
-            crate::log_report::flush_unsent_logs(&settings, &paths.root).await;
+            crate::log_report::flush_unsent_logs(&logs, &paths.root).await;
             flag.store(true, Ordering::SeqCst);
         });
         self.flushing.store(false, Ordering::SeqCst);
@@ -368,6 +367,31 @@ mod tests {
 
         app.server_address_changed();
         assert_eq!(app.route.resolve(&configured).host_str(), Some("198.51.100.1"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_unanswered_request_to_the_service_finds_the_other_address() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dir = std::env::temp_dir().join(format!("unanswered-{}", uuid::Uuid::new_v4()));
+        let app = App::with(Paths::new(Some(dir.clone()), Some(dir.clone())), Settings::memory());
+        app.use_credentials(Some(StoredCredentials {
+            base_url: format!("http://192.0.2.1:{port}"),
+            username: "tester".into(),
+            password: "secret".into(),
+        }));
+        app.route.learn("192.0.2.1", &["127.0.0.1".to_string()]);
+        app.route.unanswered();
+        app.runtime.block_on(async {
+            tokio::spawn(answer_pings(tokio::net::TcpListener::from_std(listener).unwrap()));
+            let started = Instant::now();
+            while app.route.away().is_none() && started.elapsed() < Duration::from_secs(20) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
+        assert_eq!(app.route.away().as_deref(), Some("127.0.0.1"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
