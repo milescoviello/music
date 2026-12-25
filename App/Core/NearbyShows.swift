@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// Home's Shows Near You: concerts coming up nearby by the artists played most, from the
-/// sonic service (`shows.py`), which has the Ticketmaster key. No key there, no shelf.
 @MainActor
 @Observable
 final class NearbyShows {
@@ -27,7 +25,6 @@ final class NearbyShows {
         }
     }
 
-    /// "Sat, Dec 5 · 8:00 PM", in the venue's own time, as the ticket says it.
     static func when(_ show: SonicClient.Show) -> String {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
@@ -43,21 +40,16 @@ final class NearbyShows {
     }
 }
 
-/// Word-by-word timing for the lyrics on screen (`WordTiming`), one song's at a time,
-/// kept for the songs seen lately so going back to one does not ask again.
 @MainActor
 final class WordTimingCache {
     private var kept: [String: [SonicClient.WordLine]] = [:]
     private var order: [String] = []
 
-    /// When the service could not be asked about a song: not asked again for a while. It
-    /// used to count as the song having no word timing until the app was next launched, so
-    /// a song first opened offline never lit up word by word that session.
+    /// A song that could not be asked about is not one without word timing: counted as one, a
+    /// song first opened offline never lit up word by word that session.
     private var failedAt: [String: Date] = [:]
     static let failureRetry: TimeInterval = 120
 
-    /// `keepIn`: where what the service says is kept, for offline -- with the download, or
-    /// in Caches for any other song. A kept timing is used without asking.
     func cues(for songID: String, lines: [LyricLine], sonic: SonicClient.Configuration,
               keepIn place: LyricsStore.Place? = nil) async -> [Int: [WordCue]] {
         guard lines.contains(where: { $0.start != nil }) else { return [:] }
@@ -76,7 +68,6 @@ final class WordTimingCache {
         return WordTiming.align(lines, with: kept[songID] ?? [])
     }
 
-    /// Words just timed by hand, in place of what was kept for the song.
     func replace(_ songID: String, with lines: [SonicClient.WordLine]) {
         remember(songID, lines)
     }

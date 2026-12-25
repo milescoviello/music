@@ -1,12 +1,8 @@
 import SwiftUI
 
-/// The About section of an album or artist page (`SongAbout` from the companion service, `record_about.py`):
-/// Claude's summary, or the first passage of its Genius or Wikipedia page, five lines until "More"; "Sources"
-/// opens everything it rests on, quoted, with the pages' links.
 struct RecordAboutSection: View {
     let about: SongAbout
     let kind: RecordKind
-    /// The album or artist, and for an album its artist: the sheet's header.
     let title: String
     var byline: String?
 
@@ -42,8 +38,6 @@ struct RecordAboutSection: View {
     }
 }
 
-/// Everything an album's or artist's About rests on: the summary, the passages quoted from its Genius and
-/// Wikipedia pages, and their links. As About This Song, without the notes on lines.
 struct RecordAboutSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -94,9 +88,6 @@ struct RecordAboutSheet: View {
     }
 }
 
-// MARK: - Parts shared with About This Song
-
-/// Claude's summary in its card, saying whose words they are and what they rest on.
 struct AboutSummaryCard: View {
     let heading: String
     let text: String
@@ -117,7 +108,6 @@ struct AboutSummaryCard: View {
     }
 }
 
-/// The passages quoted from Genius and Wikipedia, each under where it came from.
 struct AboutBackground: View {
     let sections: [SongAbout.Section]
 
@@ -139,7 +129,6 @@ struct AboutBackground: View {
     }
 }
 
-/// The pages themselves: Genius, Wikipedia, and whatever the summary's facts came from.
 struct AboutLinks: View {
     let links: [SongAbout.Link]
 
@@ -165,9 +154,6 @@ struct AboutLinks: View {
     }
 }
 
-/// "Flag for a fix": tells Claude a summary is wrong or weak, with what's wrong if you say. The server keeps the
-/// flag until the summary is written again (`flags.py`); until then it shows here as flagged, and can be taken back.
-/// `compact`: a "Flag" button for an album or artist page's About row; else a row of its own at the foot of a sheet.
 struct AboutFlagButton: View {
     @Environment(AppState.self) private var appState
 

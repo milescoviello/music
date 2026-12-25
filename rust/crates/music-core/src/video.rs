@@ -1,18 +1,11 @@
-//! Music videos, from the sonic service (`server/sonic/sonic/video.py`): a song's official
-//! video found on YouTube, the pick made by hand that replaces it, and the addresses a
-//! player opens. (Swift: `VideoClient`.)
-//!
-//! Those addresses are the service's, not YouTube's. It writes the HLS playlists itself
-//! from YouTube's own streams and relays their bytes, so a video plays in the system
-//! player with no ads, and from a phone away from home (YouTube's stream addresses only
-//! work from the address that asked for them).
+//! YouTube's stream addresses only work from the address that asked for them, so the service
+//! writes the playlists itself and relays the bytes, and a video plays away from home too.
 
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::sonic::{Configuration, SonicClient, SonicError, SonicErrorKind};
 
-/// One video the service knows: a search result, or a song's match.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Video {
     pub id: String,
@@ -24,8 +17,6 @@ pub struct Video {
     pub verified: Option<bool>,
     #[serde(default)]
     pub views: Option<i64>,
-    /// The service's reading of what the video is of -- "Artist - Song (Official
-    /// Video)" -- for asking the library to get it.
     #[serde(default)]
     pub artist: Option<String>,
     #[serde(default)]
@@ -33,7 +24,6 @@ pub struct Video {
 }
 
 impl Video {
-    /// "3:41"
     pub fn duration_text(&self) -> Option<String> {
         let duration = self.duration.filter(|duration| *duration > 0.0)?;
         let seconds = duration.round() as i64;
@@ -44,7 +34,6 @@ impl Video {
         })
     }
 
-    /// "Channel · 3:41"
     pub fn subtitle(&self) -> String {
         let channel = if self.channel.is_empty() {
             None
@@ -56,8 +45,6 @@ impl Video {
     }
 }
 
-/// A song's video: chosen by hand (`manual`), found by the service, or none (`video`
-/// nil). `offset` is how far into the video the song's first second is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Match {
     pub video: Option<Video>,
@@ -65,8 +52,6 @@ pub struct Match {
     pub offset: f64,
 }
 
-/// What the desktop opens: the tallest video stream and the best audio, as paths on
-/// the service.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Streams {
     pub id: String,
@@ -81,9 +66,6 @@ pub struct Streams {
     pub audio_codec: String,
 }
 
-/// How tall music videos play, from the Streaming settings. Auto is every height up to
-/// 1080p, which the player picks among by the connection; a height is that one, or the
-/// nearest under it the video has, and stays there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VideoQuality {
     #[default]
@@ -145,7 +127,6 @@ impl VideoQuality {
     }
 }
 
-/// The music videos' side of the sonic service.
 #[derive(Clone)]
 pub struct VideoClient {
     sonic: SonicClient,
@@ -174,9 +155,6 @@ impl VideoClient {
         self.sonic.configuration.clone()
     }
 
-    // MARK: - Calls
-
-    /// YouTube's results for a search, best first.
     pub async fn search(&self, query: &str, limit: usize) -> Result<Vec<Video>, SonicError> {
         let trimmed = query.trim();
         if trimmed.is_empty() {
@@ -198,8 +176,6 @@ impl VideoClient {
         Ok(serde_json::from_slice::<Items>(&answer).map_err(unreadable)?.items)
     }
 
-    /// The song's video, found the first time it is asked for. `warm` has the service open
-    /// the video's streams ahead, so the switch to it is immediate.
     pub async fn find(
         &self,
         artist: &str,
@@ -218,7 +194,6 @@ impl VideoClient {
         serde_json::from_slice(&answer).map_err(unreadable)
     }
 
-    /// The video this song gets from now on.
     pub async fn choose(&self, video: &Video, artist: &str, title: &str) -> Result<Match, SonicError> {
         #[derive(Serialize)]
         struct Choice<'a> {
@@ -233,7 +208,6 @@ impl VideoClient {
         serde_json::from_slice(&answer).map_err(unreadable)
     }
 
-    /// Back to the automatic pick.
     pub async fn use_automatic(&self, artist: &str, title: &str) -> Result<(), SonicError> {
         self.send(
             "DELETE",
@@ -257,10 +231,6 @@ impl VideoClient {
         serde_json::from_slice(&answer).map_err(unreadable)
     }
 
-    // MARK: - Addresses
-
-    /// What AVPlayer opens: every height, adaptive, with the audio -- or, for a chosen
-    /// quality, the one height.
     pub fn master_url(&self, video_id: &str, quality: VideoQuality) -> Option<Url> {
         let extra: Vec<(String, String)> = quality
             .max_height()
@@ -273,8 +243,7 @@ impl VideoClient {
         self.media_url(&format!("v1/video/{video_id}/thumb"), &[])
     }
 
-    /// A path the service named (`Streams.video`), as an address. The token, when there is
-    /// one, rides on the address: a player fetching it cannot add our header.
+    /// The token rides on the address: a player fetching it cannot add our header.
     pub fn media_url(&self, path: &str, extra: &[(String, String)]) -> Option<Url> {
         // The service names its paths with the token already on; it is not doubled.
         let bare = path.split('?').next().unwrap_or(path);
@@ -291,8 +260,6 @@ impl VideoClient {
         self.sonic.url(bare, &items)
     }
 
-    /// The video id in a YouTube link someone pasted, or nil. Takes watch, share, Shorts,
-    /// embed and YouTube Music links, and a bare id.
     pub fn video_id_from_link(text: &str) -> Option<String> {
         let trimmed = text.trim();
         if is_video_id(trimmed) {
@@ -323,8 +290,6 @@ impl VideoClient {
         }
         None
     }
-
-    // MARK: - Plumbing
 
     pub fn url(&self, path: &str, query: &[(String, String)]) -> Option<Url> {
         self.sonic.url(path, query)
@@ -461,7 +426,6 @@ mod tests {
             client.master_url("AbCdEfGhIj0", VideoQuality::Auto).unwrap().as_str(),
             "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8?token=s3cret"
         );
-        // The service names its paths with the token already on; it is not doubled.
         assert_eq!(
             client
                 .media_url("v1/video/AbCdEfGhIj0/251.webm?token=s3cret", &[])
@@ -471,7 +435,6 @@ mod tests {
         );
     }
 
-    /// A chosen quality asks the service for that one height; Auto asks for every height.
     #[test]
     fn a_chosen_quality_rides_on_the_address() {
         let client = VideoClient::new(Configuration {
