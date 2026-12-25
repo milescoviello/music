@@ -65,6 +65,12 @@ impl Snapshot {
     }
 }
 
+pub fn live(source: &Path) -> rusqlite::Result<Connection> {
+    let connection = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    connection.busy_timeout(std::time::Duration::from_secs(10))?;
+    Ok(connection)
+}
+
 fn joined(root: &str, relative: &str) -> String {
     if root.is_empty() {
         relative.to_string()
