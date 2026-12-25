@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::config::MODEL_URL;
 use crate::index::Index;
 use crate::library::{self, Snapshot, Songs, Track};
-use crate::lyrics::index::LyricIndex;
+use crate::lyrics::index::{LyricIndex, Packer};
 use crate::lyrics::{self, SongLyrics, beside};
 use crate::service::Service;
 use crate::spectrograms::unpacked;
@@ -98,13 +98,15 @@ impl Service {
         let set = |index: LyricIndex| {
             *self.lyrics.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(index);
         };
+        let mut packer = Packer::default();
         if self.lyrics().len() == 0 {
             let mut index = LyricIndex::default();
-            in_tags.iter().cloned().for_each(|song| index.add(song));
+            in_tags.iter().cloned().for_each(|song| index.add(song, &mut packer));
             set(index);
         }
         let mut index = LyricIndex::default();
-        beside::each_song(tracks, in_tags, &self.config.lyric_files(), |song| index.add(song)).map_err(text)?;
+        let kept = self.config.lyric_files();
+        beside::each_song(tracks, in_tags, &kept, |song| index.add(song, &mut packer)).map_err(text)?;
         eprintln!("music-server: lyrics: {} tracks", index.len());
         set(index);
         Ok(())

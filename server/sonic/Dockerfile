@@ -1,6 +1,6 @@
 # The music server, its analysis worker, the library server and the web player, built from the
 # repository's Rust workspace, which compose passes in as the `rust` build context (compose.yaml).
-FROM rust:1-bookworm AS built
+FROM rust:1-trixie AS built
 # bindgen needs libclang when building the worker's native DSP dependency.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libclang-dev \
@@ -13,7 +13,7 @@ RUN cargo build --release --locked -p music-server -p music-analyse -p music-lib
 
 # The web player (rust/apps/music-web): WebAssembly and its JavaScript glue, from the same
 # wasm-bindgen version the crate pins, beside its page and stylesheet.
-FROM rust:1-bookworm AS web
+FROM rust:1-trixie AS web
 RUN rustup target add wasm32-unknown-unknown \
     && cargo install wasm-bindgen-cli --version 0.2.130 --locked
 WORKDIR /src
@@ -23,13 +23,13 @@ RUN cargo build --release --locked -p music-web --target wasm32-unknown-unknown 
     && wasm-bindgen --target web --no-typescript --out-dir /web target/wasm32-unknown-unknown/release/music_web.wasm \
     && cp apps/music-web/static/* /web/
 
-FROM python:3.12-slim AS beats
+FROM python:3.12-slim-trixie AS beats
 WORKDIR /src
 COPY beat-network .
 RUN pip install --no-cache-dir -r requirements.txt \
     && python export.py /beat-this-small.onnx
 
-FROM debian:bookworm-slim AS fetched
+FROM debian:trixie-slim AS fetched
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl unzip \
     && rm -rf /var/lib/apt/lists/*
@@ -47,7 +47,7 @@ RUN fetch() { curl -fsSL --retry 3 -o "$2" "$1" && echo "$3  $2" | sha256sum -c 
         8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63 \
     && unzip -q deno.zip
 
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 # FFmpeg reads what the worker's own decoder cannot (Opus, WMA).
 RUN apt-get update \
