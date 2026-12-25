@@ -15,9 +15,11 @@ serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 base64 = "0.22"
 caseless = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
 csv = "1"
 flate2 = "1"
 form_urlencoded = "1"
+futures-util = { version = "0.3", default-features = false }
 half = "2"
 html-escape = "0.2"
 libm = "0.2"

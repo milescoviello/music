@@ -24,6 +24,14 @@ fn unanswered(error: impl std::fmt::Display) -> Failed {
 }
 
 pub fn bytes(agent: &str, patience: Duration) -> Bytes {
+    up_to(MOST_BYTES, agent, patience)
+}
+
+pub fn large(agent: &str, patience: Duration) -> Bytes {
+    up_to(8 * MOST_BYTES, agent, patience)
+}
+
+fn up_to(most: u64, agent: &str, patience: Duration) -> Bytes {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(patience))
         .user_agent(agent)
@@ -43,7 +51,7 @@ pub fn bytes(agent: &str, patience: Duration) -> Bytes {
         let body = answer
             .body_mut()
             .with_config()
-            .limit(MOST_BYTES)
+            .limit(most)
             .read_to_vec()
             .map_err(unanswered)?;
         Ok((kind, body))

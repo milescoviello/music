@@ -37,6 +37,8 @@ pub fn config(folder: &Path) -> Config {
         shows_place: String::new(),
         shows_radius: 60,
         library_url: "http://127.0.0.1:1".into(),
+        grab_url: "http://127.0.0.1:1".into(),
+        video_tool: folder.join("yt-dlp"),
         ollama: "http://127.0.0.1:1".into(),
         translate_model: String::new(),
         workers: 2,
