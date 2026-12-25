@@ -8,6 +8,7 @@ use regex::Regex;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
+pub use self::kana::sound;
 use self::kana::{hiragana, romaji, symbol};
 use self::tagger::{Tagger, Word};
 use crate::names::pattern;

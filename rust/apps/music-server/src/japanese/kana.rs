@@ -65,7 +65,7 @@ pub fn hiragana(text: &str) -> String {
         .collect()
 }
 
-fn sound(kana: char) -> Option<&'static str> {
+pub fn sound(kana: char) -> Option<&'static str> {
     SOUNDS.iter().find_map(|(row, sounds)| {
         let at = row.chars().position(|other| other == kana)?;
         sounds.get(at).copied()

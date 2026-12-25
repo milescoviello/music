@@ -27,7 +27,10 @@ use crate::lyrics::word_timing::WordTimings;
 use crate::names::Aliases;
 use crate::numbers::rounded;
 use crate::python_random::PythonRandom;
+use crate::radar::{MusicBrainz, Radar};
 use crate::reply::Refused;
+use crate::search_meanings::SearchMeanings;
+use crate::shows::Shows;
 use crate::smooth;
 use crate::spectrograms::{Spectrograms, unpacked};
 use crate::standing::Standing;
@@ -49,6 +52,9 @@ pub struct Service {
     pub song_about: SongAbout,
     pub record_about: RecordAbout,
     pub flags: Flags,
+    pub radar: Arc<Radar>,
+    pub shows: Arc<Shows>,
+    pub search_meanings: Arc<SearchMeanings>,
     pub spectrograms: Spectrograms,
     pub analysing: AtomicBool,
     pub last_sync: Mutex<Option<f64>>,
@@ -123,6 +129,11 @@ impl Service {
         };
         let fetch = fetch::client(fetch::AGENT, Duration::from_secs(12));
         let lrclib = fetch::client(fetch::PROJECT, Duration::from_secs(15));
+        let library = config.library_db.clone();
+        let musicbrainz = Arc::new(MusicBrainz::new(fetch::client(fetch::AGENT, Duration::from_secs(30))));
+        let images = fetch::bytes(fetch::AGENT, Duration::from_secs(30));
+        let setup = [config.ticketmaster_key.clone(), config.shows_place.clone()];
+        let shows = Shows::new(&config.data, library.clone(), setup, config.shows_radius, fetch.clone());
         let standing = Arc::new(Standing::new(&config.data, config.library_db.clone(), fetch.clone()));
         let twins = Twins::new(&config.data, config.library_db.clone(), standing.clone(), fetch.clone());
         Ok(Service {
@@ -146,6 +157,9 @@ impl Service {
             song_about: SongAbout::open(&config.data, Web(lrclib.clone()))?,
             record_about: RecordAbout::open(&config.data, Web(lrclib.clone()))?,
             flags: Flags::new(&config.data),
+            radar: Arc::new(Radar::new(&config.data, library.clone(), musicbrainz, images)),
+            shows: Arc::new(shows),
+            search_meanings: Arc::new(SearchMeanings::new(&config.data, library)),
             lrclib,
             analysing: AtomicBool::new(false),
             last_sync: Mutex::new(None),

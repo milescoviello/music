@@ -7,7 +7,7 @@ use crate::history;
 use crate::index::Hit;
 use crate::lyrics;
 use crate::query::Query;
-use crate::reply::{Answer, Refused, found, ok};
+use crate::reply::{Answer, Refused, Reply, found, ok};
 use crate::service::Service;
 
 const KILOBYTE: usize = 1024;
@@ -112,6 +112,10 @@ fn get(service: &Service, asked: &Asked) -> Answer {
                 .index()
                 .path(query.text("from"), query.text("to"), query.count("steps", 10, 50)),
         ),
+        ["radar"] => ok(service.radar.answer()),
+        ["radar", id, "cover"] => cover(service, id),
+        ["shows"] => found(service.shows.answer()),
+        ["search", "aliases"] => ok(&*service.search_meanings.answer()?),
         ["radio"] => items(service.index().radio(
             &query.list("seed"),
             &query.list("exclude"),
@@ -122,6 +126,16 @@ fn get(service: &Service, asked: &Asked) -> Answer {
         ["tags", tag, "tracks"] => items(service.index().tagged(tag, query.count("limit", 50, 500))),
         _ => no_such_endpoint(),
     }
+}
+
+fn cover(service: &Service, id: &str) -> Answer {
+    let picture = service.radar.cover(id)?.ok_or_else(|| Refused::new(404, "no cover"))?;
+    Ok(Reply {
+        status: 200,
+        kind: "image/jpeg",
+        cache: Some("max-age=604800"),
+        body: picture,
+    })
 }
 
 fn post(service: &Service, asked: &Asked) -> Answer {

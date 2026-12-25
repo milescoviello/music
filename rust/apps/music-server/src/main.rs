@@ -14,6 +14,7 @@ mod imports;
 mod index;
 mod japanese;
 mod kept;
+mod latin;
 mod library;
 mod lyrics;
 mod names;
@@ -21,11 +22,15 @@ mod numbers;
 mod passes;
 mod python_random;
 mod query;
+mod radar;
 mod ratings;
+mod refreshed;
 mod reply;
 mod routes;
+mod search_meanings;
 mod server_plays;
 mod service;
+mod shows;
 mod smooth;
 mod spectrograms;
 mod standing;
@@ -54,6 +59,8 @@ async fn serve(config: Config) -> Result<(), String> {
     let service = Arc::new(Service::open(config)?);
     let passes = service.clone();
     std::thread::spawn(move || passes.run_forever());
+    let meanings = service.search_meanings.clone();
+    std::thread::spawn(move || meanings.run_forever());
     let filling = service.clone();
     std::thread::spawn(move || {
         if let Err(why) = filling.fill_in() {
