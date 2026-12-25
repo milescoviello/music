@@ -115,6 +115,25 @@ impl MusicBrainz {
         }
     }
 
+    #[cfg(test)]
+    pub fn at_once(fetch: Fetch) -> MusicBrainz {
+        MusicBrainz {
+            between: Duration::ZERO,
+            ..MusicBrainz::new(fetch)
+        }
+    }
+
+    /// It answers 503 when it is busy, which passes.
+    pub fn ask_patiently(&self, call: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+        for wait in [2, 4, 6] {
+            match self.ask(call, query) {
+                Ok(answer) => return Ok(answer),
+                Err(_) => std::thread::sleep(Duration::from_secs(wait)),
+            }
+        }
+        self.ask(call, query)
+    }
+
     pub fn ask(&self, call: &str, query: &[(&str, &str)]) -> Result<Value, String> {
         {
             let mut last = self.last.lock().unwrap_or_else(|p| p.into_inner());
@@ -304,11 +323,7 @@ mod tests {
                 message: "no".into(),
             })
         });
-        let musicbrainz = MusicBrainz {
-            between: Duration::ZERO,
-            ..MusicBrainz::new(fetch)
-        };
-        Radar::new(folder, library(folder), Arc::new(musicbrainz), images)
+        Radar::new(folder, library(folder), Arc::new(MusicBrainz::at_once(fetch)), images)
     }
 
     #[test]

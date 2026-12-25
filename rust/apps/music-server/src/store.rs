@@ -370,6 +370,11 @@ impl Store {
         )
     }
 
+    pub fn vectors_by_path(&self) -> Result<Vec<(String, Vec<u8>)>> {
+        let query = "select path, vector from tracks where vector is not null";
+        self.rows(query, [], |row| Ok((row.get(0)?, row.get(1)?)))
+    }
+
     pub fn index_rows(&self) -> Result<Vec<IndexRow>> {
         self.rows(
             "select id, album_id, artist_id, track_artist_id, title, artist, plays, vector from tracks \

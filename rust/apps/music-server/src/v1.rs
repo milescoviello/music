@@ -1,7 +1,6 @@
 use axum::http::{HeaderMap, Method};
 use serde_json::{Value, json};
 
-use crate::about;
 use crate::config::TAGS;
 use crate::history;
 use crate::index::Hit;
@@ -9,11 +8,12 @@ use crate::lyrics;
 use crate::query::Query;
 use crate::reply::{Answer, Refused, Reply, found, ok};
 use crate::service::Service;
+use crate::{about, app_logs, catalog, requests, videos};
 
 const KILOBYTE: usize = 1024;
 const MEGABYTE: usize = 1024 * KILOBYTE;
 /// An Apple data export with its media lists is a few hundred megabytes.
-const HISTORY_EXPORT: usize = 768 * MEGABYTE;
+pub const HISTORY_EXPORT: usize = 768 * MEGABYTE;
 
 pub struct Asked<'a> {
     pub method: &'a Method,
@@ -37,6 +37,7 @@ pub fn most_bytes(path: &[&str]) -> usize {
         ["lyrics", "readings" | "translate"] => 256 * KILOBYTE,
         ["lyrics", "save"] | ["lyrics", "words", "save"] => MEGABYTE,
         ["history", "import"] => HISTORY_EXPORT,
+        ["logs", ..] => app_logs::MOST_BYTES,
         _ => 64 * KILOBYTE,
     }
 }
@@ -54,14 +55,23 @@ pub fn object(asked: &Asked) -> Result<Value, Refused> {
     }
 }
 
-pub fn answer(service: &Service, asked: &Asked) -> Answer {
+pub fn is_allowed(service: &Service, headers: &HeaderMap) -> bool {
     let token = &service.config.token;
-    let given = asked.headers.get("x-sonic-token").and_then(|given| given.to_str().ok());
-    if !token.is_empty() && given != Some(token) {
+    let given = headers.get("x-sonic-token").and_then(|given| given.to_str().ok());
+    token.is_empty() || given == Some(token)
+}
+
+pub fn answer(service: &Service, asked: &Asked) -> Answer {
+    if !is_allowed(service, asked.headers) {
         return Err(Refused::new(401, "token required"));
     }
     let elsewhere = history::answer(service, asked).or_else(|| lyrics::api::answer(service, asked));
-    let elsewhere = elsewhere.or_else(|| about::api::answer(service, asked));
+    let elsewhere = elsewhere
+        .or_else(|| about::api::answer(service, asked))
+        .or_else(|| videos::api::answer(&service.videos, asked))
+        .or_else(|| catalog::answer(service, asked))
+        .or_else(|| requests::answer(service, asked))
+        .or_else(|| app_logs::answer(service, asked));
     if let Some(answered) = elsewhere {
         return answered;
     }

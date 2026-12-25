@@ -110,8 +110,11 @@ impl Aliases {
     }
 
     pub fn who(&self, artist: &str) -> String {
-        let found = key(artist);
-        self.0.get(&found).cloned().unwrap_or(found)
+        self.other_name(key(artist))
+    }
+
+    pub fn other_name(&self, key: String) -> String {
+        self.0.get(&key).cloned().unwrap_or(key)
     }
 }
 

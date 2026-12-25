@@ -20,18 +20,23 @@ services:
   sonic:
     build:
       context: .
-      # The Rust workspace the analysis worker is built from: the repository's rust/,
-      # or wherever SONIC_RUST in .env says a copy of it is.
+      # The Rust workspace everything is built from: the repository's rust/, or wherever
+      # SONIC_RUST in .env says a copy of it is.
       additional_contexts:
         rust: ${SONIC_RUST:-../../rust}
     image: sonic:latest
     container_name: sonic
     restart: unless-stopped
+    # yt-dlp's own children are left behind when it is stopped for taking too long.
+    init: true
     user: "1000:1000"
     # The host's network, not a published port: the lyric translations ask Ollama, which
     # listens on the host's loopback only. Still port 8650 for the apps.
     network_mode: host
     environment:
+      # glibc keeps a pool of memory for each busy thread: after 25,000 requests the server
+      # held 620 MB with them all and 241 MB with two, as fast.
+      MALLOC_ARENA_MAX: "2"
       SONIC_DATA: /data
       SONIC_NAVIDROME_DB: /library/library.db
       # Navidrome's library roots, as Navidrome sees them, to where they are mounted here.

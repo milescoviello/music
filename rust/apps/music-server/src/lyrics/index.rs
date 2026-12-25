@@ -47,17 +47,28 @@ struct Found<'a> {
     score: u8,
 }
 
-fn packed(lines: &[Line]) -> std::io::Result<Box<[u8]>> {
-    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
-    for line in lines {
-        let start = line.start.unwrap_or(-1);
-        writeln!(encoder, "{start}\t{}", line.words.replace('\n', " "))?;
+/// One compressor for a whole library: each takes 300 KB, and a C library that does not reuse aligned
+/// memory (glibc before 2.38) kept them all, 6.9 GB for 22,000 songs.
+pub struct Packer(ZlibEncoder<Vec<u8>>);
+
+impl Default for Packer {
+    fn default() -> Packer {
+        Packer(ZlibEncoder::new(Vec::new(), Compression::fast()))
     }
-    Ok(encoder.finish()?.into_boxed_slice())
+}
+
+impl Packer {
+    fn packed(&mut self, lines: &[Line]) -> std::io::Result<Box<[u8]>> {
+        for line in lines {
+            let start = line.start.unwrap_or(-1);
+            writeln!(self.0, "{start}\t{}", line.words.replace('\n', " "))?;
+        }
+        Ok(self.0.reset(Vec::new())?.into_boxed_slice())
+    }
 }
 
 impl Song {
-    fn new(song: SongLyrics) -> Option<Song> {
+    fn new(song: SongLyrics, packer: &mut Packer) -> Option<Song> {
         let lines = without_the_page(song.lines);
         if lines.is_empty() {
             return None;
@@ -68,7 +79,7 @@ impl Song {
             title: song.title.into(),
             artist: song.artist.into(),
             searched: searched.join("\n").into(),
-            written: packed(&lines).ok()?,
+            written: packer.packed(&lines).ok()?,
         })
     }
 
@@ -106,8 +117,8 @@ impl Song {
 }
 
 impl LyricIndex {
-    pub fn add(&mut self, song: SongLyrics) {
-        self.songs.extend(Song::new(song).map(Arc::new));
+    pub fn add(&mut self, song: SongLyrics, packer: &mut Packer) {
+        self.songs.extend(Song::new(song, packer).map(Arc::new));
     }
 
     pub fn len(&self) -> usize {
@@ -119,7 +130,7 @@ impl LyricIndex {
         let mut index = LyricIndex {
             songs: others.collect(),
         };
-        index.add(song);
+        index.add(song, &mut Packer::default());
         index
     }
 
@@ -182,7 +193,7 @@ mod tests {
     }
 
     fn index() -> LyricIndex {
-        let mut index = LyricIndex::default();
+        let (mut index, mut packer) = (LyricIndex::default(), Packer::default());
         for song in [
             song(
                 "a",
@@ -210,7 +221,7 @@ mod tests {
                 &["Have you got salt in your hair?"],
             ),
         ] {
-            index.add(song);
+            index.add(song, &mut packer);
         }
         index
     }
@@ -233,6 +244,17 @@ mod tests {
             index().search("GOT salt, in your", 1)[0].line,
             "Have you got salt in your hair?"
         );
+    }
+
+    #[test]
+    fn songs_packed_one_after_another_keep_their_own_lines() {
+        let mut packer = Packer::default();
+        let mut index = LyricIndex::default();
+        for id in ["a", "b", "c"] {
+            index.add(song(id, id, "Band", &[&format!("only in {id}"), "in all"]), &mut packer);
+        }
+        let lines: Vec<String> = index.search("only in", 5).into_iter().map(|hit| hit.line).collect();
+        assert_eq!(lines, ["only in a", "only in b", "only in c"]);
     }
 
     #[test]

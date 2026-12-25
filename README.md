@@ -202,7 +202,7 @@ redrawn that did not change.
 | `rust/apps/music-linux` | The Linux app in GTK 4 and libadwaita: every page, Settings, the full player with its three layouts, the queue, lyrics, each song's analysis, Plexamp's visualisers in GL, music video, Play On and the desktop's media controls |
 | `rust/crates/music-analysis` | A song's analysis in one pass: loudness, spectrogram, rhythm, key, chords, sections, fingerprint, voice and tags; `rust/apps/music-analyse` runs it on the server |
 | `rust/apps/music-library` | The library server: the Subsonic API and the web API the apps use, from its own library database (see [The library server](#the-library-server)) |
-| `rust/apps/music-server` | The music server's Rust version, taking over from [server/sonic](server/sonic) a part at a time: so far the analysis and everything served from it, the plays, scores and imported histories, and the lyrics (search, saving, LRCLIB, word timing, Japanese readings, translations), what songs, albums and artists are about, the release radar, shows and what names mean in English |
+| `rust/apps/music-server` | The music server: sonic analysis and everything served from it, the plays, scores and imported histories, lyrics (search, saving, LRCLIB, word timing, Japanese readings, translations), what songs, albums and artists are about, the release radar, shows, what names mean in English, music videos, the catalog and requests, and the music API (`/v2`, MCP, the admin page); run by [server/sonic](server/sonic) |
 | `rust/apps/music-web` | The web player, as WebAssembly, served by the library server at `/app/` |
 
 ```sh
@@ -310,10 +310,10 @@ listening-time sensors from `server/homeassistant`
 ```
 App/Core        Subsonic client, models, playback, queue, downloads, search, stores
 App/Features    One directory per screen
-rust            The core, player, engine, analysis and iPhone bridge (crates/); the Linux app, library server and web player (apps/)
+rust            The core, player, engine, analysis and iPhone bridge (crates/); the Linux app, music server, library server and web player (apps/)
 cli             mcli, the terminal client
 Linux           install.sh, get.sh and the launcher entry, icons and fonts (Resources/)
-server/sonic    The companion service and music API (Python: Essentia, FastAPI, MCP), Docker Compose
+server/sonic    The music server's image, Docker Compose file and documentation (its code is rust/apps/music-server)
 server/homeassistant  The Home Assistant integration (custom_components/music_server)
 Tests           Logic tests for the Foundation-only parts of App/Core
 tools           ios-core (the phone's Rust core), linux-release (packing), phone-refresh, plex-to-navidrome

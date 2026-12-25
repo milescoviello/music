@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
@@ -116,6 +116,16 @@ impl EventLog {
         })
     }
 
+    pub fn is_scored(&self, item: &str) -> rusqlite::Result<bool> {
+        let query = "select json_extract(body, '$.score') is not null from events
+             where kind = 'score' and json_extract(body, '$.item.id') = ? order by at desc, id desc limit 1";
+        let scored = self
+            .connection()
+            .query_row(query, [item], |row| row.get(0))
+            .optional()?;
+        Ok(scored.unwrap_or(false))
+    }
+
     pub fn since(&self, seq: i64, device: &str, limit: usize) -> Result<Since, Refused> {
         let connection = self.connection();
         let rows: Vec<(i64, String)> = connection
@@ -210,6 +220,17 @@ mod tests {
         assert!(refused("phone", &[json!("x")]).contains("a kind"));
         assert!(refused("", &[event("p1")]).contains("device"));
         assert!(log.since(0, "", BATCH).unwrap().events.is_empty());
+    }
+
+    #[test]
+    fn a_score_stands_until_it_is_taken_back() {
+        let log = log(EventLog::opinions);
+        let score = |id: &str, at: f64, score: Value| json!({"id": id, "kind": "score", "at": at, "item": {"id": "s1"}, "score": score});
+        assert!(!log.is_scored("s1").unwrap());
+        log.add("phone", &raw(&[score("e1", 1.0, json!(8))])).unwrap();
+        assert!(log.is_scored("s1").unwrap() && !log.is_scored("s2").unwrap());
+        log.add("phone", &raw(&[score("e2", 2.0, Value::Null)])).unwrap();
+        assert!(!log.is_scored("s1").unwrap());
     }
 
     #[test]

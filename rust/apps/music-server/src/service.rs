@@ -15,6 +15,7 @@ use crate::about::song::SongAbout;
 use crate::addresses::also_at;
 use crate::alike::{self, Alike};
 use crate::batch;
+use crate::catalog::Catalog;
 use crate::config::{ANALYSIS_VERSION, Config, MODEL_NAME};
 use crate::duplicate_albums;
 use crate::event_log::EventLog;
@@ -29,6 +30,7 @@ use crate::numbers::rounded;
 use crate::python_random::PythonRandom;
 use crate::radar::{MusicBrainz, Radar};
 use crate::reply::Refused;
+use crate::requests::Requests;
 use crate::search_meanings::SearchMeanings;
 use crate::shows::Shows;
 use crate::smooth;
@@ -37,6 +39,7 @@ use crate::standing::Standing;
 use crate::store::Store;
 use crate::translation::Translations;
 use crate::twin::Twins;
+use crate::videos::Videos;
 
 const LOUDNESS_KEPT: Duration = Duration::from_secs(600);
 const DUPLICATES_KEPT: Duration = Duration::from_secs(600);
@@ -55,6 +58,9 @@ pub struct Service {
     pub radar: Arc<Radar>,
     pub shows: Arc<Shows>,
     pub search_meanings: Arc<SearchMeanings>,
+    pub videos: Arc<Videos>,
+    pub catalog: Catalog,
+    pub requests: Requests,
     pub spectrograms: Spectrograms,
     pub analysing: AtomicBool,
     pub last_sync: Mutex<Option<f64>>,
@@ -157,7 +163,10 @@ impl Service {
             song_about: SongAbout::open(&config.data, Web(lrclib.clone()))?,
             record_about: RecordAbout::open(&config.data, Web(lrclib.clone()))?,
             flags: Flags::new(&config.data),
+            catalog: Catalog::new(musicbrainz.clone()),
             radar: Arc::new(Radar::new(&config.data, library.clone(), musicbrainz, images)),
+            videos: Arc::new(Videos::open(&config.data, config.video_tool.clone())?),
+            requests: Requests::new(&config.grab_url),
             shows: Arc::new(shows),
             search_meanings: Arc::new(SearchMeanings::new(&config.data, library)),
             lrclib,
