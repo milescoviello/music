@@ -33,6 +33,7 @@ fn no_such_endpoint() -> Answer {
 pub fn most_bytes(path: &[&str]) -> usize {
     match path {
         ["smooth" | "taste" | "opinions"] => 4 * MEGABYTE,
+        ["lyrics", "readings" | "translate"] => 256 * KILOBYTE,
         ["lyrics", "save"] | ["lyrics", "words", "save"] => MEGABYTE,
         ["history", "import"] => HISTORY_EXPORT,
         _ => 64 * KILOBYTE,

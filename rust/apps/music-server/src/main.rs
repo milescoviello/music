@@ -3,6 +3,7 @@ mod alike;
 mod batch;
 mod config;
 mod damage;
+mod draft;
 mod duplicate_albums;
 mod event_log;
 mod fetch;
@@ -10,6 +11,7 @@ mod history;
 mod history_links;
 mod imports;
 mod index;
+mod japanese;
 mod kept;
 mod library;
 mod lyrics;
@@ -30,10 +32,12 @@ mod store;
 #[cfg(test)]
 mod testing;
 mod times;
+mod translation;
 mod twin;
 mod v1;
 mod worker;
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -105,6 +109,7 @@ async fn main() -> ExitCode {
         (Err(why), _) => Err(why),
         (Ok(config), Some("serve")) => serve(config).await,
         (Ok(config), Some("requeue-unreadable-levels")) => requeue(&config),
+        (_, Some(draft::COMMAND)) if options.len() == 2 => draft::run(Path::new(&options[1])),
         (Ok(config), Some("scan-damage")) => damage::scan(&config),
         (Ok(config), Some("fill-lyrics")) => fill_lyrics(&config, &options[1..]),
         _ => {

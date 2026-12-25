@@ -67,9 +67,12 @@ pub struct Config {
     pub token: String,
     pub also_at: Vec<String>,
     pub library_url: String,
+    pub ollama: String,
+    pub translate_model: String,
     pub workers: usize,
     pub analyser: PathBuf,
     pub beat_network: PathBuf,
+    pub japanese_dictionary: PathBuf,
     pub resync_hours: f64,
 }
 
@@ -117,9 +120,12 @@ impl Config {
             port: number("SONIC_PORT", 8650)?,
             token: text("SONIC_TOKEN", ""),
             also_at: listed(&text("SONIC_ALSO_AT", "")),
+            ollama: text("SONIC_OLLAMA", "http://127.0.0.1:11434"),
+            translate_model: text("SONIC_TRANSLATE_MODEL", "huihui_ai/qwen3.5-abliterated:4b"),
             library_url: text("SONIC_NAVIDROME_URL", "http://127.0.0.1:4533"),
             workers: number("SONIC_WORKERS", cores)?,
             analyser: text("SONIC_ANALYSER", "/usr/local/bin/music-analyse").into(),
+            japanese_dictionary: text("SONIC_JAPANESE_DICTIONARY", "/usr/local/share/unidic-lite").into(),
             beat_network: text("SONIC_BEAT_NETWORK", "/usr/local/share/beat-this-small.onnx").into(),
             resync_hours: number("SONIC_RESYNC_HOURS", 6.0)?,
         })

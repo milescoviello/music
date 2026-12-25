@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Condvar, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -16,6 +16,7 @@ use crate::duplicate_albums;
 use crate::event_log::EventLog;
 use crate::fetch::{self, Fetch};
 use crate::index::{Index, bucket_levels, stored_levels};
+use crate::japanese::Readings;
 use crate::library::{Located, Snapshot, Track, locate};
 use crate::lyrics::index::LyricIndex;
 use crate::lyrics::word_timing::WordTimings;
@@ -27,6 +28,7 @@ use crate::smooth;
 use crate::spectrograms::{Spectrograms, unpacked};
 use crate::standing::Standing;
 use crate::store::Store;
+use crate::translation::Translations;
 use crate::twin::Twins;
 
 const LOUDNESS_KEPT: Duration = Duration::from_secs(600);
@@ -52,6 +54,8 @@ pub struct Service {
     pub lyrics: RwLock<Arc<LyricIndex>>,
     pub word_timings: WordTimings,
     pub fetch: Fetch,
+    readings: OnceLock<Readings>,
+    pub translations: Translations,
     pub lrclib: Fetch,
     duplicates: Mutex<Option<(Instant, Value)>>,
     loudness: Mutex<Option<(Instant, Option<f64>)>>,
@@ -123,6 +127,9 @@ impl Service {
             word_timings: WordTimings::open(config.data.join("word-timings.db"), lrclib.clone())
                 .map_err(|e| format!("word-timings.db: {e}"))?,
             lyrics: RwLock::default(),
+            readings: OnceLock::new(),
+            translations: Translations::new(&config.data, &config.ollama, &config.translate_model)
+                .map_err(|e| format!("translations: {e}"))?,
             duplicates: Mutex::default(),
             fetch,
             lrclib,
@@ -144,6 +151,14 @@ impl Service {
 
     pub fn lyrics(&self) -> Arc<LyricIndex> {
         self.lyrics.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn readings(&self) -> Result<&Readings, Refused> {
+        if let Some(readings) = self.readings.get() {
+            return Ok(readings);
+        }
+        let readings = Readings::open(&self.config.japanese_dictionary)?;
+        Ok(self.readings.get_or_init(|| readings))
     }
 
     pub fn song(&self, id: &str) -> Result<Option<Located>, Refused> {

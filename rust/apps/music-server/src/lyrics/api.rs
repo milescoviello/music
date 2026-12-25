@@ -10,6 +10,7 @@ use super::{Line, SongLyrics, checksum, lines_of};
 use crate::library::{Located, locate};
 use crate::reply::{Answer, Refused, found, ok};
 use crate::service::Service;
+use crate::translation;
 use crate::v1::{Asked, object};
 
 pub fn answer(service: &Service, asked: &Asked) -> Option<Answer> {
@@ -24,9 +25,33 @@ pub fn answer(service: &Service, asked: &Asked) -> Option<Answer> {
         (&Method::POST, ["lyrics", "save"]) => object(asked).and_then(|body| save(service, &body)),
         (&Method::POST, ["lyrics", "words", "save"]) => object(asked).and_then(|body| save_words(service, &body)),
         (&Method::POST, ["lyrics", "find"]) => object(asked).and_then(|body| look_for(service, &body)),
+        (&Method::POST, ["lyrics", "readings"]) => object(asked).and_then(|body| readings(service, &body)),
+        (&Method::POST, ["lyrics", "translate"]) => object(asked).and_then(|body| translate(service, &body)),
         _ => return None,
     };
     Some(answered)
+}
+
+fn translate(service: &Service, body: &Value) -> Answer {
+    service.translations.answer(translation::Asked {
+        language: body["language"].as_str().unwrap_or(""),
+        lines: &lines(body)?,
+        song: body["id"].as_str(),
+        made_only: body["made_only"] == true,
+    })
+}
+
+fn lines(body: &Value) -> Result<Vec<String>, Refused> {
+    serde_json::from_value(body["lines"].clone()).map_err(|_| Refused::new(400, "lines must be a list of strings"))
+}
+
+fn readings(service: &Service, body: &Value) -> Answer {
+    let readings = service.readings()?;
+    let lines = lines(body)?
+        .iter()
+        .map(|line| readings.tokens(line))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    ok(json!({"lines": lines}))
 }
 
 fn words(service: &Service, id: &str) -> Answer {
