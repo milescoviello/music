@@ -1,7 +1,3 @@
-//! Signing in: the server's address, a username and a password, checked against the
-//! server before anything is stored, so a typo surfaces here rather than as an empty
-//! library later. (Swift: `SetupPage`.)
-
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -9,7 +5,6 @@ use libadwaita::prelude::*;
 
 use crate::env::Env;
 
-/// Accepts a bare `host:port` as well as a full URL.
 fn normalized_url(text: &str) -> Option<url::Url> {
     let mut text = text.trim().to_string();
     if !text.contains("://") {
@@ -59,7 +54,6 @@ pub fn make(env: &Env) -> gtk::Widget {
     group.add(&username);
     group.add(&password);
 
-    // The button waits for an address and a username.
     let refresh = {
         let (connect, address, username) = (connect.clone(), address.clone(), username.clone());
         move || {
@@ -77,7 +71,6 @@ pub fn make(env: &Env) -> gtk::Widget {
         username.connect_changed(move |_| refresh());
     }
 
-    // Signing in: the address as typed, checked against the server.
     let submit = {
         let (env, address, username, password, error, spinner, connect, refresh) = (
             env.clone(),
@@ -126,20 +119,19 @@ pub fn make(env: &Env) -> gtk::Widget {
         let submit = submit.clone();
         connect.connect_clicked(move |_| submit());
     }
-    // Enter walks down the form, and signs in from the password.
     {
         let submit = submit.clone();
-        password.connect_activate(move |_| submit());
+        password.connect_entry_activated(move |_| submit());
     }
     {
         let (username, password) = (username.clone(), password.clone());
-        username.connect_activate(move |_| {
+        username.connect_entry_activated(move |_| {
             password.grab_focus();
         });
     }
     {
         let (address, username) = (address.clone(), username.clone());
-        address.connect_activate(move |_| {
+        address.connect_entry_activated(move |_| {
             username.grab_focus();
         });
     }
@@ -164,7 +156,6 @@ pub fn make(env: &Env) -> gtk::Widget {
     clamp.set_maximum_size(480);
     clamp.set_child(Some(&column));
 
-    // Typing goes straight into the first field still empty.
     {
         let (address_rx, address_cap, username, password) =
             (address.clone(), address.clone(), username.clone(), password.clone());
@@ -179,8 +170,6 @@ pub fn make(env: &Env) -> gtk::Widget {
         });
     }
 
-    // The last server and username, if this computer has signed in before: only the
-    // password left to type.
     if !address.text().trim().is_empty() {
         refresh();
     }

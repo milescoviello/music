@@ -1,6 +1,5 @@
-//! The playlist list. (Swift: `PlaylistList`.)
-
 use super::*;
+use crate::row_actions::RowActions;
 
 fn playlist_row(env: &Env, playlist: &Playlist) -> gtk::Widget {
     let artwork = ArtworkView::new(Some(56), Shape::Thumb);
@@ -41,7 +40,6 @@ pub fn long_duration(seconds: i64) -> String {
     }
 }
 
-/// A row that can be dragged onto another of the same list (`prefix:index`), and dropped on.
 fn draggable(row: &gtk::ListBoxRow, payload: String, on_drop: impl Fn(&str) -> bool + 'static) {
     let source = gtk::DragSource::new();
     source.set_actions(gtk::gdk::DragAction::MOVE);
@@ -77,12 +75,13 @@ pub fn playlist_list(env: &Env) -> Page {
         body.append(w);
     }
     margins(&body, 12, 24);
-    let open_row = |list: &gtk::ListBox, env: &Env, playlist: &Playlist| -> gtk::ListBoxRow {
+    let (pinned_actions, rest_actions) = (RowActions::on(&pinned_list), RowActions::on(&list));
+    let open_row = |list: &gtk::ListBox, actions: &RowActions, env: &Env, playlist: &Playlist| -> gtk::ListBoxRow {
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&playlist_row(env, playlist)));
         row.set_activatable(true);
         let (e, p) = (env.clone(), playlist.clone());
-        row.connect_activate(move |_| e.open(Destination::playlist(&p)));
+        actions.add(&row, move || e.open(Destination::playlist(&p)));
         list.append(&row);
         row
     };
@@ -101,8 +100,9 @@ pub fn playlist_list(env: &Env) -> Page {
         while let Some(c) = pl.first_child() {
             pl.remove(&c);
         }
+        pinned_actions.clear();
         for (index, playlist) in split.pinned.iter().enumerate() {
-            let row = open_row(&pl, &e, playlist);
+            let row = open_row(&pl, &pinned_actions, &e, playlist);
             let (a, shown) = (app.clone(), split.pinned.clone());
             draggable(&row, format!("pinned:{index}"), move |text| {
                 let Some(from) = dropped(text, "pinned:").filter(|f| *f != index) else {
@@ -115,10 +115,10 @@ pub fn playlist_list(env: &Env) -> Page {
         while let Some(c) = l.first_child() {
             l.remove(&c);
         }
+        rest_actions.clear();
         for (index, playlist) in split.rest.iter().enumerate() {
-            let row = open_row(&l, &e, playlist);
+            let row = open_row(&l, &rest_actions, &e, playlist);
             let (a, shown) = (app.clone(), split.rest.clone());
-            // Moving one by hand makes the order their own: My Order in the sort menu.
             draggable(&row, format!("rest:{index}"), move |text| {
                 let Some(from) = dropped(text, "rest:").filter(|f| *f != index) else {
                     return false;
