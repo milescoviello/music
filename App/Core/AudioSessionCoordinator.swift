@@ -24,6 +24,7 @@ final class AudioSessionCoordinator {
         setCategory()
         observeNotifications()
         registerAudioSessionStarter(starter: SessionStarter())
+        registerSoundAhead(sink: SoundAheadRenderer())
     }
 
     private func setCategory() {
@@ -103,7 +104,6 @@ final class AudioSessionCoordinator {
                 self?.restartAfterMediaServicesReset()
             }
         })
-        // Only said: when it went, against when the tracks failed and when it came back.
         observers.append(center.addObserver(
             forName: AVAudioSession.mediaServicesWereLostNotification,
             object: nil,
@@ -212,6 +212,7 @@ final class AudioSessionCoordinator {
     /// from one connection to the next, and its name is the one shown in Settings.
     func reportOutput() {
         guard let port = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return }
+        sendSoundAhead(on: port.portType == .airPlay)
         onOutputChange?(OutputDevice(id: port.uid, name: port.portName))
     }
 

@@ -65,6 +65,7 @@ pub fn restart_audio_output() {
     if let Some(backend) = backend_slot().lock().unwrap().as_ref() {
         backend.restart();
     }
+    crate::sound_ahead::sound_sent_was_lost();
 }
 
 pub(crate) fn songs_of(songs_json: &str) -> Vec<music_core::models::Song> {

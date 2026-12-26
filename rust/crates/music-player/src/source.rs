@@ -203,6 +203,16 @@ impl TrackSource {
     }
 
     /// Open, with half a second waiting, or already finished.
+    pub(crate) fn frames_decoded(&self) -> usize {
+        let ring = self.shared.ring.lock().unwrap();
+        (ring.write_index - ring.read_index) as usize
+    }
+
+    pub(crate) fn is_decoded_to_the_end(&self) -> bool {
+        let ring = self.shared.ring.lock().unwrap();
+        ring.failed || ring.decoder_at_end
+    }
+
     pub fn is_ready(&self) -> bool {
         let ring = self.shared.ring.lock().unwrap();
         ring.failed

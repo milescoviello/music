@@ -6,13 +6,11 @@ enum TransitionMovie {
     enum Failure: LocalizedError {
         case stopped(String)
         case picture
-        case sound(OSStatus)
 
         var errorDescription: String? {
             switch self {
             case .stopped(let why): why
             case .picture: "A picture could not be made."
-            case .sound(let status): "The sound could not be written (\(status))."
             }
         }
     }
@@ -55,8 +53,8 @@ enum TransitionMovie {
         writer.startSession(atSourceTime: .zero)
 
         let sound = clip.interleavedStereoF32Le()
-        let format = try soundFormat(rate: clip.sampleRate())
-        let samples = sound.count / format.bytesPerFrame
+        let format = try StereoSound(rate: clip.sampleRate())
+        let samples = sound.count / StereoSound.bytesPerFrame
         let frames = Int(clip.frames())
         var frame = 0
         var sample = 0
@@ -75,7 +73,9 @@ enum TransitionMovie {
             }
             if sample < samples, audio.isReadyForMoreMediaData {
                 let count = min(samplesAtOnce, samples - sample)
-                guard audio.append(try format.buffer(sound, from: sample, count: count)) else { throw stopped(writer) }
+                let from = sound.startIndex + sample * StereoSound.bytesPerFrame
+                let block = sound[from ..< from + count * StereoSound.bytesPerFrame]
+                guard audio.append(try format.buffer(block, at: Int64(sample))) else { throw stopped(writer) }
                 sample += count
                 if sample == samples { audio.markAsFinished() }
                 isWaiting = false
@@ -127,60 +127,6 @@ enum TransitionMovie {
             }
         }
         return made
-    }
-
-    private static func soundFormat(rate: UInt32) throws -> SoundFormat {
-        var description = AudioStreamBasicDescription(
-            mSampleRate: Double(rate),
-            mFormatID: kAudioFormatLinearPCM,
-            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
-            mBytesPerPacket: 8,
-            mFramesPerPacket: 1,
-            mBytesPerFrame: 8,
-            mChannelsPerFrame: 2,
-            mBitsPerChannel: 32,
-            mReserved: 0
-        )
-        var made: CMAudioFormatDescription?
-        let status = CMAudioFormatDescriptionCreate(
-            allocator: nil, asbd: &description, layoutSize: 0, layout: nil,
-            magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &made
-        )
-        guard status == noErr, let made else { throw Failure.sound(status) }
-        return SoundFormat(description: made, rate: rate)
-    }
-
-    private struct SoundFormat {
-        let description: CMAudioFormatDescription
-        let rate: UInt32
-        let bytesPerFrame = 8
-
-        func buffer(_ sound: Data, from first: Int, count: Int) throws -> CMSampleBuffer {
-            let length = count * bytesPerFrame
-            let start = sound.startIndex + first * bytesPerFrame
-            var block: CMBlockBuffer?
-            var status = CMBlockBufferCreateWithMemoryBlock(
-                allocator: nil, memoryBlock: nil, blockLength: length, blockAllocator: nil,
-                customBlockSource: nil, offsetToData: 0, dataLength: length,
-                flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block
-            )
-            guard status == noErr, let block else { throw Failure.sound(status) }
-            status = sound[start ..< start + length].withUnsafeBytes { bytes in
-                guard let base = bytes.baseAddress else { return kCMBlockBufferNoErr }
-                return CMBlockBufferReplaceDataBytes(
-                    with: base, blockBuffer: block, offsetIntoDestination: 0, dataLength: length
-                )
-            }
-            guard status == noErr else { throw Failure.sound(status) }
-            var made: CMSampleBuffer?
-            status = CMAudioSampleBufferCreateReadyWithPacketDescriptions(
-                allocator: nil, dataBuffer: block, formatDescription: description, sampleCount: count,
-                presentationTimeStamp: CMTime(value: CMTimeValue(first), timescale: CMTimeScale(rate)),
-                packetDescriptions: nil, sampleBufferOut: &made
-            )
-            guard status == noErr, let made else { throw Failure.sound(status) }
-            return made
-        }
     }
 }
 

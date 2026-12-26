@@ -244,6 +244,7 @@ pub fn streaming_settings_changed() {
 pub fn sound_settings_changed() {
     if let Some(app) = crate::app_slot().lock().unwrap().clone() {
         music_engine::audio_settings::AudioSettings::reload(&app);
+        crate::sound_ahead::settings_changed();
     }
 }
 
