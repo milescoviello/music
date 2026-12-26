@@ -1,10 +1,5 @@
-//! The one player: sources, decoding, gapless, crossfade, DSP, output, analysis taps.
-//! See AGENTS.md.
-//!
-//! Drawing stays in each UI; everything that decides what is heard, and what the
-//! visualisers read, is here, once.
-
 pub mod backend;
+pub mod bass;
 pub mod beatmatch;
 pub mod decode;
 pub mod dsp;
