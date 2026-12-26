@@ -19,7 +19,22 @@ pub struct Now {
     pub kilohertz: u32,
     pub is_stereo: bool,
     pub samples: Vec<f32>,
+    pub queue: Arc<Queue>,
+    pub has_equalizer: bool,
     pub sample_rate: f64,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Queue {
+    pub at: usize,
+    pub songs: Vec<QueuedSong>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct QueuedSong {
+    pub title: String,
+    pub artist: String,
+    pub seconds: f64,
 }
 
 impl Now {
@@ -44,6 +59,11 @@ pub enum Action {
     Repeat,
     Seek(f64),
     Volume(f64),
+    PlayAt(usize),
+    Equalizer,
+    MoveWindow,
+    Minimize,
+    Leave,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +87,7 @@ pub struct Piece {
     pub picture: Arc<Picture>,
     pub place: [f32; 6],
     pub opacity: f32,
+    pub is_pixel_art: bool,
 }
 
 pub fn new_key() -> u64 {
@@ -81,6 +102,7 @@ pub trait Face: Send {
     -> Vec<Piece>;
     fn can_touch(&self, now: &Now, at: (f32, f32)) -> bool;
     fn touch(&mut self, now: &Now, at: (f32, f32), touch: Touch) -> Option<Action>;
+    fn scroll(&mut self, _now: &Now, _lines: f32) {}
 }
 
 pub fn fit(size: (f32, f32), (width, height): (u32, u32)) -> (f32, f32, f32) {

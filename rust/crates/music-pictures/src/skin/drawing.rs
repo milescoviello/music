@@ -3,8 +3,9 @@ use tiny_skia::{
 };
 
 use super::Scene;
-use super::file::{Align, Bars, Input, Text, Words};
+use super::file::{Align, Bars, Text, Words};
 use crate::colours::faint_white;
+use crate::inputs::Input;
 use crate::lettering::LetterMask;
 use crate::shapes::rounded_rect;
 

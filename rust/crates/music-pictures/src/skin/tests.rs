@@ -1,4 +1,5 @@
 use super::*;
+use crate::inputs::Input;
 use crate::lettering::LetterMask;
 
 const CANVAS: (u32, u32) = (200, 200);
@@ -142,10 +143,10 @@ fn an_arm_dragged_round_seeks_when_it_is_let_go() {
     assert!((to - 1.0).abs() < 0.001, "{to}");
     assert_eq!(skin.touch(&now, (50.0, 0.0), Touch::Moved), None);
     skin.pieces(&now, 0.1, CANVAS, &Blocks);
-    assert_eq!(skin.inputs.value(file::Input::Position), to);
+    assert_eq!(skin.inputs.value(Input::Position), to);
     skin.pieces(&now, 1.0, CANVAS, &Blocks);
     skin.pieces(&now, 0.1, CANVAS, &Blocks);
-    assert_eq!(skin.inputs.value(file::Input::Position), 0.0);
+    assert_eq!(skin.inputs.value(Input::Position), 0.0);
 }
 
 #[test]
@@ -176,13 +177,13 @@ fn a_needle_rises_with_the_music_and_falls_without() {
     for _ in 0..20 {
         skin.pieces(&loud, 0.05, CANVAS, &Blocks);
     }
-    let level = skin.inputs.value(file::Input::Level);
+    let level = skin.inputs.value(Input::Level);
     assert!(level > 0.7, "{level}");
     assert!(skin.inputs.bars(8).iter().any(|bar| *bar > 0.2));
     for _ in 0..60 {
         skin.pieces(&playing(), 0.05, CANVAS, &Blocks);
     }
-    assert!(skin.inputs.value(file::Input::Level) < 0.02);
+    assert!(skin.inputs.value(Input::Level) < 0.02);
     assert_eq!(skin.inputs.bars(8), vec![0.0; 8]);
 }
 

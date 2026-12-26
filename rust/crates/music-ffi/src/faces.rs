@@ -1,9 +1,11 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use music_engine::models::RepeatMode;
+use music_engine::queue::PlaybackQueue;
 use music_pictures::clip::Cover;
-use music_pictures::face::{Action, Face, Now, Picture, Touch};
-use music_pictures::shelf::Shelf;
+use music_pictures::face::{Action, Face, Now, Picture, Queue, QueuedSong, Touch};
+use music_pictures::shelf::{Entry, Shelf};
 use music_player::sample_buffer;
 
 use crate::spectrum_slot;
@@ -29,8 +31,17 @@ fn failed(why: String) -> ClipError {
 
 #[uniffi::export]
 pub fn listed_skins() -> Vec<ListedSkin> {
-    let entries = shelf().map(|shelf| shelf.entries()).unwrap_or_default();
+    listed(shelf().map(|shelf| shelf.entries()))
+}
+
+#[uniffi::export]
+pub fn listed_classic_skins() -> Vec<ListedSkin> {
+    listed(shelf().map(|shelf| shelf.classics()))
+}
+
+fn listed(entries: Result<Vec<Entry>, ClipError>) -> Vec<ListedSkin> {
     entries
+        .unwrap_or_default()
         .into_iter()
         .map(|entry| ListedSkin {
             id: entry.id,
@@ -41,9 +52,21 @@ pub fn listed_skins() -> Vec<ListedSkin> {
         .collect()
 }
 
+#[derive(uniffi::Record)]
+pub struct AddedSkin {
+    pub id: String,
+    pub is_classic: bool,
+}
+
 #[uniffi::export]
-pub fn add_skin(path: String) -> Result<String, ClipError> {
-    shelf()?.add(Path::new(&path)).map_err(failed)
+pub fn add_skin(path: String) -> Result<AddedSkin, ClipError> {
+    shelf()?
+        .add(Path::new(&path))
+        .map(|added| AddedSkin {
+            id: added.id,
+            is_classic: added.is_classic,
+        })
+        .map_err(failed)
 }
 
 #[uniffi::export]
@@ -53,13 +76,18 @@ pub fn remove_skin(id: String) -> Result<(), ClipError> {
 
 #[uniffi::export]
 pub fn open_skin(id: String) -> Result<Arc<PlayerFace>, ClipError> {
-    let face = shelf()?.open(&id).map_err(failed)?;
-    Ok(Arc::new(PlayerFace {
-        shown: Mutex::new(Shown {
-            face,
-            pictures: Vec::new(),
-        }),
-    }))
+    Ok(PlayerFace::of(shelf()?.open(&id).map_err(failed)?, None))
+}
+
+#[uniffi::export]
+pub fn open_classic_skin(id: String, shows_playlist: bool) -> Result<Arc<PlayerFace>, ClipError> {
+    let mut face = shelf()?.open_classic(&id).map_err(failed)?;
+    face.show_playlist(shows_playlist);
+    let nothing_seen = QueueSeen {
+        at: (u64::MAX, 0),
+        queue: Arc::default(),
+    };
+    Ok(PlayerFace::of(Box::new(face), Some(nothing_seen)))
 }
 
 #[derive(uniffi::Record)]
@@ -83,6 +111,7 @@ pub struct FacePiece {
     pub x: f32,
     pub y: f32,
     pub opacity: f32,
+    pub is_pixel_art: bool,
 }
 
 #[derive(uniffi::Record)]
@@ -110,16 +139,34 @@ pub enum FaceAction {
     Repeat,
     Seek { position: f64 },
     Volume { level: f64 },
+    PlayAt { index: u32 },
+    Equalizer,
+    Leave,
 }
 
 struct Shown {
     face: Box<dyn Face>,
     pictures: Vec<(u64, Arc<Picture>)>,
+    queue: Option<QueueSeen>,
+}
+
+struct QueueSeen {
+    at: (u64, usize),
+    queue: Arc<Queue>,
 }
 
 #[derive(uniffi::Object)]
 pub struct PlayerFace {
     shown: Mutex<Shown>,
+}
+
+impl PlayerFace {
+    fn of(face: Box<dyn Face>, queue: Option<QueueSeen>) -> Arc<PlayerFace> {
+        let pictures = Vec::new();
+        Arc::new(PlayerFace {
+            shown: Mutex::new(Shown { face, pictures, queue }),
+        })
+    }
 }
 
 #[uniffi::export]
@@ -148,9 +195,9 @@ impl PlayerFace {
         let mut shown = self.shown.lock().unwrap();
         let canvas = (canvas_width, canvas_height);
         let letters = PhoneLettering(letters);
-        let pieces = shown
-            .face
-            .pieces(&with_sound(now), seconds_since_last, canvas, &letters);
+        let mut now = shown.now(now);
+        add_sound(&mut now);
+        let pieces = shown.face.pieces(&now, seconds_since_last, canvas, &letters);
         shown.pictures = pieces.iter().map(|piece| (piece.key, piece.picture.clone())).collect();
         pieces
             .iter()
@@ -165,6 +212,7 @@ impl PlayerFace {
                     x,
                     y,
                     opacity: piece.opacity,
+                    is_pixel_art: piece.is_pixel_art,
                 }
             })
             .collect()
@@ -182,8 +230,9 @@ impl PlayerFace {
     }
 
     pub fn can_touch(&self, now: FaceNow, x: f32, y: f32) -> bool {
-        let shown = self.shown.lock().unwrap();
-        shown.face.can_touch(&silent(now), (x, y))
+        let mut shown = self.shown.lock().unwrap();
+        let now = shown.now(now);
+        shown.face.can_touch(&now, (x, y))
     }
 
     pub fn touch(&self, now: FaceNow, x: f32, y: f32, touch: FaceTouch) -> Option<FaceAction> {
@@ -192,7 +241,9 @@ impl PlayerFace {
             FaceTouch::Moved => Touch::Moved,
             FaceTouch::Ended => Touch::Ended,
         };
-        let action = self.shown.lock().unwrap().face.touch(&silent(now), (x, y), touch)?;
+        let mut shown = self.shown.lock().unwrap();
+        let now = shown.now(now);
+        let action = shown.face.touch(&now, (x, y), touch)?;
         Some(match action {
             Action::PlayPause => FaceAction::PlayPause,
             Action::Play => FaceAction::Play,
@@ -203,31 +254,73 @@ impl PlayerFace {
             Action::Repeat => FaceAction::Repeat,
             Action::Seek(position) => FaceAction::Seek { position },
             Action::Volume(level) => FaceAction::Volume { level },
+            Action::PlayAt(index) => FaceAction::PlayAt { index: index as u32 },
+            Action::Equalizer => FaceAction::Equalizer,
+            Action::Leave | Action::Minimize | Action::MoveWindow => FaceAction::Leave,
         })
     }
 }
 
-fn silent(now: FaceNow) -> Now {
-    Now {
-        title: now.title,
-        artist: now.artist,
-        album: now.album,
-        elapsed: now.elapsed,
-        duration: now.duration,
-        is_playing: now.is_playing,
-        volume: now.volume,
-        sample_rate: 48_000.0,
-        ..Now::default()
+impl Shown {
+    fn now(&mut self, now: FaceNow) -> Now {
+        let mut made = Now {
+            title: now.title,
+            artist: now.artist,
+            album: now.album,
+            elapsed: now.elapsed,
+            duration: now.duration,
+            is_playing: now.is_playing,
+            volume: now.volume,
+            sample_rate: 48_000.0,
+            ..Now::default()
+        };
+        let engine = crate::engine_slot().lock().unwrap().clone();
+        let (Some(seen), Some(engine)) = (&mut self.queue, engine) else {
+            return made;
+        };
+        let snapshot = engine.snapshot();
+        let at = (snapshot.queue_version, snapshot.position);
+        if seen.at != at {
+            seen.at = at;
+            seen.queue = Arc::new(
+                engine
+                    .ask(|engine| queue_of(engine.playback.queue()))
+                    .unwrap_or_default(),
+            );
+        }
+        made.queue = seen.queue.clone();
+        made.is_shuffled = snapshot.is_shuffled;
+        made.repeats = snapshot.repeat != RepeatMode::Off;
+        let app = crate::app_slot().lock().unwrap().clone();
+        made.has_equalizer = app.is_some_and(|app| app.audio.state().equalizer);
+        if let Some(song) = &snapshot.current {
+            made.kilobits = song.bit_rate.unwrap_or(0).max(0) as u32;
+            made.kilohertz = song.sampling_rate.unwrap_or(0).max(0) as u32 / 1_000;
+            made.is_stereo = song.channel_count != Some(1);
+        }
+        made
     }
 }
 
-fn with_sound(now: FaceNow) -> Now {
-    let mut now = silent(now);
+fn queue_of(queue: &PlaybackQueue) -> Queue {
+    let songs = queue.order.iter().filter_map(|index| queue.tracks.get(*index));
+    Queue {
+        at: queue.position,
+        songs: songs
+            .map(|song| QueuedSong {
+                title: song.title.clone(),
+                artist: song.artist.clone().unwrap_or_default(),
+                seconds: song.duration.unwrap_or(0) as f64,
+            })
+            .collect(),
+    }
+}
+
+fn add_sound(now: &mut Now) {
     let slot = spectrum_slot().lock().unwrap();
     if let Some(buffer) = slot.as_ref().and_then(|buffer| buffer.lock().ok()) {
         now.samples = vec![0.0; sample_buffer::CAPACITY];
         now.sample_rate = buffer.sample_rate;
         buffer.snapshot(&mut now.samples);
     }
-    now
 }

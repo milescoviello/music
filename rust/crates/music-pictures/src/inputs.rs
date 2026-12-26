@@ -1,8 +1,8 @@
 use music_player::fft::Fft;
 use music_player::spectrum;
 
-use super::drag::Drag;
-use super::file::Input;
+use serde::Deserialize;
+
 use crate::face::Now;
 
 const QUIETEST: f64 = -36.0;
@@ -11,6 +11,24 @@ const RISES_IN: f64 = 0.06;
 const FALLS_IN: f64 = 0.28;
 const STARTS_IN: f64 = 0.45;
 const BARS_FALL_A_SECOND: f32 = 1.8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Input {
+    Level,
+    Position,
+    Elapsed,
+    Turned,
+    Playing,
+    Volume,
+}
+
+/// What a finger holds, in place of what the player says.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Held {
+    pub position: Option<f64>,
+    pub volume: Option<f64>,
+}
 
 pub struct Inputs {
     level: f64,
@@ -39,7 +57,7 @@ impl Default for Inputs {
 }
 
 impl Inputs {
-    pub fn follow(&mut self, now: &Now, drag: Option<&Drag>, seconds: f64) {
+    pub fn follow(&mut self, now: &Now, held: Held, seconds: f64) {
         let seconds = seconds.clamp(0.0, 1.0);
         let samples: &[f32] = if now.is_playing { &now.samples } else { &[] };
         let wanted = loudness(samples);
@@ -52,11 +70,9 @@ impl Inputs {
             (self.playing - step).max(0.0)
         };
         self.turned += self.playing * seconds;
-        self.position = drag.and_then(Drag::position).unwrap_or(now.position());
-        self.elapsed = drag
-            .and_then(Drag::position)
-            .map_or(now.elapsed, |position| position * now.duration);
-        self.volume = drag.and_then(Drag::volume).unwrap_or(now.volume);
+        self.position = held.position.unwrap_or(now.position());
+        self.elapsed = held.position.map_or(now.elapsed, |position| position * now.duration);
+        self.volume = held.volume.unwrap_or(now.volume);
         self.follow_spectrum(samples, now.sample_rate, seconds as f32);
     }
 

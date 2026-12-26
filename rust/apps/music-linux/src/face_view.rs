@@ -8,17 +8,24 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::ObjectSubclassIsExt;
+use music_engine::audio_settings::AudioSettings;
 use music_engine::models::RepeatMode;
-use music_pictures::face::{Action, Face, Now, Picture, Piece, Touch, fit};
+use music_pictures::face::{Action, Face, Now, Picture, Piece, Queue, QueuedSong, Touch, fit};
 use music_player::sample_buffer;
 
 use crate::artwork::{self, Size};
 use crate::env::Env;
 use crate::lettering::PangoLettering;
 
+const LINES_A_NOTCH: f32 = 3.0;
 const SHORTEST_FRAME: Duration = Duration::from_micros(16_000);
 /// Long enough for a record to run down and a needle to fall; nothing is drawn after that.
 const STILL_FOR: Duration = Duration::from_secs(2);
+
+pub trait WindowActs {
+    fn act(&self, action: Action, drag: &gtk::GestureDrag);
+    fn face_is(&self, size: (f32, f32));
+}
 
 pub struct FaceView {
     pub area: FaceArea,
@@ -27,6 +34,9 @@ pub struct FaceView {
     cover_size: Size,
     cover: RefCell<Option<String>>,
     samples: RefCell<Vec<f32>>,
+    queue: RefCell<Arc<Queue>>,
+    queue_seen: Cell<Option<(u64, usize)>>,
+    window: RefCell<Option<Rc<dyn WindowActs>>>,
     is_running: Cell<bool>,
     last_frame: Cell<Option<i64>>,
     still_since: Cell<Option<i64>>,
@@ -44,6 +54,9 @@ impl FaceView {
             cover_size,
             cover: RefCell::new(None),
             samples: RefCell::new(vec![0.0; sample_buffer::CAPACITY]),
+            queue: RefCell::default(),
+            queue_seen: Cell::new(None),
+            window: RefCell::new(None),
             is_running: Cell::new(false),
             last_frame: Cell::new(None),
             still_since: Cell::new(None),
@@ -61,6 +74,7 @@ impl FaceView {
         env.playback.watch(&area, move |_, _| {
             if let Some(view) = weak.upgrade() {
                 view.follow_cover();
+                view.follow_queue();
             }
             run(&weak);
         });
@@ -106,6 +120,46 @@ impl FaceView {
         run(&Rc::downgrade(self));
     }
 
+    pub fn stand_in_window(self: &Rc<Self>, window: Rc<dyn WindowActs>) {
+        *self.window.borrow_mut() = Some(window);
+        self.follow_queue();
+        let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        let weak = Rc::downgrade(self);
+        scroll.connect_scroll(move |_, _, lines| {
+            if let Some(view) = weak.upgrade() {
+                let now = view.now();
+                if let Some(face) = view.face.borrow_mut().as_mut() {
+                    face.scroll(&now, lines as f32 * LINES_A_NOTCH);
+                }
+                run(&weak);
+            }
+            glib::Propagation::Stop
+        });
+        self.area.add_controller(scroll);
+    }
+
+    fn follow_queue(&self) {
+        let seen = self.env.playback.with(|state| (state.queue_version, state.position));
+        if self.window.borrow().is_none() || self.queue_seen.replace(Some(seen)) == Some(seen) {
+            return;
+        }
+        let queue = self.env.engine.ask(|engine| {
+            let queue = engine.playback.queue();
+            let songs = queue.order.iter().filter_map(|index| queue.tracks.get(*index));
+            Queue {
+                at: queue.position,
+                songs: songs
+                    .map(|song| QueuedSong {
+                        title: song.title.clone(),
+                        artist: song.artist.clone().unwrap_or_default(),
+                        seconds: song.duration.unwrap_or(0) as f64,
+                    })
+                    .collect(),
+            }
+        });
+        *self.queue.borrow_mut() = Arc::new(queue.unwrap_or_default());
+    }
+
     fn now(&self) -> Now {
         if let Ok(buffer) = self.env.spectrum_buffer.try_lock() {
             buffer.snapshot(&mut self.samples.borrow_mut());
@@ -123,9 +177,13 @@ impl FaceView {
                 volume: self.env.volume.get(),
                 is_shuffled: state.is_shuffled,
                 repeats: state.repeat != RepeatMode::Off,
+                kilobits: song.and_then(|song| song.bit_rate).unwrap_or(0).max(0) as u32,
+                kilohertz: song.and_then(|song| song.sampling_rate).unwrap_or(0).max(0) as u32 / 1_000,
+                is_stereo: song.is_some_and(|song| song.channel_count != Some(1)),
+                queue: self.queue.borrow().clone(),
+                has_equalizer: self.env.app.audio.state().equalizer,
                 samples: self.samples.borrow().clone(),
                 sample_rate,
-                ..Now::default()
             }
         })
     }
@@ -159,15 +217,15 @@ impl FaceView {
     fn follow_touches(self: &Rc<Self>) {
         let drag = gtk::GestureDrag::new();
         let weak = Rc::downgrade(self);
-        drag.connect_drag_begin(move |_, x, y| touch(&weak, (x, y), Touch::Began));
+        drag.connect_drag_begin(move |drag, x, y| touch(&weak, drag, (x, y), Touch::Began));
         let weak = Rc::downgrade(self);
-        drag.connect_drag_update(move |drag, x, y| touch(&weak, moved(drag, x, y), Touch::Moved));
+        drag.connect_drag_update(move |drag, x, y| touch(&weak, drag, moved(drag, x, y), Touch::Moved));
         let weak = Rc::downgrade(self);
-        drag.connect_drag_end(move |drag, x, y| touch(&weak, moved(drag, x, y), Touch::Ended));
+        drag.connect_drag_end(move |drag, x, y| touch(&weak, drag, moved(drag, x, y), Touch::Ended));
         self.area.add_controller(drag);
     }
 
-    fn act(&self, action: Action) {
+    pub fn act(&self, action: Action) {
         let env = &self.env;
         match action {
             Action::PlayPause => env.command(|p| p.toggle_play_pause()),
@@ -177,6 +235,12 @@ impl FaceView {
             Action::Previous => env.command(|p| p.previous()),
             Action::Shuffle => env.command(|p| p.toggle_shuffle()),
             Action::Repeat => env.command(|p| p.cycle_repeat()),
+            Action::PlayAt(index) => env.command(move |p| p.jump(index)),
+            Action::Equalizer => {
+                let is_on = env.app.audio.state().equalizer;
+                AudioSettings::set_equalizer(&env.app, !is_on);
+            }
+            Action::MoveWindow | Action::Minimize | Action::Leave => {}
             Action::Seek(position) => {
                 let to = position * env.playback.with(|state| state.duration);
                 env.command(move |p| p.seek(to));
@@ -194,7 +258,7 @@ fn moved(drag: &gtk::GestureDrag, x: f64, y: f64) -> (f64, f64) {
     (from_x + x, from_y + y)
 }
 
-fn touch(view: &Weak<FaceView>, (x, y): (f64, f64), touch: Touch) {
+fn touch(view: &Weak<FaceView>, drag: &gtk::GestureDrag, (x, y): (f64, f64), touch: Touch) {
     let Some(this) = view.upgrade() else { return };
     let now = this.now();
     let action = this.face.borrow_mut().as_mut().and_then(|face| {
@@ -202,8 +266,17 @@ fn touch(view: &Weak<FaceView>, (x, y): (f64, f64), touch: Touch) {
         let (scale, left, top) = fit(face.size(), (width, height));
         face.touch(&now, ((x as f32 - left) / scale, (y as f32 - top) / scale), touch)
     });
+    let window = this.window.borrow().clone();
+    if let Some(window) = &window
+        && let Some(size) = this.face.borrow().as_ref().map(|face| face.size())
+    {
+        window.face_is(size);
+    }
     if let Some(action) = action {
         this.act(action);
+        if let Some(window) = window {
+            window.act(action, drag);
+        }
     }
     run(view);
 }
@@ -313,7 +386,12 @@ mod drawn {
                 }
                 let picture = &piece.picture;
                 let area = graphene::Rect::new(0.0, 0.0, picture.width as f32, picture.height as f32);
-                snapshot.append_scaled_texture(texture, gsk::ScalingFilter::Linear, &area);
+                let filter = if piece.is_pixel_art {
+                    gsk::ScalingFilter::Nearest
+                } else {
+                    gsk::ScalingFilter::Linear
+                };
+                snapshot.append_scaled_texture(texture, filter, &area);
                 if piece.opacity < 1.0 {
                     snapshot.pop();
                 }

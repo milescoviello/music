@@ -35,7 +35,6 @@ struct VideoSurface: UIViewRepresentable {
     }
 }
 
-/// A video's thumbnail, 16:9, with its length in the corner the way YouTube shows it.
 struct VideoThumbnail: View {
     @Environment(VideoService.self) private var videos
     let video: VideoClient.Video
@@ -69,7 +68,6 @@ struct VideoThumbnail: View {
     }
 }
 
-/// A video in a list: thumbnail, title, channel and length.
 struct VideoRow: View {
     let video: VideoClient.Video
     var isChosen = false
@@ -114,19 +112,22 @@ struct VideoRow: View {
     }
 }
 
-/// Which way the screen may turn. The app is upright everywhere, except while a video is
-/// full screen, where it may turn on its side. Read by `AppDelegate`.
 @MainActor
 enum VideoOrientation {
-    private(set) static var allowsLandscape = false
-
-    static var mask: UIInterfaceOrientationMask {
-        allowsLandscape ? .allButUpsideDown : .portrait
+    enum Asker {
+        case video, classicMode
     }
 
-    static func allowLandscape(_ allowed: Bool) {
-        guard allowed != allowsLandscape else { return }
-        allowsLandscape = allowed
+    private static var askers: Set<Asker> = []
+
+    static var mask: UIInterfaceOrientationMask {
+        askers.isEmpty ? .portrait : .allButUpsideDown
+    }
+
+    static func allowLandscape(_ allowed: Bool, for asker: Asker) {
+        let before = mask
+        if allowed { askers.insert(asker) } else { askers.remove(asker) }
+        guard mask != before else { return }
         for scene in UIApplication.shared.connectedScenes {
             guard let scene = scene as? UIWindowScene else { continue }
             for window in scene.windows {

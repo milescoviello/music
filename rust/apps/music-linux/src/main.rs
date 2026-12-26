@@ -2,6 +2,7 @@ mod actions;
 mod analysis_pane;
 mod artwork;
 mod backdrop;
+mod classic_window;
 mod components;
 mod crash_report;
 mod dialogs;

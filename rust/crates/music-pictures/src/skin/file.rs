@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::inputs::Input;
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkinFile {
@@ -105,17 +107,6 @@ pub enum Fill {
         radius: f32,
         stops: Vec<(f32, String)>,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Input {
-    Level,
-    Position,
-    Elapsed,
-    Turned,
-    Playing,
-    Volume,
 }
 
 #[derive(Debug, Clone, Deserialize)]

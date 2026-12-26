@@ -2,11 +2,11 @@ use tiny_skia::{FillRule, LineCap, LineJoin, Path, PathBuilder, Pixmap, Point, R
 
 use super::drag::Track;
 use super::file::{Along, Amount, Bars, Drive, Fill, Layer, Shift, SkinFile, Text, TouchDoes, When, Words};
-use super::inputs::Inputs;
 use super::sprite::Sprite;
 use super::{Scene, drawing, paint, path};
 use crate::colours::CoverColours;
 use crate::face::{Now, Piece};
+use crate::inputs::Inputs;
 use crate::shapes::rounded_rect;
 
 const TOUCH_MARGIN: f32 = 8.0;
