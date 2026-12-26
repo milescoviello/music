@@ -226,6 +226,19 @@ impl NowPlaying {
         self.toolbar_repeat.set_visible(!extra && w >= 310.0);
         css(&self.transport_row, "roomy", layout == Layout::Portrait);
 
+        let skin_covers = self.shows_skin() && layout != Layout::Landscape;
+        if skin_covers {
+            for piece in [
+                self.seek.upcast_ref::<gtk::Widget>(),
+                self.title_block.upcast_ref(),
+                self.codec.upcast_ref(),
+                self.transport_row.upcast_ref(),
+                self.volume.upcast_ref(),
+            ] {
+                piece.set_visible(false);
+            }
+        }
+
         // Fit. In the stacked layouts the cover shares the block's height with the rest; in
         // landscape it stands beside them and needs only width.
         let stacked = layout != Layout::Landscape;
@@ -264,6 +277,11 @@ impl NowPlaying {
             }
         };
         let available = block;
+        if skin_covers {
+            let rest = natural_height(&self.side, side_width);
+            poster_size = (available - poster_top - below - rest).max(minimum_poster);
+            wide = side_width as f64 - 2.0 * m * z;
+        }
         let shrink_wide = |mode: Mode, room: f64| {
             !matches!(mode, Mode::Visualizer | Mode::Analysis)
                 && (mode != Mode::Lyrics || layout != Layout::Portrait)
@@ -312,7 +330,7 @@ impl NowPlaying {
         }
 
         let square = poster_size.max(40.0) as i32;
-        let across = wide.max(square as f64) as i32;
+        let across = if skin_covers { wide } else { wide.max(square as f64) } as i32;
         self.poster.set_size_request(across, square);
         self.place_source(layout, across as f64 + 2.0 * m * z);
         self.poster_frame.set_min_content_width(across);

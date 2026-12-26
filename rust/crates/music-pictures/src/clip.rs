@@ -1,11 +1,12 @@
 use music_player::clip::ClipSound;
-use music_player::palette::{self, Hsl, Rgb};
 use tiny_skia::{
     Color, FillRule, FilterQuality, GradientStop, LinearGradient, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Point,
     Rect, SpreadMode, Transform,
 };
 
+use crate::colours::{CoverColours, faint_white};
 use crate::lettering::{Lettering, painted};
+use crate::shapes::rounded_rect;
 
 pub const SIDE: u32 = 1080;
 pub const FRAMES_PER_SECOND: u32 = 30;
@@ -25,6 +26,7 @@ const WAVE_HEIGHT: f32 = 104.0;
 const BARS: usize = 160;
 const CAPTION_TOP: f32 = 984.0;
 
+#[derive(Clone)]
 pub struct Cover {
     pub straight_rgba: Vec<u8>,
     pub width: u32,
@@ -63,18 +65,16 @@ impl ClipPicture {
         let [from, into] = sides;
         let white = Color::WHITE;
         let track = |side: Side, levels: &[f32]| -> Option<Track> {
-            let colours = side.cover.as_ref().map_or_else(Vec::new, |c| {
-                palette::corner_colours(&c.straight_rgba, c.width as usize, c.height as usize)
-            });
+            let colours = CoverColours::of(side.cover.as_ref());
             Some(Track {
                 cover: rounded_cover(side.cover.as_ref())?,
                 title: painted(&letters.line_within(&side.title, 38.0, true, WORDS_WIDEST), white),
                 artist: painted(
                     &letters.line_within(&side.artist, 30.0, false, WORDS_WIDEST),
-                    faint(0.65),
+                    faint_white(0.65),
                 ),
                 backdrop: backdrop(&colours)?,
-                accent: accent(&colours),
+                accent: colours.accent,
                 bars: bars(levels, loudest),
             })
         };
@@ -83,7 +83,10 @@ impl ClipPicture {
                 track(from, &sound.outgoing_levels)?,
                 track(into, &sound.incoming_levels)?,
             ],
-            caption: painted(&letters.line_within(caption, 30.0, false, WAVE_WIDTH), faint(0.65)),
+            caption: painted(
+                &letters.line_within(caption, 30.0, false, WAVE_WIDTH),
+                faint_white(0.65),
+            ),
             seconds: sound.seconds(),
             overlap: sound.overlap,
         })
@@ -159,12 +162,6 @@ impl ClipPicture {
     }
 }
 
-fn faint(alpha: f32) -> Color {
-    let mut white = Color::WHITE;
-    white.set_alpha(alpha);
-    white
-}
-
 fn draw(picture: &mut Pixmap, layer: &Pixmap, x: f32, y: f32, scale: f32, opacity: f32) {
     if opacity <= 0.0 {
         return;
@@ -204,35 +201,11 @@ fn bars(levels: &[f32], loudest: f32) -> Vec<f32> {
         .collect()
 }
 
-fn colour(rgb: Rgb) -> Color {
-    let part = |value: f64| (value as f32 / 255.0).clamp(0.0, 1.0);
-    Color::from_rgba(part(rgb.r), part(rgb.g), part(rgb.b), 1.0).unwrap_or(Color::BLACK)
-}
-
-fn accent(colours: &[Rgb]) -> Color {
-    let most_vivid = colours
-        .iter()
-        .map(|c| Hsl::from_rgb(*c))
-        .max_by(|a, b| a.s.total_cmp(&b.s));
-    let Some(mut hsl) = most_vivid.filter(|hsl| hsl.s > 12.0) else {
-        return faint(0.85);
-    };
-    hsl.s = hsl.s.max(55.0);
-    hsl.l = hsl.l.clamp(62.0, 75.0);
-    colour(hsl.to_rgb())
-}
-
-fn backdrop(colours: &[Rgb]) -> Option<Pixmap> {
+fn backdrop(colours: &CoverColours) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(SIDE, SIDE)?;
-    let dark = |index: usize, lightness: f64| {
-        let mut hsl = Hsl::from_rgb(colours.get(index).copied().unwrap_or(Rgb::new(64.0, 64.0, 77.0)));
-        hsl.s = hsl.s.min(60.0);
-        hsl.l = lightness;
-        colour(hsl.to_rgb())
-    };
     let stops = vec![
-        GradientStop::new(0.0, dark(0, 24.0)),
-        GradientStop::new(1.0, dark(colours.len().saturating_sub(1), 9.0)),
+        GradientStop::new(0.0, colours.dark),
+        GradientStop::new(1.0, colours.darker),
     ];
     let side = SIDE as f32;
     let paint = Paint {
@@ -260,7 +233,7 @@ fn rounded_cover(cover: Option<&Cover>) -> Option<Pixmap> {
     let radius = 22.0;
     let mut mask = Mask::new(side, side)?;
     mask.fill_path(
-        &rounded_square(COVER, radius)?,
+        &rounded_rect(0.0, 0.0, COVER, COVER, radius)?,
         FillRule::Winding,
         true,
         Transform::identity(),
@@ -285,7 +258,7 @@ fn rounded_cover(cover: Option<&Cover>) -> Option<Pixmap> {
         }
         None => {
             let mut paint = Paint::default();
-            paint.set_color(faint(0.12));
+            paint.set_color(faint_white(0.12));
             let all = Rect::from_xywh(0.0, 0.0, COVER, COVER)?;
             pixmap.fill_rect(all, &paint, Transform::identity(), Some(&mask));
         }
@@ -293,7 +266,7 @@ fn rounded_cover(cover: Option<&Cover>) -> Option<Pixmap> {
     Some(pixmap)
 }
 
-fn whole(cover: &Cover) -> Option<Pixmap> {
+pub(crate) fn whole(cover: &Cover) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(cover.width, cover.height)?;
     if cover.straight_rgba.len() != pixmap.data().len() {
         return None;
@@ -306,22 +279,6 @@ fn whole(cover: &Cover) -> Option<Pixmap> {
         *pixel = tiny_skia::ColorU8::from_rgba(rgba[0], rgba[1], rgba[2], rgba[3]).premultiply();
     }
     Some(pixmap)
-}
-
-fn rounded_square(side: f32, radius: f32) -> Option<tiny_skia::Path> {
-    let inner = side - radius;
-    let mut path = PathBuilder::new();
-    path.move_to(radius, 0.0);
-    path.line_to(inner, 0.0);
-    path.quad_to(side, 0.0, side, radius);
-    path.line_to(side, inner);
-    path.quad_to(side, side, inner, side);
-    path.line_to(radius, side);
-    path.quad_to(0.0, side, 0.0, inner);
-    path.line_to(0.0, radius);
-    path.quad_to(0.0, 0.0, radius, 0.0);
-    path.close();
-    path.finish()
 }
 
 #[cfg(test)]

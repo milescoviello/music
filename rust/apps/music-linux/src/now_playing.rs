@@ -28,6 +28,7 @@ use music_engine::runtime::PlaybackSnapshot;
 
 use crate::artwork::{ArtworkView, Shape, Size};
 use crate::env::{Destination, Env};
+use crate::face_view::FaceView;
 use crate::menus::{self, Item};
 use crate::queue_pane::{QueuePane, Tab};
 
@@ -72,6 +73,7 @@ pub const ZOOM: f64 = 0.8;
 /// Plexamp's `MARGIN` and `SPACER`, 15 of its pixels.
 const MARGIN: f64 = 15.0;
 const SHOWS_QUEUE_KEY: &str = "player.showsQueue";
+const SKIN_PAGE: &str = "skin";
 const VISUALIZER_KEY: &str = "player.visualizerEnabled";
 /// Points between the cover and the seekbar under it, stacked.
 const BELOW_POSTER: f64 = 8.0;
@@ -137,6 +139,7 @@ pub struct NowPlaying {
     poster_pad: gtk::Box,
     poster_cell: gtk::Overlay,
     poster: gtk::Stack,
+    skin: Rc<FaceView>,
     poster_frame: gtk::ScrolledWindow,
     side: gtk::Box,
     side_spacers: Vec<gtk::Box>,
@@ -183,6 +186,8 @@ impl NowPlaying {
         poster.add_named(&analysis.root, Some(Mode::Analysis.name()));
         // The song's video, in the cover's place while the switch is on Video.
         poster.add_named(&crate::video_window::song_video_pane(env), Some(VIDEO_PAGE));
+        let skin = FaceView::new(env, Size::Full);
+        poster.add_named(&skin.area, Some(SKIN_PAGE));
         let poster_frame = gtk::ScrolledWindow::new();
         poster_frame.set_child(Some(&poster));
         poster_frame.set_policy(gtk::PolicyType::External, gtk::PolicyType::External);
@@ -290,6 +295,7 @@ impl NowPlaying {
             poster_pad,
             poster_cell,
             poster,
+            skin,
             poster_frame,
             side,
             side_spacers,
@@ -333,6 +339,7 @@ impl NowPlaying {
                 return false;
             };
             if seen.replace(hub.video) != hub.video {
+                v.arrange();
                 v.refresh_mode();
             }
             true
@@ -375,6 +382,12 @@ impl NowPlaying {
             *shown.borrow_mut() = Some(cover.clone());
             let fallback = s.current.as_ref().and_then(|c| c.album.clone()).unwrap_or_default();
             artwork.show(&e, cover.as_deref(), Size::Full, &fallback);
+        });
+        let weak = Rc::downgrade(&view);
+        crate::skins::choice(env).watch(&view.poster, move |_, _| {
+            if let Some(v) = weak.upgrade() {
+                v.put_on_skin();
+            }
         });
         view.select(if env.app.settings.bool_or(VISUALIZER_KEY, false) {
             Mode::Visualizer
@@ -439,14 +452,30 @@ impl NowPlaying {
         self.arrange();
     }
 
+    fn shows_video(&self) -> bool {
+        let video = &self.env.app.video;
+        self.mode.get() == Mode::Artwork && video.wants_video() && video.is_standing_in()
+    }
+
+    fn shows_skin(&self) -> bool {
+        self.mode.get() == Mode::Artwork && self.skin.has_face() && !self.shows_video()
+    }
+
+    fn put_on_skin(self: &Rc<Self>) {
+        let chosen = crate::skins::choice(&self.env).get();
+        self.skin.show(chosen.and_then(|id| crate::skins::open(&self.env, &id)));
+        self.arrange();
+        self.refresh_mode();
+    }
+
     fn refresh_mode(&self) {
         let mode = self.mode.get();
         self.sections.set(mode == Mode::Analysis);
-        // The song's video is in the cover's place.
-        let video = &self.env.app.video;
-        let shows_video = mode == Mode::Artwork && video.wants_video() && video.is_standing_in();
-        self.poster
-            .set_visible_child_name(if shows_video { VIDEO_PAGE } else { mode.name() });
+        self.poster.set_visible_child_name(match () {
+            () if self.shows_video() => VIDEO_PAGE,
+            () if self.shows_skin() => SKIN_PAGE,
+            () => mode.name(),
+        });
         let lyrics_beside = self.layout.get() == Some(Layout::SideBySide)
             && self.shows_queue_column.get()
             && self.queue_pane.shows_lyrics();

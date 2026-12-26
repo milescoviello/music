@@ -2750,6 +2750,9 @@ name = "music-pictures"
 version = "0.2.0"
 dependencies = [
  "music-player",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tiny-skia",
 ]
 

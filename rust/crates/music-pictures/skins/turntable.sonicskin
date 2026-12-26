@@ -1,0 +1,73 @@
+{
+  "name": "Turntable",
+  "by": "Sonic",
+  "size": [360, 560],
+  "layers": [
+    {"rect": [8, 8, 344, 352], "radius": 22, "fill": {"from": [0, 0], "to": [360, 360], "stops": [[0, "#4a4a52"], [0.5, "#2a2a30"], [1, "#18181c"]]}},
+    {"rect": [8.75, 8.75, 342.5, 350.5], "radius": 21, "stroke": "#ffffff/0.14", "line": 1.5},
+    {"circle": [158, 182, 142], "fill": {"from": [20, 40], "to": [300, 320], "stops": [[0, "#9a9aa2"], [0.5, "#4e4e55"], [1, "#8a8a92"]]}},
+    {"circle": [158, 182, 137], "fill": "#0b0b0d"},
+    {"turn": {"about": [158, 182], "by": "turned", "each": 200}, "layers": [
+      {"circle": [158, 182, 133], "fill": {"centre": [158, 182], "radius": 133, "stops": [[0, "#26262a"], [0.6, "#121215"], [1, "#1d1d21"]]}},
+      {"circle": [158, 182, 60], "stroke": "#ffffff/0.11", "line": 0.8},
+      {"circle": [158, 182, 65], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 70], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 75], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 80], "stroke": "#ffffff/0.11", "line": 0.8},
+      {"circle": [158, 182, 85], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 90], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 95], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 100], "stroke": "#ffffff/0.11", "line": 0.8},
+      {"circle": [158, 182, 105], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 110], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 115], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 120], "stroke": "#ffffff/0.11", "line": 0.8},
+      {"circle": [158, 182, 125], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 130], "stroke": "#ffffff/0.05", "line": 0.8},
+      {"circle": [158, 182, 52], "fill": "cover.accent"},
+      {"cover": [110, 134, 96, 96], "round": true},
+      {"circle": [158, 182, 4], "fill": "#e8e8ec"}
+    ]},
+    {"path": "M 158 182 L 219.5 66.3 Q 244.1 79.4 261.2 101.3 Z", "fill": {"centre": [158, 182], "radius": 131, "stops": [[0.38, "#ffffff/0.0"], [0.42, "#ffffff/0.13"], [1, "#ffffff/0.05"]]}},
+    {"path": "M 158 182 L 96.5 297.7 Q 71.9 284.6 54.8 262.7 Z", "fill": {"centre": [158, 182], "radius": 131, "stops": [[0.38, "#ffffff/0.0"], [0.42, "#ffffff/0.13"], [1, "#ffffff/0.05"]]}},
+    {"circle": [312, 62, 27], "fill": {"from": [290, 40], "to": [334, 90], "stops": [[0, "#6a6a72"], [1, "#26262b"]]}},
+    {"shift": {"by": "playing", "to": [[9, 12], [3, 4]]}, "layers": [
+      {"turn": {"about": [312, 62], "by": "position", "to": [13, 34.5]}, "layers": [
+        {"path": "M 312 62 L 312 214 L 306 238", "stroke": "#000000/0.35", "line": 7},
+        {"path": "M 299 234 L 313 240 L 306 262 L 292 256 Z", "fill": "#000000/0.35"}
+      ]}
+    ]},
+    {"turn": {"about": [312, 62], "by": "position", "to": [13, 34.5]}, "touch": {"seek": "turn"}, "layers": [
+      {"path": "M 312 62 L 312 214 L 306 238", "stroke": "#d9d9de", "line": 6},
+      {"path": "M 299 234 L 313 240 L 306 262 L 292 256 Z", "fill": "#2c2c31"},
+      {"path": "M 294 252 L 288 268", "stroke": "#d9d9de", "line": 2.5},
+      {"rect": [302, 26, 20, 24], "radius": 4, "fill": "#8c8c94"}
+    ]},
+    {"circle": [312, 62, 13], "fill": {"from": [300, 50], "to": [324, 76], "stops": [[0, "#e4e4e8"], [1, "#7a7a82"]]}},
+    {"circle": [40, 330, 5], "fill": "#3a1212"},
+    {"circle": [40, 330, 5], "fill": "#ff5147", "opacity": {"by": "playing"}},
+    {"text": {"show": "title", "at": [20, 376], "width": 320, "size": 21, "bold": true, "align": "centre"}, "fill": "#ffffff"},
+    {"text": {"show": "artist", "at": [20, 405.4], "width": 320, "size": 15.96, "align": "centre"}, "fill": "#ffffff/0.65"},
+    {"text": {"show": "elapsed", "at": [24, 430], "width": 60, "size": 13}, "fill": "#ffffff/0.65"},
+    {"text": {"show": "left", "at": [276, 430], "width": 60, "size": 13, "align": "right"}, "fill": "#ffffff/0.65"},
+    {"rect": [76, 436, 208, 4], "radius": 2, "fill": "#ffffff/0.2", "touch": {"seek": "across"}},
+    {"rect": [76, 436, 208, 4], "radius": 2, "fill": "cover.accent", "stretch": {"by": "position", "about": [76, 438]}},
+    {"circle": [76, 438, 7], "fill": "#ffffff", "shift": {"by": "position", "to": [[0, 0], [208, 0]]}, "touch": {"seek": "shift"}},
+    {"touch": "previous", "layers": [
+      {"circle": [112, 502, 22], "fill": "#ffffff/0.0"},
+      {"path": "M 123 488 L 103 502 L 123 516 Z", "fill": "#ffffff"},
+      {"rect": [98, 488, 4, 28], "radius": 1.5, "fill": "#ffffff"}
+    ]},
+    {"circle": [180, 502, 30], "fill": "#ffffff/0.12", "touch": "play_pause"},
+    {"when": "paused", "path": "M 171 487 L 195 502 L 171 517 Z", "fill": "#ffffff"},
+    {"when": "playing", "layers": [
+      {"rect": [169, 488, 8, 28], "radius": 2, "fill": "#ffffff"},
+      {"rect": [183, 488, 8, 28], "radius": 2, "fill": "#ffffff"}
+    ]},
+    {"touch": "next", "layers": [
+      {"circle": [248, 502, 22], "fill": "#ffffff/0.0"},
+      {"path": "M 237 488 L 257 502 L 237 516 Z", "fill": "#ffffff"},
+      {"rect": [258, 488, 4, 28], "radius": 1.5, "fill": "#ffffff"}
+    ]}
+  ]
+}
