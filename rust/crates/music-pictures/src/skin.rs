@@ -20,7 +20,7 @@ use drag::Drag;
 use drawing::minutes;
 use file::{Layer, SkinFile, TouchDoes};
 use inputs::Inputs;
-use node::Node;
+use node::{Hit, Node};
 use sprite::Sprite;
 
 pub const BUILT_IN: [(&str, &str); 3] = [
@@ -84,6 +84,10 @@ impl Skin {
     fn nodes_in(&self, cover: &CoverColours) -> Result<Vec<Node>, String> {
         let make = |layer: &Layer| Node::make(layer, &self.file, cover);
         self.file.layers.iter().map(make).collect()
+    }
+
+    fn hit(&self, now: &Now, at: Point) -> Option<Hit> {
+        Node::touched(&self.nodes, at, Transform::identity(), &self.inputs, now)
     }
 
     fn forget_drawings_of_another(&mut self, now: &Now, canvas: (u32, u32)) {
@@ -156,10 +160,14 @@ impl Face for Skin {
         pieces
     }
 
+    fn can_touch(&self, now: &Now, at: (f32, f32)) -> bool {
+        self.hit(now, Point::from(at)).is_some()
+    }
+
     fn touch(&mut self, now: &Now, at: (f32, f32), touch: Touch) -> Option<Action> {
         let at = Point::from(at);
         if touch == Touch::Began {
-            let hit = Node::touched(&self.nodes, at, Transform::identity(), &self.inputs, now)?;
+            let hit = self.hit(now, at)?;
             self.drag = Drag::begin(&hit, at, &self.inputs);
             return match hit.does {
                 TouchDoes::PlayPause => Some(Action::PlayPause),

@@ -18,7 +18,6 @@ pub struct Now {
     pub kilobits: u32,
     pub kilohertz: u32,
     pub is_stereo: bool,
-    /// The newest samples heard, one channel.
     pub samples: Vec<f32>,
     pub sample_rate: f64,
 }
@@ -64,10 +63,8 @@ pub struct Picture {
 /// face in motion costs the processor next to nothing.
 #[derive(Clone)]
 pub struct Piece {
-    /// The same for as long as the picture is.
     pub key: u64,
     pub picture: Arc<Picture>,
-    /// From the picture's pixels to the canvas's: xx, yx, xy, yy, x, y.
     pub place: [f32; 6],
     pub opacity: f32,
 }
@@ -80,9 +77,9 @@ pub fn new_key() -> u64 {
 pub trait Face: Send {
     fn size(&self) -> (f32, f32);
     fn set_cover(&mut self, cover: Option<Cover>);
-    /// The face as large as fits in the middle of a canvas of these pixels, back to front.
     fn pieces(&mut self, now: &Now, seconds_since_last: f64, canvas: (u32, u32), letters: &dyn Lettering)
     -> Vec<Piece>;
+    fn can_touch(&self, now: &Now, at: (f32, f32)) -> bool;
     fn touch(&mut self, now: &Now, at: (f32, f32), touch: Touch) -> Option<Action>;
 }
 
