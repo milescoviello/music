@@ -121,8 +121,6 @@ fn rig_with(paths: &[(&str, PathBuf)], fallbacks: &[(&str, PathBuf)], fades: &[(
     }
 }
 
-/// A buffer that came back all silence while a track is still opening is pulled again: a real
-/// output would play it as a stall; here only the music counts.
 fn pull(rig: &Rig, n: usize, skip_leading_silence: bool) -> Vec<f32> {
     let mut out = Vec::with_capacity(n);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -163,7 +161,6 @@ fn a_track_plays_exactly_as_decoded() {
 #[test]
 fn an_album_split_in_two_joins_without_a_gap() {
     let d = dir();
-    // One continuous ramp, cut into two files at an odd frame.
     let total = 2 * RATE as usize;
     let cut = 70_001;
     let value = |i: usize| -0.9 + 1.8 * i as f32 / total as f32;
@@ -182,7 +179,6 @@ fn an_album_split_in_two_joins_without_a_gap() {
         .map(|(i, v)| (v - value(i)).abs())
         .fold(0f32, f32::max);
     assert!(worst < 2e-4, "the join is off by {worst}");
-    // The step across the join is the ramp's own step, not a gap.
     let step = (got[cut] - got[cut - 1]).abs();
     assert!(step < 1e-3, "step at the join {step}");
 }
@@ -219,7 +215,6 @@ fn a_skip_to_the_waiting_next_song_is_heard_at_once() {
     rig.output.play();
     let _ = pull(&rig, RATE as usize / 2, true);
     settle();
-    // Next, as the controller does it: a load of the window from the next song.
     let pressed = Instant::now();
     rig.output.load(&[song("b", 10), song("c", 10)], 0.0);
     assert!(
@@ -273,7 +268,6 @@ fn a_seek_lands_on_the_exact_sample() {
     settle();
     let got = pull(&rig, RATE as usize, false);
     let at = got.iter().position(|v| *v > 0.5).expect("the click is heard");
-    // The 240-frame fade-in after a seek does not move the click: it is 24,000 frames in.
     assert_eq!(at, (0.5 * RATE as f64) as usize);
 }
 
@@ -447,11 +441,7 @@ impl Policy for BeatMatched {
     }
 }
 
-#[test]
-fn a_beat_matched_fade_says_so_only_while_it_is_heard() {
-    let (a, b) = (dir().join("matched-a.wav"), dir().join("matched-b.wav"));
-    wav(&a, RATE as usize * 4, |_| 0.25);
-    wav(&b, RATE as usize * 4, |_| 0.25);
+fn beat_matched(a: PathBuf, b: PathBuf) -> (Arc<ManualBackend>, QueueOutput) {
     let backend = Arc::new(ManualBackend::new(RATE));
     let policy = Arc::new(BeatMatched {
         paths: HashMap::from([("a".to_string(), a), ("b".to_string(), b)]),
@@ -462,6 +452,62 @@ fn a_beat_matched_fade_says_so_only_while_it_is_heard() {
     output.play();
     output.tick();
     std::thread::sleep(Duration::from_millis(400));
+    (backend, output)
+}
+
+fn bass_note(hertz: f32) -> impl Fn(usize) -> f32 {
+    move |i| (i as f32 * hertz * std::f32::consts::TAU / RATE as f32).sin() * 0.5
+}
+
+fn left(backend: &ManualBackend, seconds: f64) -> Vec<f32> {
+    let samples = backend.pull((seconds * RATE as f64) as usize);
+    samples.as_chunks::<2>().0.iter().map(|p| p[0]).collect()
+}
+
+fn loudest(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0, |m, v| m.max(v.abs()))
+}
+
+#[test]
+fn the_bass_changes_hands_once_and_the_next_track_is_left_untouched() {
+    let (a, b) = (dir().join("bass-a.wav"), dir().join("bass-b.wav"));
+    wav(&a, RATE as usize * 4, bass_note(50.0));
+    wav(&b, RATE as usize * 4, bass_note(60.0));
+    let (backend, _output) = beat_matched(a, b);
+    left(&backend, 2.0);
+    let fade = left(&backend, 2.0);
+    let one = RATE as usize / 2..RATE as usize;
+    assert!((loudest(&fade[one]) - 0.5).abs() < 0.03, "one bass, at its full level");
+    let after = left(&backend, 1.0);
+    let wanted = bass_note(60.0);
+    for (i, sample) in after.iter().enumerate() {
+        assert!(
+            (sample - wanted(RATE as usize * 2 + i)).abs() < 1e-3,
+            "frame {i}: {sample}"
+        );
+    }
+}
+
+#[test]
+fn a_seek_in_the_middle_of_the_fade_leaves_the_bass_on() {
+    let (a, b) = (dir().join("seek-a.wav"), dir().join("seek-b.wav"));
+    wav(&a, RATE as usize * 4, bass_note(50.0));
+    wav(&b, RATE as usize * 4, bass_note(60.0));
+    let (backend, mut output) = beat_matched(a, b);
+    left(&backend, 2.5);
+    output.tick();
+    output.seek(1.0);
+    std::thread::sleep(Duration::from_millis(200));
+    left(&backend, 1.0);
+    assert!(loudest(&left(&backend, 0.5)) > 0.45);
+}
+
+#[test]
+fn a_beat_matched_fade_says_so_only_while_it_is_heard() {
+    let (a, b) = (dir().join("matched-a.wav"), dir().join("matched-b.wav"));
+    wav(&a, RATE as usize * 4, |_| 0.25);
+    wav(&b, RATE as usize * 4, |_| 0.25);
+    let (backend, output) = beat_matched(a, b);
     let heard_after = |seconds: f64| {
         backend.pull((seconds * RATE as f64) as usize);
         output.tick();

@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use crate::bass::{Handover, Side, Timing};
 use crate::beatmatch::Plan as BeatPlan;
 use crate::dsp::sweet_fades::MINIMUM_OVERLAP;
 use crate::sample_buffer::SampleBuffer;
@@ -31,6 +32,18 @@ struct Ramp {
     curve: Curve,
 }
 
+impl Ramp {
+    fn gain_after(&self, frames: usize) -> f32 {
+        let fraction = (self.done + frames).min(self.length) as f32 / self.length as f32;
+        let shaped = match self.curve {
+            Curve::Linear => fraction,
+            Curve::EqualPowerIn => (fraction * std::f32::consts::FRAC_PI_2).sin(),
+            Curve::EqualPowerOut => 1.0 - (fraction * std::f32::consts::FRAC_PI_2).cos(),
+        };
+        self.from + (self.to - self.from) * shaped
+    }
+}
+
 pub struct Voice {
     pub sources: Vec<Arc<TrackSource>>,
     pub gain: f32,
@@ -38,6 +51,7 @@ pub struct Voice {
     pub ease_after: Option<(i64, usize)>,
     ramp: Option<Ramp>,
     ease: Option<(f64, usize, usize)>,
+    bass: Option<Handover>,
 }
 
 impl Voice {
@@ -49,6 +63,7 @@ impl Voice {
             ease_after: None,
             ramp: None,
             ease: None,
+            bass: None,
         }
     }
 
@@ -91,6 +106,17 @@ impl Voice {
         self.tempo
     }
 
+    fn hand_over_bass(&mut self, left: &mut [f32], right: &mut [f32], count: usize) {
+        let (ramp, gain) = (self.ramp, self.gain);
+        let Some(bass) = self.bass.as_mut() else { return };
+        let produced = left.len();
+        bass.process(left, right, |frame| ramp.map_or(gain, |r| r.gain_after(frame + 1)));
+        bass.skip(count - produced);
+        if ramp.is_none() && bass.is_over() {
+            self.bass = None;
+        }
+    }
+
     fn mix(
         &mut self,
         left: &[f32],
@@ -110,14 +136,8 @@ impl Voice {
             return;
         };
         for i in 0..count {
+            self.gain = ramp.gain_after(1);
             ramp.done = (ramp.done + 1).min(ramp.length);
-            let fraction = ramp.done as f32 / ramp.length as f32;
-            let shaped = match ramp.curve {
-                Curve::Linear => fraction,
-                Curve::EqualPowerIn => (fraction * std::f32::consts::FRAC_PI_2).sin(),
-                Curve::EqualPowerOut => 1.0 - (fraction * std::f32::consts::FRAC_PI_2).cos(),
-            };
-            self.gain = ramp.from + (ramp.to - ramp.from) * shaped;
             if i < produced {
                 mix_left[i] += left[i] * self.gain;
                 mix_right[i] += right[i] * self.gain;
@@ -225,6 +245,7 @@ pub struct MixerState {
     pub notes: Vec<String>,
     pub is_stalled: bool,
     beat_matched: Option<std::ops::Range<i64>>,
+    bass: Option<Timing>,
     pub timeline: Timeline,
     voice_left: Vec<f32>,
     voice_right: Vec<f32>,
@@ -249,6 +270,7 @@ impl MixerState {
             notes: Vec::with_capacity(16),
             is_stalled: false,
             beat_matched: None,
+            bass: None,
             timeline: Timeline::default(),
             voice_left: vec![0.0; 16_384],
             voice_right: vec![0.0; 16_384],
@@ -284,7 +306,11 @@ impl MixerState {
             if self.begin_fade_if_due(self.written_frames + cursor as i64) {
                 continue;
             }
-            let segment = (frames - cursor).min(self.frames_until_fade().unwrap_or(frames)).max(1);
+            let until_bass = self.frames_until_bass_changes_hands();
+            let segment = (frames - cursor)
+                .min(self.frames_until_fade().unwrap_or(frames))
+                .min(until_bass.unwrap_or(frames))
+                .max(1);
             self.render_segment(cursor, segment);
             cursor += segment;
         }
@@ -389,6 +415,11 @@ impl MixerState {
                 buffer.write(&self.voice_left[..produced]);
             }
         }
+        voice.hand_over_bass(
+            &mut self.voice_left[..produced],
+            &mut self.voice_right[..produced],
+            count,
+        );
         let (vl, vr) = (&self.voice_left[..count], &self.voice_right[..count]);
         let (ml, mr) = (
             &mut self.mix_left[offset..offset + count],
@@ -460,8 +491,12 @@ impl MixerState {
             (source.duration() - source.position()).max(MINIMUM_OVERLAP)
         };
         let length = ((seconds * self.rate as f64) as usize).max(1);
-        if plan.beats.is_some() {
+        if let Some(beats) = &plan.beats {
             self.beat_matched = Some(at..at + length as i64);
+            let timing = Timing::new(beats, length);
+            active.bass = Some(Handover::new(Side::Gives, &timing, self.rate));
+            incoming.bass = Some(Handover::new(Side::Takes, &timing, self.rate));
+            self.bass = Some(timing);
         }
         active.fade(0.0, length, Curve::EqualPowerOut);
         incoming.gain = 0.0;
@@ -470,6 +505,21 @@ impl MixerState {
         self.active = Some(incoming);
         self.plan = None;
         true
+    }
+
+    fn frames_until_bass_changes_hands(&mut self) -> Option<usize> {
+        let mut timing = self.bass.take()?;
+        let takes = self.active.as_mut()?.bass.as_mut()?;
+        let Some(gives) = self.fading.iter_mut().find_map(|v| v.bass.as_mut()) else {
+            takes.take_now();
+            return None;
+        };
+        while timing.frames_until_next(gives) == Some(0) {
+            timing.decide(gives, takes);
+        }
+        let until = timing.frames_until_next(gives)?;
+        self.bass = Some(timing);
+        Some(until)
     }
 
     fn beat_match_problem(&self, beats: &BeatPlan, outgoing: &TrackSource) -> Option<String> {
