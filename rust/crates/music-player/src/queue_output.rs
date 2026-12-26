@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use music_core::models::Song;
 
 use crate::backend::Backend;
+use crate::dsp::Enhancer;
 use crate::log;
 use crate::mixer::{FadePlan, MixerState, Voice};
 use crate::output::{AudioOutput, Fade, PlayerEvent, PlayingFormat, Policy};
@@ -50,7 +51,11 @@ pub struct QueueOutput {
 
 impl QueueOutput {
     pub fn new(backend: Arc<dyn Backend>, policy: Arc<dyn Policy>, events: Sender<PlayerEvent>) -> Self {
-        let mixer = Arc::new(Mutex::new(MixerState::new(backend.rate())));
+        let mut mixer = MixerState::new(backend.rate());
+        mixer.enhancer = policy
+            .sound_settings()
+            .map(|settings| Enhancer::new(settings, backend.rate()));
+        let mixer = Arc::new(Mutex::new(mixer));
         let for_render = mixer.clone();
         backend.set_render(Box::new(move |buffer, frames| {
             if let Ok(mut mixer) = for_render.lock() {

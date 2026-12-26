@@ -1,6 +1,3 @@
-//! Settings: the library switch, then a page for each area -- the phone's `SettingsView`
-//! and its children, as libadwaita preference pages. (Swift: `SettingsPages`.)
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -14,6 +11,7 @@ use crate::env::{Destination, Env};
 use crate::page::{self, Page, PageOptions};
 
 mod diagnostics;
+mod enhancement;
 mod equalizer;
 mod experience;
 mod offline;
@@ -26,14 +24,8 @@ pub use offline::*;
 pub use playback::*;
 pub use streaming::*;
 
-/// The sizes offered; 0 is off. Matches rs-extras' `CHOICES`.
 const MOST_PLAYED_CHOICES: [i64; 5] = [0, 100, 300, 500, 1_000];
 
-/// The value a most-played choice reads as, matching rs-extras' `label`.
-/// A settings page as Swift's `SettingsPages.preferencesPage` makes it: an
-/// `AdwPreferencesPage` (its own scrolling, margins and readable width) under a header
-/// bar. The groups built into `column` move into it, in order; anything that is not a
-/// group goes in a group of its own.
 pub(crate) fn preferences_page(title: &str, column: &gtk::Box) -> Page {
     let preferences = adw::PreferencesPage::new();
     while let Some(child) = column.first_child() {
@@ -68,8 +60,6 @@ fn action_row(title: &str, subtitle: Option<&str>) -> adw::ActionRow {
     row
 }
 
-/// A navigation row: opens `destination`, with a summary label that reads live. The summary
-/// closure captures the app it reads from, so it stays current as settings change.
 fn link(env: &Env, title: &str, destination: Destination, summary: impl Fn() -> String + 'static) -> adw::ActionRow {
     let row = action_row(title, None);
     row.set_activatable(true);
@@ -78,16 +68,12 @@ fn link(env: &Env, title: &str, destination: Destination, summary: impl Fn() -> 
     row.add_suffix(&value);
     row.add_suffix(&components::chevron());
     value.set_text(&summary());
-    // Read again each time the list comes back on screen, as Swift's `observe` keeps it.
     row.connect_map(move |_| value.set_text(&summary()));
     let env = env.clone();
     row.connect_activated(move |_| env.open(destination.clone()));
     row
 }
 
-/// The Server group: the address, the user, the status, what is waiting to sync, and a
-/// test connection. Shown only while signed in. (Swift: `SettingsPages.root`'s server
-/// group.)
 fn server_group(env: &Env) -> Option<adw::PreferencesGroup> {
     let app = &env.app;
     let base_url = app.base_url()?;
@@ -112,7 +98,6 @@ fn server_group(env: &Env) -> Option<adw::PreferencesGroup> {
     let status = action_row("Status", None);
     let status_value = gtk::Label::new(None);
     status_value.add_css_class("dim");
-    // When it went quiet, on the clock (Swift: "Not answering since 8:20 PM").
     let status_text = match app.server_silent_at().filter(|_| app.is_server_silent()) {
         Some(at) => format!(
             "Not answering since {}",
@@ -125,7 +110,6 @@ fn server_group(env: &Env) -> Option<adw::PreferencesGroup> {
     status.add_suffix(&status_value);
     group.add(&status);
 
-    // What is waiting to sync, when anything is.
     let summary = app.outbox.summary();
     if let Some(waiting) = music_core::outbox::waiting_text(&summary) {
         let sync = action_row("Sync", None);
@@ -135,7 +119,6 @@ fn server_group(env: &Env) -> Option<adw::PreferencesGroup> {
         group.add(&sync);
     }
 
-    // Test Connection: one ping, the answer in words.
     let test = action_row("Test Connection", None);
     let result = gtk::Label::new(None);
     result.add_css_class("dim");
@@ -171,17 +154,14 @@ fn server_group(env: &Env) -> Option<adw::PreferencesGroup> {
     Some(group)
 }
 
-/// The settings root: the library switch, the links to each area, diagnostics, about.
 pub fn root(env: &Env) -> Page {
     let app = env.app.clone();
     let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
 
-    // The server, while signed in.
     if let Some(group) = server_group(env) {
         column.append(&group.upcast::<gtk::Widget>());
     }
 
-    // Library: the scope switch, shown only when the server has more than one library.
     let library = adw::PreferencesGroup::new();
     library.set_title("Library");
     library.set_description(Some(
@@ -218,7 +198,6 @@ pub fn root(env: &Env) -> Page {
     }
     column.append(&library.upcast::<gtk::Widget>());
 
-    // The links to each area.
     let links = adw::PreferencesGroup::new();
     {
         let app = app.clone();
@@ -319,7 +298,6 @@ pub fn root(env: &Env) -> Page {
     }
     column.append(&links.upcast::<gtk::Widget>());
 
-    // Diagnostics.
     let diagnostics = adw::PreferencesGroup::new();
     let diagnostics_row = action_row("Diagnostics", None);
     diagnostics_row.set_activatable(true);
@@ -331,7 +309,6 @@ pub fn root(env: &Env) -> Page {
     diagnostics.add(&diagnostics_row);
     column.append(&diagnostics.upcast::<gtk::Widget>());
 
-    // About: the version the build was stamped with, or that it is a local build.
     let about = adw::PreferencesGroup::new();
     about.set_title("About");
     let version = action_row("Version", None);
@@ -344,7 +321,6 @@ pub fn root(env: &Env) -> Page {
 
     column.append(&updates_group(env).upcast::<gtk::Widget>());
 
-    // Sign Out: the downloads stay, and play again when signed back in.
     let sign_out_group = adw::PreferencesGroup::new();
     let sign_out = adw::ButtonRow::new();
     sign_out.set_title("Sign Out");
@@ -376,16 +352,12 @@ pub fn root(env: &Env) -> Page {
     preferences_page("Settings", &column)
 }
 
-/// "22 Nov 2026" from the installer's ISO 8601 time.
 fn day(iso: &str) -> String {
-    // "7 Dec 2026", as Foundation's abbreviated date reads here.
     chrono::DateTime::parse_from_rfc3339(iso)
         .map(|d| d.with_timezone(&chrono::Local).format("%-d %b %Y").to_string())
         .unwrap_or_else(|_| iso.to_string())
 }
 
-/// Settings > Updates: this build and the newest, and one press to install it, then one
-/// to reopen on it. (Swift: `updatesGroup` over `Updater`.)
 fn updates_group(env: &Env) -> adw::PreferencesGroup {
     use music_engine::updater::State;
     let app = env.app.clone();
@@ -480,7 +452,6 @@ fn updates_group(env: &Env) -> adw::PreferencesGroup {
             }
         });
     }
-    // Once each time Settings opens: one small request to GitHub.
     if app.updater.state() == State::Idle {
         let (app, env, refresh) = (env.app.clone(), env.clone(), refresh.clone());
         env.load(async move { app.updater.check().await }, move |_| refresh());

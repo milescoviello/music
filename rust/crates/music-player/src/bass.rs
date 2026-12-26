@@ -5,9 +5,10 @@
 use std::f32::consts::FRAC_PI_2;
 
 use crate::beatmatch::{BEATS_PER_BAR, Plan};
+use crate::dsp::svf::{Curve, Section, Tuning};
 
 const CROSSOVER: f32 = 180.0;
-const SHELF_DAMPING: f32 = std::f32::consts::SQRT_2;
+const SHELF_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
 const SECTIONS: usize = 2;
 const REMOVED: f32 = 0.016;
 /// Undoes the fade's own curve for the bass, down to a third of the way in.
@@ -74,10 +75,10 @@ pub struct Handover {
     length: usize,
     changes_at: Option<usize>,
     done: usize,
-    tuning: f32,
+    tuning: Tuning,
     forgets: f64,
     heard: f64,
-    channels: [[Shelf; SECTIONS]; 2],
+    channels: [[Section; SECTIONS]; 2],
 }
 
 impl Handover {
@@ -87,7 +88,7 @@ impl Handover {
             length: timing.length(),
             changes_at: None,
             done: 0,
-            tuning: (std::f32::consts::PI * CROSSOVER / rate as f32).tan(),
+            tuning: Tuning::new(CROSSOVER, rate as f32),
             forgets: 2.0 / timing.bar_frames().max(1.0),
             heard: 0.0,
             channels: Default::default(),
@@ -113,13 +114,14 @@ impl Handover {
         while at < left.len() {
             let end = (at + FRAMES_PER_STEP).min(left.len());
             let level = (self.share() / fade_gain(at).max(f32::EPSILON)).clamp(REMOVED, MAXIMUM_LIFT);
-            let curve = Curve::new(level, self.tuning);
+            let decibels = 20.0 * level.log10() / SECTIONS as f32;
+            let curve = Curve::low_shelf(self.tuning, SHELF_Q, decibels);
             let mut bass = 0.0;
             for (samples, sections) in [&mut left[at..end], &mut right[at..end]]
                 .into_iter()
                 .zip(&mut self.channels)
             {
-                bass += sections[0].run(samples, &curve);
+                bass += sections[0].run(samples, &curve).0;
                 for section in &mut sections[1..] {
                     section.run(samples, &curve);
                 }
@@ -137,53 +139,6 @@ impl Handover {
 
     pub fn is_over(&self) -> bool {
         self.changes_at.is_some_and(|at| self.done > at + self.length)
-    }
-}
-
-/// Andrew Simper's low shelf from a trapezoidal state variable filter: it stays quiet while its
-/// level moves, and at a level of 1 passes its input through bit for bit.
-struct Curve {
-    a1: f32,
-    a2: f32,
-    a3: f32,
-    m1: f32,
-    m2: f32,
-}
-
-impl Curve {
-    fn new(level: f32, tuning: f32) -> Curve {
-        let a = level.powf(1.0 / (2.0 * SECTIONS as f32));
-        let g = tuning / a.sqrt();
-        let a1 = 1.0 / (1.0 + g * (g + SHELF_DAMPING));
-        Curve {
-            a1,
-            a2: g * a1,
-            a3: g * g * a1,
-            m1: SHELF_DAMPING * (a - 1.0),
-            m2: a * a - 1.0,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-struct Shelf {
-    first: f32,
-    second: f32,
-}
-
-impl Shelf {
-    fn run(&mut self, samples: &mut [f32], curve: &Curve) -> f32 {
-        let mut bass = 0.0;
-        for sample in samples {
-            let v3 = *sample - self.second;
-            let v1 = curve.a1 * self.first + curve.a2 * v3;
-            let v2 = self.second + curve.a2 * self.first + curve.a3 * v3;
-            self.first = 2.0 * v1 - self.first;
-            self.second = 2.0 * v2 - self.second;
-            bass += v2 * v2;
-            *sample += curve.m1 * v1 + curve.m2 * v2;
-        }
-        bass
     }
 }
 

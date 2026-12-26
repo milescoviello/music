@@ -114,6 +114,10 @@ impl AppContext for EngineContext {
         }))
     }
 
+    fn sound_settings(&self) -> Option<Arc<music_player::dsp::DspStore>> {
+        Some(self.0.audio.dsp.clone())
+    }
+
     fn smooth_shuffle(&self) -> bool {
         self.0.player_settings().shuffle == crate::player_settings::ShuffleStyle::Smooth
     }

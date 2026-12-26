@@ -142,6 +142,7 @@ fn icon(kind: StepKind) -> &'static str {
         StepKind::Speed => "power-profile-performance-symbolic",
         StepKind::Leveling => "audio-volume-medium-symbolic",
         StepKind::Equalizer => "preferences-system-symbolic",
+        StepKind::Enhancement => "starred-symbolic",
         StepKind::Limiter => "zoom-fit-best-symbolic",
         StepKind::Fade => "media-seek-forward-symbolic",
         StepKind::Volume => "weather-clear-night-symbolic",

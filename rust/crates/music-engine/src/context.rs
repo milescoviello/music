@@ -182,6 +182,9 @@ pub trait AppContext: Send + Sync {
     fn shuffle_ordering(&self) -> Option<ShuffleOrdering> {
         None
     }
+    fn sound_settings(&self) -> Option<Arc<music_player::dsp::DspStore>> {
+        None
+    }
     fn smooth_shuffle(&self) -> bool {
         false
     }

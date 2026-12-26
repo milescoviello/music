@@ -77,6 +77,10 @@ impl PlaybackPolicy {
 }
 
 impl Policy for PlaybackPolicy {
+    fn sound_settings(&self) -> Option<Arc<music_player::dsp::DspStore>> {
+        self.app.sound_settings()
+    }
+
     fn locate(&self, song: &Song) -> Option<MediaLocation> {
         let app = &self.app;
         let network = app.network();

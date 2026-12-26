@@ -109,6 +109,7 @@ func logicPackage() -> Package {
                     "GrabItems.swift",
                     "SlskdMonitor.swift",
                     "PlayerDetails.swift",
+                    "SoundEnhancement.swift",
                     "TrackAnalysis.swift",
                 ]
             ),

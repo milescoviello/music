@@ -1,17 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Plexamp's Playback settings: Loudness Leveling, Sweet Fades and the equaliser.
-///
-/// All three now apply to every track, streamed or downloaded — they run in the
-/// processing tap inside the player rather than in a separate engine that could only
-/// read local files — so the old "downloaded tracks only" switch and its caveat are gone.
-/// Every control takes effect on the track already playing, within a fraction of a second.
 struct AudioSettingsView: View {
     @Environment(AppState.self) private var appState
     @Environment(AudioSettings.self) private var audio
     @Environment(AutoplayService.self) private var autoplay
-    /// The instrumental filter, as the engine keeps it.
     @State private var voicesChoice = voiceFilter()
 
     var body: some View {
@@ -86,6 +79,8 @@ struct AudioSettingsView: View {
                     """)
                 }
 
+                SoundEnhancementSection()
+
                 Section {
                     Picker("Play", selection: Binding(
                         get: { voicesChoice },
@@ -131,9 +126,7 @@ struct AudioSettingsView: View {
     }
 }
 
-/// Plexamp's equaliser screen. Its own screen, and not a scrolling one where the screen is
-/// tall enough: ten vertical faders inside a `Form` would fight the form's own vertical
-/// scroll, and every attempt to scroll past them would move a band.
+/// Not scrolling where the screen is tall enough: every attempt to scroll past the faders moves a band.
 struct EqualizerView: View {
     @Environment(AudioSettings.self) private var audio
 
@@ -143,8 +136,6 @@ struct EqualizerView: View {
     @State private var importFailed = false
 
     var body: some View {
-        // A short screen (a foldable's outer one, a phone held sideways) ran it off the top and
-        // the bottom: shorter faders and gaps first, and a scroll only where even those do not fit.
         ViewThatFits(in: .vertical) {
             controls(faderHeight: 180, spacing: 20)
             controls(faderHeight: 120, spacing: 12)
@@ -243,7 +234,6 @@ struct EqualizerView: View {
             }
             .disabled(!audio.equalizer)
 
-            // Not under the switch: an import turns the equaliser on.
             HStack(spacing: 12) {
                 Menu {
                     Button {
@@ -295,7 +285,6 @@ struct EqualizerView: View {
         .padding(Metrics.gutter)
     }
 
-    /// Set at once, then the name to keep it under asked for, already filled in.
     private func importCurve(_ text: String, from source: String, name: String) {
         guard audio.importCurve(text, from: source) != nil else {
             importFailed = true
@@ -305,7 +294,6 @@ struct EqualizerView: View {
         isNamingPreset = true
     }
 
-    /// Which output this curve is for, and what the others keep.
     private func outputLine(_ output: OutputDevice) -> String {
         let others = audio.profiles.all.filter { $0.name != output.name }
             .map { "\($0.name): \($0.curve.isOn ? $0.curve.presetName : "off")" }
@@ -320,11 +308,7 @@ struct EqualizerView: View {
     }
 }
 
-/// Ten vertical faders, the way a graphic EQ is drawn — so the curve is the shape on
-/// screen rather than ten numbers in a list.
-///
-/// Hand-rolled rather than rotated `Slider`s: a rotated slider keeps its unrotated
-/// layout size, which makes ten of them in a row impossible to lay out sensibly.
+/// Not rotated `Slider`s: those keep their unrotated layout size, so ten of them do not fit in a row.
 private struct GraphicEqualizer: View {
     let audio: AudioSettings
     let height: CGFloat
@@ -384,7 +368,6 @@ private struct Fader: View {
                 .fill(.quaternary)
                 .frame(width: 4, height: height)
 
-            // The fill runs from 0 dB to the knob, so boosts and cuts read differently.
             Capsule()
                 .fill(Color.appTint)
                 .frame(width: 4, height: abs(knobY - centreY))

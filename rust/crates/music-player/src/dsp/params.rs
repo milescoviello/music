@@ -4,6 +4,7 @@
 
 use parking_lot::Mutex;
 
+use super::enhance::Enhancement;
 use super::equalizer::BAND_COUNT;
 use super::leveling;
 
@@ -19,6 +20,7 @@ pub struct DspParameters {
     pub bands: [f32; 16],
     /// Applied with the EQ, so a preset that boosts everything can be pulled back down.
     pub equalizer_preamp: f32,
+    pub enhancement: Enhancement,
     /// Bumped on every change, so a processor can tell "new settings" from "same settings
     /// read again" with one integer compare.
     pub generation: u64,
@@ -33,6 +35,7 @@ impl Default for DspParameters {
             equalizer: false,
             bands: [0.0; 16],
             equalizer_preamp: 0.0,
+            enhancement: Enhancement::default(),
             generation: 0,
         }
     }

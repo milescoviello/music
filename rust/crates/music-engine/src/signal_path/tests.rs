@@ -385,3 +385,22 @@ fn a_planned_fade_says_whether_it_is_beat_matched_and_why_not() {
         "6 s into the next track, at the end, a plain fade: tempos too far apart: 75 and 108 BPM"
     );
 }
+
+#[test]
+fn an_enhanced_sound_is_not_the_files_own() {
+    let mut dsp = untouched();
+    dsp.enhancement.on = true;
+    (dsp.enhancement.room, dsp.enhancement.energy) = (0.0, 0.15);
+    let made = path(&song(), &flac(44_100, 16), &dsp, Some(&wired()), None);
+    let step = made.steps.iter().find(|s| s.kind == StepKind::Enhancement).unwrap();
+    assert_eq!(step.detail, "Shimmer 40%, Stage 40%, Depth 40%, Energy 15%");
+    assert_eq!(made.verdict, Verdict::Lossless);
+
+    dsp.limiter = true;
+    let limited = path(&song(), &flac(44_100, 16), &dsp, Some(&wired()), None);
+    assert!(limited.steps.iter().any(|s| s.kind == StepKind::Limiter));
+
+    dsp.enhancement.on = false;
+    let off = path(&song(), &flac(44_100, 16), &dsp, Some(&wired()), None);
+    assert_eq!(off.verdict, Verdict::BitPerfect);
+}

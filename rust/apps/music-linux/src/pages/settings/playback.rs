@@ -1,8 +1,5 @@
-//! Settings' Playback and Sonic pages.
-
 use super::*;
 
-/// A switch row bound to a setter: the title, then the toggle.
 pub(super) fn toggle(title: &str, on: bool, set: impl Fn(bool) + 'static) -> adw::SwitchRow {
     let row = adw::SwitchRow::new();
     row.set_title(&glib::markup_escape_text(title));
@@ -11,7 +8,6 @@ pub(super) fn toggle(title: &str, on: bool, set: impl Fn(bool) + 'static) -> adw
     row
 }
 
-/// The preamp's label, as the Swift builds it: "+6 dB", with "(Default)" on the default.
 pub(super) fn preamp_label(value: f64) -> String {
     let text = if value > 0.0 {
         format!("+{} dB", value as i64)
@@ -25,12 +21,10 @@ pub(super) fn preamp_label(value: f64) -> String {
     }
 }
 
-/// Playback: loudness leveling, the fades, and the equalizer's door.
 pub fn playback(env: &Env) -> Page {
     let app = env.app.clone();
     let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
 
-    // Loudness Leveling: the toggle, the preamp, the limiter.
     let leveling_group = adw::PreferencesGroup::new();
     leveling_group.set_title("Loudness Leveling");
     leveling_group.set_description(Some("Plays every track at a consistent volume, using the ReplayGain your server reads from each file. The preamp is how far above the \u{2212}18 LUFS reference to aim; the limiter catches any peak that pushes past full scale. Tracks with no gain data play as they are."));
@@ -64,7 +58,6 @@ pub fn playback(env: &Env) -> Page {
     leveling_group.add(&limiter);
     column.append(&leveling_group.upcast::<gtk::Widget>());
 
-    // The fades.
     let fades = adw::PreferencesGroup::new();
     fades.set_description(Some("Crossfades between tracks, for as long as each pair's intro and outro allow — a long fade-out gets a long overlap, an abrupt ending almost none. An album played in order is always gapless. Beat-Matched Fades lines up the beats of two tracks with close tempos, the way a DJ mixes, playing the incoming track at the outgoing one's tempo through the fade. It needs the sonic service's analysis of both tracks; every other fade is a Sweet Fade."));
     let sweet = toggle("Sweet Fades", state.sweet_fades, {
@@ -79,7 +72,6 @@ pub fn playback(env: &Env) -> Page {
     fades.add(&beats);
     column.append(&fades.upcast::<gtk::Widget>());
 
-    // The equalizer's door.
     let eq_group = adw::PreferencesGroup::new();
     eq_group.set_description(Some("Ten bands, with presets and your own saved curves."));
     let equalizer = action_row("Equalizer", None);
@@ -93,8 +85,8 @@ pub fn playback(env: &Env) -> Page {
     }
     eq_group.add(&equalizer);
     column.append(&eq_group.clone().upcast::<gtk::Widget>());
+    column.append(&super::enhancement::group(env));
 
-    // Autoplay: the switch and which way an album goes on.
     let autoplay = adw::PreferencesGroup::new();
     autoplay.set_title("Autoplay");
     autoplay.set_description(Some("When the queue is about to run out, keep going with whatever is chosen at the bottom of Up Next \u{2014} the next album, a radio, the same decade. Never with repeat on, and never for a station or a mix, which keep themselves going."));
@@ -132,7 +124,6 @@ pub fn playback(env: &Env) -> Page {
     autoplay.add(&direction);
     column.append(&autoplay.upcast::<gtk::Widget>());
 
-    // Voices: the instrumental filter, by the server's analysis.
     let voices = adw::PreferencesGroup::new();
     voices.set_title("Voices");
     voices.set_description(Some("Keeps what plays by itself (Autoplay, stations, mixes) and the song lists of the library and search to instrumental tracks, or to tracks with vocals, as the server's analysis hears them. A song it has not analysed counts as sung."));
@@ -148,7 +139,6 @@ pub fn playback(env: &Env) -> Page {
     ));
     column.append(&voices.upcast::<gtk::Widget>());
 
-    // Skips: whether they shape what plays.
     let skips = adw::PreferencesGroup::new();
     skips.set_title("Skips");
     skips.set_description(Some("Skips are always counted. With this on, a song skipped in its first 30 seconds also plays less in mixes, radio, Autoplay and shuffle, and two recent skips leave it out until it is played through or a few weeks pass."));
@@ -162,8 +152,6 @@ pub fn playback(env: &Env) -> Page {
     }));
     column.append(&skips.upcast::<gtk::Widget>());
 
-    // What follows what: the preamp and limiter with leveling, beat matching with fades,
-    // the direction with Autoplay, and the equalizer's preset beside its row.
     let refresh = {
         let app = app.clone();
         let (preamp, limiter, beats, direction) = (preamp.clone(), limiter.clone(), beats.clone(), direction.clone());
@@ -194,12 +182,10 @@ pub fn playback(env: &Env) -> Page {
     preferences_page("Playback", &column)
 }
 
-/// Sonic Analysis: the service's status, a re-check, and the address and token.
 pub fn sonic(env: &Env) -> Page {
     let app = env.app.clone();
     let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
 
-    // The status, rebuilt each time the page is shown.
     let status = adw::PreferencesGroup::new();
     status.set_title("Status");
     status.set_description(Some("Sonically Similar tracks, albums and artists, Sonic Adventure, the sonic Guest DJs, track radio and mood stations come from this service, which analyses every track the way Plex does. Until a track has been analysed, those features use your server's similar songs instead."));
@@ -223,7 +209,6 @@ pub fn sonic(env: &Env) -> Page {
     rows.set_child(Some(&status_rows(&app)));
     column.append(&status.upcast::<gtk::Widget>());
 
-    // The service's address and token.
     let service = adw::PreferencesGroup::new();
     service.set_title("Service");
     let configuration = app.sonic.configuration();

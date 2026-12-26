@@ -1,6 +1,6 @@
 use music_analysis::bandwidth::Reach;
 use music_core::models::Song;
-use music_player::dsp::{DspParameters, leveling_gain};
+use music_player::dsp::{DspParameters, EnhancementPart, leveling_gain};
 use music_player::output::PlayingFormat;
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,7 @@ pub enum StepKind {
     Speed,
     Leveling,
     Equalizer,
+    Enhancement,
     Limiter,
     Fade,
     Volume,
@@ -342,7 +343,21 @@ fn processing_steps(inputs: &Inputs) -> Vec<Step> {
             effect: Effect::Changes,
         });
     }
-    if dsp.limiter && (dsp.loudness_leveling || !flat) {
+    let enhancement = &dsp.enhancement;
+    if enhancement.is_heard() {
+        let parts: Vec<String> = EnhancementPart::ALL
+            .into_iter()
+            .filter(|part| enhancement.level(*part) > 0.0)
+            .map(|part| format!("{} {:.0}%", part.title(), enhancement.level(part) * 100.0))
+            .collect();
+        steps.push(Step {
+            kind: StepKind::Enhancement,
+            title: "Sound enhancement".to_string(),
+            detail: parts.join(", "),
+            effect: Effect::Changes,
+        });
+    }
+    if dsp.limiter && (dsp.loudness_leveling || !flat || enhancement.is_heard()) {
         steps.push(Step {
             kind: StepKind::Limiter,
             title: "Limiter".to_string(),

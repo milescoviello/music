@@ -120,7 +120,7 @@ it was opened from (`esc` back); every row has its menu on `m`, every page its a
 
 ## Settings
 - [x] Server: address, user, status, Test Connection, Sync Now, Check for Updates, About, Version
-- [x] Playback: Loudness Leveling, Preamp, Limiter, Sweet Fades, Beat-Matched Fades, Autoplay, Album Direction, Skips Shape What Plays, lyrics' Romanize and Translate
+- [x] Playback: Loudness Leveling, Preamp, Limiter, Sweet Fades, Beat-Matched Fades, Sound Enhancement and its five levels, Autoplay, Album Direction, Skips Shape What Plays, lyrics' Romanize and Translate
 - [x] Equalizer: on, presets, preamp, ten bands, Flat, Save Preset, Delete, Import, Export
 - [x] Streaming & Caching: qualities, Video Quality, caching, Cache Size, Prefer Downloaded Media, Keep Downloaded, Delete Caches
 - [x] Offline & Library: Keep Playlists Offline, Unmetered Only, Keep Favourites Offline, each playlist

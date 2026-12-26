@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::bass::{Handover, Side, Timing};
 use crate::beatmatch::Plan as BeatPlan;
+use crate::dsp::Enhancer;
 use crate::dsp::sweet_fades::MINIMUM_OVERLAP;
 use crate::sample_buffer::SampleBuffer;
 use crate::source::TrackSource;
@@ -149,7 +150,6 @@ impl Voice {
 
 /// A track is the source playing it, not only its song id: the same song queued twice in a
 /// row is two sources with one id. A fixed ring; a marker that only continues the previous
-/// one in a straight line is not stored.
 pub struct Timeline {
     markers: Vec<Marker>,
     count: usize,
@@ -240,6 +240,7 @@ pub struct MixerState {
     pub speed: f64,
     pub volume: f32,
     pub spectrum: Option<Arc<Mutex<SampleBuffer>>>,
+    pub enhancer: Option<Enhancer>,
     pub written_frames: i64,
     pub released: Vec<Arc<TrackSource>>,
     pub notes: Vec<String>,
@@ -265,6 +266,7 @@ impl MixerState {
             speed: 1.0,
             volume: 1.0,
             spectrum: None,
+            enhancer: None,
             written_frames: 0,
             released: Vec::with_capacity(32),
             notes: Vec::with_capacity(16),
@@ -314,7 +316,9 @@ impl MixerState {
             self.render_segment(cursor, segment);
             cursor += segment;
         }
-        // The sleep timer's fade, ramped across the buffer so a step is never a click.
+        if let Some(enhancer) = self.enhancer.as_mut() {
+            enhancer.process(&mut self.mix_left[..frames], &mut self.mix_right[..frames]);
+        }
         let start = self.applied_volume;
         let end = self.volume;
         let step = (end - start) / frames as f32;
