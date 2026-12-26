@@ -85,14 +85,12 @@ final class AppState {
     let shapes = TrackShapeStore()
     let seekbarLevels = SeekbarLevelsStore()
     let trackAnalyses = TrackAnalysisStore()
-    /// Shared PCM ring. One buffer for the whole app, because only one thing can be
-    /// visualised at a time and it must survive an output switch.
+    /// One for the whole app: only one thing is visualised at a time, and it must survive an output switch.
     let spectrumBuffer = AudioSampleBuffer()
     let player = RustPlaybackController()
 
     init() {
-        // Directories must exist before anything touches disk, and before a
-        // background download session can be relaunched into.
+        // Before anything touches disk, and before a background download session can be relaunched into them.
         Paths.bootstrap()
         skips.history = history
         userState.configure(client: client, outbox: outbox)
@@ -129,9 +127,7 @@ final class AppState {
             self?.player.fadeOutAndPause()
         }
 
-        audio.onTransitionsChange = { [weak self] in
-            self?.player.transitionSettingsChanged()
-        }
+        audio.onChange = { soundSettingsChanged() }
 
         streaming.onChange = { [weak self] in
             self?.player.streamingSettingsChanged()
@@ -153,8 +149,7 @@ final class AppState {
             Task { await self?.flushOutbox() }
         }
 
-        // Intents cannot be injected into, so the running app is published here for
-        // them to find. Set last, once everything above is wired.
+        // Intents cannot be injected into. Last, once everything above is wired.
         MusicIntentBridge.appState = self
 
         streamCache.onSongCached = { [weak self] song in self?.downloadExtras.keepCached(song) }
@@ -183,9 +178,8 @@ final class AppState {
         Task { await restore() }
     }
 
-    /// Restores a saved session on launch. A stored credential is trusted without a
-    /// round trip, so the app reaches `.ready` with no network at all -- which is
-    /// what lets downloaded music play offline from a cold launch.
+    /// A stored credential is trusted without a round trip, so downloaded music plays from a cold launch
+    /// with no network.
     func restore() async {
         guard let saved = Keychain.loadCredentials() else {
             #if targetEnvironment(simulator)
@@ -209,8 +203,7 @@ final class AppState {
             await self?.mostPlayed.refresh()
         }
 
-        // Before the queue is rebuilt, so the restored track is found in Downloads. A
-        // few milliseconds of disk; without it, launch raced the catalog and lost.
+        // Before the queue is rebuilt, so the restored track is found in Downloads.
         await downloads.catalogLoaded()
         // Before any sync: files a lost catalog left behind come back as downloads.
         await downloads.readoptUntracked()
@@ -341,8 +334,6 @@ final class AppState {
     }
     #endif
 
-    /// Verifies credentials against the server before storing them, so a typo
-    /// surfaces at the setup screen rather than as an empty library later.
     func signIn(baseURL: URL, username: String, password: String) async throws {
         let candidate = SubsonicClient.Credentials(
             baseURL: baseURL,
@@ -406,9 +397,7 @@ final class AppState {
         await HistoryRepair.runIfDue(self)
     }
 
-    /// Fetch-with-fallback, used by every library screen. Online the server always wins,
-    /// because stars and play counts also change from the desktop client; the cache is
-    /// only ever consulted when the alternative is an empty screen.
+    /// Online the server always wins: stars and play counts change from other clients too.
     func cached<T: Codable & Sendable>(
         _ key: String,
         _ fetch: @escaping @Sendable () async throws -> T

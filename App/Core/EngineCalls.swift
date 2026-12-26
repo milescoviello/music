@@ -19,7 +19,6 @@ func toggleShuffleEngine() { toggleShuffle() }
 func cycleRepeatEngine() { cycleRepeat() }
 func setNetworkEngine(_ network: String) { setNetwork(network: network) }
 func streamingSettingsChangedEngine() { streamingSettingsChanged() }
-func transitionSettingsChangedEngine() { transitionSettingsChanged() }
 func serverWentSilentEngine() { serverWentSilent() }
 func endFollowingEngine() { endFollowing() }
 func persistNowEngine(uploading: Bool) { persistNow(uploading: uploading) }

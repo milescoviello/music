@@ -106,3 +106,27 @@ fn a_fade_is_planned_for_the_length_the_track_really_has() {
     assert_eq!(planned(&rhythm(Some(255.6))).outgoing_duration, 255.6);
     assert_eq!(planned(&rhythm(None)).outgoing_duration, 255.0);
 }
+
+#[test]
+fn a_setting_the_phone_wrote_is_heard_at_once() {
+    let settings = Settings::memory();
+    let paths = music_core::paths::Paths::new(Some(std::env::temp_dir().join("sound-settings-test")), None);
+    let app = App::with(paths, settings.clone());
+    let before = app.audio.dsp.current();
+    AudioSettings::reload(&app);
+    assert_eq!(app.audio.dsp.current(), before, "nothing changed, nothing published");
+
+    settings.set("audio.eq.enabled", true);
+    settings.set("audio.leveling", false);
+    settings.set("audio.beatMatchedFades", true);
+    settings.set(
+        "audio.eq.bands",
+        music_core::settings::Value::Array(vec![music_core::settings::Value::Real(3.0); BAND_COUNT]),
+    );
+    AudioSettings::reload(&app);
+    let heard = app.audio.dsp.current();
+    assert!(heard.equalizer && !heard.loudness_leveling);
+    assert_eq!(heard.bands[..BAND_COUNT], [3.0; BAND_COUNT]);
+    assert_ne!(heard.generation, before.generation);
+    assert!(app.audio.beat_matched_fades());
+}
