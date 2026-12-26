@@ -676,3 +676,24 @@ fn a_queue_from_another_device_keeps_its_order_under_dj_flow() {
     assert_eq!(rig.up_next(), "b c");
     assert!(app.asked.lock().unwrap().is_empty());
 }
+
+#[derive(Default)]
+struct Measuring(Mutex<Vec<Vec<String>>>);
+
+impl AppContext for Measuring {
+    fn plan_cache(&self, window: &[Song], _upcoming: &[Song], _hold: bool) {
+        let ids = window.iter().map(|s| s.id.clone()).collect();
+        self.0.lock().unwrap().push(ids);
+    }
+}
+
+#[test]
+fn switching_a_fade_on_measures_the_songs_already_lined_up() {
+    let app = Arc::new(Measuring::default());
+    let mut rig = make_with(app.clone());
+    rig.player
+        .play_songs(songs(&["a", "b", "c", "d"]), 0, "test", false, 0.0, None);
+    app.0.lock().unwrap().clear();
+    rig.player.transition_settings_changed();
+    assert_eq!(*app.0.lock().unwrap(), [["a", "b", "c"]]);
+}

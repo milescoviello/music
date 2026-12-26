@@ -135,6 +135,7 @@ impl PlaybackController {
     }
 
     pub fn transition_settings_changed(&mut self) {
+        self.prepare_transitions();
         if self.remote.is_none() {
             self.output.refresh_transitions();
         }
