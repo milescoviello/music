@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -29,6 +30,7 @@ impl PrivateServer {
         let settings = format!("default-sample-rate = {rate}\n");
         std::fs::write(dir.join("daemon.conf"), settings).unwrap();
         let socket = dir.join("native");
+        let said = dir.join("said");
         let child = Command::new("pulseaudio")
             .args([
                 "-n",
@@ -49,9 +51,14 @@ impl PrivateServer {
             .env("HOME", dir)
             .env("XDG_CONFIG_HOME", dir)
             .env("XDG_RUNTIME_DIR", dir)
+            // On a shared bus only one server gets its name, and the others quit.
+            .env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                format!("unix:path={}", dir.join("no-bus").display()),
+            )
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(File::create(&said).unwrap())
             .spawn()
             .unwrap();
         let server = PrivateServer {
@@ -60,7 +67,8 @@ impl PrivateServer {
         };
         assert!(
             within(Duration::from_secs(10), || socket.exists()),
-            "the private server never opened its socket"
+            "the private server never opened its socket: {}",
+            std::fs::read_to_string(&said).unwrap_or_default()
         );
         server
     }
