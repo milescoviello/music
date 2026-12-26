@@ -142,6 +142,7 @@ impl PlaybackController {
             return;
         };
         let next = self.queue.tracks[self.queue.order[order_index]].clone();
+        self.last_transition = self.queue.current().cloned().map(|from| (from, next.clone()));
         let stops = self.app.track_did_finish(Some(&next));
         self.top_up_mix_queue();
         if let Some(finished) = self.queue.current().cloned()
@@ -636,5 +637,14 @@ impl PlaybackController {
             ),
         );
         self.rebuild_output(false, snapshot.position_seconds);
+    }
+
+    pub fn last_transition(&self) -> Option<(Song, Song)> {
+        self.last_transition.clone()
+    }
+
+    pub fn coming_transition(&self) -> Option<(Song, Song)> {
+        let mut window = self.current_window().into_iter();
+        Some((window.next()?, window.next()?))
     }
 }

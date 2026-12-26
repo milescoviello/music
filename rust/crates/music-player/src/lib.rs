@@ -1,6 +1,7 @@
 pub mod backend;
 pub mod bass;
 pub mod beatmatch;
+pub mod clip;
 pub mod decode;
 pub mod dsp;
 pub mod fft;
@@ -9,6 +10,8 @@ pub mod http;
 pub mod import;
 pub mod log;
 pub mod mixer;
+#[cfg(all(target_os = "linux", feature = "system-output"))]
+pub mod movie;
 pub mod output;
 pub mod palette;
 pub mod presets;

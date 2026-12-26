@@ -697,3 +697,23 @@ fn switching_a_fade_on_measures_the_songs_already_lined_up() {
     rig.player.transition_settings_changed();
     assert_eq!(*app.0.lock().unwrap(), [["a", "b", "c"]]);
 }
+
+#[test]
+fn the_transitions_to_share_are_the_one_just_heard_and_the_one_to_come() {
+    let named = |pair: Option<(Song, Song)>| pair.map(|(from, into)| format!("{} {}", from.id, into.id));
+    let mut rig = make();
+    rig.player
+        .play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None);
+    assert_eq!(named(rig.player.last_transition()), None);
+    assert_eq!(named(rig.player.coming_transition()).as_deref(), Some("a b"));
+    rig.event(PlayerEvent::Advanced(Some("b".into())));
+    assert_eq!(named(rig.player.last_transition()).as_deref(), Some("a b"));
+    assert_eq!(named(rig.player.coming_transition()).as_deref(), Some("b c"));
+    rig.player.next();
+    assert_eq!(
+        named(rig.player.last_transition()).as_deref(),
+        Some("a b"),
+        "a skip is not one"
+    );
+    assert_eq!(named(rig.player.coming_transition()), None);
+}

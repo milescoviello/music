@@ -1,5 +1,3 @@
-//! The player's menu and its toolbars.
-
 use super::*;
 
 impl NowPlaying {
@@ -47,22 +45,20 @@ impl NowPlaying {
             e.shows_player.set(false);
             e.open(Destination::SonicAdventure(Box::new(s.clone())));
         }));
-        // This song against the rest of the queue, two at a time.
         let e = env.clone();
         jumps.push(menus::action("Rank Against the Queue", move || {
             e.shows_player.set(false);
             e.open(Destination::Rank(crate::pages::opinions::RankScope::Queue.raw()));
         }));
-        // Another video for the song, or back to the automatic pick.
         if music_engine::video_service::VideoService::is_available(&env.app) {
             let (e, s) = (env.clone(), song.clone());
             jumps.push(menus::action("Change Video\u{2026}", move || {
                 crate::pages::video::change_video(&e, &s)
             }));
         }
+        jumps.push(crate::transition_clip::menu(env));
         sections.push(jumps);
 
-        // What Plexamp's queue menu holds, here with the rest.
         let (count, source, up_next) = env.playback.with(|s| (s.count, s.source.clone(), s.up_next_count));
         let mut queue_items = Vec::new();
         if count > 0 {
@@ -192,11 +188,6 @@ impl NowPlaying {
         });
     }
 
-    // MARK: Toolbars
-
-    /// Plexamp's two toolbars. Under the player: the menu, the Guest DJ and shuffle on the
-    /// left, the way down in the middle, repeat and the cover's flip sides on the right. Side
-    /// by side, one row under the controls.
     pub(super) fn build_toolbars(self: &Rc<Self>) {
         let mode_button = |target: Mode, icon: &str, name: &str| -> gtk::Button {
             let b = small_button(icon, name);

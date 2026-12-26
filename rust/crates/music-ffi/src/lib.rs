@@ -5,6 +5,7 @@ mod audio_session;
 mod local_analysis;
 mod phone;
 mod signal_path;
+mod transition_clip;
 mod transport;
 pub use analysis::*;
 pub use local_analysis::*;

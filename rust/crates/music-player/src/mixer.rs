@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::bass::{Handover, Side, Timing};
 use crate::beatmatch::Plan as BeatPlan;
+use crate::clip::Meter;
 use crate::dsp::Enhancer;
 use crate::dsp::sweet_fades::MINIMUM_OVERLAP;
 use crate::sample_buffer::SampleBuffer;
@@ -50,6 +51,7 @@ pub struct Voice {
     pub gain: f32,
     pub tempo: f64,
     pub ease_after: Option<(i64, usize)>,
+    pub meter: Option<Meter>,
     ramp: Option<Ramp>,
     ease: Option<(f64, usize, usize)>,
     bass: Option<Handover>,
@@ -62,6 +64,7 @@ impl Voice {
             gain: 1.0,
             tempo: 1.0,
             ease_after: None,
+            meter: None,
             ramp: None,
             ease: None,
             bass: None,
@@ -107,6 +110,15 @@ impl Voice {
         self.tempo
     }
 
+    fn add(&mut self, left: f32, right: f32, mix_left: &mut f32, mix_right: &mut f32) {
+        let (left, right) = (left * self.gain, right * self.gain);
+        *mix_left += left;
+        *mix_right += right;
+        if let Some(meter) = self.meter.as_mut() {
+            meter.hear(left, right);
+        }
+    }
+
     fn hand_over_bass(&mut self, left: &mut [f32], right: &mut [f32], count: usize) {
         let (ramp, gain) = (self.ramp, self.gain);
         let Some(bass) = self.bass.as_mut() else { return };
@@ -130,8 +142,7 @@ impl Voice {
         let Some(mut ramp) = self.ramp else {
             if self.gain > 0.0 {
                 for i in 0..produced {
-                    mix_left[i] += left[i] * self.gain;
-                    mix_right[i] += right[i] * self.gain;
+                    self.add(left[i], right[i], &mut mix_left[i], &mut mix_right[i]);
                 }
             }
             return;
@@ -140,8 +151,7 @@ impl Voice {
             self.gain = ramp.gain_after(1);
             ramp.done = (ramp.done + 1).min(ramp.length);
             if i < produced {
-                mix_left[i] += left[i] * self.gain;
-                mix_right[i] += right[i] * self.gain;
+                self.add(left[i], right[i], &mut mix_left[i], &mut mix_right[i]);
             }
         }
         self.ramp = if ramp.done >= ramp.length { None } else { Some(ramp) };
@@ -570,6 +580,11 @@ impl MixerState {
         }
         all.extend(self.released.iter().cloned());
         all
+    }
+
+    pub fn meters(&mut self) -> impl Iterator<Item = (u64, &mut Meter)> {
+        let voices = self.active.iter_mut().chain(&mut self.incoming).chain(&mut self.fading);
+        voices.filter_map(|voice| Some((voice.sources.first()?.serial, voice.meter.as_mut()?)))
     }
 
     pub fn settle_tempo(&mut self) {

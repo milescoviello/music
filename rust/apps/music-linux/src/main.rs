@@ -38,6 +38,7 @@ mod style;
 mod sys;
 #[cfg(test)]
 mod test_gtk;
+mod transition_clip;
 mod video_window;
 mod visualizer_pane;
 mod widths;
@@ -150,8 +151,7 @@ fn run() -> glib::ExitCode {
                 env.set_desktop_quit(move || a.quit());
             }
             {
-                // The local client's `quit`: the engine ends only while no window is open,
-                // as Swift's `onLocalQuit` does.
+                // The local client's `quit`: the engine ends only while no window is open.
                 let a = app.clone();
                 env.set_desktop_local_quit(move || {
                     let open = SHELL.with(|s| s.borrow().is_some());

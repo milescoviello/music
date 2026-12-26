@@ -14,6 +14,7 @@ the servers they play from. Both apps run the same Rust core and player. `cli/` 
 - `rust/crates/music-engine`: playback control, Autoplay, mixes, history and stats, remote control and handoff, the
   local pages API.
 - `rust/crates/music-player`: decoding, gapless, crossfade, equalizer, outputs.
+- `rust/crates/music-pictures`: pictures both apps draw the same, as pixels.
 - `rust/crates/music-analysis`: one pass of audio analysis (loudness, spectrogram, rhythm, key, chords, sections,
   fingerprint, voice, MusiCNN); `rust/apps/music-analyse` runs it on the server.
 - `rust/crates/music-ffi`: the UniFFI bridge the iPhone app calls; `tools/ios-core/build.sh` builds it.

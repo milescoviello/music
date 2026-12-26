@@ -9,12 +9,14 @@ publish.workspace = true
 [dependencies]
 music-core = { path = "../../crates/music-core" }
 music-engine = { path = "../../crates/music-engine", features = ["mpris", "avahi"] }
+music-pictures = { path = "../../crates/music-pictures" }
 music-player = { path = "../../crates/music-player" }
 url = "2"
 crossbeam-channel = "0.5"
 async-channel = "2"
 glib = "0.22.11"
 gtk4 = { version = "0.11.5", features = ["v4_12", "v4_18", "v4_20"] }
+pangocairo = "0.22"
 libadwaita = { version = "0.9.2", features = ["v1_8"] }
 libc = "0.2.191"
 yeslogic-fontconfig-sys = "6.0.2"
