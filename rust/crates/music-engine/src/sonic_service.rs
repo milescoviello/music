@@ -298,6 +298,25 @@ impl SonicService {
         self.hydrate(&api(app), &ids).await
     }
 
+    pub async fn similar_in_turn(&self, app: &App, song_ids: &[String], of_each: i64) -> Option<Vec<Song>> {
+        if !self.is_available() {
+            return None;
+        }
+        let client = self.client(app);
+        let asked = song_ids.iter().map(|id| client.similar_tracks(id, of_each, false));
+        let lists: Vec<Vec<String>> = futures::future::join_all(asked)
+            .await
+            .into_iter()
+            .filter_map(Result::ok)
+            .map(|hits| hits.into_iter().map(|h| h.id).collect())
+            .collect();
+        let ids = crate::playlists::taking_turns(&lists);
+        if ids.is_empty() {
+            return None;
+        }
+        self.hydrate(&api(app), &ids).await
+    }
+
     pub async fn more_like_this(&self, app: &App, song_id: &str, limit: i64) -> Option<Vec<(Song, Vec<String>)>> {
         #[derive(serde::Deserialize)]
         struct Item {

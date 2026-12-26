@@ -15,15 +15,12 @@ struct PlaylistListView: View {
 
     private var arrangement: PlaylistArrangement { appState.playlistArrangement }
 
-    /// Drag handles showing, for moving pinned playlists and the rest. Off otherwise, so
-    /// rows can be swiped to pin.
     @State private var isArranging = false
 
     var body: some View {
         let split = arrangement.arranged(playlists)
         List {
             Group {
-                // The listener's main ones, first and in their own order. Swipe right or long-press to pin.
                 if !split.pinned.isEmpty {
                     Section("Pinned") {
                         ForEach(split.pinned) { playlist in
@@ -37,7 +34,6 @@ struct PlaylistListView: View {
                     ForEach(split.rest) { playlist in
                         row(playlist)
                     }
-                    // Moving one by hand makes the order their own: My Order in the sort menu.
                     .onMove { arrangement.moveRest(from: $0, to: $1, shown: split.rest) }
                 } header: {
                     if !split.pinned.isEmpty { Text("Playlists") }
@@ -121,8 +117,6 @@ struct PlaylistListView: View {
         .onChange(of: appState.serverReturns) { Task { await store.load() } }
     }
 
-    /// The same toggle as the download button on the playlist's own screen: Download,
-    /// or Remove Download once any of it is here or on its way.
     @ViewBuilder
     private func downloadItems(for playlist: Playlist) -> some View {
         if !downloads.hasDownload(group: playlist.id) {
@@ -139,8 +133,6 @@ struct PlaylistListView: View {
         }
     }
 
-    /// A row only has the playlist, not its tracks, so they are fetched first: from the
-    /// server, or the saved copy's songs on this phone when it doesn't answer.
     private func withSongs(_ playlist: Playlist, _ action: @escaping @MainActor ([Song]) -> Void) {
         Task {
             let songs = await appState.playlistSongsToPlay(playlist.id)
@@ -149,7 +141,6 @@ struct PlaylistListView: View {
         }
     }
 
-    /// Works offline: the saved playlist's songs that are on the phone.
     private func play(_ playlist: Playlist, shuffled: Bool = false) {
         Task {
             let songs = await appState.playlistSongsToPlay(playlist.id)
@@ -246,14 +237,11 @@ struct PlaylistDetailView: View {
 
     @State private var detail: PlaylistDetail?
 
-    /// The name as the store has it now, not as it was when the screen opened: renamed
-    /// from here, the title, header and description kept the old ones.
     private var name: String {
         store.playlists.first(where: { $0.id == playlist.id })?.name ?? detail?.name ?? playlist.name
     }
 
-    /// Rows keyed by song and which of its repeats, not by position: removing row 3 slid
-    /// the last row away while every row from 3 down changed title.
+    /// By song and repeat, not position: with positions, removing row 3 slides the last row away.
     private var keyedRows: [(key: String, index: Int)] {
         var seen: [String: Int] = [:]
         return songs.indices.map { index in
@@ -263,23 +251,16 @@ struct PlaylistDetailView: View {
         }
     }
     @State private var selection = SongSelection()
+    @State private var suggester = PlaylistSuggester()
     @State private var isPickingPhoto = false
     @State private var pickedItem: PhotosPickerItem?
     @State private var isReordering = false
-    /// Unfolded and wide (`FoldShape`): the header beside the songs rather than over them.
     @State private var isWide = false
 
-    /// Reordering goes through Navidrome's own API — Subsonic has no move at all, only
-    /// append and remove-by-index, so the alternative would be emptying the playlist and
-    /// re-adding it, which destroys it if the second call fails.
-    ///
-    /// The list is reordered locally first and re-read afterwards: the server renumbers
-    /// positions on every move, so the local copy is only a guess until it confirms.
+    /// Subsonic has no move, only append and remove by index.
     private func move(from offsets: IndexSet, to destination: Int) {
         guard let source = offsets.first, var detail else { return }
-        // `destination` is an index into the list *before* the row was lifted out, which
-        // is exactly what `insert_before` means: the song it lands in front of. The store
-        // goes by the songs, not these positions, which a move still on its way changes.
+        // `destination` counts the list before the row was lifted out, as `insert_before` does.
         let shown = songs
         guard shown.indices.contains(source) else { return }
         let song = shown[source]
@@ -295,20 +276,16 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
-        // Unfolded and wide, the cover, what the playlist is and the buttons stay put on the
-        // left and the songs run down the right (decided 11-30).
         HStack(spacing: 0) {
             if isWide {
-                // Not a scroll view: the cover gives way to what is under it, so the buttons
-                // are never under the player bar (seen on the Duo look, 11-30).
+                // Not a scroll view: its buttons would end up under the player bar.
                 WideHeader {
                     cover
                         .shadow(radius: 12, y: 6)
                 } below: {
                     headerWords
                 }
-                // No `playerClearance`: the system keeps the player bar's room here already,
-                // and both took 72 pt from the cover (seen on the Duo look, 11-30).
+                // No `playerClearance`: the system keeps the player bar's room here already.
                 .frame(width: 360)
             }
             songList
@@ -360,8 +337,7 @@ struct PlaylistDetailView: View {
             }
         }
         .sheet(item: $editing, onDismiss: { Task { await load() } }) { EditPlaylistSheet(playlist: $0) }
-        // Changed from elsewhere: a song added from the player, which is laid over this
-        // screen, so it never comes back into view to load again.
+        // A song added from the player, which is laid over this screen: it never comes back into view.
         .onChange(of: store.playlists.first(where: { $0.id == playlist.id }).map { "\($0.songCount ?? 0)\($0.changed ?? "")" }) {
             Task { await load() }
         }
@@ -377,9 +353,6 @@ struct PlaylistDetailView: View {
                 }
             }
         }
-        // `PhotosPicker` runs out of process and hands back only what was chosen, so it
-        // needs no photo-library permission, no usage description and no entitlement --
-        // which is why a custom cover is possible on a free account at all.
         .photosPicker(
             isPresented: $isPickingPhoto,
             selection: $pickedItem,
@@ -394,7 +367,6 @@ struct PlaylistDetailView: View {
             self.pickedItem = nil
         }
         .task { await load() }
-        // The server back after a silence: the saved copy shown meanwhile, fresh.
         .onChange(of: appState.serverReturns) { Task { await load() } }
     }
 
@@ -410,20 +382,13 @@ struct PlaylistDetailView: View {
                     }
                 }
 
-                // Playlist order is the server's order; never re-sorted.
-                //
-                // The indices, not `Array(songs.enumerated())`: the same identities, without
-                // copying every song into a new array on each redraw, which for a smart
-                // playlist of the whole library is 28,000 of them.
+                // Indices, not `Array(songs.enumerated())`, which copies every song on each redraw.
                 ForEach(keyedRows, id: \.key) { row in
                     let index = row.index
                     let song = songs[index]
-                    // Trailing swipe removes from the playlist here, rather than the generic
-                    // "add to queue": in a playlist, removal is the action you actually want.
                     PlayableSongRow(
                         songs: songs, index: index, source: name, selection: selection,
                         onRemove: {
-                            // Gone from the screen at once; the server's answer then decides.
                             if var shown = detail, shown.entry?.indices.contains(index) == true {
                                 shown.entry?.remove(at: index)
                                 detail = shown
@@ -438,13 +403,16 @@ struct PlaylistDetailView: View {
                 .onMove { offsets, destination in
                     move(from: offsets, to: destination)
                 }
+
+                if let writable, !isReordering, !selection.isActive {
+                    PlaylistSuggestionsSection(suggester: suggester, playlist: writable)
+                }
             }
             .clearRow()
         }
         .listStyle(.plain)
         .playerClearance()
         .environment(\.editMode, .constant(isReordering ? .active : .inactive))
-        // On the list, the scroll it follows.
         .collapsingTitle(name)
     }
 
@@ -470,7 +438,6 @@ struct PlaylistDetailView: View {
         .aspectRatio(1, contentMode: .fit)
     }
 
-    /// What the playlist is and the buttons, under the cover.
     private var headerWords: some View {
         VStack(spacing: Metrics.headerToContent) {
             VStack(spacing: 4) {
@@ -509,13 +476,10 @@ struct PlaylistDetailView: View {
     @State private var editing: Playlist?
 
     private var songs: [Song] { detail?.songs ?? [] }
-    /// Shown from the saved copy because the server didn't answer.
+    private var writable: Playlist? { store.writable.first { $0.id == playlist.id } }
     @State private var isSaved = false
-    /// What Play and Shuffle start: without the server, the songs on this phone.
     private var playable: [Song] { isSaved ? appState.playableHere(songs) : songs }
 
-    /// Seeded from a random track in the playlist, so the mix differs each time rather
-    /// than always radiating out from track one.
     private func startRadio() {
         guard let seed = songs.randomElement() else { return }
         Task {
@@ -534,7 +498,6 @@ struct PlaylistDetailView: View {
         return parts.joined(separator: " · ")
     }
 
-    /// The last known state at once, from disk; then the server's, if it answers.
     private func load() async {
         let id = playlist.id
         if detail == nil, let saved = await appState.savedPlaylist(id) {
@@ -545,6 +508,7 @@ struct PlaylistDetailView: View {
         if let fresh {
             detail = fresh
             isSaved = saved
+            await suggester.playlistLoaded(fresh.songs, takesSongs: writable != nil && !saved, appState: appState)
         }
     }
 }
