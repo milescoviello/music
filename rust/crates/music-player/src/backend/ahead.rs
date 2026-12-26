@@ -29,7 +29,7 @@ struct State {
     is_starting: bool,
     sent: i64,
     spectrum: Option<Arc<Mutex<SampleBuffer>>>,
-    unheard: VecDeque<f32>,
+    unheard: VecDeque<(f32, f32)>,
 }
 
 type Shared = (Mutex<State>, Condvar);
@@ -160,7 +160,8 @@ impl State {
         sink.enqueue(block, self.sent, self.rate);
         self.sent += frames as i64;
         if self.spectrum.is_some() {
-            self.unheard.extend(block.iter().step_by(2));
+            self.unheard
+                .extend(block.as_chunks::<2>().0.iter().map(|[left, right]| (*left, *right)));
         }
         true
     }
@@ -172,9 +173,9 @@ impl State {
         if heard > 0
             && let Ok(mut spectrum) = spectrum.try_lock()
         {
-            let heard: Vec<f32> = self.unheard.drain(..heard).collect();
+            let (left, right): (Vec<f32>, Vec<f32>) = self.unheard.drain(..heard).unzip();
             spectrum.sample_rate = self.rate as f64;
-            spectrum.write(&heard);
+            spectrum.write_stereo(&left, &right);
         }
     }
 }

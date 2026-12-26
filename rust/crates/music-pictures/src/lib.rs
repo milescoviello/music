@@ -2,6 +2,7 @@ pub mod classic;
 pub mod clip;
 mod colours;
 pub mod face;
+mod fonts;
 mod inputs;
 pub mod lettering;
 mod shapes;

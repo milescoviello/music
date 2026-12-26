@@ -1,5 +1,3 @@
-//! The playback brain, listening data and remote control of the Music apps (AGENTS.md).
-
 pub mod dates;
 pub mod mix;
 pub mod models;
@@ -68,6 +66,7 @@ pub mod same_recordings;
 pub mod search_service;
 pub mod seekbar_levels;
 pub mod server_link;
+pub mod shown_song;
 pub mod signal_path;
 pub mod similar_lists;
 pub mod smart_shuffle;

@@ -5,8 +5,8 @@ use serde::Deserialize;
 
 use crate::face::Now;
 
-const QUIETEST: f64 = -36.0;
-const LEVEL_WINDOW: usize = 1_024;
+const ZERO_IS: f64 = 14.0;
+const PART_AT_ZERO: f64 = 0.71;
 const RISES_IN: f64 = 0.06;
 const FALLS_IN: f64 = 0.28;
 const STARTS_IN: f64 = 0.45;
@@ -16,6 +16,8 @@ const BARS_FALL_A_SECOND: f32 = 1.8;
 #[serde(rename_all = "snake_case")]
 pub enum Input {
     Level,
+    LevelLeft,
+    LevelRight,
     Position,
     Elapsed,
     Turned,
@@ -31,7 +33,7 @@ pub struct Held {
 }
 
 pub struct Inputs {
-    level: f64,
+    levels: [f64; 2],
     position: f64,
     elapsed: f64,
     turned: f64,
@@ -44,7 +46,7 @@ pub struct Inputs {
 impl Default for Inputs {
     fn default() -> Self {
         Inputs {
-            level: 0.0,
+            levels: [0.0; 2],
             position: 0.0,
             elapsed: 0.0,
             turned: 0.0,
@@ -60,9 +62,11 @@ impl Inputs {
     pub fn follow(&mut self, now: &Now, held: Held, seconds: f64) {
         let seconds = seconds.clamp(0.0, 1.0);
         let samples: &[f32] = if now.is_playing { &now.samples } else { &[] };
-        let wanted = loudness(samples);
-        let pace = if wanted > self.level { RISES_IN } else { FALLS_IN };
-        self.level += (wanted - self.level) * (1.0 - (-seconds / pace).exp());
+        for (shown, heard) in self.levels.iter_mut().zip(now.levels) {
+            let wanted = if now.is_playing { needle(heard) } else { 0.0 };
+            let pace = if wanted > *shown { RISES_IN } else { FALLS_IN };
+            *shown += (wanted - *shown) * (1.0 - (-seconds / pace).exp());
+        }
         let step = seconds / STARTS_IN;
         self.playing = if now.is_playing {
             (self.playing + step).min(1.0)
@@ -91,7 +95,9 @@ impl Inputs {
 
     pub fn value(&self, input: Input) -> f64 {
         match input {
-            Input::Level => self.level,
+            Input::Level => self.levels[0].max(self.levels[1]),
+            Input::LevelLeft => self.levels[0],
+            Input::LevelRight => self.levels[1],
             Input::Position => self.position,
             Input::Elapsed => self.elapsed,
             Input::Turned => self.turned,
@@ -111,11 +117,9 @@ impl Inputs {
     }
 }
 
-fn loudness(samples: &[f32]) -> f64 {
-    let newest = &samples[samples.len().saturating_sub(LEVEL_WINDOW)..];
-    if newest.is_empty() {
-        return 0.0;
-    }
-    let power = newest.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / newest.len() as f64;
-    ((10.0 * power.max(1e-12).log10() - QUIETEST) / -QUIETEST).clamp(0.0, 1.0)
+/// 0 VU is 14 dB below full scale, where loud records sit; the needle's own scale is by voltage.
+fn needle(level: f32) -> f64 {
+    let decibels = 20.0 * (level as f64).max(1e-6).log10();
+    let volts = 10f64.powf((decibels + ZERO_IS) / 20.0);
+    (volts * PART_AT_ZERO).clamp(0.0, 1.0)
 }

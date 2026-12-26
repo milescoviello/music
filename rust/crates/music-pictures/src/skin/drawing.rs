@@ -2,9 +2,10 @@ use tiny_skia::{
     FillRule, FilterQuality, IntSize, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Shader, Transform,
 };
 
-use super::Scene;
-use super::file::{Align, Bars, Text, Words};
+use super::file::{Align, Bars, Text, Wave, Words};
+use super::{Scene, spin};
 use crate::colours::faint_white;
+use crate::fonts;
 use crate::inputs::Input;
 use crate::lettering::LetterMask;
 use crate::shapes::rounded_rect;
@@ -23,6 +24,7 @@ pub fn cover(
     art: Option<&Pixmap>,
     area: [f32; 4],
     is_round: bool,
+    spun: f32,
     place: Transform,
     opacity: f32,
 ) {
@@ -54,13 +56,28 @@ pub fn cover(
     let scale = (width / art.width() as f32).max(height / art.height() as f32);
     let left = x + (width - art.width() as f32 * scale) / 2.0;
     let top = y + (height - art.height() as f32 * scale) / 2.0;
+    let within = Transform::from_row(scale, 0.0, 0.0, scale, left, top);
+    if spun <= 0.0 {
+        let paint = PixmapPaint {
+            opacity,
+            quality: FilterQuality::Bicubic,
+            ..PixmapPaint::default()
+        };
+        canvas.draw_pixmap(0, 0, art.as_ref(), &paint, place.pre_concat(within), Some(&mask));
+        return;
+    }
+    let shown = place.get_scale().0 * width;
+    let Some(layer) = spin::spun(art, shown.round().max(1.0) as u32, spun) else {
+        return;
+    };
     let paint = PixmapPaint {
         opacity,
-        quality: FilterQuality::Bicubic,
+        quality: FilterQuality::Bilinear,
         ..PixmapPaint::default()
     };
-    let place = place.pre_concat(Transform::from_row(scale, 0.0, 0.0, scale, left, top));
-    canvas.draw_pixmap(0, 0, art.as_ref(), &paint, place, Some(&mask));
+    let fit = width / layer.width() as f32;
+    let place = place.pre_concat(Transform::from_row(fit, 0.0, 0.0, fit, x, y));
+    canvas.draw_pixmap(0, 0, layer.as_ref(), &paint, place, Some(&mask));
 }
 
 /// The filter reads only the pixels round each point, so a picture shrunk past half in one go sparkles.
@@ -78,23 +95,26 @@ impl Text {
     pub fn words(&self, scene: &Scene) -> String {
         let now = scene.now;
         let elapsed = scene.inputs.value(Input::Elapsed);
-        match &self.show {
+        let words = match &self.show {
             Words::Title => now.title.clone(),
             Words::Artist => now.artist.clone(),
             Words::Album => now.album.clone(),
             Words::Elapsed => minutes(elapsed),
             Words::Left => format!("-{}", minutes(now.duration - elapsed)),
             Words::Duration => minutes(now.duration),
+            Words::Format => now.format.clone(),
             Words::Always(words) => words.clone(),
-        }
+        };
+        if self.capitals { words.to_uppercase() } else { words }
     }
 }
 
 pub fn text(canvas: &mut Pixmap, text: &Text, paint: &Paint, place: Transform, scene: &Scene) {
     let scale = place.get_scale().0;
-    let line = scene
-        .letters
-        .line_within(&text.words(scene), text.size * scale, text.bold, text.width * scale);
+    let words = text.words(scene);
+    let (size, widest) = (text.size * scale, text.width * scale);
+    let line = fonts::line(text.font, &words, size, text.spacing * scale, widest)
+        .unwrap_or_else(|| scene.letters.line_within(&words, size, text.bold, widest));
     let Some((mask, mut coloured)) = blank(&line) else {
         return;
     };
@@ -149,6 +169,45 @@ pub fn bars(canvas: &mut Pixmap, bars: &Bars, paint: &Paint, place: Transform, h
     }
     if let Some(path) = path.finish() {
         canvas.fill_path(&path, paint, FillRule::Winding, place, None);
+    }
+}
+
+pub fn played(wave: &Wave, scene: &Scene) -> usize {
+    (scene.inputs.value(Input::Position) * wave.count as f64).round() as usize
+}
+
+pub fn wave(canvas: &mut Pixmap, wave: &Wave, [played_in, rest_in]: [&Paint; 2], place: Transform, scene: &Scene) {
+    let [x, y, width, height] = wave.area;
+    let step = width / wave.count as f32;
+    let played = played(wave, scene);
+    let levels = &scene.now.waveform;
+    let loudest = levels.iter().fold(1e-6f32, |most, level| most.max(*level));
+    for (bars, paint) in [
+        (0..played.min(wave.count), played_in),
+        (played.min(wave.count)..wave.count, rest_in),
+    ] {
+        let mut path = PathBuilder::new();
+        for bar in bars {
+            let from = bar * levels.len() / wave.count;
+            let to = ((bar + 1) * levels.len() / wave.count).max(from + 1).min(levels.len());
+            let most = levels
+                .get(from..to)
+                .unwrap_or_default()
+                .iter()
+                .fold(0.0f32, |a, b| a.max(*b));
+            let tall = (most / loudest).clamp(0.06, 1.0) * height;
+            let top = if wave.centred {
+                y + (height - tall) / 2.0
+            } else {
+                y + height - tall
+            };
+            if let Some(rect) = Rect::from_xywh(x + bar as f32 * step, top, (step - wave.gap).max(0.3), tall) {
+                path.push_rect(rect);
+            }
+        }
+        if let Some(path) = path.finish() {
+            canvas.fill_path(&path, paint, FillRule::Winding, place, None);
+        }
     }
 }
 

@@ -3,7 +3,7 @@ use std::io::{Cursor, Write};
 use zip::write::SimpleFileOptions;
 
 use super::*;
-use crate::face::{Queue, QueuedSong};
+use crate::face::{Queue, QueuedSong, Space};
 use crate::lettering::LetterMask;
 
 struct Blocks;
@@ -96,10 +96,15 @@ fn the_window_is_its_own_size_and_the_playlist_is_docked_under_it() {
     let mut face = Classic::plain();
     let now = playing();
     assert_eq!(face.size(), (275.0, 116.0));
-    assert_eq!(face.pieces(&now, 0.0, (550, 232), &Blocks).len(), 1);
+    assert_eq!(face.pieces(&now, 0.0, Space::plain(275, 116), &Blocks).len(), 1);
     assert_eq!(press(&mut face, &now, Part::Playlist), None);
     assert_eq!(face.size(), (275.0, (116 + playlist::HEIGHT) as f32));
-    let pieces = face.pieces(&now, 0.0, (550, 2 * (116 + playlist::HEIGHT as u32)), &Blocks);
+    let pieces = face.pieces(
+        &now,
+        0.0,
+        Space::plain(550, 2 * (116 + playlist::HEIGHT as u32)),
+        &Blocks,
+    );
     assert_eq!(pieces.len(), 3);
     assert_eq!(pieces[1].place, [2.0, 0.0, 0.0, 2.0, 0.0, 232.0]);
     assert_eq!(pieces[2].place[0], 1.0);
@@ -133,11 +138,26 @@ fn the_sliders_go_where_they_are_dragged() {
 }
 
 #[test]
+fn a_touch_lands_on_what_is_shown_there_whatever_the_canvas() {
+    let mut face = Classic::plain();
+    let now = playing();
+    face.pieces(&now, 0.0, Space::plain(1_100, 1_464), &Blocks);
+    let (x, y) = middle(Part::Next);
+    let at = (x * 4.0, 500.0 + y * 4.0);
+    assert!(face.can_touch(&now, at));
+    face.touch(&now, at, Touch::Began);
+    assert_eq!(face.touch(&now, at, Touch::Ended), Some(Action::Next));
+    face.touch(&now, at, Touch::Began);
+    assert_eq!(face.touch(&now, at, Touch::Cancelled), None);
+    assert_eq!(face.touch(&now, at, Touch::Ended), None);
+}
+
+#[test]
 fn a_tap_on_the_playlist_plays_and_a_drag_scrolls() {
     let mut face = Classic::plain();
     face.show_playlist(true);
     let now = playing();
-    face.pieces(&now, 0.0, (275, 291), &Blocks);
+    face.pieces(&now, 0.0, Space::plain(275, 291), &Blocks);
     let row = |index: usize| (60.0, 116.0 + 20.0 + index as f32 * 13.0 + 6.0);
     face.touch(&now, row(4), Touch::Began);
     assert_eq!(face.touch(&now, row(4), Touch::Ended), Some(Action::PlayAt(4)));
@@ -172,7 +192,7 @@ fn nothing_is_drawn_again_while_nothing_changes() {
         ..playing()
     };
     let keys = |face: &mut Classic, now: &Now| -> Vec<u64> {
-        let pieces = face.pieces(now, 0.1, (275, 291), &Blocks);
+        let pieces = face.pieces(now, 0.1, Space::plain(275, 291), &Blocks);
         pieces.iter().map(|piece| piece.key).collect()
     };
     let first = keys(&mut face, &now);
@@ -189,12 +209,12 @@ fn a_long_title_goes_round_and_one_in_another_script_is_still_written() {
     let mut now = playing();
     now.title = "A Song With A Name Too Long For The Window".into();
     let first = face.title_window(&now).unwrap();
-    face.pieces(&now, 1.0, (275, 116), &Blocks);
+    face.pieces(&now, 1.0, Space::plain(275, 116), &Blocks);
     assert_ne!(first.pixels, face.title_window(&now).unwrap().pixels);
     assert_eq!(letters::place(' '), Some(area(150, 0, 5, 6)));
     now.title = "\u{6b4c}".into();
     assert!(face.title_window(&now).is_none());
-    assert_eq!(face.pieces(&now, 0.0, (275, 116), &Blocks).len(), 2);
+    assert_eq!(face.pieces(&now, 0.0, Space::plain(275, 116), &Blocks).len(), 2);
 }
 
 #[test]
@@ -206,7 +226,7 @@ fn the_picture_moves_with_the_music_and_turns_into_an_oscilloscope() {
     };
     let place = visualiser::PLACE;
     let shown = |face: &mut Classic| {
-        let pieces = face.pieces(&now, 0.05, (275, 116), &Blocks);
+        let pieces = face.pieces(&now, 0.05, Space::plain(275, 116), &Blocks);
         let rows = place.y..place.y + place.height;
         rows.flat_map(|y| (place.x..place.x + place.width).map(move |x| (x, y)))
             .map(|(x, y)| pixel(&pieces, x as usize, y as usize))
@@ -233,12 +253,12 @@ fn a_skin_file_is_used_and_what_it_lacks_is_the_plain_ones() {
         ("Some Skin/readme.txt", b"hello".to_vec()),
     ]);
     let mut face = Classic::read(&zip).unwrap();
-    let pieces = face.pieces(&playing(), 0.0, (275, 116), &Blocks);
+    let pieces = face.pieces(&playing(), 0.0, Space::plain(275, 116), &Blocks);
     assert_eq!(pixel(&pieces, 5, 50), [200, 20, 10, 255]);
     assert_eq!(face.sheets.visualiser[1], [4, 5, 6, 255]);
     assert_eq!(face.sheets.playlist.normal, [17, 34, 51, 255]);
     assert_eq!(face.sheets.playlist.behind, plain::sheets().playlist.behind);
-    let plain = Classic::plain().pieces(&playing(), 0.0, (275, 116), &Blocks);
+    let plain = Classic::plain().pieces(&playing(), 0.0, Space::plain(275, 116), &Blocks);
     assert_eq!(pixel(&pieces, 45, 95), pixel(&plain, 45, 95));
 }
 

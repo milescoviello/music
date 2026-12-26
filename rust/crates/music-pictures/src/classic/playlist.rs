@@ -76,6 +76,11 @@ impl Playlist {
         (index < queue.songs.len()).then_some(index)
     }
 
+    pub fn leave_alone(&mut self) {
+        self.pressed = None;
+        self.touched = None;
+    }
+
     pub fn touch(&mut self, queue: &Queue, x: f32, y: f32, touch: Touch) -> Option<Action> {
         if touch == Touch::Began {
             self.pressed = button_at(x, y);

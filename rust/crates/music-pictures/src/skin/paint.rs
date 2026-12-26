@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use tiny_skia::{Color, GradientStop, LinearGradient, Point, RadialGradient, Shader, SpreadMode, Transform};
+use tiny_skia::{
+    Color, GradientStop, LinearGradient, Point, RadialGradient, Shader, SpreadMode, SweepGradient, Transform,
+};
 
 use super::file::Fill;
 use crate::colours::CoverColours;
@@ -15,6 +17,7 @@ pub fn colour(text: &str, names: &BTreeMap<String, String>, cover: &CoverColours
     };
     let mut made = match name {
         "cover.accent" => cover.accent,
+        "cover.ink" => cover.ink,
         "cover.dark" => cover.dark,
         "cover.darker" => cover.darker,
         "cover.light" => cover.light,
@@ -28,7 +31,6 @@ pub fn colour(text: &str, names: &BTreeMap<String, String>, cover: &CoverColours
     Ok(made)
 }
 
-/// A name that leads back to itself then ends as one that is not there.
 fn without(names: &BTreeMap<String, String>, name: &str) -> BTreeMap<String, String> {
     let mut rest = names.clone();
     rest.remove(name);
@@ -64,6 +66,14 @@ pub fn shader(fill: &Fill, names: &BTreeMap<String, String>, cover: &CoverColour
             made(stops)?,
             SpreadMode::Pad,
             Transform::identity(),
+        ),
+        Fill::Sweep { centre, start, sweep } => SweepGradient::new(
+            point(centre),
+            0.0,
+            360.0,
+            made(sweep)?,
+            SpreadMode::Pad,
+            Transform::from_rotate_at(*start, centre[0], centre[1]),
         ),
         Fill::Radial { centre, radius, stops } => RadialGradient::new(
             point(centre),

@@ -1,7 +1,3 @@
-//! Ports of the visualiser-analysis halves of `VisualizerHostTests.swift`: the spectrum
-//! bands and the sample ring. (The host state, crossfade and loudness texels come with
-//! the visualiser modules.)
-
 use music_player::sample_buffer::SampleBuffer;
 use music_player::spectrum::{self, BIN_COUNT};
 
@@ -58,14 +54,12 @@ fn the_ring_keeps_the_newest_samples() {
     let mut ring = SampleBuffer::new();
     let mut values: Vec<f32> = (0..3000).map(|i| i as f32).collect();
     ring.write(&values);
-    // Only the newest 2048 survive: 952...2999.
     let mut snapshot = vec![0.0f32; 2048];
     ring.snapshot(&mut snapshot);
     assert_eq!(snapshot[0], 952.0);
     assert_eq!(snapshot[2047], 2999.0);
     assert!(ring.is_receiving());
 
-    // A write longer than the ring keeps its tail.
     let mut ring = SampleBuffer::new();
     values.clear();
     values.extend((0..5000).map(|i| i as f32));
@@ -87,4 +81,21 @@ fn the_ring_notes_the_media_time() {
     ring.write(&[0.0; 10]);
     ring.note(12.5, 480);
     assert!((ring.newest_media_time() - 12.51).abs() < 1e-9);
+}
+#[test]
+fn each_side_keeps_its_own_level() {
+    let mut ring = SampleBuffer::new();
+    let tone = |loud: f32| -> Vec<f32> {
+        (0..480)
+            .map(|n| loud * (n as f32 * std::f32::consts::TAU / 48.0).sin())
+            .collect()
+    };
+    for _ in 0..50 {
+        ring.write_stereo(&tone(0.8), &tone(0.2));
+    }
+    let [left, right] = ring.levels();
+    assert!((left - 0.8 / 2f32.sqrt()).abs() < 0.01, "{left}");
+    assert!((right - 0.2 / 2f32.sqrt()).abs() < 0.01, "{right}");
+    ring.clear();
+    assert_eq!(ring.levels(), [0.0; 2]);
 }

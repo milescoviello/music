@@ -180,6 +180,8 @@ fn card(env: &Env, cards: &Cards, entry: Option<Entry>) -> gtk::Widget {
             let view = FaceView::new(env, Size::Card);
             view.show(shelf(env).open(&entry.id).ok());
             view.area.set_can_target(false);
+            view.area.set_overflow(gtk::Overflow::Hidden);
+            view.area.add_css_class("skin-card");
             view.area.clone().upcast()
         }
         None => cover_picture(env),
