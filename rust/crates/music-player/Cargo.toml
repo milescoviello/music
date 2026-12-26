@@ -31,17 +31,21 @@ ureq = "3"
 [dev-dependencies]
 approx = "0.5"
 tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [features]
 default = ["system-output"]
 # The sound system and the music video's decoding on Linux. Off for a build that only
 # decodes, as the server's analysis worker, which then needs neither library.
-system-output = ["dep:libpulse-binding", "dep:ffmpeg-next"]
+system-output = ["dep:alsa", "dep:libpulse-binding", "dep:ffmpeg-next", "dep:tokio", "dep:zbus"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # PulseAudio, as PulseOutput.swift does: the stream, its cork events, its volume and the
 # sink it moved to. libpulse honours PULSE_SINK and PULSE_SERVER itself.
 libpulse-binding = { version = "2.30", optional = true }
+alsa = { version = "0.9", optional = true }
+zbus = { version = "6", default-features = false, features = ["tokio", "service"], optional = true }
+tokio = { version = "1", features = ["rt", "sync", "time", "net"], optional = true }
 # The music video's own decoding: the service's H.264 and Opus streams, as the Swift
 # side's CFFmpeg decoders do (resampling and scaling included).
 ffmpeg-next = { version = "9", optional = true }

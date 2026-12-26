@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use music_core::models::Song;
 
 use crate::backend::Backend;
-use crate::dsp::Enhancer;
 use crate::log;
 use crate::mixer::{FadePlan, MixerState, Voice};
 use crate::output::{AudioOutput, Fade, PlayerEvent, PlayingFormat, Policy};
@@ -16,6 +15,7 @@ use crate::source::TrackSource;
 mod ahead;
 use ahead::{START_AFTER, starts_now};
 mod recovery;
+mod upcoming;
 use recovery::RenderWatch;
 
 struct State {
@@ -32,6 +32,9 @@ struct State {
     ticking: bool,
     stop_ticking_at: Option<Instant>,
     tail_changed_at: Option<Instant>,
+    /// The next song when it plays at another rate: a card runs at one at a time, so it is put on
+    /// afresh when this one ends.
+    waiting_apart: Option<Arc<TrackSource>>,
     render_watch: RenderWatch,
 }
 
@@ -52,9 +55,8 @@ pub struct QueueOutput {
 impl QueueOutput {
     pub fn new(backend: Arc<dyn Backend>, policy: Arc<dyn Policy>, events: Sender<PlayerEvent>) -> Self {
         let mut mixer = MixerState::new(backend.rate());
-        mixer.enhancer = policy
-            .sound_settings()
-            .map(|settings| Enhancer::new(settings, backend.rate()));
+        mixer.sound_settings = policy.sound_settings();
+        mixer.set_rate(backend.rate());
         let mixer = Arc::new(Mutex::new(mixer));
         let for_render = mixer.clone();
         backend.set_render(Box::new(move |buffer, frames| {
@@ -81,6 +83,7 @@ impl QueueOutput {
                 ticking: false,
                 stop_ticking_at: None,
                 tail_changed_at: None,
+                waiting_apart: None,
                 render_watch: RenderWatch::new(Instant::now()),
             }),
             restarting: Arc::default(),
@@ -124,10 +127,10 @@ impl Core {
         body(&mut mixer)
     }
 
-    fn make_source(&self, song: &Song) -> Option<Arc<TrackSource>> {
+    fn make_source(&self, song: &Song, rate: u32) -> Option<Arc<TrackSource>> {
         let location = self.policy.locate(song)?;
         let chain = self.policy.make_chain(song);
-        Some(TrackSource::new(song.clone(), location, self.backend.rate(), chain))
+        Some(TrackSource::new(song.clone(), location, rate, chain))
     }
 
     fn send(&self, event: PlayerEvent) {
@@ -172,23 +175,26 @@ impl Core {
     }
 
     fn load(self: &Arc<Self>, songs: &[Song], start_at: f64) {
-        self.state.lock().unwrap().window = songs.to_vec();
-        // The song asked for already waiting -- next to join, or to fade in -- is played as
-        // it is: its stream open, its ring filled.
+        let waiting_apart = {
+            let mut state = self.state.lock().unwrap();
+            state.window = songs.to_vec();
+            state.waiting_apart.take()
+        };
+        let rate = self.backend.open_for(songs.first().and_then(own_rate));
         let waiting = songs.first().and_then(|song| {
             self.with_mixer(|mixer| {
                 let next_in_active = mixer.active.as_ref().and_then(|v| v.sources.get(1).cloned());
                 let next_incoming = mixer.incoming.as_ref().and_then(|v| v.sources.first().cloned());
-                [next_in_active, next_incoming]
+                [next_in_active, next_incoming, waiting_apart.clone()]
                     .into_iter()
                     .flatten()
-                    .find(|s| s.song.id == song.id && !s.did_fail() && s.position() < 0.05)
+                    .find(|s| s.song.id == song.id && s.rate == rate && !s.did_fail() && s.position() < 0.05)
             })
         });
         let reused = waiting.is_some();
         let first = match (songs.first(), waiting) {
             (_, Some(source)) => source,
-            (Some(song), None) => match self.make_source(song) {
+            (Some(song), None) => match self.make_source(song, rate) {
                 Some(source) => source,
                 None => {
                     self.stop();
@@ -199,8 +205,6 @@ impl Core {
                             song.title, song.id
                         ),
                     );
-                    // Nothing to play it from: reported as run off the end, so the controller
-                    // moves on rather than sitting on a silent track.
                     self.send(PlayerEvent::Advanced(None));
                     return;
                 }
@@ -221,8 +225,12 @@ impl Core {
             released = mixer
                 .all_sources()
                 .into_iter()
+                .chain(waiting_apart.clone())
                 .filter(|s| !Arc::ptr_eq(s, &first_for_mixer))
                 .collect();
+            if mixer.rate != rate {
+                mixer.set_rate(rate);
+            }
             mixer.active = Some(Voice::new(vec![first_for_mixer.clone()]));
             mixer.incoming = None;
             mixer.fading.clear();
@@ -245,194 +253,6 @@ impl Core {
             state.reused_waiting = reused;
         }
         self.rebuild_tail(false);
-    }
-
-    /// `upcoming_edited` when what follows the playing track was edited, the one change that
-    /// waits for the queue to settle before a new next song is decoded (`TAIL_SETTLE`): a load,
-    /// a skip or a step on is someone choosing, or the player moving on.
-    fn rebuild_tail(self: &Arc<Self>, upcoming_edited: bool) {
-        self.align_window();
-        let window = self.state.lock().unwrap().window.clone();
-        let Some(current) = window.first().cloned() else {
-            return;
-        };
-        let fade: Option<(Song, Fade)> = window
-            .get(1)
-            .and_then(|next| self.policy.transition(&current, next).map(|f| (next.clone(), f)));
-        let desired_tail: Vec<Song> = if fade.is_none() {
-            self.gapless_run(&window).into_iter().skip(1).collect()
-        } else {
-            Vec::new()
-        };
-        let desired_incoming: Vec<Song> = if fade.is_some() {
-            self.gapless_run(&window[1..])
-        } else {
-            Vec::new()
-        };
-
-        let (present_tail, present_incoming) = self.with_mixer(|mixer| {
-            (
-                mixer
-                    .active
-                    .as_ref()
-                    .map(|v| v.sources.iter().skip(1).map(|s| s.song.id.clone()).collect::<Vec<_>>())
-                    .unwrap_or_default(),
-                mixer
-                    .incoming
-                    .as_ref()
-                    .map(|v| v.sources.iter().map(|s| s.song.id.clone()).collect::<Vec<_>>())
-                    .unwrap_or_default(),
-            )
-        });
-        // Sources are made outside the lock: making one asks the controller where its bytes
-        // are, and allocates its ring.
-        let kept_tail = common_prefix(&present_tail, &desired_tail);
-        let new_tail: Vec<Arc<TrackSource>> = desired_tail
-            .iter()
-            .skip(kept_tail)
-            .filter_map(|s| self.make_source(s))
-            .collect();
-        let kept_incoming = common_prefix(&present_incoming, &desired_incoming);
-        let new_incoming: Vec<Arc<TrackSource>> = desired_incoming
-            .iter()
-            .skip(kept_incoming)
-            .filter_map(|s| self.make_source(s))
-            .collect();
-
-        let mut released: Vec<Arc<TrackSource>> = Vec::new();
-        let applied = self.with_mixer(|mixer| {
-            let Some(active) = mixer.active.as_mut() else {
-                return false;
-            };
-            if active.sources.first().map(|s| s.song.id.as_str()) != Some(current.id.as_str()) {
-                return false;
-            }
-            let outgoing_serial = active.sources[0].serial;
-            let mut tail: Vec<Arc<TrackSource>> = active.sources.drain(1..).collect();
-            released.extend(tail.drain(kept_tail.min(tail.len())..));
-            active.sources.extend(tail);
-            active.sources.extend(new_tail.iter().cloned());
-            if desired_incoming.is_empty() {
-                if let Some(incoming) = mixer.incoming.take() {
-                    released.extend(incoming.sources);
-                }
-            } else if let (Some(incoming), true) = (mixer.incoming.as_mut(), kept_incoming > 0) {
-                let dropped: Vec<_> = incoming
-                    .sources
-                    .drain(kept_incoming.min(incoming.sources.len())..)
-                    .collect();
-                released.extend(dropped);
-                incoming.sources.extend(new_incoming.iter().cloned());
-            } else {
-                if let Some(incoming) = mixer.incoming.take() {
-                    released.extend(incoming.sources);
-                }
-                mixer.incoming = (!new_incoming.is_empty()).then(|| Voice::new(new_incoming.clone()));
-            }
-            mixer.plan = match (&fade, mixer.incoming.as_ref()) {
-                (Some((song, f)), Some(incoming))
-                    if incoming.sources.first().map(|s| s.song.id.as_str()) == Some(song.id.as_str()) =>
-                {
-                    Some(FadePlan {
-                        outgoing_serial,
-                        incoming_id: song.id.clone(),
-                        overlap: f.overlap,
-                        beats: f.beats.clone(),
-                        plain_because: f.plain_because.clone(),
-                    })
-                }
-                _ => None,
-            };
-            true
-        });
-        if !applied {
-            released = new_tail.into_iter().chain(new_incoming).collect();
-        } else if !new_tail.is_empty() || !new_incoming.is_empty() {
-            self.state.lock().unwrap().tail_changed_at = upcoming_edited.then(Instant::now);
-        }
-        for source in released {
-            source.cancel();
-        }
-        self.start_ahead();
-    }
-
-    /// The mixer may have moved on -- a gapless join, a fade -- before the timeline says it
-    /// has been heard. Planning starts from the track it is actually on.
-    fn align_window(&self) {
-        let actual = self.with_mixer(|mixer| {
-            mixer
-                .active
-                .as_ref()
-                .and_then(|v| v.sources.first())
-                .map(|s| (s.song.id.clone(), s.serial))
-        });
-        let Some((id, serial)) = actual else { return };
-        let mut state = self.state.lock().unwrap();
-        if serial == state.window_serial {
-            return;
-        }
-        if let Some(index) = state.window.iter().skip(1).position(|s| s.id == id).map(|i| i + 1) {
-            state.window.drain(..index);
-            state.window_serial = serial;
-        }
-    }
-
-    fn gapless_run(&self, songs: &[Song]) -> Vec<Song> {
-        let Some(first) = songs.first() else {
-            return Vec::new();
-        };
-        let mut run = vec![first.clone()];
-        let mut previous = first;
-        for song in &songs[1..] {
-            if self.policy.transition(previous, song).is_some() {
-                break;
-            }
-            run.push(song.clone());
-            previous = song;
-        }
-        run
-    }
-
-    /// Starts the decoders of whatever plays next once it is near: the gapless follower and
-    /// the track a fade brings in. A local file at once (it costs a few milliseconds and no
-    /// network); a stream once the current track is safely buffered, so the two do not
-    /// compete while the current one opens.
-    fn start_ahead(&self) {
-        let (current, follower, incoming, trigger) = self.with_mixer(|mixer| {
-            let active = mixer.active.as_ref();
-            (
-                active.and_then(|v| v.sources.first().cloned()),
-                active.and_then(|v| v.sources.get(1).cloned()),
-                mixer.incoming.as_ref().and_then(|v| v.sources.first().cloned()),
-                mixer
-                    .plan
-                    .as_ref()
-                    .map(|p| p.beats.as_ref().map(|b| b.start).unwrap_or(0.0)),
-            )
-        });
-        let Some(current) = current else { return };
-        current.start();
-        let position = current.position();
-        let remaining = if current.duration() > 0.0 {
-            current.duration() - position
-        } else {
-            0.0
-        };
-        let settled = current.is_ready() || position > START_AFTER;
-        let tail_age = self.state.lock().unwrap().tail_changed_at.map(|at| at.elapsed());
-        if let Some(follower) = follower
-            && starts_now(follower.location.is_local, remaining, settled, tail_age)
-        {
-            follower.start();
-        }
-        if let Some(incoming) = incoming {
-            let due = trigger
-                .map(|t| if t > 0.0 { t - position } else { remaining })
-                .unwrap_or(remaining);
-            if starts_now(incoming.location.is_local, due, settled, tail_age) {
-                incoming.start();
-            }
-        }
     }
 
     fn play(self: &Arc<Self>) {
@@ -506,6 +326,9 @@ impl Core {
             s.cancel();
         }
         let mut state = self.state.lock().unwrap();
+        if let Some(apart) = state.waiting_apart.take() {
+            apart.cancel();
+        }
         state.window.clear();
         state.heard_serial = 0;
         state.window_serial = 0;
@@ -540,7 +363,6 @@ impl Core {
             let current = mixer.active.as_ref().and_then(|v| v.sources.first().cloned());
             (heard, notes, released, current, mixer.is_beat_matching(frame))
         });
-        // Before the move past it is reported, so the controller hears why first.
         for source in &released {
             if source.could_not_open() {
                 self.send(PlayerEvent::CouldNotOpen(source.song.id.clone(), true));
@@ -580,12 +402,10 @@ impl Core {
         }
         if let Some(song_id) = advanced {
             self.send(PlayerEvent::Advanced(song_id));
-            // A step moves the window, so the next transition needs planning.
             self.rebuild_tail(false);
             return;
         }
         if heard.song_id.is_none() {
-            // Nothing loaded is not buffering, whatever was asked for.
             self.state.lock().unwrap().is_buffering = false;
             return;
         }
@@ -622,8 +442,10 @@ impl Core {
     }
 }
 
-fn common_prefix(present: &[String], desired: &[Song]) -> usize {
-    present.iter().zip(desired).take_while(|(p, d)| **p == d.id).count()
+fn own_rate(song: &Song) -> Option<u32> {
+    song.sampling_rate
+        .and_then(|rate| u32::try_from(rate).ok())
+        .filter(|rate| *rate > 0)
 }
 
 impl AudioOutput for QueueOutput {
@@ -712,7 +534,6 @@ impl AudioOutput for QueueOutput {
     fn source_changed(&mut self, song_id: &str) {
         {
             let state = self.core.state.lock().unwrap();
-            // Too close to the end: the next track is already buffered for its join.
             if state.duration > 0.0 && state.duration - state.elapsed < 20.0 {
                 return;
             }
@@ -764,8 +585,6 @@ impl AudioOutput for QueueOutput {
     fn replace_players(&mut self) {}
 
     fn set_spectrum_sink(&mut self, sink: Option<Arc<Mutex<SampleBuffer>>>) {
-        // The mixer writes through a lock it only ever tries, so the visualiser reading it
-        // never makes the sound wait.
         self.set_spectrum(sink);
     }
 }

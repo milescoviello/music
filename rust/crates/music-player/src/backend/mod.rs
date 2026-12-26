@@ -1,76 +1,72 @@
-//! Where the mixer's samples go: the one stream to the sound system.
-//!
-//! Pull-driven everywhere. The sound system asks for audio when its buffer has room, on its
-//! own thread, and the render callback fills exactly what was asked for -- which is how the
-//! mixer gets to decide every sample, and so how gapless joins and fades are exact rather
-//! than timed.
-//!
-//! - **PulseAudio** on Linux (PipeWire serves the same API), as the Swift desktop did:
-//!   `PULSE_SINK`/`PULSE_SERVER` route it, the stream is named "Music" with the music role,
-//!   and the sound server's cork requests (a call) reach the app.
-//! - **CoreAudio** on the phone, through cpal; the Swift side owns the audio session.
-//! - **Null**: `MUSIC_AUDIO=null` (test copies) -- no sound system at all; the mixer is
-//!   pulled at real-time pace and the samples dropped, so tracks play through silently in
-//!   their own time.
-//! - **Manual**: tests pull frames themselves, so every join and fade is checked exactly.
-
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[cfg(target_vendor = "apple")]
 pub mod apple;
+#[cfg(all(target_os = "linux", feature = "system-output"))]
+pub mod direct;
+#[cfg(all(target_os = "linux", feature = "system-output"))]
+pub mod linux;
 pub mod null;
+#[cfg(all(test, target_os = "linux", feature = "system-output"))]
+mod private_server;
 #[cfg(all(target_os = "linux", feature = "system-output"))]
 pub mod pulse;
 
-/// Fills `frames` interleaved stereo frames.
 pub type RenderFn = Box<dyn FnMut(&mut [f32], usize) + Send>;
 
-/// The device the music is on: a stable id (for per-output EQ) and the name people see.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputDevice {
     pub id: String,
     pub name: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectReading {
+    pub bits: Option<u32>,
+    pub scales_samples: bool,
+    pub refused: Option<String>,
+}
+
 pub trait Backend: Send + Sync {
     /// Frames per second the stream runs at: the sound server's own rate, so the only
     /// resampling is the decoder's, once per track.
     fn rate(&self) -> u32;
+    fn rate_for(&self, _track: Option<u32>) -> u32 {
+        self.rate()
+    }
+    fn open_for(&self, _track: Option<u32>) -> u32 {
+        self.rate()
+    }
+    fn set_direct(&self, _device: Option<&str>, _level: Option<f64>) {}
+    fn direct_reading(&self) -> Option<DirectReading> {
+        None
+    }
     fn set_render(&self, render: RenderFn);
-    /// Plays or pauses the stream. Pausing keeps what is buffered for the resume.
     fn set_playing(&self, playing: bool);
     /// Runs `body` with the render callback held off, for changes that must land between
     /// two buffers -- and, with `flush`, for those that must be heard at once (a skip, a
     /// seek): what is buffered ahead is dropped.
     fn with_rendering_held(&self, flush: bool, body: &mut dyn FnMut());
-    /// Seconds between a sample being written now and being heard.
     fn latency(&self) -> f64;
-    /// The stream's own volume, 0...1, as the desktop's mixer shows it.
     fn set_volume(&self, _level: f64) {}
-    /// What the sound server asks of the music: `true` to stand aside (a call), `false` to
-    /// carry on.
     fn set_on_cork(&self, _callback: Box<dyn Fn(bool) + Send + Sync>) {}
-    /// Told whenever the stream lands on a device.
     fn set_on_output(&self, _callback: Box<dyn Fn(OutputDevice) + Send + Sync>) {}
-    /// The device the music was on has gone -- headphones out, a headset off: pause rather
-    /// than carry on aloud.
     fn set_on_lost(&self, _callback: Box<dyn Fn() + Send + Sync>) {}
-    /// The stream's volume changed elsewhere (the panel's mixer), 0...1.
     fn set_on_volume(&self, _callback: Box<dyn Fn(f64) + Send + Sync>) {}
     /// Builds the output stream again, playing if it was: the system's audio services
     /// restarted (the phone's media services reset), and the stream from before is dead.
     fn restart(&self) {}
 }
 
-/// The output for this process: Null when `MUSIC_AUDIO=null`, else the platform's.
 pub fn system() -> Arc<dyn Backend> {
     if std::env::var("MUSIC_AUDIO").as_deref() == Ok("null") {
         return Arc::new(null::NullBackend::new(48_000));
     }
     #[cfg(all(target_os = "linux", feature = "system-output"))]
     {
-        if let Some(pulse) = pulse::PulseBackend::connect() {
-            return Arc::new(pulse);
+        if let Some(output) = linux::LinuxOutput::connect() {
+            return Arc::new(output);
         }
         crate::log::record("audio", "no sound server: playing silently");
         Arc::new(null::NullBackend::new(48_000))
@@ -88,9 +84,9 @@ pub fn system() -> Arc<dyn Backend> {
     }
 }
 
-/// For tests: nothing runs on its own; `pull` renders on demand.
 pub struct ManualBackend {
-    rate: u32,
+    rate: AtomicU32,
+    follows_tracks: bool,
     render: Mutex<Option<RenderFn>>,
     playing: Mutex<bool>,
     pub flushes: Mutex<usize>,
@@ -99,10 +95,18 @@ pub struct ManualBackend {
 impl ManualBackend {
     pub fn new(rate: u32) -> Self {
         ManualBackend {
-            rate,
+            rate: AtomicU32::new(rate),
+            follows_tracks: false,
             render: Mutex::new(None),
             playing: Mutex::new(false),
             flushes: Mutex::new(0),
+        }
+    }
+
+    pub fn following_tracks() -> Self {
+        ManualBackend {
+            follows_tracks: true,
+            ..Self::new(48_000)
         }
     }
 
@@ -110,8 +114,6 @@ impl ManualBackend {
         *self.playing.lock().unwrap()
     }
 
-    /// Renders `frames` interleaved stereo frames, as the sound system would ask for them;
-    /// silence while paused.
     pub fn pull(&self, frames: usize) -> Vec<f32> {
         let mut out = vec![0f32; frames * 2];
         if self.is_playing()
@@ -125,7 +127,16 @@ impl ManualBackend {
 
 impl Backend for ManualBackend {
     fn rate(&self) -> u32 {
-        self.rate
+        self.rate.load(Ordering::SeqCst)
+    }
+
+    fn rate_for(&self, track: Option<u32>) -> u32 {
+        track.filter(|_| self.follows_tracks).unwrap_or(self.rate())
+    }
+
+    fn open_for(&self, track: Option<u32>) -> u32 {
+        self.rate.store(self.rate_for(track), Ordering::SeqCst);
+        self.rate()
     }
 
     fn set_render(&self, render: RenderFn) {

@@ -59,7 +59,7 @@ else
 # on Fedora / Debian and Ubuntu / Arch. FFmpeg's bindings are generated at build time,
 # which needs libclang.
 missing=""
-for module in gtk4 libadwaita-1 libavformat libavcodec libavdevice libavfilter libswscale libswresample libavutil libpulse; do
+for module in gtk4 libadwaita-1 libavformat libavcodec libavdevice libavfilter libswscale libswresample libavutil libpulse alsa; do
     pkg-config --exists "$module" 2>/dev/null || missing="$missing $module"
 done
 if ! command -v cargo >/dev/null; then
@@ -70,9 +70,9 @@ if [ -n "$missing" ]; then
     cat >&2 <<EOF
 Missing development files for:$missing
 
-  Fedora:         sudo dnf install gtk4-devel libadwaita-devel ffmpeg-free-devel pulseaudio-libs-devel clang-devel
-  Debian, Ubuntu: sudo apt install libgtk-4-dev libadwaita-1-dev libavformat-dev libavcodec-dev libavdevice-dev libavfilter-dev libswscale-dev libswresample-dev libpulse-dev libclang-dev
-  Arch:           sudo pacman -S gtk4 libadwaita ffmpeg libpulse clang
+  Fedora:         sudo dnf install gtk4-devel libadwaita-devel ffmpeg-free-devel pulseaudio-libs-devel alsa-lib-devel clang-devel
+  Debian, Ubuntu: sudo apt install libgtk-4-dev libadwaita-1-dev libavformat-dev libavcodec-dev libavdevice-dev libavfilter-dev libswscale-dev libswresample-dev libpulse-dev libasound2-dev libclang-dev
+  Arch:           sudo pacman -S gtk4 libadwaita ffmpeg libpulse alsa-lib clang
 EOF
     exit 1
 fi
@@ -91,7 +91,6 @@ if [ -n "$update" ]; then
     fi
 fi
 
-# The app is the Rust workspace's `music-linux`; the lock file pins every dependency.
 # shellcheck disable=SC2086
 cargo build --release --locked -p music-linux --manifest-path "$ROOT/rust/Cargo.toml" ${CARGO_BUILD_FLAGS:-}
 binary="$ROOT/rust/target/release/sonic"
@@ -129,7 +128,6 @@ for font in InterVariable.ttf InterVariable-Italic.ttf Inter-LICENSE.txt; do
 done
 refresh
 
-# Which build this is, for the app's Settings and its update check: the commit and when.
 mkdir -p "$PREFIX/share/$ID"
 if [ -n "$prebuilt" ] && [ -f "$ROOT/BUILD" ]; then
     cp "$ROOT/BUILD" "$PREFIX/share/$ID/BUILD"
@@ -138,11 +136,9 @@ else
 fi
 
 if [ -n "$prebuilt" ]; then
-    # `sonic-update` fetches the newest ready-made build and installs it the same way.
     install -Dm755 "$ROOT/Linux/get.sh" "$PREFIX/bin/sonic-update"
     rm -f "$CONFIG"
 else
-    # `sonic-update` remembers where the source is and how this machine builds it.
     mkdir -p "$(dirname "$CONFIG")"
     {
         printf "ROOT='%s'\n" "$ROOT"

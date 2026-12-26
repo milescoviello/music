@@ -68,6 +68,8 @@ fn wired() -> OutputRoute {
         kind: OutputKind::Wired,
         rate: None,
         shared: None,
+        bits: None,
+        scales_samples: false,
     }
 }
 
@@ -199,6 +201,8 @@ fn a_lossy_codec_bluetooth_or_a_conversion_is_lossy_and_says_why() {
         kind: OutputKind::Bluetooth,
         rate: None,
         shared: None,
+        bits: None,
+        scales_samples: false,
     };
     let made = path(
         &song(),
@@ -244,6 +248,8 @@ fn airplay_keeps_cd_quality_and_changes_more() {
         kind: OutputKind::AirPlay,
         rate: Some(44_100),
         shared: None,
+        bits: None,
+        scales_samples: false,
     };
     assert_eq!(
         path(
@@ -403,4 +409,34 @@ fn an_enhanced_sound_is_not_the_files_own() {
     dsp.enhancement.on = false;
     let off = path(&song(), &flac(44_100, 16), &dsp, Some(&wired()), None);
     assert_eq!(off.verdict, Verdict::BitPerfect);
+}
+
+#[test]
+fn a_card_played_to_alone_is_bit_perfect_until_its_volume_is_in_the_samples() {
+    let reading = |bits: u32, scales_samples: bool| DirectReading {
+        bits: Some(bits),
+        scales_samples,
+        refused: None,
+    };
+    let to = |reading: &DirectReading| OutputRoute::alone("hw:CARD=DAC,DEV=0", "DAC", reading);
+    let made = path(
+        &song(),
+        &flac(44_100, 24),
+        &untouched(),
+        Some(&to(&reading(32, false))),
+        None,
+    );
+    assert_eq!(made.verdict, Verdict::BitPerfect);
+    let output = made.steps.last().unwrap();
+    assert!(
+        output
+            .detail
+            .ends_with("Exclusive: no other app's sound is mixed in, 32-bit"),
+        "{}",
+        output.detail
+    );
+    for less in [reading(16, false), reading(32, true)] {
+        let made = path(&song(), &flac(44_100, 24), &untouched(), Some(&to(&less)), None);
+        assert_eq!(made.verdict, Verdict::Lossless, "{less:?}");
+    }
 }

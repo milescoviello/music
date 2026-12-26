@@ -7,7 +7,7 @@
 # Once installed it is also `sonic-update`, and the app's own Settings > Updates does the
 # same. A Sonic that is open keeps running the old build until it is reopened.
 #
-# The build runs on the system's GTK 4 (4.20 or newer), libadwaita, FFmpeg 8 and PulseAudio;
+# The build runs on the system's GTK 4 (4.20 or newer), libadwaita, FFmpeg 8, PulseAudio and ALSA;
 # a library missing is named before anything is installed.
 set -eu
 URL=${MUSIC_RELEASE_URL:-https://github.com/milescoviello/music/releases/download/linux-latest/Music-linux-x86_64.tar.gz}
@@ -30,7 +30,7 @@ tar -xzf "$work/music.tar.gz" -C "$work"
 missing=$(ldd "$work/Music/sonic" 2>/dev/null | sed -n 's/^[[:space:]]*\([^ ]*\) => not found.*/\1/p' | tr '\n' ' ')
 if [ -n "$missing" ]; then
     echo "Missing libraries: $missing" >&2
-    echo "Install GTK 4, libadwaita, FFmpeg and PulseAudio from your distribution, then run this again." >&2
+    echo "Install GTK 4, libadwaita, FFmpeg, PulseAudio and ALSA from your distribution, then run this again." >&2
     exit 1
 fi
 

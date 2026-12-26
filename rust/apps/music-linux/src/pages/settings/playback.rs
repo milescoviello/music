@@ -86,6 +86,7 @@ pub fn playback(env: &Env) -> Page {
     eq_group.add(&equalizer);
     column.append(&eq_group.clone().upcast::<gtk::Widget>());
     column.append(&super::enhancement::group(env));
+    column.append(&super::direct::group(env));
 
     let autoplay = adw::PreferencesGroup::new();
     autoplay.set_title("Autoplay");

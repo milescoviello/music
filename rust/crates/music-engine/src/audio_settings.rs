@@ -15,6 +15,8 @@ use music_player::profiles::{EqualizerCurve, OutputDevice, Profiles};
 
 use crate::app::{App, Event};
 
+mod sound;
+
 mod keys {
     pub const LEVELING: &str = "audio.leveling";
     pub const PREAMP: &str = "audio.preamp";
@@ -28,6 +30,8 @@ mod keys {
     pub const CUSTOM: &str = "audio.eq.custom";
     pub const PROFILES: &str = "audio.eq.profiles";
     pub const ENHANCEMENT: &str = "audio.enhance.enabled";
+    pub const DIRECT_DEVICE: &str = "audio.direct.device";
+    pub const DIRECT_LEVEL: &str = "audio.direct.level";
 
     pub fn enhancement_level(part: music_player::dsp::EnhancementPart) -> String {
         format!("audio.enhance.{}", part.name())
@@ -47,6 +51,7 @@ pub struct AudioState {
     pub preset_name: String,
     pub custom_presets: Vec<Preset>,
     pub enhancement: Enhancement,
+    pub direct_device: Option<String>,
     pub output: Option<OutputDevice>,
 }
 
@@ -86,6 +91,7 @@ impl AudioState {
                 .and_then(|d| serde_json::from_slice(&d).ok())
                 .unwrap_or_default(),
             enhancement,
+            direct_device: s.string(keys::DIRECT_DEVICE),
             output: None,
         }
     }
@@ -342,21 +348,6 @@ impl AudioSettings {
         me.settings.set(keys::BEAT_MATCHED, on);
         music_core::settings_log::changed_bool("Beat-matched fades", was, on);
         me.changed(app, true);
-    }
-
-    pub fn set_enhancement(app: &Arc<App>, on: bool) {
-        let me = &app.audio;
-        let was = std::mem::replace(&mut me.state.lock().unwrap().audio.enhancement.on, on);
-        me.settings.set(keys::ENHANCEMENT, on);
-        music_core::settings_log::changed_bool("Sound enhancement", was, on);
-        me.changed(app, false);
-    }
-
-    pub fn set_enhancement_level(app: &Arc<App>, part: EnhancementPart, level: f32) {
-        let me = &app.audio;
-        me.state.lock().unwrap().audio.enhancement.set_level(part, level);
-        me.settings.set(&keys::enhancement_level(part), level as f64);
-        me.changed(app, false);
     }
 
     pub fn set_equalizer(app: &Arc<App>, on: bool) {

@@ -155,14 +155,14 @@ stations, folders) and listening (top tracks, albums and artists, stats, ratings
 ranking). Back and Forward go through every page opened, across the sections, from
 the header bar, the mouse's side buttons or Alt+Left and Right.
 
-The ready-made build needs GTK 4.20 or newer, libadwaita, FFmpeg 8 and PulseAudio:
+The ready-made build needs GTK 4.20 or newer, libadwaita, FFmpeg 8, PulseAudio and ALSA:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/milescoviello/music/main/Linux/get.sh | sh
 ```
 
 Building it yourself needs Rust, libclang, and the development files for GTK 4,
-libadwaita 1.8 or newer, FFmpeg and PulseAudio. Then:
+libadwaita 1.8 or newer, FFmpeg, PulseAudio and ALSA. Then:
 
 ```sh
 Linux/install.sh
