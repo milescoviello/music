@@ -114,6 +114,6 @@ jobs:
                     printf 'Sonic for Linux (x86_64), built from %s on %s. ' "${built% *}" "${built#* }"
                     printf 'The app is Rust (GTK 4 and libadwaita) over the same Rust core and player as the iPhone app.\n\n'
                     printf 'Install or update: `curl -fsSL https://raw.githubusercontent.com/%s/main/Linux/get.sh | sh`\n' "$GH_REPO"
-                    printf 'Needs GTK 4.20+, libadwaita, FFmpeg 8 and PulseAudio from your distribution.\n'
+                    printf 'Needs GTK 4.20+, libadwaita, FFmpeg 8, PulseAudio and ALSA from your distribution.\n'
                   } > notes.md
                   gh release edit linux-latest --notes-file notes.md
