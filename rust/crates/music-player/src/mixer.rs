@@ -58,6 +58,23 @@ pub struct Voice {
 }
 
 impl Voice {
+    fn can_make(&self, frames: usize, speed: f64) -> bool {
+        const STRETCHER_READS_AHEAD: f64 = 4_096.0;
+        let pace = self.tempo.max(1.0) * speed;
+        let wanted = frames as f64 * pace + if pace == 1.0 { 0.0 } else { STRETCHER_READS_AHEAD };
+        let mut decoded = 0;
+        for source in &self.sources {
+            decoded += source.frames_decoded();
+            if decoded as f64 >= wanted {
+                return true;
+            }
+            if !source.is_decoded_to_the_end() {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn new(sources: Vec<Arc<TrackSource>>) -> Self {
         Voice {
             sources,
@@ -250,6 +267,7 @@ pub struct MixerState {
     pub speed: f64,
     pub volume: f32,
     pub spectrum: Option<Arc<Mutex<SampleBuffer>>>,
+    pub shows_spectrum: bool,
     pub sound_settings: Option<Arc<DspStore>>,
     enhancer: Option<Enhancer>,
     pub written_frames: i64,
@@ -277,6 +295,7 @@ impl MixerState {
             speed: 1.0,
             volume: 1.0,
             spectrum: None,
+            shows_spectrum: true,
             sound_settings: None,
             enhancer: None,
             written_frames: 0,
@@ -432,6 +451,7 @@ impl MixerState {
                 );
             }
             if produced > 0
+                && self.shows_spectrum
                 && let Some(spectrum) = self.spectrum.as_ref()
                 && let Ok(mut buffer) = spectrum.try_lock()
             {
@@ -450,6 +470,17 @@ impl MixerState {
             &mut self.mix_right[offset..offset + count],
         );
         voice.mix(vl, vr, produced, count, ml, mr);
+    }
+
+    /// Whether the next `frames` can be made with no song running dry in them.
+    pub fn can_make(&self, frames: usize) -> bool {
+        let starts_a_fade = self.frames_until_fade().is_some_and(|left| left <= frames);
+        let incoming = self.incoming.iter().filter(|_| starts_a_fade);
+        self.active
+            .iter()
+            .chain(incoming)
+            .chain(&self.fading)
+            .all(|voice| voice.can_make(frames, self.speed))
     }
 
     fn trigger(plan: &FadePlan, source: &TrackSource) -> Option<f64> {

@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+pub mod ahead;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 #[cfg(all(target_os = "linux", feature = "system-output"))]
@@ -12,8 +13,13 @@ pub mod null;
 mod private_server;
 #[cfg(all(target_os = "linux", feature = "system-output"))]
 pub mod pulse;
+pub mod switched;
+
+use crate::sample_buffer::SampleBuffer;
+use ahead::AheadSink;
 
 pub type RenderFn = Box<dyn FnMut(&mut [f32], usize) + Send>;
+pub type CanMakeFn = Box<dyn Fn(usize) -> bool + Send>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputDevice {
@@ -41,6 +47,18 @@ pub trait Backend: Send + Sync {
     fn set_direct(&self, _device: Option<&str>, _level: Option<f64>) {}
     fn direct_reading(&self) -> Option<DirectReading> {
         None
+    }
+    fn set_ahead_sink(&self, _sink: Arc<dyn AheadSink>) {}
+    fn send_ahead(&self, _on: bool) -> bool {
+        false
+    }
+    fn is_sending_ahead(&self) -> bool {
+        false
+    }
+    fn set_can_make(&self, _can_make: CanMakeFn) {}
+    fn set_spectrum(&self, _spectrum: Option<Arc<Mutex<SampleBuffer>>>) {}
+    fn set_gain(&self, _gain: f32) -> bool {
+        false
     }
     fn set_render(&self, render: RenderFn);
     fn set_playing(&self, playing: bool);
@@ -74,7 +92,7 @@ pub fn system() -> Arc<dyn Backend> {
     #[cfg(target_vendor = "apple")]
     {
         match apple::AppleBackend::new() {
-            Some(b) => Arc::new(b),
+            Some(live) => Arc::new(switched::SwitchedOutput::new(Arc::new(live))),
             None => Arc::new(null::NullBackend::new(48_000)),
         }
     }

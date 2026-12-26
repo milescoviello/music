@@ -21,6 +21,7 @@ use recovery::RenderWatch;
 struct State {
     window: Vec<Song>,
     wants_to_play: bool,
+    volume: f32,
     elapsed: f64,
     duration: f64,
     is_buffering: bool,
@@ -64,6 +65,10 @@ impl QueueOutput {
                 mixer.render(buffer, frames);
             }
         }));
+        let for_can_make = mixer.clone();
+        backend.set_can_make(Box::new(move |frames| {
+            for_can_make.lock().is_ok_and(|mixer| mixer.can_make(frames))
+        }));
         let core = Arc::new(Core {
             backend,
             mixer,
@@ -76,6 +81,7 @@ impl QueueOutput {
                 duration: 0.0,
                 is_buffering: false,
                 is_beat_matching: false,
+                volume: 1.0,
                 heard_serial: 0,
                 window_serial: 0,
                 reported_unreachable: 0,
@@ -174,7 +180,31 @@ impl Core {
         }
     }
 
+    fn is_made_past_what_is_heard(&self) -> bool {
+        let heard = self.state.lock().unwrap().heard_serial;
+        let making = self.with_mixer(|mixer| Some(mixer.active.as_ref()?.sources.first()?.serial));
+        self.backend.is_sending_ahead() && heard != 0 && making != Some(heard)
+    }
+
+    fn is_making_other_than(&self, next: Option<&Song>) -> bool {
+        self.with_mixer(|mixer| {
+            let making = mixer.active.as_ref().and_then(|voice| voice.sources.first());
+            making.map(|source| &source.song.id) != next.map(|song| &song.id)
+        })
+    }
+
+    fn set_volume(&self, volume: f32) {
+        self.state.lock().unwrap().volume = volume;
+        let is_on_output = self.backend.set_gain(volume);
+        self.with_mixer(|mixer| {
+            mixer.volume = if is_on_output { 1.0 } else { volume };
+            mixer.shows_spectrum = !is_on_output;
+        });
+    }
+
     fn load(self: &Arc<Self>, songs: &[Song], start_at: f64) {
+        let volume = self.state.lock().unwrap().volume;
+        self.set_volume(volume);
         let waiting_apart = {
             let mut state = self.state.lock().unwrap();
             state.window = songs.to_vec();
@@ -281,7 +311,12 @@ impl Core {
         }
     }
 
-    fn seek(&self, seconds: f64) {
+    fn seek(self: &Arc<Self>, seconds: f64) {
+        if self.is_made_past_what_is_heard() {
+            let window = self.state.lock().unwrap().window.clone();
+            self.load(&window, seconds);
+            return;
+        }
         let mut released = Vec::new();
         self.backend.with_rendering_held(true, &mut || {
             let mut mixer = self.mixer.lock().unwrap();
@@ -505,7 +540,7 @@ impl AudioOutput for QueueOutput {
     }
 
     fn set_volume(&mut self, volume: f32) {
-        self.core.with_mixer(|m| m.volume = volume);
+        self.core.set_volume(volume);
     }
 
     fn set_rate(&mut self, rate: f32) {
@@ -523,6 +558,14 @@ impl AudioOutput for QueueOutput {
                 return;
             };
             state.window = std::iter::once(current).chain(songs.iter().cloned()).collect();
+        }
+        if self.core.is_made_past_what_is_heard() && self.core.is_making_other_than(songs.first()) {
+            let (window, elapsed) = {
+                let state = self.core.state.lock().unwrap();
+                (state.window.clone(), state.elapsed)
+            };
+            self.core.load(&window, elapsed);
+            return;
         }
         self.core.rebuild_tail(true);
     }
@@ -591,6 +634,7 @@ impl AudioOutput for QueueOutput {
 
 impl QueueOutput {
     pub fn set_spectrum(&self, buffer: Option<Arc<Mutex<SampleBuffer>>>) {
+        self.core.backend.set_spectrum(buffer.clone());
         self.core.with_mixer(|m| m.spectrum = buffer);
     }
 }

@@ -6,6 +6,7 @@ mod faces;
 mod local_analysis;
 mod phone;
 mod signal_path;
+mod sound_ahead;
 mod transition_clip;
 mod transport;
 pub use analysis::*;
@@ -358,6 +359,7 @@ pub fn start_engine(data_dir: Option<String>, cache_dir: Option<String>, setting
         })
         .expect("a thread");
     let policy = PlaybackPolicy::new(context.clone());
+    sound_ahead::join(backend.as_ref());
     let output = QueueOutput::new(backend, policy.clone(), events_tx);
     let spectrum = Arc::new(Mutex::new(music_player::sample_buffer::SampleBuffer::new()));
     output.set_spectrum(Some(spectrum.clone()));
