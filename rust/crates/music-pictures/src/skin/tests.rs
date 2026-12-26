@@ -140,6 +140,21 @@ fn a_new_song_draws_only_what_shows_it() {
 }
 
 #[test]
+fn another_songs_waveform_is_drawn_even_where_the_last_one_lay_in_memory() {
+    let mut skin = skin(
+        r##"{"wave":{"area":[0,0,100,100],"count":2,"gap":0,"played":"#ff0000"},"fill":"#ff0000"},
+        {"touch":"next","rect":[90,90,1,1]}"##,
+    );
+    let mut now = playing();
+    now.waveform = Arc::new(vec![1.0, 0.1]);
+    let first = shown(&mut skin, &now, 0.0);
+    assert!(colour_at(&first, 20, 20)[3] > 0 && colour_at(&first, 180, 20)[3] == 0);
+    *Arc::make_mut(&mut now.waveform) = vec![0.1, 1.0];
+    let next = shown(&mut skin, &now, 0.0);
+    assert!(colour_at(&next, 20, 20)[3] == 0 && colour_at(&next, 180, 20)[3] > 0);
+}
+
+#[test]
 fn the_layout_nearest_the_canvas_is_shown() {
     let mut skin = Skin::read(
         r##"{"name":"Test","parts":{"dot":[{"rect":[0,0,10,10],"fill":"#ffffff"}]},"layouts":[

@@ -147,7 +147,8 @@ app's own folder, in a file only you can read, not in KWallet or GNOME Keyring.
 Its look is its own. The colours of the song playing, or of the album or artist
 open, drift slowly behind the whole window, under a frosted sidebar and player
 bar, in Inter, which ships with the app (SIL Open Font License,
-`Linux/Resources/fonts`). One compact sidebar is the way around, as in Plexamp:
+`Linux/Resources/fonts`); the skins' typefaces and their licences are in
+`rust/crates/music-pictures/fonts`. One compact sidebar is the way around, as in Plexamp:
 the library picker on top, then Search, Home, Downloads and Settings, the library
 (artists, albums, compilations, soundtracks, tracks, favourites), playlists with the
 pinned ones under them, browsing (genres, moods, record labels, live, singles and EPs,

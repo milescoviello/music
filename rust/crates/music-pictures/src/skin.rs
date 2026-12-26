@@ -65,7 +65,7 @@ struct Pressed {
 struct DrawnFor {
     space: Space,
     words: [String; 5],
-    waveform: usize,
+    waveform: Arc<Vec<f32>>,
 }
 
 impl DrawnFor {
@@ -159,7 +159,7 @@ impl Skin {
         let wanted = DrawnFor {
             space,
             words,
-            waveform: Arc::as_ptr(&now.waveform) as usize,
+            waveform: now.waveform.clone(),
         };
         match &self.drawn_for {
             Some(drawn) if *drawn == wanted => return,
