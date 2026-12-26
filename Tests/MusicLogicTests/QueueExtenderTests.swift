@@ -9,8 +9,6 @@ struct AutoplayTests {
         return song
     }
 
-    /// What an option adds is what Up Next showed: nothing already queued, nothing twice,
-    /// nothing skipped lately, no more than its count.
     @Test func autoplayAddsOnlyFreshSongs() {
         let songs = ["a", "b", "b", "c", "d", "e"].map { song($0) }
         let fresh = AutoplayRules.fresh(
@@ -53,7 +51,6 @@ struct AutoplayTests {
         #expect(older.contains(.previousAlbum))
         #expect(!older.contains(.nextAlbum))
         #expect(AutoplayRules.defaultChoice(endedWithAlbum: true, albumDirection: .previousAlbum) == .previousAlbum)
-        // A remembered "next album" falls back to what is on offer, not to silence.
         #expect(AutoplayRules.selection(preferred: .nextAlbum, available: older) == .previousAlbum)
     }
 
@@ -75,14 +72,11 @@ struct AutoplayTests {
         #expect(AutoplayRules.neighbour(of: "c", in: albums, direction: .nextAlbum) == nil)
     }
 
-    /// The music must not stop because the chosen option came back empty: every other
-    /// choice is tried, and Library Radio last of all. Silence, chosen, is the one stop.
     @Test func autoplayTriesEveryOptionBeforeStopping() {
         let attempts = AutoplayRules.attempts(
             selected: .nextAlbum, available: [.silence, .nextAlbum, .similarAlbum, .trackRadio]
         )
         #expect(attempts == [.nextAlbum, .similarAlbum, .trackRadio, .libraryRadio])
-        // Nothing worked out yet: Library Radio still plays.
         #expect(AutoplayRules.attempts(selected: nil, available: []) == [.libraryRadio])
         #expect(AutoplayRules.attempts(selected: .silence, available: [.silence, .trackRadio]).isEmpty)
     }
@@ -94,8 +88,6 @@ struct AutoplayTests {
         #expect(AutoplayRules.decadeStart(of: 1994) == 1990)
     }
 
-    /// Playlist Radio is on both carousels, and a remembered Playlist Radio that is not on
-    /// offer -- a queue of one song -- becomes Track Radio rather than whatever is first.
     @Test func playlistRadioIsOfferedAndFallsBackToTrackRadio() {
         #expect(AutoplayRules.choices(endedWithAlbum: true).contains(.playlistRadio))
         #expect(AutoplayRules.choices(endedWithAlbum: false).contains(.playlistRadio))
@@ -118,8 +110,6 @@ struct PlaylistRadioTests {
         (0..<count).map { song("s\($0)") }
     }
 
-    /// The playlist as it was started, in the order it plays: not what was added after
-    /// (Autoplay's own songs), and one copy of a recording the library holds twice.
     @Test func thePoolIsThePlaylistInPlayOrder() throws {
         let copy = song("s1-copy", title: "s1")
         var queue = PlaybackQueue.make(
@@ -132,7 +122,6 @@ struct PlaylistRadioTests {
         #expect(pool.map(\.id) == ["s4", "s3", "s2", "s1", "s0"])
     }
 
-    /// Too few songs is Track Radio by another name, and one album has the album cards.
     @Test func thereIsNoPoolForAFewSongsOrOneAlbum() {
         let few = PlaybackQueue.make(tracks: songs(3), startingAt: 0, shuffled: false, source: "Few")
         #expect(PlaylistRadio.pool(few) == nil)
@@ -143,7 +132,6 @@ struct PlaylistRadioTests {
         #expect(PlaylistRadio.pool(album) == nil)
     }
 
-    /// Five, none twice, the most recent first; all of a pool that has no more.
     @Test func seedsAreFiveDifferentSongsMostRecentFirst() {
         let pool = songs(40)
         var generator = MixEngine.DayRandom(day: Date(timeIntervalSince1970: 1_800_000_000), salt: 3)
@@ -156,8 +144,6 @@ struct PlaylistRadioTests {
         #expect(PlaylistRadio.seeds(from: songs(4), using: &generator).map(\.id) == ["s3", "s2", "s1", "s0"])
     }
 
-    /// Where the playlist ended counts most: its last quarter is drawn from more than its
-    /// first, but the first is still drawn from.
     @Test func theRecentEndIsLikelierButNotAlone() {
         let pool = songs(40)
         var generator = MixEngine.DayRandom(day: Date(timeIntervalSince1970: 1_800_000_000), salt: 4)
@@ -174,8 +160,6 @@ struct PlaylistRadioTests {
         #expect(Double(last) > Double(first) * 1.5)
     }
 
-    /// One from each seed's radio in turn, nothing twice by id or by recording, up to
-    /// the limit.
     @Test func radiosAreTakenInTurn() {
         let copy = song("b1-copy", title: "b1")
         let radios = [
@@ -230,6 +214,7 @@ struct GuestDJTests {
         #expect(GuestDJRules.insertionPoint(for: .gemini, in: q, generated: [], processed: []) == 0)
         #expect(GuestDJRules.insertionPoint(for: .gemini, in: q, generated: [], processed: ["a"]) == nil)
         #expect(GuestDJRules.insertionPoint(for: .gemini, in: q, generated: ["a"], processed: []) == nil)
+        #expect(GuestDJRules.insertionPoint(for: .flow, in: q, generated: [], processed: []) == nil)
     }
 
     @Test func stretchNeedsATrackToBridgeTo() {
@@ -242,12 +227,10 @@ struct GuestDJTests {
         #expect(GuestDJRules.insertionPoint(for: .freeze, in: q, generated: ["g1", "g2"], processed: []) == nil)
         #expect(GuestDJRules.insertionPoint(for: .freeze, in: q, generated: ["g1"], processed: []) == 1)
         #expect(GuestDJRules.insertionPoint(for: .freeze, in: q, generated: [], processed: []) == 0)
-        // At the end of the queue it still has somewhere to put them.
         #expect(GuestDJRules.insertionPoint(for: .groupie, in: queue(["a"]), generated: [], processed: []) == 0)
     }
 
     @Test func theDJWaitsForItsPicksBeforeDecidingAgain() {
-        // Put in after "a", but the queue read back has not caught up: no second pair.
         #expect(GuestDJRules.awaitingPicks(["g1", "g2"], in: queue(["a", "b"])))
         #expect(!GuestDJRules.awaitingPicks(["g1", "g2"], in: queue(["a", "g1", "g2", "b"])))
         #expect(!GuestDJRules.awaitingPicks([], in: queue(["a"])))

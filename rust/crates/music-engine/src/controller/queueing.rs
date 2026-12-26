@@ -26,6 +26,7 @@ impl PlaybackController {
         }
         self.has_queue = !self.queue.is_empty();
         self.can_add_to_up_next = self.queue.can_add_to_up_next();
+        self.flow();
     }
 
     pub(super) fn follow_video(&mut self) {
@@ -42,7 +43,6 @@ impl PlaybackController {
             self.video_waiting = false;
             self.cancel_timer("video-wait");
         }
-        // Told once this press or step is done, so whether it plays is its answer.
         let id = current.map(|s| s.id);
         let _ = self.jobs.send(Box::new(move |c: &mut PlaybackController| {
             let now = c.queue.current().cloned();
@@ -180,7 +180,9 @@ impl PlaybackController {
             return;
         }
         let repeat = self.queue.repeat_mode;
-        self.set_queue(PlaybackQueue::make(songs, index, false, source, repeat, station, None));
+        let queue = PlaybackQueue::make(songs, index, false, source, repeat, station, None);
+        self.flowed = queue.flowing_ids();
+        self.set_queue(queue);
         self.app.queue_replaced();
         self.rebuild_output(false, position_seconds);
         self.persist_now(uploading);
@@ -234,6 +236,7 @@ impl PlaybackController {
             station.clone(),
             ordering_ref,
         );
+        self.flowed.clear();
         self.set_queue(queue);
         if shuffled {
             self.smoothen();

@@ -1,12 +1,6 @@
-//! Play, pause, skip and seek, and the commands that change the queue.
-
 use super::*;
 
 impl PlaybackController {
-    // MARK: - Transport
-
-    /// A press of play. `handing_off`, for one made here by a person, first asks the paired
-    /// devices whether the music plays on one of them, to carry on from it.
     pub fn play(&mut self, handing_off: bool) {
         self.log_command(if handing_off {
             "play"
@@ -30,8 +24,6 @@ impl PlaybackController {
         if !self.has_queue {
             return;
         }
-        // Video left on from last time, or from a song before this one that had none:
-        // pressing play plays this song's video.
         if self.video_may_take_over
             && let Some(song) = self.queue.current().cloned()
             && self.app.video_takes_over(&song)
@@ -51,7 +43,6 @@ impl PlaybackController {
         {
             self.clear_trouble();
         }
-        // A track that failed to load leaves nothing to resume: pressing play loads it again.
         if !self.output.holds_current() {
             self.reload_current();
         } else if let Some(stuck) = self.output.unopened() {
@@ -64,7 +55,6 @@ impl PlaybackController {
         self.start_output();
     }
 
-    /// Plays whatever the output holds.
     pub(super) fn start_output(&mut self) {
         if self.video.is_some() {
             self.is_playing = true;
@@ -83,8 +73,7 @@ impl PlaybackController {
         self.watch_opening();
     }
 
-    /// A track that has not opened a while after it was asked for is asked for again, twice
-    /// at most: its request can die without the item ever failing.
+    /// A request can die without the item ever failing.
     pub(super) fn watch_opening(&mut self) {
         self.cancel_timer("open-watch");
         if self.output.unopened().is_none() {
@@ -165,7 +154,6 @@ impl PlaybackController {
             self.plan_cache();
         }
         self.tracker.interrupted(self.elapsed);
-        // Pausing is when someone walks away: what a resume position is for.
         if let Some(write) = self.resume.note(self.queue.current(), self.elapsed) {
             self.app.bookmark(write);
         }
@@ -174,13 +162,10 @@ impl PlaybackController {
         self.app.push_queue_now(&self.queue, self.elapsed);
     }
 
-    /// The queue as it is now, which waited while the server said nothing (Swift's
-    /// `catchUp`): it answers again, so the place goes up once.
     pub fn catch_up(&mut self) {
         self.app.push_queue_now(&self.queue, self.elapsed);
     }
 
-    /// Another device has taken the music over: pause here, and leave the server's queue to it.
     pub fn release(&mut self, device: Option<&str>) {
         self.log_command(&format!("let go of the music, to {}", device.unwrap_or("nobody")));
         if self.remote.is_some() {
@@ -200,8 +185,6 @@ impl PlaybackController {
         );
     }
 
-    /// Following another device on to another place in the queue both hold: shown there,
-    /// paused. The track is fetched only if play is pressed.
     pub fn follow(&mut self, index: usize, seconds: f64) {
         if self.remote.is_some() || self.video.is_some() || self.is_playing || index >= self.queue.order.len() {
             return;
@@ -236,8 +219,6 @@ impl PlaybackController {
         self.shows_followed_playing = false;
     }
 
-    /// Nothing playing here, and nothing played to another device or as a video: what the
-    /// handoff's watching and asking wait for. (Swift: `Handoff.isIdle`.)
     pub fn is_idle_here(&self) -> bool {
         !self.is_playing && self.remote.is_none() && self.video.is_none()
     }
@@ -250,8 +231,6 @@ impl PlaybackController {
         }
     }
 
-    /// The sleep timer's fade, then a pause, the volume put back after so the next play is
-    /// not silent.
     pub fn fade_out_and_pause(&mut self, over: f64) {
         self.log_command(&format!("fade out and pause over {} s", over as i64));
         if !self.is_playing {
@@ -266,7 +245,6 @@ impl PlaybackController {
 
     pub(super) fn fade_step(&mut self, step: u32, steps: u32, over: f64) {
         if !self.is_playing {
-            // Paused by hand part way down: the volume goes back up.
             self.output.set_volume(1.0);
             return;
         }
@@ -304,8 +282,6 @@ impl PlaybackController {
         self.rebuild_output(playing, 0.0);
     }
 
-    /// Next on the last track goes on into what Autoplay has lined up, as the end of the
-    /// track would. Without Autoplay it pauses, as it always did.
     pub(super) fn continue_into_autoplay(&mut self) {
         if !self.autoplay_active() {
             self.pause();
@@ -337,7 +313,6 @@ impl PlaybackController {
         );
     }
 
-    /// Rewinds first, the way every native player does, and only then goes back.
     pub fn previous(&mut self) {
         self.log_command("previous");
         if let Some(remote) = &self.remote {
@@ -358,7 +333,6 @@ impl PlaybackController {
         self.rebuild_output(playing, 0.0);
     }
 
-    /// A skip the mixes learn from: by hand, early, and of a track that was playing.
     pub(super) fn note_skip(&mut self) {
         let Some(song) = self.current_song.clone() else {
             return;
@@ -507,8 +481,7 @@ impl PlaybackController {
         }
         self.app.handoff_forward(&command);
         let was_current = index == self.queue.position;
-        // The last entry, playing: nothing comes after it, so the queue is done. Its position
-        // falls back to the entry before, which has already played and must not start again.
+        // The entry before has already played and must not start again.
         let was_last = index + 1 == self.queue.order.len();
         self.queue.remove_at_order_index(index);
         self.queue_did_change();
@@ -567,6 +540,7 @@ impl PlaybackController {
             let ordering = self.app.shuffle_ordering();
             let ordering_ref: Option<&Ordering> = ordering.as_ref().map(|f| f.as_ref() as &Ordering);
             self.queue.shuffle(true, ordering_ref);
+            self.flowed.clear();
             self.smoothen();
         }
         self.queue_did_change();
@@ -574,12 +548,9 @@ impl PlaybackController {
         self.persist();
     }
 
-    /// Smooth Shuffle's order for what is still to come, from the sonic service, put in
-    /// place of the order the shuffle began with once it arrives -- if the queue is still
-    /// that shuffle. Offline, or from a service that does not know, the Smart order stays.
-    /// (Swift: `PlaybackController.smoothen`.)
+    /// Offline, or from a service that does not know, the Smart order stays.
     pub(super) fn smoothen(&mut self) {
-        if self.remote.is_some() || !self.app.smooth_shuffle() {
+        if self.remote.is_some() || !self.app.smooth_shuffle() || self.app.flows() {
             return;
         }
         let Some(current) = self.queue.current().map(|s| s.id.clone()) else {
@@ -653,7 +624,6 @@ impl PlaybackController {
         self.persist();
     }
 
-    /// Smooth Shuffle's answer from sonic, for the queue as it was when asked.
     pub fn reorder_upcoming(&mut self, list_id: &str, current_id: &str, ids: &[String]) -> bool {
         if self.queue.list_id() != list_id || self.queue.current().map(|s| s.id.as_str()) != Some(current_id) {
             return false;
@@ -667,7 +637,6 @@ impl PlaybackController {
         true
     }
 
-    /// A mix playing keeps growing, so the queue never runs out mid-listen.
     pub fn mix_extended(&mut self, mix_title: &str, added: Vec<Song>) {
         if self.remote.is_none() && self.queue.source_description == mix_title && !added.is_empty() {
             self.append(added);

@@ -1,6 +1,4 @@
-//! The playback controller against a recording output (Swift: AppTests/PlaybackControllerTests
-//! with FakeOutput), ported one for one.
-
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -130,15 +128,21 @@ fn make_with(app: Arc<dyn AppContext>) -> Rig {
 }
 
 impl Rig {
-    /// An event from the output, then whatever it asked on a worker, answered.
     fn event(&mut self, event: PlayerEvent) {
         self.player.handle(event);
+        self.answer();
+    }
+    fn answer(&mut self) {
         while let Ok(job) = self.jobs.recv_timeout(Duration::from_millis(300)) {
             job(&mut self.player);
         }
     }
     fn out(&self) -> std::sync::MutexGuard<'_, Fake> {
         self.output.lock().unwrap()
+    }
+    fn up_next(&self) -> String {
+        let ids: Vec<String> = self.player.queue().up_next().into_iter().map(|s| s.id).collect();
+        ids.join(" ")
     }
     fn current(&self) -> Option<String> {
         self.player.current_song.as_ref().map(|s| s.id.clone())
@@ -427,7 +431,6 @@ fn a_restored_track_with_nothing_to_play_it_from_stays_put() {
         tx,
     );
     player.restore();
-    // What the output does when it has no download, no cached copy and no stream address.
     output.lock().unwrap().holds_current = false;
     player.handle(PlayerEvent::Advanced(None));
     assert_eq!(
@@ -443,9 +446,6 @@ fn a_restored_track_with_nothing_to_play_it_from_stays_put() {
     assert_eq!(output.lock().unwrap().loads.last().unwrap().0[0], "b");
 }
 
-// MARK: - The phone's path: the engine plays, the app keeps the history and Autoplay
-
-/// The phone's hooks: the plays the app counted, and its Autoplay's songs.
 struct PhoneHooks {
     plays: Arc<Mutex<Vec<String>>>,
     autoplay: Vec<Song>,
@@ -504,7 +504,6 @@ fn a_track_played_to_its_end_is_counted_once_and_by_the_phone() {
         tx,
     );
     player.play_songs(songs(&["a", "b"]), 0, "test", false, 0.0, None);
-    // Ticks a second apart, as the output's are (it ticks four times a second).
     for second in 0..=200 {
         player.handle(PlayerEvent::Tick(second as f64, true));
     }
@@ -562,7 +561,6 @@ fn removing_the_song_playing_plays_the_next() {
     assert_eq!(rig.current().as_deref(), Some("c"));
 }
 
-/// An app that keeps its log lines.
 #[derive(Default)]
 struct Logged(Mutex<Vec<String>>);
 
@@ -607,4 +605,74 @@ fn a_skip_here_is_logged_as_a_command() {
     rig.player.next();
     assert_eq!(rig.current().as_deref(), Some("b"));
     assert!(app.0.lock().unwrap().iter().any(|l| l == "controls: next"));
+}
+
+#[derive(Default)]
+struct Flowing {
+    on: AtomicBool,
+    asked: Mutex<Vec<Vec<String>>>,
+}
+
+impl AppContext for Flowing {
+    fn flows(&self) -> bool {
+        self.on.load(Ordering::SeqCst)
+    }
+    fn smooth_order(&self, ids: &[String], start: &str) -> Option<Vec<String>> {
+        self.asked.lock().unwrap().push(ids.to_vec());
+        let rest = ids[1..].iter().rev().cloned();
+        Some(std::iter::once(start.to_string()).chain(rest).collect())
+    }
+}
+
+#[test]
+fn dj_flow_orders_what_is_coming_up_once() {
+    let app = Arc::new(Flowing::default());
+    let mut rig = make_with(app.clone());
+    rig.player
+        .play_songs(songs(&["a", "b", "c", "d"]), 0, "test", false, 0.0, None);
+    app.on.store(true, Ordering::SeqCst);
+    rig.player.flow_switched();
+    rig.answer();
+    assert_eq!(rig.up_next(), "d c b");
+    assert_eq!(
+        rig.out().upcoming.last().unwrap(),
+        &["d", "c"],
+        "the player preloads them"
+    );
+
+    rig.player.play_next(songs(&["mine"]));
+    rig.player.next();
+    rig.answer();
+    assert_eq!(rig.current().as_deref(), Some("mine"));
+    assert_eq!(rig.up_next(), "d c b");
+    assert_eq!(app.asked.lock().unwrap().len(), 1, "nothing new to put in order");
+
+    app.on.store(false, Ordering::SeqCst);
+    rig.player.flow_switched();
+    assert_eq!(rig.up_next(), "b c d", "the list's own order");
+}
+
+#[test]
+fn dj_flow_orders_a_list_as_it_starts_and_again_after_a_shuffle() {
+    let app = Arc::new(Flowing::default());
+    app.on.store(true, Ordering::SeqCst);
+    let mut rig = make_with(app.clone());
+    rig.player
+        .play_songs(songs(&["a", "b", "c"]), 0, "test", false, 0.0, None);
+    rig.answer();
+    assert_eq!(rig.up_next(), "c b");
+    rig.player.toggle_shuffle();
+    rig.answer();
+    assert_eq!(app.asked.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_queue_from_another_device_keeps_its_order_under_dj_flow() {
+    let app = Arc::new(Flowing::default());
+    app.on.store(true, Ordering::SeqCst);
+    let mut rig = make_with(app.clone());
+    rig.player.adopt(songs(&["a", "b", "c"]), 0, 12.0, "test", None, false);
+    rig.answer();
+    assert_eq!(rig.up_next(), "b c");
+    assert!(app.asked.lock().unwrap().is_empty());
 }
