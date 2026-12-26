@@ -1,10 +1,6 @@
 import Foundation
 
-/// Send Logs, on both apps: the report from what the app knows now, and the sonic service
-/// as where it goes, since that is the one service on the server the app already talks to
-/// that is our own.
 extension AppState {
-    /// `version` is the build as Settings shows it, which each platform reads its own way.
     func logReport(version: String, note: String) async -> LogReport {
         let queue = player.queue
         var playback: [LogReport.Row] = []
@@ -59,15 +55,12 @@ extension AppState {
         if stalled > 0 {
             sync.append(.init(label: "Stalled downloads", value: "\(stalled)"))
         }
-        // Which songs, how far, and whether anything is fetching them: "2 tracks not
-        // downloading" (2026-11-04) came with a count and nothing to tell them by.
+        // A count alone gave nothing to tell the songs by.
         for (index, line) in (await downloads.waitingSummary()).enumerated() {
             sync.append(.init(label: "Waiting \(index + 1)", value: line))
         }
         sync.append(.init(label: "Daily mixes", value: "\(mixes.mixes.count) built"))
 
-        // The settings that change what playback and caching do, so a report can be
-        // read against them.
         let policy = streaming.policy
         let on = { (flag: Bool) in flag ? "on" : "off" }
         let settings: [LogReport.Row] = [
@@ -78,9 +71,9 @@ extension AppState {
             .init(label: "Sweet Fades", value: "\(on(audio.sweetFades)), beat-matched \(on(audio.beatMatchedFades))"),
             .init(label: "Loudness leveling", value: audio.loudnessLeveling
                 ? "on, preamp \(gain(audio.preamp)), limiter \(on(audio.limiter))" : "off"),
-            // The whole curve, and which output it is for: the EQ follows the headphones.
             .init(label: "Output", value: audio.output?.name ?? "not known yet"),
             .init(label: "Equalizer", value: curve(audio.equalizer, audio.presetName, audio.bands, audio.equalizerPreamp)),
+            .init(label: "Sound enhancement", value: audio.enhancement.summary),
             .init(label: "Autoplay", value: on(autoplay.isEnabled)),
             .init(label: "Made for You", value: scope.mixScope.logName),
             .init(label: "Browsing", value: scope.scope.logName),
@@ -88,13 +81,10 @@ extension AppState {
             .init(label: "EQ for \(entry.name)", value: curve(entry.curve.isOn, entry.curve.presetName, entry.curve.bands, entry.curve.preamp))
         }
 
-        // The widgets' own lines, so a report about them carries them.
         await WidgetRelayListener.take(at: "Send Logs")
-        // What the app costs the device: memory, processor, heat, battery.
         let resources = ResourceUse.rows()
         await Diagnostics.shared.record("resources", ResourceUse.line())
 
-        // Every page and mode opened here since the counting began, most used first.
         let since = usage.since.formatted(date: .abbreviated, time: .omitted)
         let used: [LogReport.Row] = usage.ranked.isEmpty
             ? [.init(label: "Nothing yet", value: "counting since \(since)")]
@@ -117,7 +107,6 @@ extension AppState {
         )
     }
 
-    /// The name the server keeps it under.
     func sendLogs(_ report: LogReport) async throws -> String {
         try await SonicClient(configuration: sonic.configuration).sendLogs(report.text(), source: LogReport.source)
     }
@@ -127,12 +116,10 @@ extension AppState {
     }
 }
 
-/// "+4.0 dB".
 private func gain(_ decibels: some BinaryFloatingPoint) -> String {
     String(format: "%+.1f dB", Double(decibels))
 }
 
-/// "on, Punch [3 5 4 0 -1 -1 0 2 3 0], preamp -2.0 dB", or "off".
 private func curve(_ isOn: Bool, _ preset: String, _ bands: [Float], _ preamp: Float) -> String {
     guard isOn else { return "off" }
     let shape = bands.map { String(format: "%g", $0) }.joined(separator: " ")

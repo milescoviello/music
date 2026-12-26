@@ -16,6 +16,8 @@ final class AudioSettings {
         static let preset = "audio.eq.preset"
         static let custom = "audio.eq.custom"
         static let profiles = "audio.eq.profiles"
+        static let enhancement = "audio.enhance.enabled"
+        static func enhancementLevel(_ part: SoundEnhancement.Part) -> String { "audio.enhance.\(part.rawValue)" }
 
         static let legacyEnabled = "audio.enhanced.enabled"
         static let legacyGains = "audio.eq.gains"
@@ -53,6 +55,19 @@ final class AudioSettings {
         didSet {
             save(beatMatchedFades, Key.beatMatchedFades)
             SettingsLog.changed("Beat-matched fades", from: oldValue, to: beatMatchedFades)
+        }
+    }
+
+    var enhancement: SoundEnhancement {
+        didSet {
+            if enhancement.isOn != oldValue.isOn {
+                SettingsLog.changed("Sound enhancement", from: oldValue.isOn, to: enhancement.isOn)
+            }
+            UserDefaults.standard.set(enhancement.isOn, forKey: Key.enhancement)
+            for part in SoundEnhancement.Part.allCases {
+                UserDefaults.standard.set(enhancement[part], forKey: Key.enhancementLevel(part))
+            }
+            onChange?()
         }
     }
 
@@ -121,6 +136,11 @@ final class AudioSettings {
         beatMatchedFades = defaults.bool(forKey: Key.beatMatchedFades)
         equalizerPreamp = defaults.object(forKey: Key.equalizerPreamp) as? Float ?? 0
         presetName = defaults.string(forKey: Key.preset) ?? Preset.flat.name
+        var enhancement = SoundEnhancement(isOn: defaults.bool(forKey: Key.enhancement))
+        for part in SoundEnhancement.Part.allCases {
+            if let level = defaults.object(forKey: Key.enhancementLevel(part)) as? Double { enhancement[part] = level }
+        }
+        self.enhancement = enhancement
 
         if let data = defaults.data(forKey: Key.profiles),
            let stored = try? JSONDecoder().decode(EqualizerProfiles.self, from: data) {

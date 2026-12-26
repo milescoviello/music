@@ -4,7 +4,7 @@ use std::time::SystemTime;
 use music_core::models::Song;
 
 use crate::beatmatch::Plan as BeatPlan;
-use crate::dsp::DspChain;
+use crate::dsp::{DspChain, DspStore};
 use crate::sample_buffer::SampleBuffer;
 use crate::track::MediaLocation;
 
@@ -19,6 +19,9 @@ pub trait Policy: Send + Sync {
     fn locate(&self, song: &Song) -> Option<MediaLocation>;
     fn make_chain(&self, song: &Song) -> Option<DspChain>;
     fn transition(&self, from: &Song, to: &Song) -> Option<Fade>;
+    fn sound_settings(&self) -> Option<Arc<DspStore>> {
+        None
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -27,16 +30,13 @@ pub enum PlayerEvent {
     Unreachable(String),
     FailedMidTrack(String, f64),
     CouldNotOpen(String, bool),
-    /// Roughly 4 Hz. `is_moving` is false while stalled, so the play tracker does not
-    /// credit listening time to a buffering track.
+    /// Roughly 4 Hz. The flag is false while stalled: a buffering track earns no listening time.
     Tick(f64, bool),
     MediaServicesReset,
 }
 
-/// The current track while it has still not opened, and when it was asked for; `None`
-/// once it has, or with nothing loaded. A request that died — the phone asleep in the
-/// middle of it, a network that dropped — leaves a track that neither opens nor fails,
-/// and playing it waits for ever.
+/// A request that died, with the phone asleep in the middle of it or a network that dropped, leaves a
+/// track that neither opens nor fails, and playing it waits for ever.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Unopened {
     pub song_id: String,
@@ -62,15 +62,11 @@ pub trait AudioOutput: Send {
     fn is_beat_matching(&self) -> bool {
         false
     }
-    /// Why, while `is_buffering`, in the platform's own words; `None` when it does not
-    /// say. For the log: a stall at 0:00 on a file already on the phone is not a slow
-    /// network, and without this the log could not tell what it was.
+    /// For the log: a stall at 0:00 on a file already on the phone is not a slow network.
     fn waiting_reason(&self) -> Option<String> {
         None
     }
-    /// Whether there is a current track to resume. False when nothing is loaded or the
-    /// current track failed to load; resuming then is silence, so the controller loads
-    /// it again instead.
+    /// False when nothing is loaded or the current track failed: resuming then is silence.
     fn holds_current(&self) -> bool;
     fn unopened(&self) -> Option<Unopened> {
         None

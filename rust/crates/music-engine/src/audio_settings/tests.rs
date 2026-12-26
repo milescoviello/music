@@ -123,10 +123,14 @@ fn a_setting_the_phone_wrote_is_heard_at_once() {
         "audio.eq.bands",
         music_core::settings::Value::Array(vec![music_core::settings::Value::Real(3.0); BAND_COUNT]),
     );
+    settings.set("audio.enhance.enabled", true);
+    settings.set("audio.enhance.depth", 0.75);
     AudioSettings::reload(&app);
     let heard = app.audio.dsp.current();
     assert!(heard.equalizer && !heard.loudness_leveling);
     assert_eq!(heard.bands[..BAND_COUNT], [3.0; BAND_COUNT]);
+    assert!(heard.enhancement.on);
+    assert_eq!((heard.enhancement.depth, heard.enhancement.room), (0.75, 0.25));
     assert_ne!(heard.generation, before.generation);
     assert!(app.audio.beat_matched_fades());
 }

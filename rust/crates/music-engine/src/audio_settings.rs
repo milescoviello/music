@@ -9,6 +9,7 @@ use music_player::dsp::leveling;
 use music_player::dsp::meter::{self, LoudnessRamp};
 use music_player::dsp::params::DspStore;
 use music_player::dsp::sweet_fades;
+use music_player::dsp::{Enhancement, EnhancementPart};
 use music_player::presets::{self, Preset};
 use music_player::profiles::{EqualizerCurve, OutputDevice, Profiles};
 
@@ -26,6 +27,11 @@ mod keys {
     pub const PRESET: &str = "audio.eq.preset";
     pub const CUSTOM: &str = "audio.eq.custom";
     pub const PROFILES: &str = "audio.eq.profiles";
+    pub const ENHANCEMENT: &str = "audio.enhance.enabled";
+
+    pub fn enhancement_level(part: music_player::dsp::EnhancementPart) -> String {
+        format!("audio.enhance.{}", part.name())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +46,7 @@ pub struct AudioState {
     pub equalizer_preamp: f32,
     pub preset_name: String,
     pub custom_presets: Vec<Preset>,
+    pub enhancement: Enhancement,
     pub output: Option<OutputDevice>,
 }
 
@@ -55,6 +62,15 @@ impl AudioState {
                     .collect::<Vec<f32>>()
             })
             .filter(|b| b.len() == BAND_COUNT);
+        let mut enhancement = Enhancement {
+            on: s.bool_or(keys::ENHANCEMENT, false),
+            ..Enhancement::default()
+        };
+        for part in EnhancementPart::ALL {
+            if let Some(level) = s.double(&keys::enhancement_level(part)) {
+                enhancement.set_level(part, level as f32);
+            }
+        }
         AudioState {
             loudness_leveling: s.bool_or(keys::LEVELING, true),
             preamp: s.double(keys::PREAMP).unwrap_or(leveling::DEFAULT_PREAMP),
@@ -69,6 +85,7 @@ impl AudioState {
                 .data(keys::CUSTOM)
                 .and_then(|d| serde_json::from_slice(&d).ok())
                 .unwrap_or_default(),
+            enhancement,
             output: None,
         }
     }
@@ -230,6 +247,7 @@ impl AudioSettings {
             }
             p.bands = lanes;
             p.equalizer_preamp = audio.equalizer_preamp;
+            p.enhancement = audio.enhancement;
         });
     }
 
@@ -324,6 +342,21 @@ impl AudioSettings {
         me.settings.set(keys::BEAT_MATCHED, on);
         music_core::settings_log::changed_bool("Beat-matched fades", was, on);
         me.changed(app, true);
+    }
+
+    pub fn set_enhancement(app: &Arc<App>, on: bool) {
+        let me = &app.audio;
+        let was = std::mem::replace(&mut me.state.lock().unwrap().audio.enhancement.on, on);
+        me.settings.set(keys::ENHANCEMENT, on);
+        music_core::settings_log::changed_bool("Sound enhancement", was, on);
+        me.changed(app, false);
+    }
+
+    pub fn set_enhancement_level(app: &Arc<App>, part: EnhancementPart, level: f32) {
+        let me = &app.audio;
+        me.state.lock().unwrap().audio.enhancement.set_level(part, level);
+        me.settings.set(&keys::enhancement_level(part), level as f64);
+        me.changed(app, false);
     }
 
     pub fn set_equalizer(app: &Arc<App>, on: bool) {

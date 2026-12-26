@@ -1,10 +1,6 @@
 import AVFoundation
 import SwiftUI
 
-/// The light at the start of the player's codec line, its colour the signal path's verdict,
-/// and the sheet it opens: each step from the file to the speaker. The engine builds the path
-/// (`signalPath`); this phone adds its audio route and its equaliser preset. Playing to a
-/// computer, the path is the one it sends with its state, marked as its.
 struct SignalPathLight: View {
     @Environment(AppState.self) private var appState
     @Environment(RemotePlayers.self) private var remotes
@@ -22,8 +18,7 @@ struct SignalPathLight: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(spoken)
-        // Once a second while it shows: a fade, a route change or a finished spectrum check
-        // all change it, and building it is a few comparisons.
+        // A fade, a route change or a finished spectrum check all change it.
         .task {
             while !Task.isCancelled {
                 refresh()
@@ -54,7 +49,6 @@ struct SignalPathLight: View {
         if fresh != path { path = fresh }
     }
 
-    /// This phone's path: its audio route and its equaliser preset added to the engine's.
     static func local(_ appState: AppState) -> SignalPathInfo? {
         let session = AVAudioSession.sharedInstance()
         let port = session.currentRoute.outputs.first
@@ -95,11 +89,8 @@ struct SignalPathLight: View {
     }
 }
 
-/// Each step on its line, its icon tinted by what it does to the samples: as they are,
-/// changed by lossless processing, or with something lost.
 struct SignalPathSheet: View {
     let path: SignalPathInfo?
-    /// The computer it is on, when not this phone.
     var device: String?
 
     var body: some View {
@@ -157,6 +148,7 @@ struct SignalPathSheet: View {
         case .speed: "gauge.with.dots.needle.67percent"
         case .leveling: "speaker.wave.2"
         case .equalizer: "slider.vertical.3"
+        case .enhancement: "sparkles"
         case .limiter: "rectangle.compress.vertical"
         case .fade: "arrow.left.and.right"
         case .volume: "moon.zzz"

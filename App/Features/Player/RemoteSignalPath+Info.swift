@@ -1,7 +1,6 @@
 import Foundation
 
 extension RemoteSignalPath {
-    /// This device's path, as it goes out with its state.
     init(_ info: SignalPathInfo) {
         self.init(
             verdict: Self.word(info.verdict),
@@ -11,8 +10,6 @@ extension RemoteSignalPath {
         )
     }
 
-    /// As the light and its sheet show it; nil for a verdict this app doesn't know. A step
-    /// of a kind or effect it doesn't know is left out.
     var info: SignalPathInfo? {
         guard let verdict = Self.verdicts.first(where: { Self.word($0) == verdict }) else { return nil }
         let steps = steps.compactMap { step -> SignalStep? in
@@ -27,7 +24,7 @@ extension RemoteSignalPath {
     private static let verdicts: [SignalVerdict] = [.notPlaying, .bitPerfect, .lossless, .lossySource, .lossy]
     private static let effects: [SignalEffect] = [.keeps, .changes, .lossy]
     private static let kinds: [SignalStepKind] = [
-        .source, .delivery, .decoder, .resampler, .speed, .leveling, .equalizer, .limiter, .fade, .volume, .output,
+        .source, .delivery, .decoder, .resampler, .speed, .leveling, .equalizer, .enhancement, .limiter, .fade, .volume, .output,
     ]
 
     private static func word(_ verdict: SignalVerdict) -> String {
@@ -57,6 +54,7 @@ extension RemoteSignalPath {
         case .speed: "speed"
         case .leveling: "leveling"
         case .equalizer: "equalizer"
+        case .enhancement: "enhancement"
         case .limiter: "limiter"
         case .fade: "fade"
         case .volume: "volume"

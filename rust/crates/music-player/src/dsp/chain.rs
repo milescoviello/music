@@ -1,9 +1,4 @@
-//! One instance per playing track, owned by its source, because the gain is per track
-//! and filter state belongs to one continuous signal.
-//!
-//! Two rules for everything the real-time thread calls: it never allocates and it never
-//! waits. Storage is allocated once; parameters arrive through `read_if_available` —
-//! which gives up rather than blocks — and the maths is plain arithmetic.
+//! The real-time thread calls this: it never allocates and never waits.
 
 use std::sync::Arc;
 
@@ -14,11 +9,9 @@ use super::equalizer::{BAND_COUNT, BANDWIDTH_OCTAVES, FREQUENCIES};
 use super::leveling;
 use super::params::{DspParameters, DspStore};
 
-/// The widest buffer the chain will filter: two channels is all the player ever feeds
-/// it, and the tap on the phone saw up to eight.
 pub const MAXIMUM_CHANNELS: usize = 8;
 
-/// −1 dBFS: headroom for the inter-sample peaks a DAC reconstructs between samples.
+/// Headroom for the inter-sample peaks a DAC reconstructs between samples.
 pub const LIMITER_CEILING: f32 = 0.891;
 
 pub struct DspChain {
@@ -39,10 +32,7 @@ pub struct DspChain {
     active_bands: usize,
     state: Vec<f32>,
     limiter_active: bool,
-    limiter_gain: f32,
-    /// About 60 ms to recover from a peak. Fast enough not to duck a whole bar, slow
-    /// enough not to pump on every kick drum.
-    limiter_release: f32,
+    limiter: Limiter,
 }
 
 impl DspChain {
@@ -61,8 +51,7 @@ impl DspChain {
             active_bands: 0,
             state: vec![0.0; MAXIMUM_CHANNELS * BAND_COUNT * 2],
             limiter_active: false,
-            limiter_gain: 1.0,
-            limiter_release: 1.0,
+            limiter: Limiter::new(44_100.0),
         }
     }
 
@@ -70,7 +59,7 @@ impl DspChain {
         self.sample_rate = if sample_rate > 0.0 { sample_rate } else { 44_100.0 };
         self.channel_count = channels.clamp(1, MAXIMUM_CHANNELS);
         self.state.iter_mut().for_each(|s| *s = 0.0);
-        self.limiter_release = (-1.0 / (0.06 * self.sample_rate)).exp() as f32;
+        self.limiter = Limiter::new(self.sample_rate);
         self.applied_generation = u64::MAX;
         self.refresh(true);
     }
@@ -99,8 +88,7 @@ impl DspChain {
             latest.equalizer_preamp as f64
         };
         let target_gain = super::decibels::linear((gain_db + eq_preamp) as f32);
-        // Plexamp only offers the limiter alongside leveling, since leveling is what
-        // pushes a signal towards full scale; an EQ boost does too, so it counts.
+        // Only alongside what pushes a signal towards full scale.
         let limiter_active = latest.limiter && (latest.loudness_leveling || !latest.is_equalizer_flat());
 
         let mut coefficients = [Biquad::IDENTITY; BAND_COUNT];
@@ -207,20 +195,18 @@ impl DspChain {
         }
 
         if self.limiter_active {
-            let mut gain = self.limiter_gain;
             for frame in 0..frames {
                 let mut peak = 0.0f32;
                 for channel in 0..channels {
                     peak = peak.max(samples[frame * channels + channel].abs());
                 }
-                gain = limiter_step(peak, gain, self.limiter_release);
+                let gain = self.limiter.gain_for(peak);
                 if gain < 1.0 {
                     for channel in 0..channels {
                         samples[frame * channels + channel] *= gain;
                     }
                 }
             }
-            self.limiter_gain = gain;
         }
     }
 
@@ -242,20 +228,18 @@ impl DspChain {
     }
 
     fn limit(&mut self, channels: &mut [&mut [f32]], count: usize, frames: usize) {
-        let mut gain = self.limiter_gain;
         for frame in 0..frames {
             let mut peak = 0.0f32;
             for channel in channels.iter().take(count) {
                 peak = peak.max(channel[frame].abs());
             }
-            gain = limiter_step(peak, gain, self.limiter_release);
+            let gain = self.limiter.gain_for(peak);
             if gain < 1.0 {
                 for channel in channels.iter_mut().take(count) {
                     channel[frame] *= gain;
                 }
             }
         }
-        self.limiter_gain = gain;
     }
 }
 
@@ -267,10 +251,33 @@ fn settled(value: f32) -> f32 {
     }
 }
 
-fn limiter_step(peak: f32, gain: f32, release: f32) -> f32 {
-    let mut next = 1.0 - (1.0 - gain) * release;
-    if peak * next > LIMITER_CEILING {
-        next = LIMITER_CEILING / peak;
+pub struct Limiter {
+    gain: f32,
+    /// About 60 ms to recover: fast enough not to duck a whole bar, slow enough not to pump on every kick.
+    release: f32,
+}
+
+impl Limiter {
+    pub fn new(sample_rate: f64) -> Limiter {
+        Limiter {
+            gain: 1.0,
+            release: (-1.0 / (0.06 * sample_rate)).exp() as f32,
+        }
     }
-    next
+
+    fn gain_for(&mut self, peak: f32) -> f32 {
+        self.gain = 1.0 - (1.0 - self.gain) * self.release;
+        if peak * self.gain > LIMITER_CEILING {
+            self.gain = LIMITER_CEILING / peak;
+        }
+        self.gain
+    }
+
+    pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let gain = self.gain_for(l.abs().max(r.abs()));
+            *l *= gain;
+            *r *= gain;
+        }
+    }
 }

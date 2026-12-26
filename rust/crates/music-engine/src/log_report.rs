@@ -203,6 +203,7 @@ impl App {
                     "off".to_string()
                 },
             ),
+            Row::new("Sound enhancement", on(state.enhancement.on)),
             Row::new("Autoplay", on(self.autoplay.is_enabled())),
             Row::new("Made for You", &self.scope.mix_scope().log_name()),
             Row::new("Browsing", &self.scope.scope().log_name()),
