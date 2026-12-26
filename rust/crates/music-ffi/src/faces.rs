@@ -3,8 +3,9 @@ use std::sync::{Arc, Mutex};
 
 use music_engine::models::RepeatMode;
 use music_engine::queue::PlaybackQueue;
+use music_engine::shown_song::ShownSong;
 use music_pictures::clip::Cover;
-use music_pictures::face::{Action, Face, Now, Picture, Queue, QueuedSong, Touch};
+use music_pictures::face::{Action, Face, Now, Picture, Queue, QueuedSong, Space, Touch};
 use music_pictures::shelf::{Entry, Shelf};
 use music_player::sample_buffer;
 
@@ -102,6 +103,30 @@ pub struct FaceNow {
 }
 
 #[derive(uniffi::Record)]
+pub struct FaceSpace {
+    pub width: u32,
+    pub height: u32,
+    pub above: u32,
+    pub below: u32,
+}
+
+#[derive(uniffi::Record)]
+pub struct FaceRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// The parts of a skin that the phone's own controls lie over: only the system can open these.
+#[derive(uniffi::Enum)]
+pub enum FacePart {
+    Menu,
+    Output,
+    Close,
+}
+
+#[derive(uniffi::Record)]
 pub struct FacePiece {
     pub key: u64,
     pub xx: f32,
@@ -126,6 +151,7 @@ pub enum FaceTouch {
     Began,
     Moved,
     Ended,
+    Cancelled,
 }
 
 #[derive(uniffi::Enum)]
@@ -142,12 +168,17 @@ pub enum FaceAction {
     PlayAt { index: u32 },
     Equalizer,
     Leave,
+    Menu,
+    Queue,
+    Lyrics,
+    Output,
 }
 
 struct Shown {
     face: Box<dyn Face>,
     pictures: Vec<(u64, Arc<Picture>)>,
     queue: Option<QueueSeen>,
+    song: ShownSong,
 }
 
 struct QueueSeen {
@@ -162,23 +193,20 @@ pub struct PlayerFace {
 
 impl PlayerFace {
     fn of(face: Box<dyn Face>, queue: Option<QueueSeen>) -> Arc<PlayerFace> {
-        let pictures = Vec::new();
+        let shown = Shown {
+            face,
+            pictures: Vec::new(),
+            queue,
+            song: ShownSong::default(),
+        };
         Arc::new(PlayerFace {
-            shown: Mutex::new(Shown { face, pictures, queue }),
+            shown: Mutex::new(shown),
         })
     }
 }
 
 #[uniffi::export]
 impl PlayerFace {
-    pub fn width(&self) -> f32 {
-        self.shown.lock().unwrap().face.size().0
-    }
-
-    pub fn height(&self) -> f32 {
-        self.shown.lock().unwrap().face.size().1
-    }
-
     pub fn set_cover(&self, cover: Option<ClipCover>) {
         let cover = cover.map(Cover::from);
         self.shown.lock().unwrap().face.set_cover(cover);
@@ -188,16 +216,21 @@ impl PlayerFace {
         &self,
         now: FaceNow,
         seconds_since_last: f64,
-        canvas_width: u32,
-        canvas_height: u32,
+        space: FaceSpace,
         letters: Arc<dyn ClipLettering>,
     ) -> Vec<FacePiece> {
         let mut shown = self.shown.lock().unwrap();
-        let canvas = (canvas_width, canvas_height);
+        let space = Space {
+            width: space.width,
+            height: space.height,
+            above: space.above,
+            below: space.below,
+        };
         let letters = PhoneLettering(letters);
         let mut now = shown.now(now);
         add_sound(&mut now);
-        let pieces = shown.face.pieces(&now, seconds_since_last, canvas, &letters);
+        let mut pieces: Vec<_> = shown.face.behind(space.width, space.height).into_iter().collect();
+        pieces.extend(shown.face.pieces(&now, seconds_since_last, space, &letters));
         shown.pictures = pieces.iter().map(|piece| (piece.key, piece.picture.clone())).collect();
         pieces
             .iter()
@@ -229,6 +262,16 @@ impl PlayerFace {
         })
     }
 
+    pub fn place_of(&self, part: FacePart) -> Option<FaceRect> {
+        let action = match part {
+            FacePart::Menu => Action::Menu,
+            FacePart::Output => Action::Output,
+            FacePart::Close => Action::Leave,
+        };
+        let [x, y, width, height] = self.shown.lock().unwrap().face.place_of(action)?;
+        Some(FaceRect { x, y, width, height })
+    }
+
     pub fn can_touch(&self, now: FaceNow, x: f32, y: f32) -> bool {
         let mut shown = self.shown.lock().unwrap();
         let now = shown.now(now);
@@ -240,6 +283,7 @@ impl PlayerFace {
             FaceTouch::Began => Touch::Began,
             FaceTouch::Moved => Touch::Moved,
             FaceTouch::Ended => Touch::Ended,
+            FaceTouch::Cancelled => Touch::Cancelled,
         };
         let mut shown = self.shown.lock().unwrap();
         let now = shown.now(now);
@@ -257,6 +301,10 @@ impl PlayerFace {
             Action::PlayAt(index) => FaceAction::PlayAt { index: index as u32 },
             Action::Equalizer => FaceAction::Equalizer,
             Action::Leave | Action::Minimize | Action::MoveWindow => FaceAction::Leave,
+            Action::Menu => FaceAction::Menu,
+            Action::Queue => FaceAction::Queue,
+            Action::Lyrics => FaceAction::Lyrics,
+            Action::Output => FaceAction::Output,
         })
     }
 }
@@ -275,24 +323,27 @@ impl Shown {
             ..Now::default()
         };
         let engine = crate::engine_slot().lock().unwrap().clone();
-        let (Some(seen), Some(engine)) = (&mut self.queue, engine) else {
+        let app = crate::app_slot().lock().unwrap().clone();
+        let (Some(engine), Some(app)) = (engine, app) else {
             return made;
         };
         let snapshot = engine.snapshot();
-        let at = (snapshot.queue_version, snapshot.position);
-        if seen.at != at {
-            seen.at = at;
-            seen.queue = Arc::new(
-                engine
-                    .ask(|engine| queue_of(engine.playback.queue()))
-                    .unwrap_or_default(),
-            );
-        }
-        made.queue = seen.queue.clone();
         made.is_shuffled = snapshot.is_shuffled;
         made.repeats = snapshot.repeat != RepeatMode::Off;
-        let app = crate::app_slot().lock().unwrap().clone();
-        made.has_equalizer = app.is_some_and(|app| app.audio.state().equalizer);
+        made.has_equalizer = app.audio.state().equalizer;
+        if let Some(seen) = &mut self.queue {
+            let at = (snapshot.queue_version, snapshot.position);
+            if seen.at != at {
+                seen.at = at;
+                let queue = engine.ask(|engine| queue_of(engine.playback.queue()));
+                seen.queue = Arc::new(queue.unwrap_or_default());
+            }
+            made.queue = seen.queue.clone();
+        } else {
+            self.song.follow(&app, snapshot.current.as_ref());
+            made.waveform = self.song.waveform.clone();
+            made.format = self.song.format.clone();
+        }
         if let Some(song) = &snapshot.current {
             made.kilobits = song.bit_rate.unwrap_or(0).max(0) as u32;
             made.kilohertz = song.sampling_rate.unwrap_or(0).max(0) as u32 / 1_000;
@@ -322,5 +373,6 @@ fn add_sound(now: &mut Now) {
         now.samples = vec![0.0; sample_buffer::CAPACITY];
         now.sample_rate = buffer.sample_rate;
         buffer.snapshot(&mut now.samples);
+        now.levels = buffer.levels();
     }
 }

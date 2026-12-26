@@ -456,7 +456,7 @@ impl MixerState {
                 && let Ok(mut buffer) = spectrum.try_lock()
             {
                 buffer.sample_rate = self.rate as f64;
-                buffer.write(&self.voice_left[..produced]);
+                buffer.write_stereo(&self.voice_left[..produced], &self.voice_right[..produced]);
             }
         }
         voice.hand_over_bass(
@@ -472,7 +472,6 @@ impl MixerState {
         voice.mix(vl, vr, produced, count, ml, mr);
     }
 
-    /// Whether the next `frames` can be made with no song running dry in them.
     pub fn can_make(&self, frames: usize) -> bool {
         let starts_a_fade = self.frames_until_fade().is_some_and(|left| left <= frames);
         let incoming = self.incoming.iter().filter(|_| starts_a_fade);

@@ -10,7 +10,8 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::ObjectSubclassIsExt;
 use music_engine::audio_settings::AudioSettings;
 use music_engine::models::RepeatMode;
-use music_pictures::face::{Action, Face, Now, Picture, Piece, Queue, QueuedSong, Touch, fit};
+use music_engine::shown_song::ShownSong;
+use music_pictures::face::{Action, Face, Now, Picture, Piece, Queue, QueuedSong, Space, Touch};
 use music_player::sample_buffer;
 
 use crate::artwork::{self, Size};
@@ -21,14 +22,41 @@ const LINES_A_NOTCH: f32 = 3.0;
 const SHORTEST_FRAME: Duration = Duration::from_micros(16_000);
 /// Long enough for a record to run down and a needle to fall; nothing is drawn after that.
 const STILL_FOR: Duration = Duration::from_secs(2);
+/// A skin takes about 100 ms to draw at a new size: until the window stops changing, the drawings there are
+/// stretched.
+const RESIZED_FOR: Duration = Duration::from_millis(150);
 
 pub trait WindowActs {
     fn act(&self, action: Action, drag: &gtk::GestureDrag);
     fn face_is(&self, size: (f32, f32));
 }
 
+type Asked = Rc<dyn Fn(Action, (f64, f64))>;
+
+#[derive(Default)]
+struct Drawn {
+    size: Cell<(u32, u32)>,
+    wanted: Cell<((u32, u32), i64)>,
+}
+
+impl Drawn {
+    fn size(&self, canvas: (u32, u32), at: i64) -> (u32, u32) {
+        if self.wanted.get().0 != canvas {
+            self.wanted.set((canvas, at));
+        }
+        let is_settled = at - self.wanted.get().1 > RESIZED_FOR.as_micros() as i64;
+        if is_settled || self.size.get() == (0, 0) {
+            self.size.set(canvas);
+        }
+        self.size.get()
+    }
+}
+
 pub struct FaceView {
     pub area: FaceArea,
+    behind: Option<FaceArea>,
+    drawn: Drawn,
+    drawn_behind: Drawn,
     env: Env,
     face: RefCell<Option<Box<dyn Face>>>,
     cover_size: Size,
@@ -36,7 +64,9 @@ pub struct FaceView {
     samples: RefCell<Vec<f32>>,
     queue: RefCell<Arc<Queue>>,
     queue_seen: Cell<Option<(u64, usize)>>,
+    song: RefCell<ShownSong>,
     window: RefCell<Option<Rc<dyn WindowActs>>>,
+    asked: RefCell<Option<Asked>>,
     is_running: Cell<bool>,
     last_frame: Cell<Option<i64>>,
     still_since: Cell<Option<i64>>,
@@ -44,11 +74,18 @@ pub struct FaceView {
 
 impl FaceView {
     pub fn new(env: &Env, cover_size: Size) -> Rc<FaceView> {
+        FaceView::over(env, cover_size, None)
+    }
+
+    pub fn over(env: &Env, cover_size: Size, behind: Option<&FaceArea>) -> Rc<FaceView> {
         let area: FaceArea = glib::Object::new();
         area.set_hexpand(true);
         area.set_vexpand(true);
         let view = Rc::new(FaceView {
             area: area.clone(),
+            behind: behind.cloned(),
+            drawn: Drawn::default(),
+            drawn_behind: Drawn::default(),
             env: env.clone(),
             face: RefCell::new(None),
             cover_size,
@@ -56,7 +93,9 @@ impl FaceView {
             samples: RefCell::new(vec![0.0; sample_buffer::CAPACITY]),
             queue: RefCell::default(),
             queue_seen: Cell::new(None),
+            song: RefCell::default(),
             window: RefCell::new(None),
+            asked: RefCell::new(None),
             is_running: Cell::new(false),
             last_frame: Cell::new(None),
             still_since: Cell::new(None),
@@ -70,6 +109,10 @@ impl FaceView {
             }
             run(&weak);
         });
+        for area in [Some(&area), behind].into_iter().flatten() {
+            let weak = Rc::downgrade(&view);
+            *area.imp().on_resize.borrow_mut() = Some(Box::new(move || run(&weak)));
+        }
         let weak = Rc::downgrade(&view);
         env.playback.watch(&area, move |_, _| {
             if let Some(view) = weak.upgrade() {
@@ -120,6 +163,10 @@ impl FaceView {
         run(&Rc::downgrade(self));
     }
 
+    pub fn when_asked(&self, asked: impl Fn(Action, (f64, f64)) + 'static) {
+        *self.asked.borrow_mut() = Some(Rc::new(asked));
+    }
+
     pub fn stand_in_window(self: &Rc<Self>, window: Rc<dyn WindowActs>) {
         *self.window.borrow_mut() = Some(window);
         self.follow_queue();
@@ -161,12 +208,17 @@ impl FaceView {
     }
 
     fn now(&self) -> Now {
-        if let Ok(buffer) = self.env.spectrum_buffer.try_lock() {
+        let (mut sample_rate, mut levels) = (48_000.0, [0.0; 2]);
+        if let Ok(buffer) = self.env.spectrum_buffer.lock() {
             buffer.snapshot(&mut self.samples.borrow_mut());
+            (sample_rate, levels) = (buffer.sample_rate, buffer.levels());
         }
-        let sample_rate = self.env.spectrum_buffer.lock().map_or(48_000.0, |b| b.sample_rate);
         self.env.playback.with(|state| {
             let song = state.current.as_ref();
+            let mut shown = self.song.borrow_mut();
+            if self.window.borrow().is_none() {
+                shown.follow(&self.env.app, song);
+            }
             Now {
                 title: song.map(|song| song.title.clone()).unwrap_or_default(),
                 artist: song.and_then(|song| song.artist.clone()).unwrap_or_default(),
@@ -183,6 +235,9 @@ impl FaceView {
                 queue: self.queue.borrow().clone(),
                 has_equalizer: self.env.app.audio.state().equalizer,
                 samples: self.samples.borrow().clone(),
+                levels,
+                waveform: shown.waveform.clone(),
+                format: shown.format.clone(),
                 sample_rate,
             }
         })
@@ -200,8 +255,30 @@ impl FaceView {
             return glib::ControlFlow::Break;
         };
         let now = self.now();
-        let pieces = face.pieces(&now, since as f64 / 1e6, canvas, &PangoLettering);
-        if self.area.show(pieces) || now.is_playing {
+        let size = if self.window.borrow().is_some() {
+            canvas
+        } else {
+            self.drawn.size(canvas, at)
+        };
+        let mut pieces = face.pieces(&now, since as f64 / 1e6, Space::plain(size.0, size.1), &PangoLettering);
+        pieces.iter_mut().for_each(|piece| fit_to(piece, size, canvas));
+        let is_apart = self.behind.is_some();
+        let behind = self.behind.as_ref().unwrap_or(&self.area);
+        let mut is_new = false;
+        if let Some(whole) = behind.canvas() {
+            let size = self.drawn_behind.size(whole, at);
+            let piece = face.behind(size.0, size.1).map(|mut piece| {
+                let (across, down) = (whole.0 as f32 / size.0 as f32, whole.1 as f32 / size.1 as f32);
+                piece.place = [across, 0.0, 0.0, down, 0.0, 0.0];
+                piece
+            });
+            if is_apart {
+                is_new = behind.show(piece.into_iter().collect());
+            } else {
+                pieces.splice(0..0, piece);
+            }
+        }
+        if self.area.show(pieces) || is_new || now.is_playing {
             self.still_since.set(None);
             return glib::ControlFlow::Continue;
         }
@@ -240,7 +317,13 @@ impl FaceView {
                 let is_on = env.app.audio.state().equalizer;
                 AudioSettings::set_equalizer(&env.app, !is_on);
             }
-            Action::MoveWindow | Action::Minimize | Action::Leave => {}
+            Action::MoveWindow
+            | Action::Minimize
+            | Action::Leave
+            | Action::Menu
+            | Action::Queue
+            | Action::Lyrics
+            | Action::Output => {}
             Action::Seek(position) => {
                 let to = position * env.playback.with(|state| state.duration);
                 env.command(move |p| p.seek(to));
@@ -253,6 +336,18 @@ impl FaceView {
     }
 }
 
+fn fit_to(piece: &mut Piece, drawn: (u32, u32), canvas: (u32, u32)) {
+    if drawn == canvas {
+        return;
+    }
+    let sides = |(width, height): (u32, u32)| (width as f32, height as f32);
+    let ((from_width, from_height), (width, height)) = (sides(drawn), sides(canvas));
+    let scale = (width / from_width).min(height / from_height);
+    piece.place.iter_mut().for_each(|part| *part *= scale);
+    piece.place[4] += (width - from_width * scale) / 2.0;
+    piece.place[5] += (height - from_height * scale) / 2.0;
+}
+
 fn moved(drag: &gtk::GestureDrag, x: f64, y: f64) -> (f64, f64) {
     let (from_x, from_y) = drag.start_point().unwrap_or_default();
     (from_x + x, from_y + y)
@@ -262,9 +357,8 @@ fn touch(view: &Weak<FaceView>, drag: &gtk::GestureDrag, (x, y): (f64, f64), tou
     let Some(this) = view.upgrade() else { return };
     let now = this.now();
     let action = this.face.borrow_mut().as_mut().and_then(|face| {
-        let (width, height) = (this.area.width() as u32, this.area.height() as u32);
-        let (scale, left, top) = fit(face.size(), (width, height));
-        face.touch(&now, ((x as f32 - left) / scale, (y as f32 - top) / scale), touch)
+        let scale = this.area.pixels_a_point();
+        face.touch(&now, ((x * scale) as f32, (y * scale) as f32), touch)
     });
     let window = this.window.borrow().clone();
     if let Some(window) = &window
@@ -276,6 +370,10 @@ fn touch(view: &Weak<FaceView>, drag: &gtk::GestureDrag, (x, y): (f64, f64), tou
         this.act(action);
         if let Some(window) = window {
             window.act(action, drag);
+        }
+        let asked = this.asked.borrow().clone();
+        if let Some(asked) = asked {
+            asked(action, (x, y));
         }
     }
     run(view);
@@ -352,6 +450,7 @@ mod drawn {
     pub struct FaceArea {
         pieces: RefCell<Vec<Piece>>,
         textures: RefCell<HashMap<u64, gdk::MemoryTexture>>,
+        pub(super) on_resize: RefCell<Option<Box<dyn Fn()>>>,
     }
 
     #[glib::object_subclass]
@@ -364,6 +463,13 @@ mod drawn {
     impl ObjectImpl for FaceArea {}
 
     impl WidgetImpl for FaceArea {
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            self.parent_size_allocate(width, height, baseline);
+            if let Some(on_resize) = self.on_resize.borrow().as_ref() {
+                on_resize();
+            }
+        }
+
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let widget = self.obj();
             let to_points = 1.0 / widget.pixels_a_point() as f32;

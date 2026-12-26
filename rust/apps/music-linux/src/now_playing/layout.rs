@@ -1,5 +1,3 @@
-//! Where everything on the player goes for the window's size and the mode: the arrangement, the source line and the queue column.
-
 use super::*;
 
 impl NowPlaying {
@@ -11,7 +9,6 @@ impl NowPlaying {
         self.arrange();
     }
 
-    /// The space above the cover in portrait: always under the whole strip, with a little air.
     pub(super) fn poster_pad_height(bar: f64, w: f64, h: f64) -> f64 {
         let full_bleed = w < 300.0 || (h > 700.0 && w < 350.0);
         if full_bleed {
@@ -27,7 +24,6 @@ impl NowPlaying {
         }
     }
 
-    /// The seekbar above the title in portrait and side by side, below it in landscape.
     pub(super) fn reorder(&self, seek_first: bool) {
         if seek_first {
             self.info.reorder_child_after(&self.seek, None::<&gtk::Widget>);
@@ -36,8 +32,6 @@ impl NowPlaying {
         }
     }
 
-    /// Plexamp's choice of layout and every size in it, from the window's size; then whatever
-    /// still does not fit, dropped least important first.
     pub(super) fn arrange(self: &Rc<Self>) {
         let (sw, sh) = self.size.get();
         if sw <= 0 || sh <= 0 {
@@ -139,7 +133,6 @@ impl NowPlaying {
             Layout::Landscape => {
                 let tiny = h <= 100.0;
                 poster_size = (if h > 100.0 { (w - 250.0).min(h - 4.0 * m) } else { h }) * z;
-                // Clear of the window controls over the top.
                 poster_size = poster_size.min(height - 2.0 * bar);
                 block = height;
                 wide = poster_size;
@@ -181,7 +174,6 @@ impl NowPlaying {
             Layout::SideBySide => {
                 poster_size = (h / 2.5).round() * z;
                 block = height;
-                // The visualiser spans the half at the cover's height.
                 wide = if matches!(mode, Mode::Visualizer | Mode::Analysis) {
                     width / 2.0 - 2.0 * m * z
                 } else {
@@ -192,7 +184,6 @@ impl NowPlaying {
                 self.player_box.set_orientation(gtk::Orientation::Vertical);
                 self.player_box.set_size_request((width / 2.0) as i32, block as i32);
                 let column = self.shows_queue_column.get();
-                // Hidden, the queue leaves the player centred in the window.
                 self.player_box.set_hexpand(!column);
                 self.player_box.set_valign(gtk::Align::Fill);
                 self.player_box
@@ -217,8 +208,6 @@ impl NowPlaying {
                 css(&self.title_block, "large", true);
             }
         }
-        // Shuffle and repeat beside the transport only side by side; otherwise at the ends of
-        // the toolbar, and gone from it under 310 across.
         let extra = layout == Layout::SideBySide;
         self.inline_shuffle.set_visible(extra);
         self.inline_repeat.set_visible(extra);
@@ -239,8 +228,6 @@ impl NowPlaying {
             }
         }
 
-        // Fit. In the stacked layouts the cover shares the block's height with the rest; in
-        // landscape it stands beside them and needs only width.
         let stacked = layout != Layout::Landscape;
         let side_width = match layout {
             Layout::Landscape => (width - poster_size - 3.0 * m * z).max(1.0) as i32,
@@ -333,13 +320,15 @@ impl NowPlaying {
         let across = if skin_covers { wide } else { wide.max(square as f64) } as i32;
         self.poster.set_size_request(across, square);
         self.place_source(layout, across as f64 + 2.0 * m * z);
-        self.poster_frame.set_min_content_width(across);
+        // A least size over the most size before is refused.
+        self.poster_frame.set_min_content_width(-1);
+        self.poster_frame.set_min_content_height(-1);
         self.poster_frame.set_max_content_width(across);
-        self.poster_frame.set_min_content_height(square);
         self.poster_frame.set_max_content_height(square);
+        self.poster_frame.set_min_content_width(across);
+        self.poster_frame.set_min_content_height(square);
 
         self.place_queue(layout, changed, height, block);
-        // A new layout starts at the top.
         if changed {
             let s = self.scroller.clone();
             glib::idle_add_local_once(move || s.vadjustment().set_value(0.0));
@@ -347,7 +336,6 @@ impl NowPlaying {
         self.refresh_mode();
     }
 
-    /// "Playing From" over the player, clear of the window's buttons.
     pub(super) fn place_source(&self, layout: Layout, column: f64) {
         let clear = self
             .window_buttons
@@ -376,7 +364,6 @@ impl NowPlaying {
         }
     }
 
-    /// The queue beside the player side by side, otherwise under it.
     pub(super) fn place_queue(&self, layout: Layout, changed: bool, window_height: f64, block: f64) {
         let pane = &self.queue_pane.root;
         if changed {
@@ -410,6 +397,4 @@ impl NowPlaying {
             },
         );
     }
-
-    // MARK: Modes
 }

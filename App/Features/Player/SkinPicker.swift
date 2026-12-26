@@ -34,6 +34,8 @@ struct SkinPicker: View {
                     ForEach(skins, id: \.id) { skin in
                         card(name: skin.name, isChosen: chosen == skin.id, choose: { wear(skin.id) }) {
                             FaceView(worn: .skin(skin.id), coverSize: .card, isTouchable: false)
+                                .aspectRatio(390 / 744, contentMode: .fit)
+                                .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
                         }
                         .contextMenu {
                             if skin.isOwn {
@@ -102,7 +104,7 @@ struct SkinPicker: View {
     private func card(
         name: String,
         isChosen: Bool,
-        height: CGFloat = 200,
+        height: CGFloat = 230,
         choose: @escaping () -> Void,
         @ViewBuilder picture: () -> some View
     ) -> some View {

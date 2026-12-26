@@ -2,7 +2,12 @@ use super::*;
 use crate::inputs::Input;
 use crate::lettering::LetterMask;
 
-const CANVAS: (u32, u32) = (200, 200);
+const CANVAS: Space = Space {
+    width: 200,
+    height: 200,
+    above: 0,
+    below: 0,
+};
 
 struct Blocks;
 
@@ -35,7 +40,7 @@ fn skin(layers: &str) -> Skin {
 }
 
 fn shown(skin: &mut Skin, now: &Now, seconds: f64) -> Pixmap {
-    let mut canvas = Pixmap::new(CANVAS.0, CANVAS.1).unwrap();
+    let mut canvas = Pixmap::new(CANVAS.width, CANVAS.height).unwrap();
     for piece in skin.pieces(now, seconds, CANVAS, &Blocks) {
         let picture = &piece.picture;
         let bytes = &picture.premultiplied_rgba;
@@ -59,7 +64,12 @@ fn colour_at(canvas: &Pixmap, x: u32, y: u32) -> [u8; 4] {
 fn the_skins_that_come_with_it_all_draw() {
     for (id, text) in BUILT_IN {
         let mut skin = Skin::read(text).unwrap_or_else(|why| panic!("{id}: {why}"));
-        assert!(skin.pieces(&playing(), 0.02, (360, 560), &Blocks).len() > 3, "{id}");
+        for (space, shape) in [(Space::plain(360, 760), "tall"), (Space::plain(440, 570), "short")] {
+            assert!(skin.pieces(&playing(), 0.02, space, &Blocks).len() > 10, "{id} {shape}");
+            assert!(skin.behind(space.width, space.height).is_some(), "{id}");
+            let has_a_menu = skin.place_of(Action::Menu).is_some();
+            assert_eq!(has_a_menu, shape == "tall", "{id}");
+        }
     }
 }
 
@@ -69,8 +79,15 @@ fn layers_lie_where_they_are_put_whatever_the_canvas() {
     let canvas = shown(&mut skin, &playing(), 0.0);
     assert_eq!(colour_at(&canvas, 40, 100), [255, 0, 0, 255]);
     assert_eq!(colour_at(&canvas, 160, 100), [0, 0, 255, 255]);
-    let wide = skin.pieces(&playing(), 0.0, (400, 200), &Blocks);
+    let wide = skin.pieces(&playing(), 0.0, Space::plain(400, 200), &Blocks);
     assert_eq!((wide[0].picture.width, wide[0].place[4]), (200, 100.0));
+    let under_a_bar = Space {
+        above: 60,
+        below: 40,
+        ..Space::plain(200, 300)
+    };
+    let low = skin.pieces(&playing(), 0.0, under_a_bar, &Blocks);
+    assert_eq!((low[0].picture.width, low[0].place[5]), (200, 60.0));
 }
 
 #[test]
@@ -91,8 +108,63 @@ fn what_does_not_change_is_drawn_once() {
     let later = keys(&mut skin, &now);
     assert_eq!(later[..2], first[..2]);
     assert_ne!(later[2], first[2]);
+}
+
+#[test]
+fn a_new_song_draws_only_what_shows_it() {
+    let mut skin = skin(
+        r##"{"rect":[0,0,100,100],"fill":"#ff0000"},
+        {"text":{"show":"title","at":[0,0],"width":50,"size":10},"fill":"#ffffff"},
+        {"touch":"next","layers":[{"rect":[0,50,20,20],"fill":"#00ff00"}]},
+        {"rect":[50,50,20,20],"fill":"cover.accent"}"##,
+    );
+    let keys = |skin: &mut Skin, now: &Now| -> Vec<u64> {
+        let pieces = skin.pieces(now, 0.1, CANVAS, &Blocks);
+        pieces.iter().map(|piece| piece.key).collect()
+    };
+    let mut now = playing();
+    let first = keys(&mut skin, &now);
+    assert_eq!(first.len(), 4);
     now.title = "Song B".into();
-    assert_ne!(keys(&mut skin, &now)[0], first[0]);
+    let renamed = keys(&mut skin, &now);
+    assert_ne!(renamed[1], first[1]);
+    assert_eq!((renamed[0], renamed[2], renamed[3]), (first[0], first[2], first[3]));
+    skin.set_cover(Some(Cover {
+        width: 2,
+        height: 2,
+        straight_rgba: [200, 40, 40, 255].repeat(4),
+    }));
+    let covered = keys(&mut skin, &now);
+    assert_eq!(covered[..3], renamed[..3]);
+    assert_ne!(covered[3], renamed[3]);
+}
+
+#[test]
+fn another_songs_waveform_is_drawn_even_where_the_last_one_lay_in_memory() {
+    let mut skin = skin(
+        r##"{"wave":{"area":[0,0,100,100],"count":2,"gap":0,"played":"#ff0000"},"fill":"#ff0000"},
+        {"touch":"next","rect":[90,90,1,1]}"##,
+    );
+    let mut now = playing();
+    now.waveform = Arc::new(vec![1.0, 0.1]);
+    let first = shown(&mut skin, &now, 0.0);
+    assert!(colour_at(&first, 20, 20)[3] > 0 && colour_at(&first, 180, 20)[3] == 0);
+    *Arc::make_mut(&mut now.waveform) = vec![0.1, 1.0];
+    let next = shown(&mut skin, &now, 0.0);
+    assert!(colour_at(&next, 20, 20)[3] == 0 && colour_at(&next, 180, 20)[3] > 0);
+}
+
+#[test]
+fn the_layout_nearest_the_canvas_is_shown() {
+    let mut skin = Skin::read(
+        r##"{"name":"Test","parts":{"dot":[{"rect":[0,0,10,10],"fill":"#ffffff"}]},"layouts":[
+        {"size":[100,200],"layers":[{"use":"dot","at":[0,0]}]},
+        {"size":[100,100],"layers":[{"use":"dot","at":[0,0],"scale":2}]}]}"##,
+    )
+    .unwrap();
+    let mut width = |space: Space| skin.pieces(&playing(), 0.0, space, &Blocks)[0].picture.width;
+    assert_eq!(width(Space::plain(100, 220)), 10);
+    assert_eq!(width(Space::plain(100, 110)), 20);
 }
 
 #[test]
@@ -117,11 +189,31 @@ fn a_button_does_its_work_only_where_it_is_and_when_it_is_shown() {
         {"when":"paused","rect":[60,60,30,30],"fill":"#ffffff","touch":"play"}"##,
     );
     let mut now = playing();
-    assert_eq!(skin.touch(&now, (20.0, 20.0), Touch::Began), Some(Action::Next));
-    assert_eq!(skin.touch(&now, (75.0, 20.0), Touch::Began), None);
-    assert_eq!(skin.touch(&now, (75.0, 75.0), Touch::Began), None);
+    let mut tap = |now: &Now, at: (f32, f32)| {
+        assert_eq!(skin.touch(now, at, Touch::Began), None);
+        skin.touch(now, at, Touch::Ended)
+    };
+    assert_eq!(tap(&now, (20.0, 20.0)), Some(Action::Next));
+    assert_eq!(tap(&now, (75.0, 20.0)), None);
+    assert_eq!(tap(&now, (75.0, 75.0)), None);
     now.is_playing = false;
-    assert_eq!(skin.touch(&now, (75.0, 75.0), Touch::Began), Some(Action::Play));
+    assert_eq!(tap(&now, (75.0, 75.0)), Some(Action::Play));
+}
+
+#[test]
+fn a_button_gives_way_under_a_finger_and_does_nothing_when_let_go_elsewhere() {
+    let mut skin = skin(r##"{"touch":"next","layers":[{"rect":[0,0,40,40],"fill":"#ffffff"}]}"##);
+    let now = playing();
+    let width = |skin: &mut Skin| skin.pieces(&now, 0.0, CANVAS, &Blocks)[0].place[0];
+    assert_eq!(width(&mut skin), 1.0);
+    skin.touch(&now, (40.0, 40.0), Touch::Began);
+    assert!(width(&mut skin) < 1.0);
+    skin.touch(&now, (180.0, 180.0), Touch::Moved);
+    assert_eq!(width(&mut skin), 1.0);
+    assert_eq!(skin.touch(&now, (180.0, 180.0), Touch::Ended), None);
+    skin.touch(&now, (40.0, 40.0), Touch::Began);
+    assert_eq!(skin.touch(&now, (40.0, 40.0), Touch::Cancelled), None);
+    assert_eq!(skin.touch(&now, (40.0, 40.0), Touch::Ended), None);
 }
 
 #[test]
@@ -135,13 +227,13 @@ fn an_arm_dragged_round_seeks_when_it_is_let_go() {
         ..playing()
     };
     skin.pieces(&now, 0.0, CANVAS, &Blocks);
-    assert_eq!(skin.touch(&now, (50.0, 0.0), Touch::Began), None);
-    assert_eq!(skin.touch(&now, (35.0, 35.0), Touch::Moved), None);
-    let Some(Action::Seek(to)) = skin.touch(&now, (0.0, 50.0), Touch::Ended) else {
+    assert_eq!(skin.touch(&now, (100.0, 0.0), Touch::Began), None);
+    assert_eq!(skin.touch(&now, (70.0, 70.0), Touch::Moved), None);
+    let Some(Action::Seek(to)) = skin.touch(&now, (0.0, 100.0), Touch::Ended) else {
         panic!("no seek");
     };
     assert!((to - 1.0).abs() < 0.001, "{to}");
-    assert_eq!(skin.touch(&now, (50.0, 0.0), Touch::Moved), None);
+    assert_eq!(skin.touch(&now, (100.0, 0.0), Touch::Moved), None);
     skin.pieces(&now, 0.1, CANVAS, &Blocks);
     assert_eq!(skin.inputs.value(Input::Position), to);
     skin.pieces(&now, 1.0, CANVAS, &Blocks);
@@ -172,13 +264,16 @@ fn a_needle_rises_with_the_music_and_falls_without() {
     let mut skin = skin(r##"{"rect":[0,0,10,10],"fill":"#ffffff"}"##);
     let loud = Now {
         samples: (0..2_048).map(|n| (n as f32 * 0.3).sin() * 0.7).collect(),
+        levels: [0.2, 0.05],
         ..playing()
     };
     for _ in 0..20 {
         skin.pieces(&loud, 0.05, CANVAS, &Blocks);
     }
-    let level = skin.inputs.value(Input::Level);
-    assert!(level > 0.7, "{level}");
+    let [left, right] = [Input::LevelLeft, Input::LevelRight].map(|side| skin.inputs.value(side));
+    assert!((left - 0.71).abs() < 0.02, "{left}");
+    assert!((right - 0.18).abs() < 0.02, "{right}");
+    assert_eq!(skin.inputs.value(Input::Level), left);
     assert!(skin.inputs.bars(8).iter().any(|bar| *bar > 0.2));
     for _ in 0..60 {
         skin.pieces(&playing(), 0.05, CANVAS, &Blocks);
@@ -199,4 +294,16 @@ fn a_file_that_is_wrong_says_what_is() {
     let looped =
         r##"{"name":"Test","size":[9,9],"colours":{"a":"b","b":"a"},"layers":[{"circle":[1,1,1],"fill":"a"}]}"##;
     assert!(why(looped).contains("not a colour"));
+    let nested = r##"{"name":"Test","size":[9,9],"parts":{"a":[{"use":"a"}]},"layers":[{"use":"a"}]}"##;
+    assert!(why(nested).contains("uses itself"));
+    assert!(with(r##"{"use":"gone"}"##).contains("gone"));
+    assert!(why(r##"{"name":"Test"}"##).contains("needs a layout"));
+}
+
+#[test]
+fn the_example_in_the_documentation_is_a_skin() {
+    let page = include_str!("../../../../../docs/SKINS.md");
+    let example = page.split("```json").nth(1).and_then(|rest| rest.split("```").next());
+    let mut skin = Skin::read(example.unwrap()).unwrap();
+    assert!(!skin.pieces(&playing(), 0.0, Space::plain(360, 560), &Blocks).is_empty());
 }

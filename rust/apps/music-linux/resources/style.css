@@ -88,6 +88,7 @@ gridview > child:hover { background-color: alpha(currentColor, 0.06); }
 
 /* The full player. */
 .now-playing { background-color: transparent; color: #ffffff; }
+.skin-card { border-radius: 10px; }
 /* Plexamp's own sizes at its desktop zoom of 0.8: title lines 15 (20 side by side),
    the codec line 13, the transport 60 with 20 icons, toolbar icons 28, queue rows 59
    with 46 covers — each times 0.8. */

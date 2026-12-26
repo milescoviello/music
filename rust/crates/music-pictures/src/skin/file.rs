@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::face::Action;
+use crate::fonts::FontName;
 use crate::inputs::Input;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -10,9 +12,44 @@ pub struct SkinFile {
     pub name: String,
     #[serde(default)]
     pub by: String,
-    pub size: [f32; 2],
     #[serde(default)]
     pub colours: BTreeMap<String, String>,
+    #[serde(default)]
+    pub behind: Option<Behind>,
+    #[serde(default)]
+    pub parts: BTreeMap<String, Vec<Layer>>,
+    #[serde(default)]
+    pub layouts: Vec<Layout>,
+    #[serde(default)]
+    size: Option<[f32; 2]>,
+    #[serde(default)]
+    layers: Vec<Layer>,
+}
+
+impl SkinFile {
+    pub fn read(text: &str) -> Result<SkinFile, String> {
+        let mut file: SkinFile = serde_json::from_str(text).map_err(|e| format!("this is not a skin: {e}"))?;
+        if let Some(size) = file.size {
+            let layers = std::mem::take(&mut file.layers);
+            file.layouts.push(Layout { size, layers });
+        }
+        Ok(file)
+    }
+}
+
+/// Fills the screen whatever its shape, so its gradients go by parts of it, from 0 to 1.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Behind {
+    pub fills: Vec<Fill>,
+    #[serde(default)]
+    pub grain: Vec<Grain>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    pub size: [f32; 2],
     pub layers: Vec<Layer>,
 }
 
@@ -25,14 +62,26 @@ pub struct Layer {
     pub path: Option<String>,
     pub cover: Option<[f32; 4]>,
     pub round: bool,
+    pub spun: f32,
+    pub even_odd: bool,
     pub text: Option<Text>,
     pub bars: Option<Bars>,
+    pub wave: Option<Wave>,
+    pub rings: Option<Rings>,
     pub layers: Vec<Layer>,
+    #[serde(rename = "use")]
+    pub part: Option<String>,
+    pub at: [f32; 2],
+    pub scale: Option<f32>,
 
     pub fill: Option<Fill>,
     pub stroke: Option<Fill>,
     pub line: Option<f32>,
     pub opacity: Option<Amount>,
+    pub shadow: Option<Shadow>,
+    pub inner: Option<Shadow>,
+    pub blur: f32,
+    pub grain: Option<Grain>,
 
     pub turn: Option<Drive>,
     pub shift: Option<Shift>,
@@ -53,6 +102,12 @@ pub struct Text {
     pub bold: bool,
     #[serde(default)]
     pub align: Align,
+    #[serde(default)]
+    pub font: FontName,
+    #[serde(default)]
+    pub spacing: f32,
+    #[serde(default)]
+    pub capitals: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -64,6 +119,7 @@ pub enum Words {
     Elapsed,
     Left,
     Duration,
+    Format,
     Always(String),
 }
 
@@ -94,7 +150,7 @@ impl Bars {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum Fill {
     Colour(String),
     Linear {
@@ -107,6 +163,52 @@ pub enum Fill {
         radius: f32,
         stops: Vec<(f32, String)>,
     },
+    Sweep {
+        centre: [f32; 2],
+        #[serde(default)]
+        start: f32,
+        sweep: Vec<(f32, String)>,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shadow {
+    #[serde(default)]
+    pub by: [f32; 2],
+    pub blur: f32,
+    pub fill: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grain {
+    pub amount: f32,
+    #[serde(default)]
+    pub along: f32,
+    #[serde(default)]
+    pub thick: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rings {
+    pub centre: [f32; 2],
+    pub from: f32,
+    pub to: f32,
+    pub every: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wave {
+    pub area: [f32; 4],
+    pub count: usize,
+    #[serde(default = "Bars::default_gap")]
+    pub gap: f32,
+    pub played: Fill,
+    #[serde(default)]
+    pub centred: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -157,6 +259,10 @@ pub struct Shift {
 pub enum When {
     Playing,
     Paused,
+    Shuffled,
+    Unshuffled,
+    Repeating,
+    Unrepeating,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -169,8 +275,37 @@ pub enum TouchDoes {
     Previous,
     Shuffle,
     Repeat,
+    Menu,
+    Queue,
+    Lyrics,
+    Output,
+    Close,
     Seek(Along),
     Volume(Along),
+}
+
+impl TouchDoes {
+    pub fn is_pressed(self) -> bool {
+        self.action().is_some()
+    }
+
+    pub fn action(self) -> Option<Action> {
+        Some(match self {
+            TouchDoes::PlayPause => Action::PlayPause,
+            TouchDoes::Play => Action::Play,
+            TouchDoes::Pause => Action::Pause,
+            TouchDoes::Next => Action::Next,
+            TouchDoes::Previous => Action::Previous,
+            TouchDoes::Shuffle => Action::Shuffle,
+            TouchDoes::Repeat => Action::Repeat,
+            TouchDoes::Menu => Action::Menu,
+            TouchDoes::Queue => Action::Queue,
+            TouchDoes::Lyrics => Action::Lyrics,
+            TouchDoes::Output => Action::Output,
+            TouchDoes::Close => Action::Leave,
+            TouchDoes::Seek(_) | TouchDoes::Volume(_) => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

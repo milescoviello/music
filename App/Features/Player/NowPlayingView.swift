@@ -10,14 +10,10 @@ struct NowPlayingView: View {
     @Environment(PlayerSettings.self) private var playerSettings
     @Environment(RemotePlayers.self) private var remotes
     @Environment(VideoService.self) private var videos
-    /// Called instead of `dismiss()`: this is no longer a modal, it is a layer drawn
-    /// above the library, so closing it is the presenter's business.
     var onDismiss: () -> Void = {}
 
     @State private var mode: PlayerMode = .artwork
     @AppStorage(VisualizerProgram.storageKey) private var visualizerName = VisualizerProgram.defaultName
-    /// The visualiser was turned over in place of the artwork, kept across launches: only the
-    /// program was remembered, so every launch came back to the artwork.
     @AppStorage("visualizer.shown") private var visualizerShown = false
     @State private var drag = DismissDrag()
     @State private var similarTo: Song?
@@ -28,6 +24,7 @@ struct NowPlayingView: View {
     @State private var sharesTransition = false
     @AppStorage(PlayerSkin.storageKey) private var skin = ""
     @State private var showsSkins = false
+    @State private var showsComputers = false
     @State private var showsFullScreenVideo = false
     @Namespace private var modeNamespace
     @State private var layoutSize = CGSize.zero
@@ -35,11 +32,8 @@ struct NowPlayingView: View {
 
     private var player: RustPlaybackController { appState.player }
 
-    /// The unfolded iPhone Duo's shapes, measured on its simulator (11-29): 669 x 951 points
-    /// upright, 951 x 669 wide; half folded, wide is a book (left and right pages) and upright
-    /// a little laptop (a standing half and a flat one). Folded, the Duo's outer screen is a
-    /// short phone, some 466 x 575 inside its bars, where the art is short of height rather
-    /// than width; any other iPhone is a phone.
+    /// The unfolded iPhone Duo is 669 x 951 points upright and 951 x 669 wide; folded, its outer screen is some
+    /// 466 x 575 inside its bars, where the art is short of height rather than width.
     private enum Shape {
         case phone, shortPhone, upright, wide, book, tabletop
     }
@@ -48,8 +42,7 @@ struct NowPlayingView: View {
         let halfFolded = HingeState.shared.isHalfFolded
         if FoldShape.isWide(layoutSize) { return halfFolded ? .book : .wide }
         if FoldShape.isUpright(layoutSize) { return halfFolded ? .tabletop : .upright }
-        // The tallest iPhone inside its bars is about twice as tall as it is wide, the
-        // shortest 1.7 times; the folded Duo 1.25.
+        // The shortest iPhone is 1.7 times as tall as wide inside its bars, the folded Duo 1.25 times.
         if layoutSize.width > 0, layoutSize.height < layoutSize.width * 1.5 { return .shortPhone }
         return .phone
     }
@@ -66,8 +59,7 @@ struct NowPlayingView: View {
         }
     }
 
-    /// Where the fold is, in the player's own space: the middle of the screen, which is not
-    /// the middle of the player when the status bar and the home bar differ.
+    /// The middle of the screen, which is not the player's own middle when the status bar and the home bar differ.
     private var hinge: CGPoint {
         CGPoint(
             x: (layoutInsets.leading + layoutSize.width + layoutInsets.trailing) / 2 - layoutInsets.leading,
@@ -75,9 +67,6 @@ struct NowPlayingView: View {
         )
     }
 
-    /// Upright and unfolded, the volume goes beside the mode buttons: the row it had to itself
-    /// was what kept the art from the screen's width. A computer's volume, while one is played
-    /// to, says where the music is and keeps its own row.
     private var inlinesVolume: Bool {
         shape == .upright && remotes.session == nil
     }
@@ -90,15 +79,7 @@ struct NowPlayingView: View {
     }
 
     var body: some View {
-        // Its own stack: without one, the artist name and the menu's "Go to Album" are
-        // links with nowhere to push, which is to say dead. Browsing from inside the
-        // player is also what Plexamp does.
-        // The offset belongs out here, on the outermost layer.
-        //
-        // Applied inside the stack it moved only the *content*: the navigation stack's
-        // own surface stayed exactly where it was and went on painting an opaque
-        // background, so pulling the player down revealed a black wall rather than the
-        // library. Whatever layer is opaque has to be the layer that moves.
+        // The offset goes outside the stack: moved inside it, the stack's own opaque background stays behind.
         DismissOffset(drag: drag) {
             NavigationStack {
                 playerBody
@@ -125,6 +106,9 @@ struct NowPlayingView: View {
         .modifier(ClassicWhenSideways(isPlaying: player.currentSong != nil && !showsFullScreenVideo))
         .sheet(isPresented: $showsSkins) {
             SkinPicker(onSelect: { show(visualizer: false) })
+        }
+        .sheet(isPresented: $showsComputers) {
+            RemotePlayerPicker()
         }
         .sheet(isPresented: $sharesTransition) {
             ShareTransitionView()
@@ -162,37 +146,34 @@ struct NowPlayingView: View {
                 case .tabletop:
                     tabletop(song)
                 case .phone, .shortPhone, .upright:
-                    onePlayerColumn
+                    ZStack {
+                        if skinCovers {
+                            skinScreen(insets: layoutInsets)
+                                .ignoresSafeArea()
+                                .transition(.opacity)
+                        } else {
+                            VStack(spacing: 0) { onePlayerColumn }
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.25), value: skinCovers)
                 }
             } else {
                 onePlayerColumn
             }
         }
-        // Folding or unfolding: the art glides to its new place (`matchedGeometryEffect`)
-        // and the rest fades across, quickly (decided 11-30).
         .animation(.smooth(duration: 0.3), value: shape)
-        // What the player is offered, whatever is inside it: `shape` and the art's size are
-        // worked out from this, so measured from the content -- the art included -- a few
-        // points too many made the next measure bigger, the art bigger again, and so on
-        // until it ran off the screen (11-30). Zero minimums make the frame take the space
-        // offered and nothing else.
+        // The frame takes what is offered and nothing else: `shape` and the art's size come from it, and measured
+        // from the content they made each other larger until the art ran off the screen.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        // `contentShape` is the fix for "it only works on the album art": empty layout
-        // space in a stack is not hit-testable, so a drag starting to the right of the
-        // title was landing on nothing at all. The artwork worked only because an image
-        // is opaque. This makes the whole screen a drag surface.
-        //
-        // Up through the status bar too: the shape decides what in the player can be
-        // touched at all, and the Duo's top row is drawn up there, beside the clock, where
-        // a plain rectangle left its buttons dead (reported 12-01).
+        // Empty space in a stack takes no touches without it. It reaches up through the status bar, where the Duo's
+        // top row is drawn.
         .contentShape(ReachingUp(by: layoutInsets.top))
-        // Masked off in the scrolling modes, where the queue and lyrics own the vertical
-        // pan; the top bar and the title block carry the gesture there instead.
+        // In the scrolling modes the vertical pan belongs to the queue and the lyrics.
         .gesture(dismissDrag, including: isScrollingMode ? .subviews : .all)
         .background(alignment: .top) { backdrop }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            // The first measure, as the player opens, is not a fold: no gliding in from the
-            // phone's layout.
+            // The first measure is not a fold, so nothing glides in from the phone's layout.
             var transaction = Transaction()
             transaction.disablesAnimations = layoutSize == .zero
             withTransaction(transaction) { layoutSize = size }
@@ -210,9 +191,6 @@ struct NowPlayingView: View {
         }
 
         if isScrollingMode, let song = player.currentSong {
-            // Lyrics, the analysis and Up Next take the screen: the song shrinks to a row over them,
-            // and the whole player comes back with a tap on it. With all of it in
-            // place they had a third of the screen -- four lines, or three songs.
             CompactHeader(song: song, onExpand: { mode = pictureMode })
                 .contentShape(Rectangle())
                 .gesture(dismissDrag)
@@ -225,27 +203,15 @@ struct NowPlayingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         if let song = player.currentSong {
-            if skinCovers {
-                PlayerStrips()
-            } else if !isScrollingMode {
+            if !isScrollingMode {
                 controls(song)
             }
             bottomRow
         }
     }
 
-    /// Unfolded and wide, or half folded into a book: two columns, nothing across the top.
-    /// What to look at is on the left -- the art, the lyrics, Up Next, the visualiser or the
-    /// video, as the mode buttons choose -- and the rest of the player stays on the right
-    /// whichever it is: the controls moving across for the lyrics was a jolt (decided,
-    /// 11-30). Wide, the left runs from the very top, the clock and the rest of the status
-    /// bar being over on the right, and is as wide as the controls leave; as a book, the
-    /// columns are the two pages and the fold runs between them.
     private func sideBySide(_ song: Song) -> some View {
         let isBook = shape == .book
-        // As wide as the art at its largest (`largestArt`), and never so wide the controls
-        // lose what the transport and the mode buttons need in a row: the controls have the
-        // rest, as room rather than as bigger controls (decided 11-30).
         let paneWidth = max(0, min(largestArt ?? .infinity, layoutSize.width - 24 - 16 - 310))
 
         return HStack(alignment: .top, spacing: 0) {
@@ -261,8 +227,6 @@ struct NowPlayingView: View {
                         .padding(.bottom, 8)
                         .frame(width: paneWidth)
                         .frame(maxHeight: .infinity)
-                        // The same margin as the controls keep from the right edge: at 12
-                        // the art sat lopsided against the left (decided 11-30).
                         .padding(.leading, 24)
                         .padding(.trailing, 16)
                         .ignoresSafeArea(edges: .top)
@@ -280,15 +244,11 @@ struct NowPlayingView: View {
                 bottomRow
             }
             .padding(.leading, isBook ? 12 : 0)
-            // Never wider than what is left: a row a few points too wide would push the
-            // whole player sideways.
+            // A row a few points too wide would push the whole player sideways.
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    /// Half folded upright, standing like a little laptop: what to look at on the standing
-    /// half -- the art, the lyrics, the visualiser, Up Next or the video, as the mode buttons
-    /// choose -- and everything to touch on the flat half (decided 11-30).
     private func tabletop(_ song: Song) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -316,8 +276,6 @@ struct NowPlayingView: View {
         PlayerStrips()
         PlayerSeekBar(showsSections: mode == .analysis)
 
-        // The title block is its own drag surface. It is the natural place to
-        // grab from and it never scrolls, so nothing competes for the gesture.
         VStack(spacing: 0) {
             PlayerMetadata(song: song, onAbout: { aboutSong = song })
             PlayerDetailLine(song: song)
@@ -339,34 +297,19 @@ struct NowPlayingView: View {
         visualizerShown && !videos.wantsVideo ? .visualizer : .artwork
     }
 
-    /// The dismiss gesture, entirely hand-rolled.
-    ///
-    /// `fullScreenCover` had no interactive dismiss, and a `sheet` cannot go edge to edge
-    /// on a screen that is mostly artwork. It is now neither: the player is a layer above
-    /// the library, which is what lets the library show through as it is pulled down --
-    /// a modal removes the presenting view from the hierarchy entirely, so there was
-    /// literally nothing behind it to see.
+    /// A cover has no interactive dismiss, a sheet cannot go edge to edge, and either takes away the library that
+    /// shows behind the player as it is pulled down.
     private var dismissDrag: some Gesture {
-        // `.global` is the whole fix, and the reason this kept feeling broken no matter
-        // what else was tuned: the gesture is attached to the same view that
-        // `DismissOffset` moves, and a `DragGesture` measures translation in its
-        // own **local** space. So the finger moved the view, the view moved the space the
-        // finger was being measured in, and the next reading was taken against a moved
-        // ruler -- a feedback loop that reads as jitter. A global space does not move with
-        // the thing being dragged.
+        // A drag measured in the view it moves is measured against a moving ruler, and jitters.
         DragGesture(minimumDistance: 18, coordinateSpace: .global)
             .onChanged { value in
-                // Vertical drags only. A sideways swipe is not a dismissal, and tracking
-                // it made the screen twitch whenever a horizontal gesture began.
                 guard abs(value.translation.height) > abs(value.translation.width) else {
                     return
                 }
                 drag.offset = max(0, value.translation.height)
             }
             .onEnded { value in
-                // Over the visualiser, a mostly sideways swipe is Plexamp's next or
-                // previous visualiser. Read here rather than by a drag of the visualiser's
-                // own, which would take the downward pull from this one.
+                // A drag of the visualiser's own would take the downward pull from this one.
                 let dx = value.translation.width
                 if mode == .visualizer, abs(dx) > abs(value.translation.height), abs(dx) >= 50 {
                     let program = VisualizerProgram.named(visualizerName)
@@ -377,7 +320,6 @@ struct NowPlayingView: View {
                     return
                 }
 
-                // Distance *or* speed, so a quick flick works without travelling far.
                 let isFarEnough = value.translation.height > 130
                 let isFastEnough = value.predictedEndTranslation.height > 320
 
@@ -391,10 +333,6 @@ struct NowPlayingView: View {
             }
     }
 
-    /// A visible close button as well as the gesture: the previous version had only a
-    /// 5pt capsule that happened to be tappable, which is not an affordance.
-    /// Queue, lyrics and the analysis own the vertical scroll, so a full-screen drag would
-    /// fight them. The visualiser and artwork do not scroll, so there it can cover everything.
     private var isScrollingMode: Bool {
         mode == .queue || mode == .lyrics || mode == .analysis
     }
@@ -421,10 +359,6 @@ struct NowPlayingView: View {
         .gesture(dismissDrag, including: isScrollingMode ? .all : .subviews)
     }
 
-    /// The top bar up in the status bar, left of the clock, which is the only thing in it on
-    /// the Duo: the close button, Song | Video and the menu, and the art has the rows they
-    /// were in. Folded, upright unfolded, and on the standing half of a tabletop. "Playing
-    /// From" has no room, and the queue says it (decided 11-30).
     private var statusBarRow: some View {
         HStack(spacing: 4) {
             closeButton
@@ -437,8 +371,7 @@ struct NowPlayingView: View {
         .padding(.horizontal, 8)
         .contentShape(Rectangle())
         .gesture(dismissDrag, including: isScrollingMode ? .all : .subviews)
-        // Centred on the clock: 48 pt down a status bar 82 tall on the folded Duo, and
-        // as far down the bar as that, wherever it is taller or shorter.
+        // Centred on the clock: 48 points down a status bar 82 tall on the folded Duo.
         .padding(.top, -min(layoutInsets.top, layoutInsets.top * 0.415 + 22))
     }
 
@@ -459,69 +392,7 @@ struct NowPlayingView: View {
     private var moreMenu: some View {
         if let song = player.currentSong {
             Menu {
-                // No Rate and Note: the score is on screen a few points below. No links: pushed inside the
-                // player they lead nowhere. No queue items: this song is already playing.
-                SongMenu(song: song, showsNavigation: false, showsRating: false, showsQueueItems: false)
-
-                if let albumId = song.albumId, let album = song.album {
-                    Button("Go to Album", systemImage: "square.stack") {
-                        appState.navigator.open(.album(AlbumRef(
-                            id: albumId, name: album,
-                            artist: song.artist, coverArt: song.coverArt
-                        )))
-                    }
-                }
-
-                if let artistId = song.artistId, let artist = song.artist {
-                    Button("Go to Artist", systemImage: "music.mic") {
-                        appState.navigator.open(
-                            .artist(ArtistRef(id: artistId, name: artist))
-                        )
-                    }
-                }
-
-                Button("About This Song", systemImage: "info.circle") {
-                    aboutSong = song
-                }
-                Button("Show Similar Tracks", systemImage: "wand.and.stars") {
-                    similarTo = song
-                }
-                Button("Time Words…", systemImage: "text.word.spacing") {
-                    timingWords = song
-                }
-                Button("Sonic Adventure…", systemImage: Station.adventure(fromID: "", toID: "").symbol) {
-                    appState.navigator.open(.sonicAdventure(song))
-                }
-                Button("Rank Against the Queue", systemImage: "rectangle.on.rectangle") {
-                    appState.navigator.open(.rank(.queue))
-                }
-                if videos.isAvailable {
-                    Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
-                        changingVideo = song
-                    }
-                }
-                Button("Share a Transition…", systemImage: "square.and.arrow.up") {
-                    sharesTransition = true
-                }
-                Divider()
-
-                GuestDJMenu()
-                PlaybackSpeedMenu()
-                // Next to the sleep timer deliberately: one puts the music to sleep,
-                // the other stops the screen doing it, and they get reached for in the
-                // same moments — lyrics propped up on a desk, or a long mix.
-                Toggle(isOn: keepAwake) {
-                    Label("Keep Screen On", systemImage: "sun.max")
-                }
-
-                SleepTimerMenu()
-
-                Button("Skins…", systemImage: "recordingtape") {
-                    showsSkins = true
-                }
-                Button("Select Visualizer…", systemImage: "waveform") {
-                    showsVisualizerPicker = true
-                }
+                menuItems(song)
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.body.weight(.semibold))
@@ -538,24 +409,101 @@ struct NowPlayingView: View {
         }
     }
 
-    /// Blurred artwork behind everything: the only place colour comes from content.
-    ///
-    /// `drawingGroup()` is not decoration. A 60pt blur over a full-screen image was
-    /// being recomputed on every frame of the dismiss drag, which is what made the
-    /// gesture stutter. Flattened into one texture, moving it is nearly free.
+    @ViewBuilder
+    private func menuItems(_ song: Song) -> some View {
+        // No links: pushed inside the player they lead nowhere.
+        SongMenu(song: song, showsNavigation: false, showsRating: false, showsQueueItems: false)
+
+        if let albumId = song.albumId, let album = song.album {
+            Button("Go to Album", systemImage: "square.stack") {
+                appState.navigator.open(.album(AlbumRef(
+                    id: albumId, name: album,
+                    artist: song.artist, coverArt: song.coverArt
+                )))
+            }
+        }
+
+        if let artistId = song.artistId, let artist = song.artist {
+            Button("Go to Artist", systemImage: "music.mic") {
+                appState.navigator.open(
+                    .artist(ArtistRef(id: artistId, name: artist))
+                )
+            }
+        }
+
+        Button("About This Song", systemImage: "info.circle") {
+            aboutSong = song
+        }
+        Button("Show Similar Tracks", systemImage: "wand.and.stars") {
+            similarTo = song
+        }
+        Button("Time Words…", systemImage: "text.word.spacing") {
+            timingWords = song
+        }
+        Button("Sonic Adventure…", systemImage: Station.adventure(fromID: "", toID: "").symbol) {
+            appState.navigator.open(.sonicAdventure(song))
+        }
+        Button("Rank Against the Queue", systemImage: "rectangle.on.rectangle") {
+            appState.navigator.open(.rank(.queue))
+        }
+        if videos.isAvailable {
+            Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
+                changingVideo = song
+            }
+        }
+        Button("Share a Transition…", systemImage: "square.and.arrow.up") {
+            sharesTransition = true
+        }
+        Divider()
+
+        GuestDJMenu()
+        PlaybackSpeedMenu()
+        Toggle(isOn: keepAwake) {
+            Label("Keep Screen On", systemImage: "sun.max")
+        }
+
+        SleepTimerMenu()
+
+        Button("Skins…", systemImage: "recordingtape") {
+            showsSkins = true
+        }
+        Button("Select Visualizer…", systemImage: "waveform") {
+            showsVisualizerPicker = true
+        }
+    }
+
+    private func skinScreen(insets: EdgeInsets) -> some View {
+        SkinScreen(
+            skin: skin,
+            insets: insets,
+            onLeave: onDismiss,
+            onShow: { mode = $0 },
+            onHold: { showsSkins = true }
+        ) {
+            if let song = player.currentSong {
+                menuItems(song)
+                Divider()
+                Button("Show Analysis", systemImage: "chart.bar.xaxis") { mode = .analysis }
+                Button("Show Visualizer", systemImage: "waveform") { show(visualizer: true) }
+                if videos.isAvailable {
+                    Button("Show Video", systemImage: "play.rectangle") { videos.setWantsVideo(true) }
+                }
+                Button("Play On\u{2026}", systemImage: "desktopcomputer") { showsComputers = true }
+            }
+        }
+    }
+
+    /// Flattened into one texture by `drawingGroup`: the blur was made again at every frame of the dismiss drag.
     @ViewBuilder
     private var backdrop: some View {
         switch playerSettings.background {
         case .ultrablur where player.currentSong?.coverArt == nil:
-            // Nothing to blur: the placeholder, blurred, drew as a dark square in the middle
-            // of the screen rather than filling it (seen on the Duo look, 11-30).
+            // The placeholder, blurred, is a dark square in the middle of the screen.
             Color(white: 0.14)
                 .ignoresSafeArea()
         case .ultrablur:
             ArtworkImage(id: player.currentSong?.coverArt, size: .full, cornerRadius: 0)
-                // Fills whatever it is given and crops the rest, which is all a backdrop has
-                // to do. No `aspectRatio`: that asks the art how big it wants to be, and the
-                // answer for a non-square cover is "bigger than this".
+                // No `aspectRatio`: a cover that is not square would ask for more than the screen.
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .blur(radius: 60, opaque: true)
                 .overlay(.black.opacity(0.45))
@@ -575,11 +523,10 @@ struct NowPlayingView: View {
                 PlayerVideoPane(namespace: modeNamespace, onFullScreen: { showsFullScreenVideo = true })
 
             case .artwork where showsSkin:
-                FaceView(worn: .skin(skin))
+                skinScreen(insets: EdgeInsets())
+                    .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusPlayer))
                     .padding(.horizontal, shape == .wide ? 0 : 20)
                     .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                    .onLongPressGesture { showsSkins = true }
 
             case .artwork:
                 ArtworkImage(
@@ -588,18 +535,12 @@ struct NowPlayingView: View {
                     cornerRadius: Metrics.radiusPlayer
                 )
                 .aspectRatio(1, contentMode: .fit)
-                // Unfolded, no bigger than 500 upright and a little smaller wide: as large as it
-                // would go was too big, either way up (decided 11-30).
                 .frame(maxWidth: largestArt, maxHeight: largestArt)
                 .padding(.horizontal, shape == .wide ? 0 : 24)
                 .shadow(radius: 24, y: 12)
-                // One small motion cue that makes the screen feel alive. On the phone only:
-                // unfolded, the art stays its size paused, as they want it (11-29).
                 .scaleEffect(player.isPlaying || !isPhone ? 1 : 0.86)
                 .animation(.spring(duration: 0.35), value: player.isPlaying)
                 .matchedGeometryEffect(id: "artwork", in: modeNamespace)
-                // Plexamp's artwork is the visualiser's other side: a tap turns it over,
-                // a long press picks which one.
                 .onTapGesture { show(visualizer: true) }
                 .onLongPressGesture { showsVisualizerPicker = true }
 
@@ -638,7 +579,6 @@ struct NowPlayingView: View {
         mode == .artwork && !skin.isEmpty && !showsVideo && player.currentSong != nil
     }
 
-    /// Beside the controls, or over them on a tabletop's other half, a skin has only the cover's place.
     private var skinCovers: Bool {
         showsSkin && (shape == .phone || shape == .shortPhone || shape == .upright)
     }
@@ -682,8 +622,7 @@ struct NowPlayingView: View {
             Spacer()
             RemotePlayerButton()
             Spacer()
-            // Fixed, not a minimum: this is a fixed-size glyph rather than text, and a
-            // minimum let it grow to fill the row. Centred in a touch-target-sized box.
+            // Given a minimum instead, the glyph grows to fill the row.
             AudioRoutePicker()
                 .frame(width: 22, height: 22)
                 .frame(width: Metrics.minimumTouchTarget, height: Metrics.minimumTouchTarget)
@@ -693,14 +632,11 @@ struct NowPlayingView: View {
         .padding(.bottom, 4)
     }
 
-    /// Selection is shown by tint and weight, not by swapping in a `.fill` variant.
-    /// Appending ".fill" was a guess that does not hold: `waveform.fill` and
-    /// `list.bullet.fill` are not real symbols, and an unknown name renders as blank.
+    /// Not every symbol has a `.fill` variant, and an unknown name draws nothing.
     private func modeButton(_ target: PlayerMode, _ symbol: String) -> some View {
         let isSelected = mode == target
 
         return Button {
-            // Leaving the lyrics or the queue goes back to whichever side was up.
             mode = isSelected ? pictureMode : target
         } label: {
             Image(systemName: symbol)
@@ -714,10 +650,6 @@ struct NowPlayingView: View {
 }
 
 private extension View {
-    /// Queue and lyrics stop at the seekbar, and a row used to end there dead, cut
-    /// through the middle -- a wrapped lyric lost its second line. They fade out over the
-    /// last stretch instead, and their scrolling ends that far up, so the last row can
-    /// still be brought clear of the fade.
     func fadesIntoSeekBar(_ fade: CGFloat = 28) -> some View {
         contentMargins(.bottom, fade, for: .scrollContent)
             .mask {

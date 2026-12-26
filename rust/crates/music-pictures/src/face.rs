@@ -19,6 +19,9 @@ pub struct Now {
     pub kilohertz: u32,
     pub is_stereo: bool,
     pub samples: Vec<f32>,
+    pub levels: [f32; 2],
+    pub waveform: Arc<Vec<f32>>,
+    pub format: String,
     pub queue: Arc<Queue>,
     pub has_equalizer: bool,
     pub sample_rate: f64,
@@ -64,6 +67,10 @@ pub enum Action {
     MoveWindow,
     Minimize,
     Leave,
+    Menu,
+    Queue,
+    Lyrics,
+    Output,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +78,7 @@ pub enum Touch {
     Began,
     Moved,
     Ended,
+    Cancelled,
 }
 
 pub struct Picture {
@@ -95,19 +103,58 @@ pub fn new_key() -> u64 {
     LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Space {
+    pub width: u32,
+    pub height: u32,
+    pub above: u32,
+    pub below: u32,
+}
+
+impl Space {
+    pub fn plain(width: u32, height: u32) -> Space {
+        Space {
+            width,
+            height,
+            ..Space::default()
+        }
+    }
+
+    pub fn fit(self, size: (f32, f32)) -> Fit {
+        let height = self.height.saturating_sub(self.above + self.below) as f32;
+        let scale = (self.width as f32 / size.0).min(height / size.1);
+        Fit {
+            scale,
+            left: (self.width as f32 - size.0 * scale) / 2.0,
+            top: self.above as f32 + (height - size.1 * scale) / 2.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    pub scale: f32,
+    pub left: f32,
+    pub top: f32,
+}
+
+impl Fit {
+    pub fn within(self, (x, y): (f32, f32)) -> (f32, f32) {
+        ((x - self.left) / self.scale, (y - self.top) / self.scale)
+    }
+}
+
 pub trait Face: Send {
     fn size(&self) -> (f32, f32);
     fn set_cover(&mut self, cover: Option<Cover>);
-    fn pieces(&mut self, now: &Now, seconds_since_last: f64, canvas: (u32, u32), letters: &dyn Lettering)
-    -> Vec<Piece>;
+    fn behind(&mut self, _width: u32, _height: u32) -> Option<Piece> {
+        None
+    }
+    fn pieces(&mut self, now: &Now, seconds_since_last: f64, space: Space, letters: &dyn Lettering) -> Vec<Piece>;
     fn can_touch(&self, now: &Now, at: (f32, f32)) -> bool;
     fn touch(&mut self, now: &Now, at: (f32, f32), touch: Touch) -> Option<Action>;
+    fn place_of(&self, _action: Action) -> Option<[f32; 4]> {
+        None
+    }
     fn scroll(&mut self, _now: &Now, _lines: f32) {}
-}
-
-pub fn fit(size: (f32, f32), (width, height): (u32, u32)) -> (f32, f32, f32) {
-    let scale = (width as f32 / size.0).min(height as f32 / size.1);
-    let left = (width as f32 - size.0 * scale) / 2.0;
-    let top = (height as f32 - size.1 * scale) / 2.0;
-    (scale, left, top)
 }

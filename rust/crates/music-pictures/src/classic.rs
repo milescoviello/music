@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::clip::Cover;
-use crate::face::{Action, Face, Now, Picture, Piece, Touch, fit, new_key};
+use crate::face::{Action, Face, Fit, Now, Picture, Piece, Space, Touch, new_key};
 use crate::inputs::{Held, Input, Inputs};
 use crate::lettering::Lettering;
 
@@ -91,6 +91,7 @@ pub struct Classic {
     settles_in: f64,
     turned: f64,
     drawn: Option<(Vec<[u8; 4]>, Piece)>,
+    fit: Option<Fit>,
 }
 
 impl Classic {
@@ -115,6 +116,7 @@ impl Classic {
             settles_in: 0.0,
             turned: 0.0,
             drawn: None,
+            fit: None,
         }
     }
 
@@ -124,6 +126,10 @@ impl Classic {
 
     pub fn has_playlist(&self) -> bool {
         self.has_playlist
+    }
+
+    fn within(&self, at: (f32, f32)) -> (f32, f32) {
+        self.fit.map_or(at, |fit| fit.within(at))
     }
 
     fn sheet(&self, sheet: Sheet) -> Option<&Bitmap> {
@@ -418,13 +424,7 @@ impl Face for Classic {
 
     fn set_cover(&mut self, _cover: Option<Cover>) {}
 
-    fn pieces(
-        &mut self,
-        now: &Now,
-        seconds_since_last: f64,
-        canvas: (u32, u32),
-        letters: &dyn Lettering,
-    ) -> Vec<Piece> {
+    fn pieces(&mut self, now: &Now, seconds_since_last: f64, space: Space, letters: &dyn Lettering) -> Vec<Piece> {
         self.settles_in -= seconds_since_last;
         if self.pressed.is_none() && self.settles_in <= 0.0 {
             self.held = Held::default();
@@ -434,7 +434,9 @@ impl Face for Classic {
         if now.is_playing {
             self.turned += seconds_since_last;
         }
-        let (scale, left, top) = fit(self.size(), canvas);
+        let fit = space.fit(self.size());
+        let scale = fit.scale;
+        self.fit = Some(fit);
         let mut window = self.window(now);
         let title = self.title_window(now);
         if let Some(title) = &title {
@@ -454,16 +456,31 @@ impl Face for Classic {
         }
         for piece in &mut pieces {
             let [xx, yx, xy, yy, x, y] = piece.place;
-            piece.place = [xx * scale, yx, xy, yy * scale, left + x * scale, top + y * scale];
+            piece.place = [
+                xx * scale,
+                yx,
+                xy,
+                yy * scale,
+                fit.left + x * scale,
+                fit.top + y * scale,
+            ];
         }
         pieces
     }
 
-    fn can_touch(&self, _now: &Now, (x, y): (f32, f32)) -> bool {
+    fn can_touch(&self, _now: &Now, at: (f32, f32)) -> bool {
+        let (x, y) = self.within(at);
         Classic::part_at(x as i32, y as i32).is_some() || (self.has_playlist && y >= HEIGHT as f32)
     }
 
-    fn touch(&mut self, now: &Now, (x, y): (f32, f32), touch: Touch) -> Option<Action> {
+    fn touch(&mut self, now: &Now, at: (f32, f32), touch: Touch) -> Option<Action> {
+        let (x, y) = self.within(at);
+        if touch == Touch::Cancelled {
+            self.pressed = None;
+            self.held = Held::default();
+            self.playlist.leave_alone();
+            return None;
+        }
         if touch == Touch::Began {
             self.pressed = Classic::part_at(x as i32, y as i32);
             if self.pressed == Some(Part::TitleBar) {

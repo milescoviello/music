@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+ab_glyph = "0.2"
 image = { version = "0.15", default-features = false, features = ["bmp"] }
 music-player = { path = "../music-player", default-features = false }
 serde = { version = "1", features = ["derive"] }

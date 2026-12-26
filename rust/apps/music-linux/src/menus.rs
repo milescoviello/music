@@ -1,7 +1,3 @@
-//! Menus: built when opened, from sections of items. (Swift: `Menu`, `MenuButton`.)
-//!
-//! Each menu gets its own action group ("m"), so items are closures, not app-wide actions.
-
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -11,11 +7,8 @@ use gtk4::prelude::*;
 
 pub enum Item {
     Action(String, Rc<dyn Fn()>),
-    /// Shown, greyed: a count, or something not possible here.
     Disabled(String),
-    /// An action that removes something (GTK menus draw it like any other).
     Destructive(String, Rc<dyn Fn()>),
-    /// One of several, the chosen one marked.
     Choice {
         title: String,
         options: Vec<(String, String)>,
@@ -50,8 +43,6 @@ pub fn toggle(title: &str, on: bool, set: impl Fn(bool) + 'static) -> Item {
         set: Rc::new(set),
     }
 }
-
-/// The menu model for `sections`, its actions put in `group`.
 pub fn build(sections: Vec<Vec<Item>>, group: &gio::SimpleActionGroup) -> gio::Menu {
     let menu = gio::Menu::new();
     let mut counter = 0usize;
@@ -125,8 +116,6 @@ fn fill(menu: &gio::Menu, sections: Vec<Vec<Item>>, group: &gio::SimpleActionGro
         menu.append_section(None, &part);
     }
 }
-
-/// A button showing a menu built afresh each time it opens.
 pub fn menu_button(
     icon: &str,
     classes: &[&str],
@@ -154,7 +143,20 @@ pub fn menu_button(
     button
 }
 
-/// A right-click (or long-press) menu on `widget`, built when it opens; `None` shows none.
+pub fn open_at(widget: &gtk::Widget, sections: Vec<Vec<Item>>, (x, y): (f64, f64)) {
+    let group = gio::SimpleActionGroup::new();
+    let model = build(sections, &group);
+    widget.insert_action_group("m", Some(&group));
+    let popover = gtk::PopoverMenu::from_model(Some(&model));
+    popover.set_parent(widget);
+    popover.set_has_arrow(false);
+    popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    popover.connect_closed(|p| {
+        let p = p.clone();
+        glib::idle_add_local_once(move || p.unparent());
+    });
+    popover.popup();
+}
 pub fn context_menu(widget: &impl IsA<gtk::Widget>, sections: impl Fn() -> Option<Vec<Vec<Item>>> + 'static) {
     let widget = widget.as_ref().clone();
     let sections = Rc::new(sections);
@@ -162,19 +164,9 @@ pub fn context_menu(widget: &impl IsA<gtk::Widget>, sections: impl Fn() -> Optio
         let widget = widget.clone();
         let sections = sections.clone();
         move |x: f64, y: f64| {
-            let Some(sections) = sections() else { return };
-            let group = gio::SimpleActionGroup::new();
-            let model = build(sections, &group);
-            widget.insert_action_group("m", Some(&group));
-            let popover = gtk::PopoverMenu::from_model(Some(&model));
-            popover.set_parent(&widget);
-            popover.set_has_arrow(false);
-            popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-            popover.connect_closed(|p| {
-                let p = p.clone();
-                glib::idle_add_local_once(move || p.unparent());
-            });
-            popover.popup();
+            if let Some(sections) = sections() {
+                open_at(&widget, sections, (x, y));
+            }
         }
     };
     let click = gtk::GestureClick::new();

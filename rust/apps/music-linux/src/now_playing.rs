@@ -1,17 +1,3 @@
-//! The full player: Plexamp's desktop player, laid out the way Plexamp lays it out for the
-//! window it is in, in Plexamp's units (its desktop draws at a zoom of 0.8).
-//!
-//! - Portrait (narrower than tall, or under 500 across): the cover on top, then the seekbar,
-//!   artist, title and album, the codec line, the transport, the volume and a toolbar; Up
-//!   Next fills the window below, or is a scroll away.
-//! - Landscape (wider than tall, up to 680 high): the cover on the left as tall as the
-//!   window, everything else beside it; the queue below.
-//! - Side by side (wider than tall and taller than 680): the player in the left half and the
-//!   queue filling the right.
-//!
-//! What does not fit goes, least important first: the volume, the codec line, the toolbar,
-//! then the cover shrinks, then the seekbar and the title. (Swift: `NowPlaying`, `Backdrop`.)
-
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
@@ -25,10 +11,11 @@ use music_core::models::Song;
 use music_engine::models::RepeatMode;
 use music_engine::player_settings::Background;
 use music_engine::runtime::PlaybackSnapshot;
+use music_pictures::face::Action;
 
 use crate::artwork::{ArtworkView, Shape, Size};
 use crate::env::{Destination, Env};
-use crate::face_view::FaceView;
+use crate::face_view::{FaceArea, FaceView};
 use crate::menus::{self, Item};
 use crate::queue_pane::{QueuePane, Tab};
 
@@ -68,14 +55,11 @@ enum Layout {
     SideBySide,
 }
 
-/// Plexamp's desktop zoom: its pixels to ours.
 pub const ZOOM: f64 = 0.8;
-/// Plexamp's `MARGIN` and `SPACER`, 15 of its pixels.
 const MARGIN: f64 = 15.0;
 const SHOWS_QUEUE_KEY: &str = "player.showsQueue";
 const SKIN_PAGE: &str = "skin";
 const VISUALIZER_KEY: &str = "player.visualizerEnabled";
-/// Points between the cover and the seekbar under it, stacked.
 const BELOW_POSTER: f64 = 8.0;
 
 fn css(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
@@ -140,13 +124,13 @@ pub struct NowPlaying {
     poster_cell: gtk::Overlay,
     poster: gtk::Stack,
     skin: Rc<FaceView>,
+    skin_behind: FaceArea,
     poster_frame: gtk::ScrolledWindow,
     side: gtk::Box,
     side_spacers: Vec<gtk::Box>,
     info_clamp: adw::Clamp,
     info: gtk::Box,
     seek: gtk::Widget,
-    /// The seek bar's sections, shown in Analysis mode only.
     sections: crate::seek_bar::Sections,
     title_block: gtk::Box,
     codec: gtk::Widget,
@@ -171,9 +155,12 @@ impl NowPlaying {
         let backdrop = PlayerBackdrop::new(env);
         let root = gtk::Overlay::new();
         root.set_child(Some(&backdrop.root));
+        let skin_behind: FaceArea = glib::Object::new();
+        skin_behind.set_can_target(false);
+        skin_behind.set_visible(false);
+        root.add_overlay(&skin_behind);
         root.add_css_class("now-playing");
 
-        // The cover and its flip sides.
         let artwork = ArtworkView::new(None, Shape::Player);
         let poster = gtk::Stack::new();
         poster.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -184,9 +171,8 @@ impl NowPlaying {
         poster.add_named(&visualizer.root, Some(Mode::Visualizer.name()));
         let analysis = crate::analysis_pane::AnalysisPane::new(env);
         poster.add_named(&analysis.root, Some(Mode::Analysis.name()));
-        // The song's video, in the cover's place while the switch is on Video.
         poster.add_named(&crate::video_window::song_video_pane(env), Some(VIDEO_PAGE));
-        let skin = FaceView::new(env, Size::Full);
+        let skin = FaceView::over(env, Size::Full, Some(&skin_behind));
         poster.add_named(&skin.area, Some(SKIN_PAGE));
         let poster_frame = gtk::ScrolledWindow::new();
         poster_frame.set_child(Some(&poster));
@@ -254,8 +240,6 @@ impl NowPlaying {
         page.append(&main_row);
         page.append(&queue_dock);
 
-        // One scroller for the whole player, as Plexamp's: in a short window the queue is a
-        // scroll away under it.
         let scroller = gtk::ScrolledWindow::new();
         scroller.set_child(Some(&page));
         scroller.set_policy(gtk::PolicyType::External, gtk::PolicyType::Automatic);
@@ -269,7 +253,6 @@ impl NowPlaying {
 
         let (top_bar, top_source, window_buttons) = top_bar(env);
         root.add_overlay(&top_bar);
-        // Draws nothing: told the player's size, which decides the layout.
         let sizer = gtk::DrawingArea::new();
         sizer.set_hexpand(true);
         sizer.set_vexpand(true);
@@ -296,6 +279,7 @@ impl NowPlaying {
             poster_cell,
             poster,
             skin,
+            skin_behind,
             poster_frame,
             side,
             side_spacers,
@@ -331,7 +315,6 @@ impl NowPlaying {
             }
         }));
         view.build_toolbars();
-        // The video standing in, or giving way: the cover's place follows.
         let weak = Rc::downgrade(&view);
         let seen = Cell::new(u64::MAX);
         env.hub.observe(move |hub| {
@@ -345,7 +328,6 @@ impl NowPlaying {
             true
         });
 
-        // Plexamp's cover is the visualiser's other side: a click turns it over.
         let click = gtk::GestureClick::new();
         let weak = Rc::downgrade(&view);
         click.connect_released(move |_, _, _, _| {
@@ -384,6 +366,12 @@ impl NowPlaying {
             artwork.show(&e, cover.as_deref(), Size::Full, &fallback);
         });
         let weak = Rc::downgrade(&view);
+        view.skin.when_asked(move |action, at| {
+            if let Some(v) = weak.upgrade() {
+                v.do_as_skin_asks(action, at);
+            }
+        });
+        let weak = Rc::downgrade(&view);
         crate::skins::choice(env).watch(&view.poster, move |_, _| {
             if let Some(v) = weak.upgrade() {
                 v.put_on_skin();
@@ -401,15 +389,11 @@ impl NowPlaying {
         Rc::downgrade(self)
     }
 
-    // MARK: Layout
-
     fn select(self: &Rc<Self>, target: Mode) {
-        // Side by side, the lyrics are a tab beside the cover, which stays.
         if target == Mode::Lyrics && self.layout.get() == Some(Layout::SideBySide) {
             if !self.shows_queue_column.get() {
                 self.toggle_queue_column();
             }
-            // A second press puts Up Next back.
             let back = self.queue_pane.shows_lyrics() && self.shows_queue_column.get();
             self.queue_pane.select(if back { Tab::UpNext } else { Tab::Lyrics });
             if self.mode.get() == Mode::Lyrics {
@@ -419,7 +403,6 @@ impl NowPlaying {
             return;
         }
         self.mode.set(target);
-        // Lyrics are for the track at hand; only the visualiser is remembered.
         if target != Mode::Lyrics {
             self.env.app.settings.set(VISUALIZER_KEY, target == Mode::Visualizer);
         }
@@ -427,7 +410,6 @@ impl NowPlaying {
         self.refresh_mode();
     }
 
-    /// From the player bar: the player, showing `target`. The lyrics wait for the layout.
     pub fn open(self: &Rc<Self>, target: Mode) {
         if target == Mode::Lyrics && self.layout.get().is_none() {
             self.opens_lyrics.set(true);
@@ -437,7 +419,6 @@ impl NowPlaying {
         self.env.shows_player.set(true);
     }
 
-    /// From the player bar: the player, with Up Next beside it.
     pub fn open_queue(self: &Rc<Self>) {
         if !self.shows_queue_column.get() {
             self.toggle_queue_column();
@@ -468,8 +449,24 @@ impl NowPlaying {
         self.refresh_mode();
     }
 
+    fn do_as_skin_asks(self: &Rc<Self>, action: Action, at: (f64, f64)) {
+        match action {
+            Action::Menu => menus::open_at(self.skin.area.upcast_ref(), self.menu(), at),
+            Action::Lyrics => self.select(Mode::Lyrics),
+            Action::Output => crate::play_on::present(&self.env),
+            Action::Leave => self.env.shows_player.set(false),
+            Action::Queue if self.layout.get() == Some(Layout::SideBySide) => self.toggle_queue_column(),
+            Action::Queue => {
+                let down = self.scroller.vadjustment();
+                down.set_value(down.upper() - down.page_size());
+            }
+            _ => {}
+        }
+    }
+
     fn refresh_mode(&self) {
         let mode = self.mode.get();
+        self.skin_behind.set_visible(self.shows_skin());
         self.sections.set(mode == Mode::Analysis);
         self.poster.set_visible_child_name(match () {
             () if self.shows_video() => VIDEO_PAGE,
@@ -490,6 +487,4 @@ impl NowPlaying {
             css(q, "selected", self.shows_queue_column.get());
         }
     }
-
-    // MARK: Menu
 }
