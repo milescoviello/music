@@ -79,12 +79,12 @@ struct VideoFullScreenView: View {
         .animation(.easeInOut(duration: 0.2), value: showsControls)
         .addToLibrary($adding)
         .onAppear {
-            VideoOrientation.allowLandscape(true)
+            VideoOrientation.allowLandscape(true, for: .video)
             scheduleHide()
         }
         .onDisappear {
             hideTask?.cancel()
-            VideoOrientation.allowLandscape(false)
+            VideoOrientation.allowLandscape(false, for: .video)
         }
         .onChange(of: isPlaying) { _, playing in
             if playing { scheduleHide() } else { showControls() }

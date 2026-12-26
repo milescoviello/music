@@ -43,6 +43,7 @@ impl Sprite {
             picture: self.picture.clone(),
             place: [place.sx, place.ky, place.kx, place.sy, place.tx, place.ty],
             opacity,
+            is_pixel_art: false,
         }
     }
 }

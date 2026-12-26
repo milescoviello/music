@@ -5,19 +5,27 @@ struct FaceView: UIViewRepresentable {
     @Environment(AppState.self) private var appState
     @Environment(ArtworkStore.self) private var artwork
 
-    let skin: String
+    enum Worn: Equatable {
+        case skin(String)
+        case classic(String, playlist: Bool)
+    }
+
+    let worn: Worn
     var coverSize: ArtworkStore.Size = .full
     var isTouchable = true
+    var onLeave: () -> Void = {}
 
     func makeUIView(context: Context) -> FaceCanvas {
-        let canvas = FaceCanvas(player: appState.player, artwork: artwork, coverSize: coverSize)
+        let canvas = FaceCanvas(appState: appState, artwork: artwork, coverSize: coverSize)
         canvas.isUserInteractionEnabled = isTouchable
-        canvas.show(skin)
+        canvas.onLeave = onLeave
+        canvas.show(worn)
         return canvas
     }
 
     func updateUIView(_ canvas: FaceCanvas, context: Context) {
-        canvas.show(skin)
+        canvas.onLeave = onLeave
+        canvas.show(worn)
         canvas.follow(cover: appState.player.currentSong?.coverArt)
         canvas.run(isPlaying: appState.player.isPlaying)
     }
@@ -31,12 +39,15 @@ final class FaceCanvas: UIView, UIGestureRecognizerDelegate {
     /// Long enough for a record to run down and a needle to fall; nothing is drawn after that.
     private static let stillFor: CFTimeInterval = 2
 
-    private let player: RustPlaybackController
+    var onLeave: () -> Void = {}
+
+    private let appState: AppState
     private let artwork: ArtworkStore
     private let coverSize: ArtworkStore.Size
     private let letters = SystemLettering()
 
-    private var skin: String?
+    private var player: RustPlaybackController { appState.player }
+    private var worn: FaceView.Worn?
     private var face: PlayerFace?
     private var cover: String?
     private var coverTask: Task<Void, Never>?
@@ -46,8 +57,8 @@ final class FaceCanvas: UIView, UIGestureRecognizerDelegate {
     private var lastFrame: CFTimeInterval?
     private var stillSince: CFTimeInterval?
 
-    init(player: RustPlaybackController, artwork: ArtworkStore, coverSize: ArtworkStore.Size) {
-        self.player = player
+    init(appState: AppState, artwork: ArtworkStore, coverSize: ArtworkStore.Size) {
+        self.appState = appState
         self.artwork = artwork
         self.coverSize = coverSize
         super.init(frame: .zero)
@@ -74,14 +85,17 @@ final class FaceCanvas: UIView, UIGestureRecognizerDelegate {
         run()
     }
 
-    func show(_ skin: String) {
-        guard skin != self.skin else { return }
-        self.skin = skin
+    func show(_ worn: FaceView.Worn) {
+        guard worn != self.worn else { return }
+        self.worn = worn
         do {
-            face = try openSkin(id: skin)
+            face = switch worn {
+            case .skin(let id): try openSkin(id: id)
+            case .classic(let id, let playlist): try openClassicSkin(id: id, showsPlaylist: playlist)
+            }
         } catch {
             face = nil
-            Task { await Diagnostics.shared.record("skins", "\(skin) could not be opened: \(error)") }
+            Task { await Diagnostics.shared.record("skins", "a skin could not be opened: \(error)") }
         }
         cover = nil
         follow(cover: player.currentSong?.coverArt)
@@ -178,6 +192,7 @@ final class FaceCanvas: UIView, UIGestureRecognizerDelegate {
                 shown.bounds = CGRect(x: 0, y: 0, width: picture.width, height: picture.height)
             }
             shown.opacity = piece.opacity
+            shown.magnificationFilter = piece.isPixelArt ? .nearest : .linear
             shown.setAffineTransform(CGAffineTransform(
                 a: CGFloat(piece.xx) / scale,
                 b: CGFloat(piece.yx) / scale,
@@ -231,6 +246,9 @@ final class FaceCanvas: UIView, UIGestureRecognizerDelegate {
         case .repeat: player.cycleRepeat()
         case .seek(let position): player.seek(to: position * player.duration)
         case .volume(let level): setVolume(level: level)
+        case .playAt(let index): player.jump(toOrderIndex: Int(index))
+        case .equalizer: appState.audio.equalizer.toggle()
+        case .leave: onLeave()
         }
     }
 

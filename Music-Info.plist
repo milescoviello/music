@@ -67,7 +67,7 @@
 		<string>arm64</string>
 	</array>
 	<!-- Upright everywhere; a full-screen video may turn on its side. The app delegate
-	     narrows it to portrait except while one is showing (VideoOrientation). -->
+	     narrows it to portrait except while one, or classic mode, is showing (VideoOrientation). -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

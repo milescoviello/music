@@ -5,12 +5,12 @@ use tiny_skia::{Pixmap, Point, Transform};
 use crate::clip::{Cover, whole};
 use crate::colours::CoverColours;
 use crate::face::{Action, Face, Now, Piece, Touch, fit};
+use crate::inputs::Inputs;
 use crate::lettering::Lettering;
 
 mod drag;
 mod drawing;
 mod file;
-mod inputs;
 mod node;
 mod paint;
 mod path;
@@ -19,7 +19,6 @@ mod sprite;
 use drag::Drag;
 use drawing::minutes;
 use file::{Layer, SkinFile, TouchDoes};
-use inputs::Inputs;
 use node::{Hit, Node};
 use sprite::Sprite;
 
@@ -127,7 +126,8 @@ impl Face for Skin {
         if drag.is_some_and(|drag| drag.has_settled(seconds_since_last)) {
             self.drag = None;
         }
-        self.inputs.follow(now, self.drag.as_ref(), seconds_since_last);
+        let held = self.drag.as_ref().map(Drag::held).unwrap_or_default();
+        self.inputs.follow(now, held, seconds_since_last);
         let (scale, left, top) = fit((self.file.size[0], self.file.size[1]), canvas);
         let scene = Scene {
             scale,

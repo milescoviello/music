@@ -1,9 +1,9 @@
 use tiny_skia::{Point, Transform};
 
-use super::file::{Drive, Input, TouchDoes};
-use super::inputs::Inputs;
+use super::file::{Drive, TouchDoes};
 use super::node::Hit;
 use crate::face::Action;
+use crate::inputs::{Held, Input, Inputs};
 
 /// The player takes a moment to be where it was told to go, and the face would jump back until then.
 const SETTLES_IN: f64 = 0.7;
@@ -63,16 +63,16 @@ impl Drag {
         })
     }
 
-    pub fn position(&self) -> Option<f64> {
-        (!self.is_volume).then_some(self.value as f64)
-    }
-
-    pub fn volume(&self) -> Option<f64> {
-        self.is_volume.then_some(self.value as f64)
+    pub fn held(&self) -> Held {
+        let value = Some(self.value as f64);
+        Held {
+            position: value.filter(|_| !self.is_volume),
+            volume: value.filter(|_| self.is_volume),
+        }
     }
 
     pub fn while_moving(&self) -> Option<Action> {
-        self.volume().map(Action::Volume)
+        self.held().volume.map(Action::Volume)
     }
 
     pub fn let_go(&mut self) -> Action {

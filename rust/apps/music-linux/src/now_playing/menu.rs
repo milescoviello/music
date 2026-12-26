@@ -157,7 +157,7 @@ impl NowPlaying {
             },
         );
         let keeps = app.player_settings().keeps_screen_on;
-        let skins = env.clone();
+        let (skins, classic) = (env.clone(), env.clone());
         let e = env.clone();
         let label = app.sleep_label();
         let weak = self.weak();
@@ -172,6 +172,7 @@ impl NowPlaying {
                 vec![sleep],
             ),
             menus::action("Skins\u{2026}", move || crate::skins::present_picker(&skins)),
+            menus::action("Classic Mode", move || crate::classic_window::open(&classic)),
             menus::action("Select Visualizer…", move || {
                 if let Some(v) = weak.upgrade() {
                     v.select_visualizer();

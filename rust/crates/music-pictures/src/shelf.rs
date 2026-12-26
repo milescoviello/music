@@ -1,12 +1,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::classic::Classic;
 use crate::face::Face;
 use crate::skin::{BUILT_IN, Skin};
 
 pub const EXTENSION: &str = "sonicskin";
+pub const CLASSIC_EXTENSION: &str = "wsz";
+pub const PLAIN: &str = "plain";
 const OWN: &str = "own/";
-const LARGEST: u64 = 2 << 20;
+const ZIPPED: &[u8] = b"PK";
+const LARGEST: u64 = 16 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -14,6 +18,12 @@ pub struct Entry {
     pub name: String,
     pub by: String,
     pub is_own: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Added {
+    pub id: String,
+    pub is_classic: bool,
 }
 
 pub struct Shelf {
@@ -39,7 +49,7 @@ impl Shelf {
         let mut own: Vec<Entry> = files
             .filter_map(|file| {
                 let name = file.file_name().into_string().ok()?;
-                let skin = read(&file.path()).ok()?;
+                let skin = Skin::read(&text(&file.path()).ok()?).ok()?;
                 Some(entry(format!("{OWN}{name}"), skin))
             })
             .collect();
@@ -47,21 +57,62 @@ impl Shelf {
         built_in.chain(own).collect()
     }
 
+    pub fn classics(&self) -> Vec<Entry> {
+        let plain = Entry {
+            id: PLAIN.into(),
+            name: "Sonic".into(),
+            by: "Sonic".into(),
+            is_own: false,
+        };
+        let files = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        let mut own: Vec<Entry> = files
+            .filter(|file| file.path().extension().is_some_and(|known| known == CLASSIC_EXTENSION))
+            .filter_map(|file| {
+                let name = file.file_name().into_string().ok()?;
+                Some(Entry {
+                    id: format!("{OWN}{name}"),
+                    name: file.path().file_stem()?.to_string_lossy().into_owned(),
+                    by: String::new(),
+                    is_own: true,
+                })
+            })
+            .collect();
+        own.sort_by_key(|entry| entry.name.to_lowercase());
+        std::iter::once(plain).chain(own).collect()
+    }
+
+    pub fn open_classic(&self, id: &str) -> Result<Classic, String> {
+        if id == PLAIN {
+            return Ok(Classic::plain());
+        }
+        Classic::read(&bytes(&self.path_of(id)?)?)
+    }
+
     pub fn open(&self, id: &str) -> Result<Box<dyn Face>, String> {
         if let Some((_, text)) = BUILT_IN.iter().find(|(known, _)| *known == id) {
             return Ok(Box::new(Skin::read(text)?));
         }
-        Ok(Box::new(read(&self.path_of(id)?)?))
+        Ok(Box::new(Skin::read(&text(&self.path_of(id)?)?)?))
     }
 
     /// One already there by that file name gives way to it.
-    pub fn add(&self, file: &Path) -> Result<String, String> {
-        read(file)?;
+    pub fn add(&self, file: &Path) -> Result<Added, String> {
+        let content = bytes(file)?;
+        let is_classic = content.starts_with(ZIPPED);
+        if is_classic {
+            Classic::read(&content)?;
+        } else {
+            Skin::read(&text(file)?)?;
+        }
         let stem = file.file_stem().ok_or("the skin's file has no name")?;
-        let name = format!("{}.{EXTENSION}", stem.to_string_lossy());
+        let extension = if is_classic { CLASSIC_EXTENSION } else { EXTENSION };
+        let name = format!("{}.{extension}", stem.to_string_lossy());
         fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
-        fs::copy(file, self.folder.join(&name)).map_err(|e| e.to_string())?;
-        Ok(format!("{OWN}{name}"))
+        fs::write(self.folder.join(&name), content).map_err(|e| e.to_string())?;
+        Ok(Added {
+            id: format!("{OWN}{name}"),
+            is_classic,
+        })
     }
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
@@ -76,13 +127,16 @@ impl Shelf {
     }
 }
 
-fn read(file: &Path) -> Result<Skin, String> {
+fn bytes(file: &Path) -> Result<Vec<u8>, String> {
     let size = fs::metadata(file).map_err(|e| e.to_string())?.len();
     if size > LARGEST {
         return Err("this file is too large to be a skin".into());
     }
-    let bytes = fs::read(file).map_err(|e| e.to_string())?;
-    Skin::read(std::str::from_utf8(&bytes).map_err(|_| "this is not a skin")?)
+    fs::read(file).map_err(|e| e.to_string())
+}
+
+fn text(file: &Path) -> Result<String, String> {
+    String::from_utf8(bytes(file)?).map_err(|_| "this is not a skin".into())
 }
 
 #[cfg(test)]
@@ -99,7 +153,10 @@ mod tests {
         assert_eq!(shelf.entries().len(), BUILT_IN.len());
         let file = folder.path().join("plain.json");
         fs::write(&file, OF_ONES_OWN).unwrap();
-        let id = shelf.add(&file).unwrap();
+        let added = shelf.add(&file).unwrap();
+        assert!(!added.is_classic);
+        let id = added.id;
+        assert_eq!(shelf.classics().len(), 1);
         let last = shelf.entries().pop().unwrap();
         assert_eq!((last.id.as_str(), last.name.as_str()), (id.as_str(), "Plain"));
         assert!(last.is_own);

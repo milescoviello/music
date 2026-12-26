@@ -2749,11 +2749,13 @@ dependencies = [
 name = "music-pictures"
 version = "0.2.0"
 dependencies = [
+ "image",
  "music-player",
  "serde",
  "serde_json",
  "tempfile",
  "tiny-skia",
+ "zip",
 ]
 
 [[package]]

@@ -67,3 +67,9 @@ Each layer has one of these:
 `touch` is `play_pause`, `play`, `pause`, `next`, `previous`, `shuffle` or `repeat`; or `{"seek": how}` or
 `{"volume": how}`, where `how` is `across` for a bar touched anywhere, `turn` for a layer dragged round by its
 own `turn`, and `shift` for one dragged along its own `shift`.
+
+## Classic mode
+
+Classic mode reads Winamp 2's skins as they are: a `.wsz`, a zip of `main.bmp` and the other sheets, with
+`viscolor.txt` and `pledit.txt`. A sheet a skin leaves out is taken from the plain skin that comes with the apps.
+The balance slider and the playlist's Add, Rem, Sel, Misc and List buttons are drawn and do nothing.

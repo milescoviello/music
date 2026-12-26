@@ -122,6 +122,7 @@ struct NowPlayingView: View {
         .sheet(item: $changingVideo) { song in
             ChangeVideoSheet(song: song)
         }
+        .modifier(ClassicWhenSideways(isPlaying: player.currentSong != nil && !showsFullScreenVideo))
         .sheet(isPresented: $showsSkins) {
             SkinPicker(onSelect: { show(visualizer: false) })
         }
@@ -574,7 +575,7 @@ struct NowPlayingView: View {
                 PlayerVideoPane(namespace: modeNamespace, onFullScreen: { showsFullScreenVideo = true })
 
             case .artwork where showsSkin:
-                FaceView(skin: skin)
+                FaceView(worn: .skin(skin))
                     .padding(.horizontal, shape == .wide ? 0 : 20)
                     .padding(.vertical, 8)
                     .contentShape(Rectangle())
