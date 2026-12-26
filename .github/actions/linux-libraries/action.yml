@@ -1,0 +1,26 @@
+name: Libraries and Rust
+description: What the Linux app and its tests build with, on Ubuntu 26.04
+inputs:
+    components:
+        description: Extra rustup components, separated by commas
+        default: ""
+
+runs:
+    using: composite
+    steps:
+        - name: Libraries
+          shell: sh
+          run: |
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends ca-certificates curl git build-essential clang \
+                pkg-config dbus libgtk-4-dev libadwaita-1-dev libpulse-dev libasound2-dev libepoxy-dev librubberband-dev \
+                libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
+                libavfilter-dev libavdevice-dev xvfb xauth pulseaudio >/dev/null
+
+        - name: Rust
+          shell: sh
+          env:
+              COMPONENTS: ${{ inputs.components }}
+          run: |
+              curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal ${COMPONENTS:+--component "$COMPONENTS"}
+              echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"

@@ -1,0 +1,119 @@
+name: Build Linux app
+
+on:
+    workflow_dispatch:
+    push:
+        branches: [main]
+        paths:
+            - "rust/**"
+            - "Linux/**"
+            - "tools/linux-release/**"
+            - ".github/workflows/linux.yml"
+            - ".github/actions/linux-libraries/**"
+    # Only what the package is made with: tools/check.sh covers the code. Nothing is published.
+    pull_request:
+        paths:
+            - "Linux/**"
+            - "tools/linux-release/**"
+            - ".github/workflows/linux.yml"
+            - ".github/actions/linux-libraries/**"
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        # The oldest system with GTK 4.20, libadwaita 1.8 and FFmpeg 8, which the app needs: a
+        # build runs on systems at least as new as the one it was made on.
+        container: ubuntu:26.04
+        timeout-minutes: 60
+        concurrency:
+            group: linux-build-${{ github.ref }}
+            cancel-in-progress: true
+
+        steps:
+            # Without git in the container, checkout leaves no repository behind.
+            - name: Git
+              run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git >/dev/null
+
+            - uses: actions/checkout@v5
+
+            - uses: ./.github/actions/linux-libraries
+
+            - uses: actions/cache@v4
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                      rust/target/release/build
+                      rust/target/release/deps
+                      rust/target/release/.fingerprint
+                  key: linux-release-${{ hashFiles('rust/Cargo.lock') }}
+                  restore-keys: linux-release-
+
+            - name: Build
+              env:
+                  CARGO_INCREMENTAL: 0
+              run: cargo build --release --locked -p music-linux --manifest-path rust/Cargo.toml
+
+            - name: Package
+              env:
+                  COMMIT: ${{ github.sha }}
+              run: sh tools/linux-release/package.sh rust/target/release/sonic release
+
+            - name: Install the package as an update does
+              run: |
+                  export HOME="$RUNNER_TEMP/home" PREFIX="$RUNNER_TEMP/home/.local"
+                  mkdir -p "$HOME"
+                  MUSIC_RELEASE_URL="file://$PWD/release/Music-linux-x86_64.tar.gz" sh Linux/get.sh
+                  test -x "$PREFIX/bin/sonic"
+                  grep -q "^$GITHUB_SHA " "$PREFIX/share/com.milescoviello.Music/BUILD"
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: Music-linux
+                  path: release/
+                  if-no-files-found: error
+                  compression-level: 0
+
+    publish:
+        needs: build
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        # Never stopped halfway: the notes name the commit of the build that is there.
+        concurrency:
+            group: linux-publish
+            cancel-in-progress: false
+        permissions:
+            contents: write
+
+        steps:
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Music-linux
+                  path: ${{ runner.temp }}/release
+
+            # The app compares its own commit with the one in the notes, so they change last.
+            - name: Publish to the rolling 'linux-latest' release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+              run: |
+                  cd "$RUNNER_TEMP/release"
+                  sha256sum -c Music-linux-x86_64.tar.gz.sha256
+                  built=$(tar -xzOf Music-linux-x86_64.tar.gz Music/BUILD)
+                  for attempt in 1 2 3 4 5; do
+                    gh release upload linux-latest --clobber Music-linux-x86_64.tar.gz Music-linux-x86_64.tar.gz.sha256 && break
+                    [ "$attempt" = 5 ] && exit 1
+                    sleep 20
+                  done
+                  gh api -X PATCH "repos/$GH_REPO/git/refs/tags/linux-latest" -f sha="${built% *}" -F force=true >/dev/null
+                  {
+                    printf 'Sonic for Linux (x86_64), built from %s on %s. ' "${built% *}" "${built#* }"
+                    printf 'The app is Rust (GTK 4 and libadwaita) over the same Rust core and player as the iPhone app.\n\n'
+                    printf 'Install or update: `curl -fsSL https://raw.githubusercontent.com/%s/main/Linux/get.sh | sh`\n' "$GH_REPO"
+                    printf 'Needs GTK 4.20+, libadwaita, FFmpeg 8 and PulseAudio from your distribution.\n'
+                  } > notes.md
+                  gh release edit linux-latest --notes-file notes.md

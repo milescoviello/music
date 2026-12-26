@@ -176,6 +176,7 @@ the queue, settings and downloads carry over, and it backs the settings up to
 `~/.config/music.plist.bak` before it starts. If a package is missing, the script
 names it and prints the install command for Fedora, Debian and Ubuntu, and Arch.
 Settings > Updates installs a newer ready-made build with one press.
+Every change to the app on `main` makes one (`.github/workflows/linux.yml`).
 
 Settings live in `~/.config/music.plist`, and the library cache, downloads
 and queue in `~/.local/share/com.milescoviello.Music`. The launcher entry's
