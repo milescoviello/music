@@ -1,12 +1,8 @@
-//! The controller's view of the app (`AppContext`), over the app's services.
-
 use super::*;
 
-/// The controller's view of the app.
 pub struct EngineContext(pub Arc<App>);
 
 impl EngineContext {
-    /// Whether the app has its own Autoplay ([`PlayHooks::has_autoplay`]).
     fn phone_autoplay(&self) -> bool {
         self.0
             .play_hooks
@@ -91,8 +87,6 @@ impl AppContext for EngineContext {
         self.0.download_path_of(&song.id).is_some() || self.0.stream_cache.any_file(&song.id).is_some()
     }
 
-    /// Smart Shuffle's order (and Smooth Shuffle's first one), from the play log and the
-    /// skips as they are now; the plain shuffle for Random. (Swift: `shuffleOrdering`.)
     fn shuffle_ordering(&self) -> Option<crate::context::ShuffleOrdering> {
         if self.0.player_settings().shuffle == crate::player_settings::ShuffleStyle::Random {
             return None;
@@ -122,6 +116,10 @@ impl AppContext for EngineContext {
 
     fn smooth_shuffle(&self) -> bool {
         self.0.player_settings().shuffle == crate::player_settings::ShuffleStyle::Smooth
+    }
+
+    fn flows(&self) -> bool {
+        crate::guest_dj_service::chosen(&self.0.settings) == Some(crate::guest_dj::GuestDJ::Flow)
     }
 
     fn smooth_order(&self, ids: &[String], start: &str) -> Option<Vec<String>> {
@@ -255,7 +253,6 @@ impl AppContext for EngineContext {
         self.0.history.record(song, SwiftDate(at.0));
     }
 
-    /// A chain per track: its own ReplayGain, the shared leveling, EQ and limiter.
     fn make_chain(&self, song: &Song) -> Option<DspChain> {
         Some(DspChain::new(song.replay_gain.clone(), self.0.audio.dsp.clone()))
     }

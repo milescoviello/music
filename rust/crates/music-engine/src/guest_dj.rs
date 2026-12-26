@@ -1,6 +1,3 @@
-//! Plexamp's guest DJs: songs slipped into the queue between the ones chosen. (Swift:
-//! `GuestDJ`, `GuestDJRules`.)
-
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -18,16 +15,18 @@ pub enum GuestDJ {
     Freeze,
     Contempo,
     Groupie,
+    Flow,
 }
 
 impl GuestDJ {
-    pub const ALL: [GuestDJ; 6] = [
+    pub const ALL: [GuestDJ; 7] = [
         GuestDJ::Stretch,
         GuestDJ::Gemini,
         GuestDJ::Twofer,
         GuestDJ::Freeze,
         GuestDJ::Contempo,
         GuestDJ::Groupie,
+        GuestDJ::Flow,
     ];
 
     pub fn raw(self) -> &'static str {
@@ -38,6 +37,7 @@ impl GuestDJ {
             GuestDJ::Freeze => "freeze",
             GuestDJ::Contempo => "contempo",
             GuestDJ::Groupie => "groupie",
+            GuestDJ::Flow => "flow",
         }
     }
 
@@ -53,6 +53,7 @@ impl GuestDJ {
             GuestDJ::Freeze => "DJ Freeze",
             GuestDJ::Contempo => "DJ Contempo",
             GuestDJ::Groupie => "DJ Groupie",
+            GuestDJ::Flow => "DJ Flow",
         }
     }
 
@@ -64,6 +65,7 @@ impl GuestDJ {
             GuestDJ::Freeze => "Keeps the mood going with tracks related to the current one.",
             GuestDJ::Contempo => "Keeps the mood going with tracks from the same era.",
             GuestDJ::Groupie => "Keeps queueing tracks from the same artist.",
+            GuestDJ::Flow => "Puts what is coming up in the order that flows best, and adds nothing.",
         }
     }
 
@@ -76,6 +78,7 @@ impl GuestDJ {
             GuestDJ::Stretch => 3,
             GuestDJ::Gemini | GuestDJ::Twofer => 1,
             GuestDJ::Freeze | GuestDJ::Contempo | GuestDJ::Groupie => 2,
+            GuestDJ::Flow => 0,
         }
     }
 
@@ -84,8 +87,6 @@ impl GuestDJ {
     }
 }
 
-/// Plexamp's title cleaning: a trailing "(Live)" or "[2011 Remaster]" goes, so a DJ does
-/// not queue a second version of something already there.
 pub fn clean_title(title: &str) -> String {
     static TRAILING: OnceLock<regex::Regex> = OnceLock::new();
     static SPACES: OnceLock<regex::Regex> = OnceLock::new();
@@ -100,8 +101,6 @@ pub fn clean_title(title: &str) -> String {
     spaces.replace_all(text, " ").trim().to_lowercase()
 }
 
-/// Candidates a DJ may queue: not queued already (by id or cleaned title), not made by it
-/// before, not rated one or two stars, between 90 seconds and ten minutes long.
 pub fn filter(candidates: &[Song], queue: &[Song], generated: &[String]) -> Vec<Song> {
     let queued_ids: HashSet<&str> = queue.iter().map(|s| s.id.as_str()).collect();
     let generated: HashSet<&str> = generated.iter().map(String::as_str).collect();
@@ -122,19 +121,20 @@ pub fn filter(candidates: &[Song], queue: &[Song], generated: &[String]) -> Vec<
             continue;
         }
         picked.push(song.clone());
-        // Two candidates with one title are one song, for this purpose.
         queued_titles.insert(title);
     }
     picked
 }
 
-/// Where a DJ's songs go in the queue now, or nowhere.
 pub fn insertion_point(
     dj: GuestDJ,
     queue: &PlaybackQueue,
     generated: &HashSet<String>,
     processed: &HashSet<String>,
 ) -> Option<usize> {
+    if dj.insert_count() == 0 {
+        return None;
+    }
     let current = queue.current()?;
     let song_at = |offset: usize| -> Option<&Song> {
         let index = queue.position + offset;
@@ -156,15 +156,12 @@ pub fn insertion_point(
     if generated.contains(&current.id) || processed.contains(&current.id) {
         return None;
     }
-    // Stretch builds a bridge *to* the next track, so it needs one.
     if dj == GuestDJ::Stretch && song_at(1).is_none() {
         return None;
     }
     Some(queue.position)
 }
 
-/// A bridge between two songs from each one's related songs: what they share first, then
-/// each side in turn; ordered from the outgoing side, through the shared, to the incoming.
 pub fn bridge(outgoing: &[Song], incoming: &[Song], count: usize) -> Vec<Song> {
     let incoming_ids: HashSet<&str> = incoming.iter().map(|s| s.id.as_str()).collect();
     let outgoing_ids: HashSet<&str> = outgoing.iter().map(|s| s.id.as_str()).collect();
@@ -223,6 +220,22 @@ pub fn bridge(outgoing: &[Song], incoming: &[Song], count: usize) -> Vec<Song> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dj_flow_adds_nothing() {
+        let queue = crate::queue::PlaybackQueue::make(
+            vec![crate::models::song("a", "A"), crate::models::song("b", "B")],
+            0,
+            false,
+            "Album",
+            crate::models::RepeatMode::Off,
+            None,
+            None,
+        );
+        let none = HashSet::new();
+        assert_eq!(insertion_point(GuestDJ::Flow, &queue, &none, &none), None);
+        assert_eq!(insertion_point(GuestDJ::Gemini, &queue, &none, &none), Some(0));
+    }
 
     #[test]
     fn titles_lose_a_trailing_version() {

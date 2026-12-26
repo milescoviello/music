@@ -1,6 +1,3 @@
-//! Plexamp's Guest DJs, run against Navidrome: the fetching. The rules -- when to act,
-//! where to insert, what to leave out -- are `guest_dj`. (Swift: `GuestDJService`.)
-
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,11 +17,13 @@ mod keys {
     pub const PROCESSED: &str = "guestDJ.processed";
 }
 
+pub fn chosen(settings: &Settings) -> Option<GuestDJ> {
+    settings.string(keys::DJ).as_deref().and_then(GuestDJ::from_raw)
+}
+
 #[derive(Default)]
 struct State {
     dj: Option<GuestDJ>,
-    /// The DJ's picks still in play, by song id: badged in the queue, and removed if the
-    /// DJ is dismissed.
     generated: HashSet<String>,
     processed: HashSet<String>,
     pool: Vec<Song>,
@@ -36,11 +35,10 @@ pub struct GuestDJService {
     state: Mutex<State>,
     processing: AtomicBool,
     debounce: AtomicU64,
-    /// A whole discography is a request per album, so it is fetched once per artist.
+    /// A discography is a request per album.
     artist_songs: Mutex<HashMap<String, Vec<Song>>>,
 }
 
-/// What the DJ needs of the queue, read on the engine thread.
 struct Moment {
     current: Song,
     next: Option<Song>,
@@ -51,7 +49,7 @@ struct Moment {
 impl GuestDJService {
     pub fn new(settings: &Settings) -> GuestDJService {
         let state = State {
-            dj: settings.string(keys::DJ).as_deref().and_then(GuestDJ::from_raw),
+            dj: chosen(settings),
             generated: settings
                 .strings(keys::GENERATED)
                 .unwrap_or_default()
@@ -85,16 +83,17 @@ impl GuestDJService {
         self.state.lock().unwrap().generated.clone()
     }
 
-    /// Changes DJ. The outgoing one's upcoming picks leave with it, as in Plexamp.
     pub fn set_dj(app: &Arc<App>, new: Option<GuestDJ>) {
         let me = &app.guest_dj;
-        let outgoing = {
+        let (former, outgoing) = {
             let mut state = me.state.lock().unwrap();
             if state.dj == new {
                 return;
             }
-            state.dj = new;
-            std::mem::take(&mut state.generated)
+            (
+                std::mem::replace(&mut state.dj, new),
+                std::mem::take(&mut state.generated),
+            )
         };
         match new {
             Some(dj) => me.settings.set(keys::DJ, dj.raw()),
@@ -104,15 +103,16 @@ impl GuestDJService {
         if !outgoing.is_empty() {
             app.engine_send(move |e| e.playback.remove_upcoming(&outgoing));
         }
+        if former == Some(GuestDJ::Flow) || new == Some(GuestDJ::Flow) {
+            app.engine_send(|e| e.playback.flow_switched());
+        }
         me.reset();
         app.emit(Event::GuestDJ);
         Self::queue_changed(app);
     }
 
-    /// Whether this engine's DJ acts at all: not where the app runs its own
-    /// ([`crate::app::PlayHooks::has_guest_dj`]). Both on the phone took turns putting two
-    /// picks before the other's, each seeing the other's as not its own, until both pools
-    /// ran out; and the engine's went on after the phone's menu turned the DJ off.
+    /// Not where the app runs its own DJ: with two, each took the other's picks for the listener's and
+    /// kept adding until both pools ran out.
     pub fn runs_here(app: &App) -> bool {
         !app.play_hooks
             .read()
@@ -121,7 +121,6 @@ impl GuestDJService {
             .is_some_and(|h| h.has_guest_dj())
     }
 
-    /// A new queue: the DJ stays, its memory of the old one goes.
     pub fn queue_replaced(app: &App) {
         if Self::runs_here(app) {
             app.guest_dj.reset();
@@ -146,8 +145,6 @@ impl GuestDJService {
         self.settings.set_strings(keys::PROCESSED, &processed);
     }
 
-    /// From any thread, on every queue change: the DJ looks a fifth of a second later, so a
-    /// run of edits is one look.
     pub fn queue_changed(app: &Arc<App>) {
         if app.guest_dj.dj().is_none() || !Self::runs_here(app) {
             return;
@@ -198,7 +195,6 @@ impl GuestDJService {
         me.processing.store(false, Ordering::SeqCst);
     }
 
-    /// The picks go in, if the queue has not moved on while the server answered.
     async fn insert(app: &Arc<App>, dj: GuestDJ, moment: Moment, picks: Vec<Song>) {
         let title = moment.current.title.clone();
         let for_engine = app.clone();
@@ -217,7 +213,6 @@ impl GuestDJService {
                     }
                     state.processed.insert(moment.current.id.clone());
                     state.generated.extend(picks.iter().map(|s| s.id.clone()));
-                    // A pool DJ that has played its whole pool is done, and steps aside.
                     let done = dj.keeps_the_next_two() && state.pool_drawn && state.pool.is_empty() && picks.is_empty();
                     if done {
                         state.dj = None;
@@ -281,8 +276,7 @@ impl GuestDJService {
                 let Some(next) = &moment.next else {
                     return Vec::new();
                 };
-                // Plexamp's: a short sonic adventure from this track to the next, three of
-                // its steps at random, kept in order.
+                // Plexamp's: three steps at random of a short path from this track to the next, in order.
                 if let Some(path) = app.sonic.path(app, current, next, 8).await {
                     let steps = filter(&scoped(app, path).await);
                     if !steps.is_empty() {
@@ -301,6 +295,7 @@ impl GuestDJService {
                 let incoming = filter(&scoped(app, to.unwrap_or_default()).await);
                 guest_dj::bridge(&outgoing, &incoming, dj.insert_count())
             }
+            GuestDJ::Flow => Vec::new(),
             GuestDJ::Freeze | GuestDJ::Contempo | GuestDJ::Groupie => {
                 let drawn = me.state.lock().unwrap().pool_drawn;
                 if !drawn {
@@ -321,8 +316,6 @@ impl GuestDJService {
         }
     }
 
-    /// None when the pool cannot be drawn from this track at all -- Contempo with no year
-    /// -- so the DJ tries again on the next one rather than giving up.
     async fn draw_pool(app: &Arc<App>, dj: GuestDJ, seed: &Song) -> Option<Vec<Song>> {
         let client = app.tasks_client();
         let scope = app.library_scope();
@@ -362,7 +355,7 @@ impl GuestDJService {
                 songs.truncate(dj.pool_size());
                 Some(songs)
             }
-            GuestDJ::Stretch | GuestDJ::Gemini | GuestDJ::Twofer => None,
+            GuestDJ::Stretch | GuestDJ::Gemini | GuestDJ::Twofer | GuestDJ::Flow => None,
         }
     }
 
@@ -381,8 +374,6 @@ impl GuestDJService {
     }
 }
 
-/// Only the songs in the library chosen: the server's similar songs, the sonic service's
-/// answers and an artist's songs span every library.
 async fn scoped(app: &App, songs: Vec<Song>) -> Vec<Song> {
     crate::station_service::keeping(app, songs, &app.library_scope()).await
 }

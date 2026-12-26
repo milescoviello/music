@@ -1,10 +1,6 @@
-//! Time going by, the transitions between tracks, Now Playing, and saving the queue.
-
 use super::*;
 
 impl PlaybackController {
-    // MARK: - Time and transitions
-
     pub(super) fn set_elapsed(&mut self, seconds: f64) {
         self.elapsed = seconds;
         self.elapsed_changed_at = Instant::now();
@@ -18,7 +14,6 @@ impl PlaybackController {
         if is_moving && self.is_playing && self.press.is_some() {
             self.press_heard();
         }
-        // Heard: the cache can have the connection back.
         if is_moving
             && self.opening_song_id.is_some()
             && self.opening_song_id.as_deref() == self.queue.current().map(|s| s.id.as_str())
@@ -37,14 +32,12 @@ impl PlaybackController {
             self.is_buffering = self.output.is_buffering();
             self.buffering_changed();
         }
-        // The server's duration can be absent or wrong; the output knows the real one.
         let output_duration = self.output.duration();
         if output_duration > 0.0 && (output_duration - self.duration).abs() > 0.5 {
             self.duration = output_duration;
             let current = self.queue.current().cloned();
             self.tracker.track_changed(current.as_ref(), self.duration, false);
         } else if self.elapsed > self.duration && self.elapsed > 0.0 {
-            // The file is longer than anything claiming to know its length.
             self.duration = self.elapsed;
             let current = self.queue.current().cloned();
             self.tracker.track_changed(current.as_ref(), self.duration, false);
@@ -55,7 +48,6 @@ impl PlaybackController {
             let current = self.queue.current().cloned();
             self.tracker.track_changed(current.as_ref(), self.duration, false);
         }
-        // Autoplay goes on half a minute before the end, so its first track is there in time.
         if !self.autoplay_requested
             && self.is_playing
             && !self.queue.has_up_next()
@@ -94,7 +86,6 @@ impl PlaybackController {
                 self.play_trouble = None;
             }
         }
-        // A stalled stream still ticks: listening time only while the audio moves.
         if self.is_playing && is_moving {
             let reports = self.tracker.advanced(self.elapsed);
             self.report(reports);
@@ -109,10 +100,8 @@ impl PlaybackController {
         }
         let order_index = song_id.as_deref().and_then(|id| self.queue.order_index_following(id));
         let (Some(song_id), Some(order_index)) = (song_id, order_index) else {
-            // Nothing playing and nothing loaded: a paused load (the queue restored at launch,
-            // before the sign-in reached the engine) found nothing to play the track from. The
-            // track stays where it is; a press of play loads it again. Without this the
-            // restored queue was run through, and whatever came next started on its own.
+            // A paused load, the queue restored at launch before the sign-in reached the engine, found nothing
+            // to play from. Without this the restored queue was run through and whatever came next started.
             if !self.is_playing && !self.output.holds_current() {
                 self.log(
                     "playback",
@@ -120,15 +109,11 @@ impl PlaybackController {
                 );
                 return;
             }
-            // Ran off the end of the window: the queue decides, and the output is rebuilt
-            // from it -- loaded but not played if the sleep timer was waiting for this end.
             if self.queue.advance() {
                 self.queue_did_change();
                 let stops = self.app.track_did_finish(self.queue.current());
                 self.rebuild_output(!stops, 0.0);
             } else if self.autoplay_active() {
-                // The end came before Autoplay's tracks did: wait for them rather than stop,
-                // unless something else is put on meanwhile.
                 let generation = self.play_generation;
                 let app = self.app.clone();
                 self.ask(
@@ -159,7 +144,6 @@ impl PlaybackController {
         let next = self.queue.tracks[self.queue.order[order_index]].clone();
         let stops = self.app.track_did_finish(Some(&next));
         self.top_up_mix_queue();
-        // Played to the end: nothing to come back to.
         if let Some(finished) = self.queue.current().cloned()
             && let Some(write) = self.resume.clear(&finished.id)
         {
@@ -179,11 +163,9 @@ impl PlaybackController {
         self.refill_window();
         self.publish_now_playing();
         self.persist();
-        // It would not open while it waited, and is what plays now: seen to now.
         if self.failed_ahead.remove(&song_id) && !self.output.holds_current() {
             self.handle_could_not_open(&song_id, false, false);
         }
-        // End of track or end of album: stop at the very start of the next.
         if stops {
             self.pause();
             self.seek(0.0);
@@ -211,8 +193,6 @@ impl PlaybackController {
             );
             return;
         }
-        // With no server, a song on this device further down the queue plays where this
-        // one can't. The music goes on.
         if self.app.is_server_unreachable() && self.move_to_playable_here(song_id) {
             return;
         }
@@ -264,7 +244,6 @@ impl PlaybackController {
         );
     }
 
-    /// The server stopped answering while a stream was opening: on to a song here.
     pub fn server_went_silent(&mut self) {
         if self.remote.is_some() || self.video.is_some() || !self.is_playing {
             return;
@@ -345,7 +324,6 @@ impl PlaybackController {
             return;
         };
         let length = wanted.duration.unwrap_or(0) as f64;
-        // At its very end there is nothing left to hear: moving on was right.
         if length > 0.0 && position >= length - 3.0 {
             return;
         }
@@ -411,7 +389,6 @@ impl PlaybackController {
             self.failed_ahead.insert(song_id.to_string());
             return;
         }
-        // Loaded paused, at launch: play loads it again.
         if !self.is_playing {
             return;
         }
@@ -505,7 +482,6 @@ impl PlaybackController {
             title: title.to_string(),
             step: TroubleStep::Skipped,
         });
-        // The output has joined the next one on already.
         if moved_on {
             return;
         }
@@ -524,14 +500,12 @@ impl PlaybackController {
         self.failed_ahead.clear();
     }
 
-    /// The system's notice that its media services restarted (the phone's audio session).
     pub fn system_media_reset(&mut self) {
         self.media_services_were_reset(true);
     }
 
-    /// New players, the track loaded again. A failing track can report it once per item in
-    /// the window: those within five seconds are one restart; the system's own notice always
-    /// counts.
+    /// A failing track can report it once per item in the window: those within five seconds are one
+    /// restart. The system's own notice always counts.
     pub(super) fn media_services_were_reset(&mut self, by_system: bool) {
         if !by_system
             && self
@@ -563,8 +537,6 @@ impl PlaybackController {
         }
     }
 
-    // MARK: - Now Playing
-
     pub(super) fn publish_now_playing(&self) {
         let Some(song) = self.video_song.clone().or_else(|| self.queue.current().cloned()) else {
             self.app.now_playing(None);
@@ -587,8 +559,6 @@ impl PlaybackController {
         }));
     }
 
-    // MARK: - Persistence
-
     pub(super) fn snapshot(&self) -> QueueSnapshot {
         QueueSnapshot {
             queue: self.queue.clone(),
@@ -597,7 +567,6 @@ impl PlaybackController {
         }
     }
 
-    /// Saved two seconds after the last change; the server's copy is debounced in QueueSync.
     pub(super) fn persist(&mut self) {
         if self.remote.is_some() || self.video_song.is_some() {
             return;
@@ -638,12 +607,10 @@ impl PlaybackController {
         }
     }
 
-    /// Whether a save is waiting on its timer.
     pub fn has_pending_save(&self) -> bool {
         self.has_timer("save")
     }
 
-    /// The queue from the last session, loaded paused.
     pub fn restore(&mut self) {
         let Some(snapshot) = self.store.load_or_legacy() else {
             return;
@@ -652,6 +619,7 @@ impl PlaybackController {
             return;
         }
         self.last_saved_at = Some(snapshot.saved_at);
+        self.flowed = snapshot.queue.flowing_ids();
         self.set_queue(snapshot.queue);
         let title = self
             .queue

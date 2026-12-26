@@ -1,13 +1,5 @@
-//! Everything the UI talks to for playback. (Swift: `PlaybackController`.)
-//!
-//! Owns the queue, the play tracker and persistence, and makes the decisions about sound --
-//! which chain a track gets, whether a transition fades. It does **not** produce the sound:
-//! that is the player's `QueueOutput`, which executes those decisions.
-//!
-//! Runs on the engine's one thread, as the Swift one ran on the main actor: every command,
-//! player event, timer and finished background question is handled there in turn, so
-//! nothing here needs a lock. Work that waits (Autoplay fetching songs, asking whether the
-//! server answers) runs on a worker and comes back as a job.
+//! Runs on the engine's one thread: every command, player event, timer and answer is handled there in
+//! turn, so nothing here needs a lock. Work that waits runs on a worker and comes back as a job.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -30,20 +22,17 @@ use crate::skip;
 use crate::stations::Station;
 
 mod elsewhere;
+mod flow;
 mod policy;
 mod queueing;
 mod transitions;
 mod transport;
 pub use policy::{PlaybackPolicy, needs_transcode};
 
-/// A shuffle's order for the tracks to come: positions in, positions out.
 type Ordering = dyn Fn(&[usize], &[Song]) -> Vec<usize>;
 
-/// Something to run on the engine thread with the controller in hand.
 pub type Job = Box<dyn FnOnce(&mut PlaybackController) + Send>;
 
-/// Set when playback started somewhere other than the beginning because a resume position
-/// was known: the "Resumed from 42:10 - Start over" strip.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResumeNotice {
     pub song_id: String,
@@ -53,15 +42,11 @@ pub struct ResumeNotice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TroubleStep {
-    /// Asked for once more.
     Retrying,
-    /// Gone past, on to the next song.
     Skipped,
-    /// Too many in a row: stopped, rather than working through the queue.
     Stopped,
 }
 
-/// A song that would not play though the server answered, and what was done about it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayTrouble {
@@ -72,7 +57,6 @@ pub struct PlayTrouble {
 }
 
 impl PlayTrouble {
-    /// What the player's strip says; `None` when it is not for the song playing now.
     pub fn line(&self, current: Option<&str>) -> Option<String> {
         match self.step {
             TroubleStep::Retrying => (Some(self.song_id.as_str()) == current)
@@ -84,17 +68,15 @@ impl PlayTrouble {
 }
 
 pub const UNPLAYABLE_LIMIT: usize = 3;
-/// How long a track may take to open before it is asked for again.
 const OPEN_PATIENCE: Duration = Duration::from_secs(12);
 /// Seconds before each retry of a track the server did not answer for: a blip is ridden out
 /// in a few minutes; an outage is left paused rather than resumed an hour later.
 const RETRY_DELAYS: [f64; 5] = [5.0, 15.0, 30.0, 60.0, 120.0];
-/// Current + 2 upcoming: preloading the next is what makes the boundary gapless; a
-/// 292-track playlist inserted whole would be a connection stampede.
+/// Preloading the next is what makes the boundary gapless; a playlist inserted whole would be a
+/// connection stampede.
 const WINDOW_SIZE: usize = 3;
 pub const SPEED_RANGE: (f32, f32) = (0.5, 2.0);
 
-/// A press of a playback control, until what it asked for is heard: logged for every one.
 struct Press {
     what: String,
     at: Instant,
@@ -102,21 +84,17 @@ struct Press {
     told_to_play: Option<f64>,
 }
 
-/// Another device this one is playing to: commands go to it.
 pub trait RemoteLink: Send {
     fn send(&self, command: RemoteCommand);
 }
 
-/// A music video playing in the track's place.
 pub trait VideoStandIn: Send {
     fn play(&mut self);
     fn pause(&mut self);
     fn seek(&mut self, seconds: f64);
 }
 
-/// What stands in while a new song's video is being found: nothing plays, so the track is
-/// never heard ahead of its video. The video service replaces it with the video, or ends it
-/// and the track plays.
+/// Nothing plays while a song's video is being found, so the track is never heard ahead of it.
 struct WaitingForVideo;
 
 impl VideoStandIn for WaitingForVideo {
@@ -125,7 +103,6 @@ impl VideoStandIn for WaitingForVideo {
     fn seek(&mut self, _seconds: f64) {}
 }
 
-/// How long a new song waits for its video before its track plays anyway.
 const VIDEO_PATIENCE: Duration = Duration::from_secs(20);
 
 struct Timer {
@@ -135,7 +112,6 @@ struct Timer {
 }
 
 pub struct PlaybackController {
-    // MARK: Observable state
     queue: PlaybackQueue,
     pub is_playing: bool,
     pub is_buffering: bool,
@@ -150,26 +126,19 @@ pub struct PlaybackController {
     pub can_add_to_up_next: bool,
     pub speed: f32,
     pub play_generation: u64,
-    /// Bumped with every change of the queue, for what shows it.
     pub queue_version: u64,
     pub last_saved_at: Option<Date>,
-    /// Set while two songs are being compared: moving between them is listening, not a
-    /// verdict on either, so no skip counts.
+    /// While two songs are compared, moving between them is not a verdict on either: no skip counts.
     pub is_comparing: bool,
-    /// The ring the mixer copies what it plays into, kept here too so the terminal's
-    /// spectrum can read it while the window's visualiser does.
     spectrum_sink: Option<std::sync::Arc<std::sync::Mutex<music_player::sample_buffer::SampleBuffer>>>,
     shows_followed_playing: bool,
     is_following_move: bool,
     pub remote: Option<Box<dyn RemoteLink>>,
     pub video: Option<Box<dyn VideoStandIn>>,
     pub video_song: Option<Song>,
-    /// `video` is the stand-in waiting for the song's video, not a video.
     video_waiting: bool,
-    /// Cleared while the video service hands the track back, so that play is the track's.
     video_may_take_over: bool,
 
-    // MARK: Dependencies
     output: Box<dyn AudioOutput>,
     app: Arc<dyn AppContext>,
     policy: Arc<PlaybackPolicy>,
@@ -179,10 +148,8 @@ pub struct PlaybackController {
     jobs: Sender<Job>,
     timers: Vec<Timer>,
 
-    // MARK: Private state
     autoplay_requested: bool,
-    /// The song just put on, while it is coming over the network and has yet to make a
-    /// sound: until it does, the cache fetches nothing.
+    /// Until it makes a sound, the cache fetches nothing.
     opening_song_id: Option<String>,
     retry_attempt: usize,
     retrying: bool,
@@ -191,6 +158,8 @@ pub struct PlaybackController {
     retried_open: Option<String>,
     unplayable_in_a_row: usize,
     failed_ahead: HashSet<String>,
+    flowed: HashSet<String>,
+    is_flowing: bool,
     unannounced_song_id: Option<String>,
     buffering_since: Option<Instant>,
     buffering_song: Option<(String, String, f64)>,
@@ -255,6 +224,8 @@ impl PlaybackController {
             retried_open: None,
             unplayable_in_a_row: 0,
             failed_ahead: HashSet::new(),
+            flowed: HashSet::new(),
+            is_flowing: false,
             unannounced_song_id: None,
             buffering_since: None,
             buffering_song: None,
@@ -267,8 +238,6 @@ impl PlaybackController {
         }
     }
 
-    // MARK: - Reading
-
     pub fn queue(&self) -> &PlaybackQueue {
         &self.queue
     }
@@ -277,8 +246,6 @@ impl PlaybackController {
         self.elapsed
     }
 
-    /// Seconds into the track at this moment, not at the last tick: carried on from the last
-    /// tick at the playing speed, never further than one tick could have been missed by.
     pub fn elapsed_now(&self) -> f64 {
         if !((self.is_playing && !self.is_buffering) || self.shows_followed_playing) {
             return self.elapsed;
@@ -297,12 +264,10 @@ impl PlaybackController {
         }
     }
 
-    /// Whether what is playing comes over the network right now.
     pub fn is_streaming(&self) -> bool {
         self.is_playing && matches!(self.current_delivery(), Some(crate::context::Delivery::Stream(..)))
     }
 
-    /// Where the current song's bytes were found when the player asked.
     pub fn current_delivery(&self) -> Option<crate::context::Delivery> {
         self.current_song.as_ref().and_then(|s| self.policy.delivery_of(&s.id))
     }
@@ -315,8 +280,6 @@ impl PlaybackController {
         self.queue.has_up_next() || self.remote.is_some() || self.autoplay_active()
     }
 
-    /// Autoplay applies to the queue as it stands: switched on, repeat off, a short queue,
-    /// nothing that extends itself, and not while another device is played to.
     pub fn autoplay_active(&self) -> bool {
         self.remote.is_none()
             && crate::autoplay::rules::is_active(
@@ -331,7 +294,6 @@ impl PlaybackController {
         self.output.as_ref()
     }
 
-    /// The ring the mixer copies what it plays into, for the visualiser; `None` to stop.
     pub fn set_spectrum_sink(
         &mut self,
         sink: Option<std::sync::Arc<std::sync::Mutex<music_player::sample_buffer::SampleBuffer>>>,
@@ -340,19 +302,14 @@ impl PlaybackController {
         self.output.set_spectrum_sink(sink);
     }
 
-    /// The ring as it stands, for the terminal's spectrum; `None` when nothing plays.
     pub fn spectrum(&self) -> Option<std::sync::Arc<std::sync::Mutex<music_player::sample_buffer::SampleBuffer>>> {
         self.spectrum_sink.clone()
     }
 
-    // MARK: - Engine loop
-
-    /// The soonest timer, for the loop to sleep until.
     pub fn next_deadline(&self) -> Option<Instant> {
         self.timers.iter().map(|t| t.at).min()
     }
 
-    /// Runs every timer that is due.
     pub fn run_due_timers(&mut self) {
         let now = Instant::now();
         let mut due = Vec::new();
@@ -387,7 +344,6 @@ impl PlaybackController {
         self.timers.iter().any(|t| t.key == key)
     }
 
-    /// Runs `work` on a worker thread and `then` back here with its answer.
     fn ask<R: Send + 'static>(
         &self,
         work: impl FnOnce() -> R + Send + 'static,
@@ -404,7 +360,6 @@ impl PlaybackController {
             });
     }
 
-    /// What the player said: called by the loop for each event.
     pub fn handle(&mut self, event: PlayerEvent) {
         match event {
             PlayerEvent::Advanced(id) => self.handle_advanced(id),
@@ -416,13 +371,10 @@ impl PlaybackController {
         }
     }
 
-    // MARK: - The log
-
     fn log(&self, area: &str, line: &str) {
         self.app.log(area, line);
     }
 
-    /// Every command in the log, from the screen, the lock screen, a remote or a shortcut.
     fn log_command(&self, what: &str) {
         let remote = if self.remote.is_some() {
             " (to the device being controlled)"
@@ -441,7 +393,6 @@ impl PlaybackController {
         });
     }
 
-    /// Something the press waited on, by whoever did the waiting: the handoff, say.
     pub fn note_press_step(&mut self, step: &str) {
         if let Some(press) = self.press.as_mut() {
             press.steps.push(step.to_string());
@@ -528,7 +479,6 @@ impl PlaybackController {
     }
 }
 
-/// m:ss, as the log writes times into a track.
 pub fn clock(seconds: f64) -> String {
     let s = seconds.max(0.0) as i64;
     if s >= 3600 {
