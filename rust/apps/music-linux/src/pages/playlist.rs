@@ -1,8 +1,3 @@
-//! A playlist, in the server's order, never re-sorted. Its rows can be removed or moved; a
-//! cover can be chosen for it, kept on this computer. Past 400 rows the list builds only as
-//! it scrolls: a smart playlist of the whole library is tens of thousands of songs.
-//! (Swift: `PlaylistPage`, `PlaylistCell`.)
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -24,6 +19,11 @@ use crate::page::{self, Loader, Page, PageOptions};
 use crate::pages::album::pill;
 use crate::selection::TrackSelection;
 
+mod suggestions;
+
+use suggestions::SuggestionsSection;
+
+/// A smart playlist can be the whole library: past this many rows they are built as they scroll in.
 const LONG_LIST: usize = 400;
 
 pub struct PlaylistRef {
@@ -53,6 +53,7 @@ pub fn make(env: &Env, playlist: PlaylistRef) -> Page {
     let songs: Rc<RefCell<Vec<Song>>> = Rc::new(RefCell::new(Vec::new()));
     let selection = TrackSelection::new();
     let download = DownloadButton::new(env, &playlist.id, &playlist.name, songs.clone());
+    let suggestions = SuggestionsSection::new(env, &playlist.id);
     let current = Rc::new(RefCell::new(playlist));
     let (e, s, c) = (env.clone(), songs.clone(), current.clone());
     let menu = menus::menu_button("view-more-symbolic", &["flat"], "", move || {
@@ -89,7 +90,7 @@ pub fn make(env: &Env, playlist: PlaylistRef) -> Page {
     let title = current.borrow().name.clone();
     let page = page::make(
         &title,
-        &loader.bin,
+        &suggestions.below(&loader.bin),
         PageOptions {
             scrolls: true,
             clamp: Some(1600),
@@ -100,62 +101,72 @@ pub fn make(env: &Env, playlist: PlaylistRef) -> Page {
     page.header.pack_end(&menu);
     page.header.pack_end(&download.root);
     page.header.pack_end(&selection.button());
-    // No cover of its own for the backdrop, as in Swift: the playing song's colours stay.
 
     let load: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-    let f: Rc<dyn Fn()> = {
-        let (env, bin, songs, download, selection, current, load) = (
-            env.clone(),
-            loader.bin.clone(),
-            songs.clone(),
-            download.clone(),
-            selection.clone(),
-            current.clone(),
-            load.clone(),
-        );
+    let reload: Rc<dyn Fn()> = {
+        // Weak: the page's rows hold this too, and would keep a closed page alive.
+        let again = Rc::downgrade(&load);
         Rc::new(move || {
-            let (app, id) = (env.app.clone(), current.borrow().id.clone());
-            let (env, bin, songs, download, selection, current, load) = (
-                env.clone(),
-                bin.clone(),
-                songs.clone(),
-                download.clone(),
-                selection.clone(),
-                current.clone(),
-                load.clone(),
-            );
-            env.clone()
-                .load(async move { app.playlist(&id).await }, move |(detail, saved)| {
-                    let Some(detail) = detail else {
-                        bin.set_child(Some(&Loader::offline()));
-                        return;
-                    };
-                    *songs.borrow_mut() = detail.entry.clone().unwrap_or_default();
-                    download.songs_changed();
-                    selection.end();
-                    let reload = load.borrow().clone().unwrap_or_else(|| Rc::new(|| {}));
-                    bin.set_child(Some(&content(
-                        &env,
-                        &current.borrow(),
-                        &detail,
-                        saved,
-                        &selection,
-                        songs.clone(),
-                        reload,
-                    )));
-                });
+            if let Some(load) = again.upgrade().and_then(|l| l.borrow().clone()) {
+                load();
+            }
         })
     };
-    *load.borrow_mut() = Some(f.clone());
-    f();
-    // Again when the server comes back, and when the playlist changes (renamed, songs
-    // added from elsewhere): its name, count and change time are watched.
-    let (l, last) = (f.clone(), Rc::new(Cell::new(env.hub.with(|h| h.server_returns))));
+    let (e, bin, s, d, sel, c) = (
+        env.clone(),
+        loader.bin.downgrade(),
+        songs.clone(),
+        download.clone(),
+        selection.clone(),
+        current.clone(),
+    );
+    *load.borrow_mut() = Some(Rc::new(move || {
+        let (app, id) = (e.app.clone(), c.borrow().id.clone());
+        let (env, bin, songs, download, selection, current, reload, suggestions) = (
+            e.clone(),
+            bin.clone(),
+            s.clone(),
+            d.clone(),
+            sel.clone(),
+            c.clone(),
+            reload.clone(),
+            suggestions.clone(),
+        );
+        e.load(async move { app.playlist(&id).await }, move |(detail, saved)| {
+            let Some(bin) = bin.upgrade() else { return };
+            let Some(detail) = detail else {
+                bin.set_child(Some(&Loader::offline()));
+                return;
+            };
+            *songs.borrow_mut() = detail.entry.clone().unwrap_or_default();
+            download.songs_changed();
+            selection.end();
+            let body = content(
+                &env,
+                &current.borrow(),
+                &detail,
+                saved,
+                &selection,
+                songs.clone(),
+                reload,
+            );
+            bin.set_child(Some(&body));
+            suggestions.playlist_loaded(&songs.borrow());
+        });
+    }));
+    let load = move || {
+        let load = load.borrow().clone();
+        if let Some(load) = load {
+            load();
+        }
+    };
+    load();
+    let last = Cell::new(env.hub.with(|h| h.server_returns));
     let seen = Rc::new(RefCell::new(stamp(&app, &current.borrow().id)));
     let (a, c, p) = (app.clone(), current.clone(), page.page.clone());
     env.hub.watch(&loader.bin, move |_, hub| {
         if last.replace(hub.server_returns) != hub.server_returns {
-            l();
+            load();
             return;
         }
         let id = c.borrow().id.clone();
@@ -166,7 +177,7 @@ pub fn make(env: &Env, playlist: PlaylistRef) -> Page {
                 c.borrow_mut().name = entry.name.clone();
                 p.set_title(&entry.name);
             }
-            l();
+            load();
         }
     });
     page
@@ -180,7 +191,7 @@ fn content(
     selection: &TrackSelection,
     all: Rc<RefCell<Vec<Song>>>,
     reload: Rc<dyn Fn()>,
-) -> gtk::Widget {
+) -> gtk::Box {
     let app = env.app.clone();
     let songs = detail.entry.clone().unwrap_or_default();
     let playable = if saved {
@@ -365,7 +376,7 @@ fn content(
     body.set_margin_end(12);
     body.set_margin_top(24);
     body.set_margin_bottom(24);
-    body.upcast()
+    body
 }
 
 fn draggable(row: &gtk::ListBoxRow, index: usize, on_drop: impl Fn(usize) -> bool + 'static) {

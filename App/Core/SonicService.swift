@@ -133,6 +133,16 @@ final class SonicService {
         return await hydrate(hits.map(\.id))
     }
 
+    func similarInTurn(to songIDs: [String], ofEach limit: Int) async -> [Song]? {
+        guard isAvailable else { return nil }
+        let client = client
+        let lists = await ordered(songIDs) { id in
+            (try? await client.similarTracks(to: id, limit: limit))?.map(\.id)
+        }
+        let ids = PlaylistSuggestions.takingTurns(lists)
+        return ids.isEmpty ? nil : await hydrate(ids)
+    }
+
     func distantSongs(from song: Song, limit: Int = 50) async -> [Song]? {
         guard isAvailable, let hits = try? await client.distantTracks(from: song.id, limit: limit), !hits.isEmpty
         else { return nil }

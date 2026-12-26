@@ -49,6 +49,7 @@ func logicPackage() -> Package {
                     "PlaylistArrangement.swift",
                     "PlaylistMembership.swift",
                     "PlaylistHolding.swift",
+                    "PlaylistSuggestions.swift",
                     "FetchRetry.swift",
                     "SettingsLog.swift",
                     "SkipMemory.swift",

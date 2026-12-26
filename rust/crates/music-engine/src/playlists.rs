@@ -10,8 +10,10 @@ use crate::models::recording_key;
 
 mod holding;
 mod library;
+mod suggestions;
 
 use holding::PlaylistHolding;
+pub use suggestions::{Suggestions, taking_turns};
 
 pub fn missing(songs: &[Song], entries: &[Song]) -> Vec<Song> {
     let mut ids: HashSet<String> = entries.iter().map(|s| s.id.clone()).collect();
@@ -172,7 +174,6 @@ impl App {
         self.emit(Event::Playlists);
     }
 
-    /// Moving one by hand makes the order their own: My Order in the sort menu.
     pub fn move_rest(&self, from: usize, to: usize, shown: &[Playlist]) {
         let ids: Vec<String> = shown.iter().map(|p| p.id.clone()).collect();
         self.settings.set_strings(CUSTOM, &moved(&ids, from, to));
@@ -313,8 +314,7 @@ impl App {
         if saved { self.playable_here(songs) } else { songs }
     }
 
-    /// The songs with a copy on this device, downloaded or cached, in their order; all of
-    /// them when none is here, so a tap still starts something and says why it can't play.
+    /// All of them when none is here, so a tap still starts something and says why it can't play.
     pub fn playable_here(&self, songs: Vec<Song>) -> Vec<Song> {
         let here: Vec<Song> = songs
             .iter()
@@ -473,7 +473,6 @@ impl PlaylistStore {
         let ids: Vec<String> = adding.iter().map(|s| s.id.clone()).collect();
         match client.add_to_playlist(&playlist.id, &ids).await {
             Ok(()) => {
-                // A downloaded playlist's download follows: the new songs come down too.
                 crate::playlist_sync::PlaylistSync::sync_soon(app, 3);
                 Outcome::Added(adding.len(), songs.len() - adding.len())
             }
@@ -574,8 +573,6 @@ impl PlaylistStore {
             .min_by_key(|i| (*i as i64 - index as i64).abs())
     }
 
-    /// Takes the song shown at `index` off the playlist (the copy nearest there, when it is
-    /// listed twice). Edits run one at a time.
     pub async fn remove(&self, app: &Arc<App>, song: &Song, index: usize, playlist_id: &str) -> bool {
         let _one = self.editing.lock().await;
         if app.is_server_unreachable() {
@@ -597,7 +594,6 @@ impl PlaylistStore {
         };
         match client.remove_from_playlist(playlist_id, &[position as i64]).await {
             Ok(()) => {
-                // And its download: the song leaves it, deleted unless something else has it.
                 crate::playlist_sync::PlaylistSync::sync_soon(app, 3);
                 true
             }
@@ -625,8 +621,7 @@ impl PlaylistStore {
         true
     }
 
-    /// Moves the song shown at `index` to before `anchor` (or to the end), through
-    /// Navidrome's own API: Subsonic can only replace a playlist whole.
+    /// Through the server's own API: Subsonic can only replace a playlist whole.
     pub async fn move_song(
         &self,
         app: &Arc<App>,
@@ -659,7 +654,6 @@ impl PlaylistStore {
             .move_playlist_track(playlist_id, position + 1, target + 1)
             .await
         {
-            // The downloaded copy's order follows.
             Ok(_) => crate::playlist_sync::PlaylistSync::sync_soon(app, 3),
             Err(e) => app.log("playlist", &format!("reorder failed: {}", e.message())),
         }
