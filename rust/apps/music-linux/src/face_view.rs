@@ -1,0 +1,352 @@
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gtk4 as gtk;
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::prelude::*;
+use gtk4::subclass::prelude::ObjectSubclassIsExt;
+use music_engine::models::RepeatMode;
+use music_pictures::face::{Action, Face, Now, Picture, Piece, Touch, fit};
+use music_player::sample_buffer;
+
+use crate::artwork::{self, Size};
+use crate::env::Env;
+use crate::lettering::PangoLettering;
+
+const SHORTEST_FRAME: Duration = Duration::from_micros(16_000);
+/// Long enough for a record to run down and a needle to fall; nothing is drawn after that.
+const STILL_FOR: Duration = Duration::from_secs(2);
+
+pub struct FaceView {
+    pub area: FaceArea,
+    env: Env,
+    face: RefCell<Option<Box<dyn Face>>>,
+    cover_size: Size,
+    cover: RefCell<Option<String>>,
+    samples: RefCell<Vec<f32>>,
+    is_running: Cell<bool>,
+    last_frame: Cell<Option<i64>>,
+    still_since: Cell<Option<i64>>,
+}
+
+impl FaceView {
+    pub fn new(env: &Env, cover_size: Size) -> Rc<FaceView> {
+        let area: FaceArea = glib::Object::new();
+        area.set_hexpand(true);
+        area.set_vexpand(true);
+        let view = Rc::new(FaceView {
+            area: area.clone(),
+            env: env.clone(),
+            face: RefCell::new(None),
+            cover_size,
+            cover: RefCell::new(None),
+            samples: RefCell::new(vec![0.0; sample_buffer::CAPACITY]),
+            is_running: Cell::new(false),
+            last_frame: Cell::new(None),
+            still_since: Cell::new(None),
+        });
+        crate::reactive::keep(&area, view.clone());
+        let weak = Rc::downgrade(&view);
+        area.connect_map(move |_| {
+            if let Some(view) = weak.upgrade() {
+                let buffer = view.env.spectrum_buffer.clone();
+                view.env.command(move |p| p.set_spectrum_sink(Some(buffer)));
+            }
+            run(&weak);
+        });
+        let weak = Rc::downgrade(&view);
+        env.playback.watch(&area, move |_, _| {
+            if let Some(view) = weak.upgrade() {
+                view.follow_cover();
+            }
+            run(&weak);
+        });
+        view.follow_touches();
+        view
+    }
+
+    pub fn show(self: &Rc<Self>, face: Option<Box<dyn Face>>) {
+        *self.face.borrow_mut() = face;
+        *self.cover.borrow_mut() = None;
+        self.follow_cover();
+        run(&Rc::downgrade(self));
+    }
+
+    pub fn has_face(&self) -> bool {
+        self.face.borrow().is_some()
+    }
+
+    fn follow_cover(self: &Rc<Self>) {
+        let song = self.env.playback.with(|s| s.current.clone());
+        let cover = song.and_then(|song| song.cover_art);
+        if self.face.borrow().is_none() || *self.cover.borrow() == cover {
+            return;
+        }
+        *self.cover.borrow_mut() = cover.clone();
+        let Some(id) = cover else {
+            self.set_cover(None);
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        artwork::load(&self.env, &id.clone(), self.cover_size, move |texture| {
+            let Some(view) = weak.upgrade() else { return };
+            if view.cover.borrow().as_deref() == Some(id.as_str()) {
+                view.set_cover(texture);
+            }
+        });
+    }
+
+    fn set_cover(self: &Rc<Self>, texture: Option<gdk::Texture>) {
+        if let Some(face) = self.face.borrow_mut().as_mut() {
+            face.set_cover(texture.map(|texture| artwork::pixels(&texture)));
+        }
+        run(&Rc::downgrade(self));
+    }
+
+    fn now(&self) -> Now {
+        if let Ok(buffer) = self.env.spectrum_buffer.try_lock() {
+            buffer.snapshot(&mut self.samples.borrow_mut());
+        }
+        let sample_rate = self.env.spectrum_buffer.lock().map_or(48_000.0, |b| b.sample_rate);
+        self.env.playback.with(|state| {
+            let song = state.current.as_ref();
+            Now {
+                title: song.map(|song| song.title.clone()).unwrap_or_default(),
+                artist: song.and_then(|song| song.artist.clone()).unwrap_or_default(),
+                album: song.and_then(|song| song.album.clone()).unwrap_or_default(),
+                elapsed: self.env.elapsed_now().min(state.duration),
+                duration: state.duration,
+                is_playing: state.is_playing,
+                volume: self.env.volume.get(),
+                is_shuffled: state.is_shuffled,
+                repeats: state.repeat != RepeatMode::Off,
+                samples: self.samples.borrow().clone(),
+                sample_rate,
+                ..Now::default()
+            }
+        })
+    }
+
+    fn frame(&self, at: i64) -> glib::ControlFlow {
+        let since = self.last_frame.get().map_or(0, |last| at - last);
+        if since > 0 && since < SHORTEST_FRAME.as_micros() as i64 {
+            return glib::ControlFlow::Continue;
+        }
+        self.last_frame.set(Some(at));
+        let mut face = self.face.borrow_mut();
+        let canvas = self.area.canvas();
+        let (Some(face), Some(canvas)) = (face.as_mut(), canvas) else {
+            return glib::ControlFlow::Break;
+        };
+        let now = self.now();
+        let pieces = face.pieces(&now, since as f64 / 1e6, canvas, &PangoLettering);
+        if self.area.show(pieces) || now.is_playing {
+            self.still_since.set(None);
+            return glib::ControlFlow::Continue;
+        }
+        let still_since = self.still_since.get().unwrap_or(at);
+        self.still_since.set(Some(still_since));
+        if at - still_since > STILL_FOR.as_micros() as i64 {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    }
+
+    fn follow_touches(self: &Rc<Self>) {
+        let drag = gtk::GestureDrag::new();
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_begin(move |_, x, y| touch(&weak, (x, y), Touch::Began));
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_update(move |drag, x, y| touch(&weak, moved(drag, x, y), Touch::Moved));
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_end(move |drag, x, y| touch(&weak, moved(drag, x, y), Touch::Ended));
+        self.area.add_controller(drag);
+    }
+
+    fn act(&self, action: Action) {
+        let env = &self.env;
+        match action {
+            Action::PlayPause => env.command(|p| p.toggle_play_pause()),
+            Action::Play => env.command(|p| p.play(false)),
+            Action::Pause | Action::Stop => env.command(|p| p.pause()),
+            Action::Next => env.command(|p| p.next()),
+            Action::Previous => env.command(|p| p.previous()),
+            Action::Shuffle => env.command(|p| p.toggle_shuffle()),
+            Action::Repeat => env.command(|p| p.cycle_repeat()),
+            Action::Seek(position) => {
+                let to = position * env.playback.with(|state| state.duration);
+                env.command(move |p| p.seek(to));
+            }
+            Action::Volume(level) => match env.remote.as_ref().and_then(|r| r.session()) {
+                Some(session) => session.set_volume(level),
+                None => env.set_volume(level),
+            },
+        }
+    }
+}
+
+fn moved(drag: &gtk::GestureDrag, x: f64, y: f64) -> (f64, f64) {
+    let (from_x, from_y) = drag.start_point().unwrap_or_default();
+    (from_x + x, from_y + y)
+}
+
+fn touch(view: &Weak<FaceView>, (x, y): (f64, f64), touch: Touch) {
+    let Some(this) = view.upgrade() else { return };
+    let now = this.now();
+    let action = this.face.borrow_mut().as_mut().and_then(|face| {
+        let (width, height) = (this.area.width() as u32, this.area.height() as u32);
+        let (scale, left, top) = fit(face.size(), (width, height));
+        face.touch(&now, ((x as f32 - left) / scale, (y as f32 - top) / scale), touch)
+    });
+    if let Some(action) = action {
+        this.act(action);
+    }
+    run(view);
+}
+
+fn run(view: &Weak<FaceView>) {
+    let Some(this) = view.upgrade() else { return };
+    this.still_since.set(None);
+    if this.is_running.get() || !this.area.is_mapped() || this.face.borrow().is_none() {
+        return;
+    }
+    this.is_running.set(true);
+    this.last_frame.set(None);
+    let weak = view.clone();
+    this.area.add_tick_callback(move |area, clock| {
+        let Some(view) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let flow = if area.is_mapped() {
+            view.frame(clock.frame_time())
+        } else {
+            glib::ControlFlow::Break
+        };
+        view.is_running.set(flow == glib::ControlFlow::Continue);
+        flow
+    });
+}
+
+glib::wrapper! {
+    pub struct FaceArea(ObjectSubclass<drawn::FaceArea>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl FaceArea {
+    fn pixels_a_point(&self) -> f64 {
+        let surface = self.native().and_then(|native| native.surface());
+        surface.map_or(1.0, |surface| surface.scale())
+    }
+
+    fn canvas(&self) -> Option<(u32, u32)> {
+        let scale = self.pixels_a_point();
+        let pixels = |points: i32| (points as f64 * scale).round() as u32;
+        let canvas = (pixels(self.width()), pixels(self.height()));
+        (canvas.0 > 0 && canvas.1 > 0).then_some(canvas)
+    }
+
+    fn show(&self, pieces: Vec<Piece>) -> bool {
+        let is_new = self.imp().show(pieces);
+        if is_new {
+            self.queue_draw();
+        }
+        is_new
+    }
+}
+
+struct Shared(Arc<Picture>);
+
+impl AsRef<[u8]> for Shared {
+    fn as_ref(&self) -> &[u8] {
+        &self.0.premultiplied_rgba
+    }
+}
+
+mod drawn {
+    use std::collections::HashMap;
+
+    use gtk4::subclass::prelude::*;
+    use gtk4::{graphene, gsk};
+
+    use super::*;
+
+    #[derive(Default)]
+    pub struct FaceArea {
+        pieces: RefCell<Vec<Piece>>,
+        textures: RefCell<HashMap<u64, gdk::MemoryTexture>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for FaceArea {
+        const NAME: &'static str = "SonicFaceArea";
+        type Type = super::FaceArea;
+        type ParentType = gtk::Widget;
+    }
+
+    impl ObjectImpl for FaceArea {}
+
+    impl WidgetImpl for FaceArea {
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let widget = self.obj();
+            let to_points = 1.0 / widget.pixels_a_point() as f32;
+            let (width, height) = (widget.width() as f32, widget.height() as f32);
+            snapshot.push_clip(&graphene::Rect::new(0.0, 0.0, width, height));
+            snapshot.scale(to_points, to_points);
+            let textures = self.textures.borrow();
+            for piece in self.pieces.borrow().iter() {
+                let Some(texture) = textures.get(&piece.key) else {
+                    continue;
+                };
+                let [xx, yx, xy, yy, x, y] = piece.place;
+                snapshot.save();
+                snapshot.translate(&graphene::Point::new(x, y));
+                let across = xx.hypot(yx);
+                snapshot.rotate(yx.atan2(xx).to_degrees());
+                snapshot.scale(across, (xx * yy - xy * yx) / across);
+                if piece.opacity < 1.0 {
+                    snapshot.push_opacity(piece.opacity as f64);
+                }
+                let picture = &piece.picture;
+                let area = graphene::Rect::new(0.0, 0.0, picture.width as f32, picture.height as f32);
+                snapshot.append_scaled_texture(texture, gsk::ScalingFilter::Linear, &area);
+                if piece.opacity < 1.0 {
+                    snapshot.pop();
+                }
+                snapshot.restore();
+            }
+            snapshot.pop();
+        }
+    }
+
+    impl FaceArea {
+        pub(super) fn show(&self, pieces: Vec<Piece>) -> bool {
+            let is_same = |(a, b): (&Piece, &Piece)| a.key == b.key && a.place == b.place && a.opacity == b.opacity;
+            let mut shown = self.pieces.borrow_mut();
+            if shown.len() == pieces.len() && shown.iter().zip(&pieces).all(is_same) {
+                return false;
+            }
+            let mut textures = self.textures.borrow_mut();
+            textures.retain(|key, _| pieces.iter().any(|piece| piece.key == *key));
+            for piece in &pieces {
+                textures.entry(piece.key).or_insert_with(|| texture(&piece.picture));
+            }
+            *shown = pieces;
+            true
+        }
+    }
+
+    fn texture(picture: &Arc<Picture>) -> gdk::MemoryTexture {
+        gdk::MemoryTexture::new(
+            picture.width as i32,
+            picture.height as i32,
+            gdk::MemoryFormat::R8g8b8a8Premultiplied,
+            &glib::Bytes::from_owned(Shared(picture.clone())),
+            picture.width as usize * 4,
+        )
+    }
+}

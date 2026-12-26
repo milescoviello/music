@@ -13,6 +13,8 @@ use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::prelude::*;
 
+use music_pictures::clip::Cover;
+
 use crate::env::Env;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -211,6 +213,19 @@ pub fn load_url(env: &Env, url: &str, then: impl FnOnce(Option<gdk::Texture>) + 
         },
         then,
     );
+}
+
+pub fn pixels(texture: &gdk::Texture) -> Cover {
+    let mut downloader = gdk::TextureDownloader::new(texture);
+    downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+    let (bytes, stride) = downloader.download_bytes();
+    let (width, height) = (texture.width() as usize, texture.height() as usize);
+    let rows = bytes.chunks(stride).take(height);
+    Cover {
+        straight_rgba: rows.flat_map(|row| &row[..width * 4]).copied().collect(),
+        width: width as u32,
+        height: height as u32,
+    }
 }
 
 pub fn monogram(text: &str) -> String {

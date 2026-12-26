@@ -33,7 +33,7 @@ pub trait ClipLettering: Send + Sync {
     fn line_within(&self, text: String, size: f32, is_bold: bool, widest: f32) -> ClipLetters;
 }
 
-struct PhoneLettering(Arc<dyn ClipLettering>);
+pub(crate) struct PhoneLettering(pub(crate) Arc<dyn ClipLettering>);
 
 impl Lettering for PhoneLettering {
     fn line_within(&self, text: &str, size: f32, is_bold: bool, widest: f32) -> LetterMask {
@@ -51,6 +51,16 @@ pub struct ClipCover {
     pub straight_rgba: Vec<u8>,
     pub width: u32,
     pub height: u32,
+}
+
+impl From<ClipCover> for Cover {
+    fn from(cover: ClipCover) -> Cover {
+        Cover {
+            straight_rgba: cover.straight_rgba,
+            width: cover.width,
+            height: cover.height,
+        }
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -133,11 +143,7 @@ fn side(song: ClipSong, cover: Option<ClipCover>) -> Side {
     Side {
         title: song.title,
         artist: song.artist,
-        cover: cover.map(|cover| Cover {
-            straight_rgba: cover.straight_rgba,
-            width: cover.width,
-            height: cover.height,
-        }),
+        cover: cover.map(Cover::from),
     }
 }
 

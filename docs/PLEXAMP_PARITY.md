@@ -39,6 +39,7 @@ ahead is already half that).
 | Play Next / Add to Up Next / Add to Queue | Same three insert points, in every song, album, playlist and selection menu; Up Next only once something was added (`PlaybackQueue.swift`) |
 | Earlier tab, Clear Play Queue, Save as Playlist | Queue screen tabs and menu; Clear keeps the current track |
 | Autoplay carousel | Plexamp's choices per context, defaults, 30/20 track sizes, remembered per context, the selected option's songs listed under it, added 30 s before the end (or at once on next or a tap), Album Direction setting (`Autoplay.swift`, `QueueExtenders.swift`) |
+| Skins | A cassette deck, a turntable and a disc player over the whole player, and any other from a file; [the format](SKINS.md) is shapes, colours, movements and controls, drawn the same on both apps | `music-pictures/src/skin.rs`, `FaceView.swift`, `face_view.rs` |
 | Guest DJs | Stretch, Gemini, Twofer, Freeze, Contempo, Groupie with Plexamp's filters and insertion rules (`GuestDJ.swift`, `QueueExtenders.swift`). Friendgänger needs shared servers — not applicable |
 | Quick skip | 10/15/30/45 s, default 10 back / 30 forward, off by default |
 | Playback speed | 0.5–2× in tenths, from the player menu |

@@ -26,6 +26,8 @@ struct NowPlayingView: View {
     @State private var timingWords: Song?
     @State private var changingVideo: Song?
     @State private var sharesTransition = false
+    @AppStorage(PlayerSkin.storageKey) private var skin = ""
+    @State private var showsSkins = false
     @State private var showsFullScreenVideo = false
     @Namespace private var modeNamespace
     @State private var layoutSize = CGSize.zero
@@ -119,6 +121,9 @@ struct NowPlayingView: View {
         }
         .sheet(item: $changingVideo) { song in
             ChangeVideoSheet(song: song)
+        }
+        .sheet(isPresented: $showsSkins) {
+            SkinPicker(onSelect: { show(visualizer: false) })
         }
         .sheet(isPresented: $sharesTransition) {
             ShareTransitionView()
@@ -219,7 +224,9 @@ struct NowPlayingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         if let song = player.currentSong {
-            if !isScrollingMode {
+            if skinCovers {
+                PlayerStrips()
+            } else if !isScrollingMode {
                 controls(song)
             }
             bottomRow
@@ -508,6 +515,9 @@ struct NowPlayingView: View {
 
                 SleepTimerMenu()
 
+                Button("Skins…", systemImage: "recordingtape") {
+                    showsSkins = true
+                }
                 Button("Select Visualizer…", systemImage: "waveform") {
                     showsVisualizerPicker = true
                 }
@@ -563,6 +573,13 @@ struct NowPlayingView: View {
             case .artwork where showsVideo:
                 PlayerVideoPane(namespace: modeNamespace, onFullScreen: { showsFullScreenVideo = true })
 
+            case .artwork where showsSkin:
+                FaceView(skin: skin)
+                    .padding(.horizontal, shape == .wide ? 0 : 20)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                    .onLongPressGesture { showsSkins = true }
+
             case .artwork:
                 ArtworkImage(
                     id: player.currentSong?.coverArt,
@@ -614,6 +631,15 @@ struct NowPlayingView: View {
         .onChange(of: showsVideo) { _, shows in
             if shows { appState.usage.note("now playing: video") }
         }
+    }
+
+    private var showsSkin: Bool {
+        mode == .artwork && !skin.isEmpty && !showsVideo && player.currentSong != nil
+    }
+
+    /// Beside the controls, or over them on a tabletop's other half, a skin has only the cover's place.
+    private var skinCovers: Bool {
+        showsSkin && (shape == .phone || shape == .shortPhone || shape == .upright)
     }
 
     private var showsVideo: Bool {

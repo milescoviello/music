@@ -157,6 +157,7 @@ impl NowPlaying {
             },
         );
         let keeps = app.player_settings().keeps_screen_on;
+        let skins = env.clone();
         let e = env.clone();
         let label = app.sleep_label();
         let weak = self.weak();
@@ -170,6 +171,7 @@ impl NowPlaying {
                     .unwrap_or_else(|| "Sleep Timer".into()),
                 vec![sleep],
             ),
+            menus::action("Skins\u{2026}", move || crate::skins::present_picker(&skins)),
             menus::action("Select Visualizer…", move || {
                 if let Some(v) = weak.upgrade() {
                     v.select_visualizer();

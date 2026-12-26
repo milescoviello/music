@@ -2,6 +2,7 @@ uniffi::setup_scaffolding!();
 
 mod analysis;
 mod audio_session;
+mod faces;
 mod local_analysis;
 mod phone;
 mod signal_path;
