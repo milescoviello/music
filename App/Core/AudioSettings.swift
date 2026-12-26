@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// Every change is pushed straight into `dsp`, which the tap of whatever is playing reads
-/// within one buffer — moving a slider never reloads the track.
 @MainActor
 @Observable
 final class AudioSettings {
@@ -19,12 +17,9 @@ final class AudioSettings {
         static let custom = "audio.eq.custom"
         static let profiles = "audio.eq.profiles"
 
-        // The five-band engine EQ this replaces. Read once, to carry a curve over.
         static let legacyEnabled = "audio.enhanced.enabled"
         static let legacyGains = "audio.eq.gains"
     }
-
-    let dsp = DSPSettingsStore()
 
     var loudnessLeveling: Bool {
         didSet {
@@ -49,24 +44,19 @@ final class AudioSettings {
 
     var sweetFades: Bool {
         didSet {
-            UserDefaults.standard.set(sweetFades, forKey: Key.sweetFades)
+            save(sweetFades, Key.sweetFades)
             SettingsLog.changed("Sweet Fades", from: oldValue, to: sweetFades)
-            onTransitionsChange?()
         }
     }
 
     var beatMatchedFades: Bool {
         didSet {
-            UserDefaults.standard.set(beatMatchedFades, forKey: Key.beatMatchedFades)
+            save(beatMatchedFades, Key.beatMatchedFades)
             SettingsLog.changed("Beat-matched fades", from: oldValue, to: beatMatchedFades)
-            onTransitionsChange?()
         }
     }
 
-    /// Fired when a setting changes how transitions sound, so the player can re-plan the
-    /// ones it has already lined up. Leveling and the EQ need no such call: the tap of
-    /// whatever is playing reads them live.
-    var onTransitionsChange: (() -> Void)?
+    var onChange: (() -> Void)?
 
     var equalizer: Bool {
         didSet {
@@ -113,8 +103,6 @@ final class AudioSettings {
         }
     }
 
-    /// Set while one output's curve is being put in place of another's, so the half-done
-    /// state is not kept as either's.
     private var isSwitchingOutput = false
 
     private(set) var customPresets: [Preset] {
@@ -153,8 +141,6 @@ final class AudioSettings {
             bands = stored
             equalizer = defaults.bool(forKey: Key.equalizer)
         } else if let legacy = defaults.array(forKey: Key.legacyGains) as? [Float] {
-            // The old five bands, interpolated onto the new ten, and switched on only if
-            // the old EQ was both on and actually shaping something.
             let carried = Equalizer.resample(legacy, from: [60, 250, 1_000, 4_000, 12_000])
             bands = carried
             equalizer = defaults.bool(forKey: Key.legacyEnabled) && carried.contains { abs($0) > 0.01 }
@@ -164,7 +150,6 @@ final class AudioSettings {
             equalizer = defaults.bool(forKey: Key.equalizer)
         }
 
-        publish()
     }
 
     var isFlat: Bool {
@@ -176,18 +161,13 @@ final class AudioSettings {
     func setGain(_ value: Float, forBand index: Int) {
         guard bands.indices.contains(index) else { return }
         bands[index] = min(max(value, Equalizer.gainRange.lowerBound), Equalizer.gainRange.upperBound)
-        // Any hand adjustment stops claiming to be a named preset.
         presetName = Preset.match(bands, among: allPresets)?.name ?? Preset.custom
-        publish()
     }
 
     func apply(_ preset: Preset) {
         bands = preset.gains
-        // A saved curve brings its own preamp (an AutoEQ correction's matters); the built-in
-        // ones leave it where it is.
         if let preamp = preset.preamp { equalizerPreamp = preamp }
         presetName = preset.name
-        publish()
     }
 
     func saveCurrent(as name: String) {
@@ -205,9 +185,6 @@ final class AudioSettings {
         log("deleted preset \"\(preset.name)\"")
     }
 
-    /// A curve read from text (`EqualizerImport`): set, with its preamp, and switched on.
-    /// Nil when nothing in the text is a curve. Saving it under a name is the caller's next
-    /// step, so it can ask for one.
     @discardableResult
     func importCurve(_ text: String, from source: String) -> EqualizerImport.Curve? {
         guard let curve = EqualizerImport.parse(text) else {
@@ -218,7 +195,6 @@ final class AudioSettings {
         if let preamp = curve.preamp { equalizerPreamp = min(max(preamp, -12), 6) }
         presetName = Preset.match(bands, among: allPresets)?.name ?? Preset.custom
         equalizer = true
-        publish()
         log("imported \(curve.format) from \(source): \(Self.describe(bands))"
             + (curve.preamp.map { String(format: ", preamp %.1f dB", $0) } ?? ""))
         return curve
@@ -232,8 +208,6 @@ final class AudioSettings {
         log("\(how) \"\(presetName)\": \(Self.describe(bands)), preamp \(String(format: "%.1f", equalizerPreamp)) dB")
     }
 
-    /// The platform's word that the sound now goes to `device`: what was set is kept as the
-    /// last output's, and `device`'s own curve put in its place (`EqualizerProfiles`).
     func outputChanged(to device: OutputDevice) {
         guard device != output else { return }
         guard device.id != output?.id else {
@@ -250,7 +224,6 @@ final class AudioSettings {
         equalizerPreamp = curve.preamp
         presetName = curve.presetName
         isSwitchingOutput = false
-        publish()
         let what = curve.isOn ? "\"\(curve.presetName)\" \(Self.describe(curve.bands)), preamp \(String(format: "%.1f", curve.preamp)) dB" : "off"
         let whose = !isNew ? "its own" : previous == nil ? "the one already set" : "new here"
         log("output now \(device.name) (was \(previous?.name ?? "not known yet")): \(whose), \(what)")
@@ -273,37 +246,14 @@ final class AudioSettings {
         "[" + bands.map { String(format: "%g", $0) }.joined(separator: " ") + "]"
     }
 
-    /// Pushes everything into the store the audio thread reads. Called after any change;
-    /// cheap, and coalescing it would only add a way for the two to disagree.
-    func publish() {
-        let leveling = loudnessLeveling
-        let preamp = preamp
-        let limiter = limiter
-        let equalizer = equalizer
-        let equalizerPreamp = equalizerPreamp
-        var lanes = SIMD16<Float>(repeating: 0)
-        for (index, gain) in bands.enumerated() where index < 16 { lanes[index] = gain }
-
-        dsp.update { parameters in
-            parameters.loudnessLeveling = leveling
-            parameters.preamp = preamp
-            parameters.limiter = limiter
-            parameters.equalizer = equalizer
-            parameters.bands = lanes
-            parameters.equalizerPreamp = equalizerPreamp
-        }
-    }
-
     private func save(_ value: Any, _ key: String) {
         UserDefaults.standard.set(value, forKey: key)
-        publish()
+        onChange?()
     }
 
     struct Preset: Codable, Identifiable, Hashable, Sendable {
         let name: String
         let gains: [Float]
-        /// A saved curve's own preamp; nil for the built-in ones and those saved before
-        /// presets kept it.
         var preamp: Float? = nil
 
         var id: String { name }
@@ -312,8 +262,7 @@ final class AudioSettings {
 
         static let flat = Preset(name: "Flat", gains: Array(repeating: 0, count: Equalizer.bandCount))
 
-        /// Gentle on purpose. Heavy-handed presets clip on loud masters; the limiter
-        /// catches that, but a curve that never needs it sounds better.
+        /// Gentle on purpose: heavy-handed presets clip on loud masters.
         static let builtIn: [Preset] = [
             flat,
             Preset(name: "Bass Boost", gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0]),

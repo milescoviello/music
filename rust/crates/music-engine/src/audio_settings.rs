@@ -44,6 +44,35 @@ pub struct AudioState {
 }
 
 impl AudioState {
+    fn saved(s: &Settings) -> AudioState {
+        let bands = s
+            .value(keys::BANDS)
+            .and_then(|v| v.into_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_real().or_else(|| x.as_signed_integer().map(|i| i as f64)))
+                    .map(|x| x as f32)
+                    .collect::<Vec<f32>>()
+            })
+            .filter(|b| b.len() == BAND_COUNT);
+        AudioState {
+            loudness_leveling: s.bool_or(keys::LEVELING, true),
+            preamp: s.double(keys::PREAMP).unwrap_or(leveling::DEFAULT_PREAMP),
+            limiter: s.bool_or(keys::LIMITER, true),
+            sweet_fades: s.bool_or(keys::SWEET_FADES, true),
+            beat_matched_fades: s.bool_or(keys::BEAT_MATCHED, false),
+            equalizer: s.bool_or(keys::EQUALIZER, false),
+            bands: bands.unwrap_or_else(|| vec![0.0; BAND_COUNT]),
+            equalizer_preamp: s.double(keys::EQ_PREAMP).unwrap_or(0.0) as f32,
+            preset_name: s.string(keys::PRESET).unwrap_or_else(|| presets::flat().name),
+            custom_presets: s
+                .data(keys::CUSTOM)
+                .and_then(|d| serde_json::from_slice(&d).ok())
+                .unwrap_or_default(),
+            output: None,
+        }
+    }
+
     pub fn is_flat(&self) -> bool {
         self.bands.iter().all(|b| b.abs() < 0.01)
     }
@@ -166,34 +195,7 @@ fn describe(bands: &[f32]) -> String {
 
 impl AudioSettings {
     pub fn new(settings: &Settings) -> AudioSettings {
-        let s = settings;
-        let bands = s
-            .value(keys::BANDS)
-            .and_then(|v| v.into_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_real().or_else(|| x.as_signed_integer().map(|i| i as f64)))
-                    .map(|x| x as f32)
-                    .collect::<Vec<f32>>()
-            })
-            .filter(|b| b.len() == BAND_COUNT);
-        let audio = AudioState {
-            loudness_leveling: s.bool_or(keys::LEVELING, true),
-            preamp: s.double(keys::PREAMP).unwrap_or(leveling::DEFAULT_PREAMP),
-            limiter: s.bool_or(keys::LIMITER, true),
-            sweet_fades: s.bool_or(keys::SWEET_FADES, true),
-            beat_matched_fades: s.bool_or(keys::BEAT_MATCHED, false),
-            equalizer: s.bool_or(keys::EQUALIZER, false),
-            bands: bands.unwrap_or_else(|| vec![0.0; BAND_COUNT]),
-            equalizer_preamp: s.double(keys::EQ_PREAMP).unwrap_or(0.0) as f32,
-            preset_name: s.string(keys::PRESET).unwrap_or_else(|| presets::flat().name),
-            custom_presets: s
-                .data(keys::CUSTOM)
-                .and_then(|d| serde_json::from_slice(&d).ok())
-                .unwrap_or_default(),
-            output: None,
-        };
-        let profiles = s
+        let profiles = settings
             .data(keys::PROFILES)
             .and_then(|d| serde_json::from_slice(&d).ok())
             .unwrap_or_default();
@@ -201,7 +203,7 @@ impl AudioSettings {
             settings: settings.clone(),
             dsp: Arc::new(DspStore::new()),
             state: Mutex::new(State {
-                audio,
+                audio: AudioState::saved(settings),
                 profiles,
                 switching_output: false,
             }),
@@ -265,6 +267,22 @@ impl AudioSettings {
         app.emit(Event::AudioSettings);
         if transitions {
             app.engine_send(|e| e.playback.transition_settings_changed());
+        }
+    }
+
+    pub fn reload(app: &Arc<App>) {
+        let me = &app.audio;
+        let (was, now) = {
+            let mut state = me.state.lock().unwrap();
+            let now = AudioState {
+                output: state.audio.output.clone(),
+                ..AudioState::saved(&me.settings)
+            };
+            (std::mem::replace(&mut state.audio, now.clone()), now)
+        };
+        if was != now {
+            let fades = |s: &AudioState| (s.sweet_fades, s.beat_matched_fades);
+            me.changed(app, fades(&was) != fades(&now));
         }
     }
 

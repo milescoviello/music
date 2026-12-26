@@ -1,76 +1,18 @@
 import Foundation
-import Synchronization
 
-/// Foundation-only and compiled into the test package, because none of this can be
-/// heard from CI: a sign error in a filter coefficient is a test failure here or a
-/// ruined album on the phone, with nothing in between.
-///
-/// Two rules for everything the real-time thread calls (`DSPChain.process`): it never
-/// allocates and it never waits. Storage is allocated once in `init`, parameters arrive
-/// through `withLockIfAvailable` — which gives up rather than blocks — and the maths is
-/// plain arithmetic on preallocated memory.
 enum Decibels {
-    static func linear(_ decibels: Float) -> Float {
-        powf(10, decibels / 20)
-    }
-
-    static func linear(_ decibels: Double) -> Double {
-        pow(10, decibels / 20)
-    }
-
     static func from(linear value: Double) -> Double {
         value > 0 ? 20 * log10(value) : -.infinity
     }
 }
 
-
-/// Read from Plexamp's own player: it takes the stream's **album** gain whenever
-/// leveling is on, and nothing at all — not even the preamp — when the track has no
-/// gain data or leveling is off. Album rather than track gain is the right call for
-/// albums and the less wrong one for everything else: a quiet interlude stays quiet
-/// relative to the songs around it, instead of being pulled up to their level.
-///
-/// The one addition here: Navidrome reports track gain alone for a file whose album
-/// was never analysed as a whole, so that is the fallback rather than nothing.
 enum LoudnessLeveling {
-    /// ReplayGain 2.0's reference. Gains are decibels *to* this level.
-    static let referenceLUFS = -18.0
-    /// Plexamp's default: "+4 dB from the reference", i.e. aim for −14 LUFS, which is
-    /// where most streaming services normalise and where most people expect volume to be.
+    /// "+4 dB from the reference" is −14 LUFS, where most streaming services normalise.
     static let defaultPreamp = 4.0
     static let preampOptions: [Double] = [6, 5, 4, 3, 2, 1, 0]
-
-    /// Without the limiter, the gain is also capped so the track's own peak cannot clip:
-    /// the limiter is what makes a +4 dB preamp safe on a quiet master with sharp
-    /// transients, and turning it off has to fall back to something that cannot distort.
-    static func gain(
-        for replayGain: ReplayGain?,
-        isEnabled: Bool,
-        preamp: Double,
-        limiter: Bool
-    ) -> Double? {
-        guard isEnabled, let replayGain,
-              let base = replayGain.albumGain ?? replayGain.trackGain
-        else { return nil }
-
-        var gain = base + (replayGain.baseGain ?? 0) + preamp
-
-        if !limiter, let peak = replayGain.albumPeak ?? replayGain.trackPeak, peak > 0 {
-            gain = min(gain, -Decibels.from(linear: peak))
-        }
-        return gain
-    }
-
-    static func loudness(of replayGain: ReplayGain?) -> Double? {
-        guard let gain = replayGain?.trackGain ?? replayGain?.albumGain else { return nil }
-        return referenceLUFS - gain
-    }
 }
 
-
-/// Designs are Robert Bristow-Johnson's "Audio EQ Cookbook", which is what nearly every
-/// parametric EQ — `AVAudioUnitEQ` and the BASS library Plexamp uses included — is built
-/// from, so a preset means the same thing here as it does there.
+/// Robert Bristow-Johnson's "Audio EQ Cookbook": a preset means the same here as in other equalizers.
 struct Biquad: Equatable, Sendable {
     var b0: Float = 1
     var b1: Float = 0
@@ -88,8 +30,7 @@ struct Biquad: Equatable, Sendable {
         octaves: Double,
         sampleRate: Double
     ) -> Biquad {
-        // A band at or past Nyquist cannot be built, and one just below it is unstable in
-        // practice. At 32 kHz the 16 kHz band would be exactly that, so it simply drops out.
+        // A band at or past Nyquist cannot be built, and one just below it is unstable.
         guard abs(decibels) > 0.001, sampleRate > 0, frequency < sampleRate * 0.45 else {
             return .identity
         }
@@ -183,21 +124,16 @@ struct Biquad: Equatable, Sendable {
     }
 }
 
-
 enum Equalizer {
-    /// Read from Plexamp's own band table.
+    /// Plexamp's own band table.
     static let frequencies: [Double] = [31.25, 62.5, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000]
     static let bandCount = 10
     static let labels = ["31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
     static let gainRange: ClosedRange<Float> = -12...12
-    /// One octave per band, so neighbouring bells meet at their half-gain points and a
-    /// row of equal boosts sums to a near-flat shelf rather than a comb. It is also the
-    /// Q of 1.41 that AutoEQ's ten-band headphone corrections are computed for.
+    /// Neighbouring bells meet at their half-gain points, so equal boosts sum to a near-flat shelf; it is also
+    /// the Q of 1.41 that AutoEQ's ten-band corrections are computed for.
     static let bandwidthOctaves = 1.0
 
-    /// For the five-band EQ this app used to have, so an existing curve survives the
-    /// change instead of resetting — the same thing Plexamp does when its band count
-    /// changes.
     static func resample(_ gains: [Float], from source: [Double]) -> [Float] {
         guard gains.count == source.count, let first = gains.first, let last = gains.last else {
             return Array(repeating: 0, count: bandCount)
@@ -216,287 +152,7 @@ enum Equalizer {
     }
 }
 
-/// A plain value with no references in it, so copying it out of the lock is a `memcpy`:
-/// `SIMD16` holds the ten band gains inline, where an `Array` would mean a reference
-/// count touched on the real-time thread.
-struct DSPParameters: Equatable, Sendable {
-    var loudnessLeveling = true
-    var preamp = LoudnessLeveling.defaultPreamp
-    var limiter = true
-    var equalizer = false
-    var bands = SIMD16<Float>(repeating: 0)
-    /// Applied with the EQ, so a preset that boosts everything can be pulled back down.
-    var equalizerPreamp: Float = 0
-
-    /// Bumped on every change, so a processor can tell "new settings" from "same settings
-    /// read again" with one integer compare.
-    var generation: UInt64 = 0
-
-    var isEqualizerFlat: Bool {
-        guard equalizer else { return true }
-        for index in 0..<Equalizer.bandCount where abs(bands[index]) > 0.001 { return false }
-        return abs(equalizerPreamp) < 0.001
-    }
-}
-
-/// A `Mutex`, read with `withLockIfAvailable`: the audio thread never blocks on it. If
-/// the main thread happens to be mid-write, that buffer of audio is processed with the
-/// previous settings and the next one picks the new ones up, five milliseconds later.
-final class DSPSettingsStore: Sendable {
-    private let state = Mutex(DSPParameters())
-
-    func update(_ change: (inout DSPParameters) -> Void) {
-        state.withLock { parameters in
-            change(&parameters)
-            parameters.generation &+= 1
-        }
-    }
-
-    var current: DSPParameters {
-        state.withLock { $0 }
-    }
-
-    func readIfAvailable() -> DSPParameters? {
-        state.withLockIfAvailable { $0 }
-    }
-}
-
-/// One instance per playing item, owned by its tap, because the gain is per track and
-/// filter state belongs to one continuous signal. Not `Sendable` in any meaningful sense
-/// — it is created on one thread and then used only by the audio thread — hence
-/// `@unchecked`, stated rather than hidden.
-final class DSPChain: @unchecked Sendable {
-    static let maximumChannels = 8
-
-    let replayGain: ReplayGain?
-    private let settings: DSPSettingsStore
-
-    private(set) var sampleRate: Double = 44_100
-    private var channelCount = 2
-
-    private var parameters = DSPParameters()
-    private var appliedGeneration: UInt64 = .max
-
-    /// Ramped rather than stepped, because a sudden 6 dB jump mid-song is a click.
-    private var currentGain: Float = 1
-    private var targetGain: Float = 1
-    private var hasStarted = false
-
-    private var coefficients: UnsafeMutablePointer<Biquad>
-    private var activeBands = 0
-    private var state: UnsafeMutablePointer<Float>
-    private var limiterActive = false
-    private var limiterGain: Float = 1
-
-    /// −1 dBFS: headroom for the inter-sample peaks a DAC reconstructs between samples.
-    static let limiterCeiling: Float = 0.891
-    /// About 60 ms to recover from a peak. Fast enough not to duck a whole bar, slow
-    /// enough not to pump on every kick drum.
-    private var limiterRelease: Float = 0.9996
-
-    init(replayGain: ReplayGain?, settings: DSPSettingsStore) {
-        self.replayGain = replayGain
-        self.settings = settings
-        coefficients = .allocate(capacity: Equalizer.bandCount)
-        coefficients.initialize(repeating: .identity, count: Equalizer.bandCount)
-        let stateCount = Self.maximumChannels * Equalizer.bandCount * 2
-        state = .allocate(capacity: stateCount)
-        state.initialize(repeating: 0, count: stateCount)
-    }
-
-    deinit {
-        coefficients.deinitialize(count: Equalizer.bandCount)
-        coefficients.deallocate()
-        state.deinitialize(count: Self.maximumChannels * Equalizer.bandCount * 2)
-        state.deallocate()
-    }
-
-    /// The filters' memory belongs to a signal that has gone.
-    func prepare(sampleRate: Double, channels: Int) {
-        self.sampleRate = sampleRate > 0 ? sampleRate : 44_100
-        channelCount = max(1, min(channels, Self.maximumChannels))
-        state.update(repeating: 0, count: Self.maximumChannels * Equalizer.bandCount * 2)
-        limiterRelease = Float(exp(-1 / (0.06 * self.sampleRate)))
-        appliedGeneration = .max
-        refreshParameters(force: true)
-    }
-
-    /// Recomputing ten biquads is a few dozen trig calls — microseconds — so doing it
-    /// here, on change only, is fine.
-    private func refreshParameters(force: Bool = false) {
-        let latest = force ? settings.current : settings.readIfAvailable()
-        guard let latest, latest.generation != appliedGeneration else { return }
-        appliedGeneration = latest.generation
-        parameters = latest
-
-        let gainDB = LoudnessLeveling.gain(
-            for: replayGain,
-            isEnabled: latest.loudnessLeveling,
-            preamp: latest.preamp,
-            limiter: latest.limiter
-        ) ?? 0
-        let eqPreamp = latest.isEqualizerFlat ? 0 : Double(latest.equalizerPreamp)
-        targetGain = Decibels.linear(Float(gainDB + eqPreamp))
-        if !hasStarted { currentGain = targetGain }
-
-        // Plexamp only offers the limiter alongside leveling, since leveling is what
-        // pushes a signal towards full scale; an EQ boost does too, so it counts.
-        limiterActive = latest.limiter && (latest.loudnessLeveling || !latest.isEqualizerFlat)
-
-        activeBands = 0
-        if !latest.isEqualizerFlat {
-            for index in 0..<Equalizer.bandCount {
-                let filter = Biquad.peaking(
-                    frequency: Equalizer.frequencies[index],
-                    gain: Double(latest.bands[index]),
-                    octaves: Equalizer.bandwidthOctaves,
-                    sampleRate: sampleRate
-                )
-                if !filter.isIdentity {
-                    coefficients[activeBands] = filter
-                    activeBands += 1
-                }
-            }
-        }
-    }
-
-    func process(_ channels: UnsafeMutableBufferPointer<UnsafeMutablePointer<Float>>, frames: Int) {
-        guard frames > 0, !channels.isEmpty else { return }
-        refreshParameters()
-        let count = min(channels.count, Self.maximumChannels)
-
-        let start = currentGain
-        let end = targetGain
-        if abs(start - end) > 0.0001 || abs(end - 1) > 0.0001 {
-            let step = (end - start) / Float(frames)
-            for channel in 0..<count {
-                let samples = channels[channel]
-                var gain = start
-                for frame in 0..<frames {
-                    gain += step
-                    samples[frame] *= gain
-                }
-            }
-        }
-        currentGain = end
-        hasStarted = true
-
-        if activeBands > 0 {
-            for channel in 0..<count {
-                filter(channels[channel], frames: frames, channel: channel)
-            }
-        }
-
-        if limiterActive {
-            limit(channels, count: count, frames: frames)
-        }
-    }
-
-    func processInterleaved(_ samples: UnsafeMutablePointer<Float>, channels: Int, frames: Int) {
-        guard frames > 0, channels > 0 else { return }
-        refreshParameters()
-        let count = min(channels, Self.maximumChannels)
-
-        let start = currentGain
-        let end = targetGain
-        let step = (end - start) / Float(frames)
-        if abs(start - end) > 0.0001 || abs(end - 1) > 0.0001 {
-            var gain = start
-            for frame in 0..<frames {
-                gain += step
-                for channel in 0..<channels { samples[frame * channels + channel] *= gain }
-            }
-        }
-        currentGain = end
-        hasStarted = true
-
-        if activeBands > 0 {
-            for channel in 0..<count {
-                for band in 0..<activeBands {
-                    let c = coefficients[band]
-                    let z = state + (channel * Equalizer.bandCount + band) * 2
-                    var z1 = z[0], z2 = z[1]
-                    for frame in 0..<frames {
-                        let index = frame * channels + channel
-                        let x = samples[index]
-                        let y = c.b0 * x + z1
-                        z1 = c.b1 * x - c.a1 * y + z2
-                        z2 = c.b2 * x - c.a2 * y
-                        samples[index] = y
-                    }
-                    z[0] = z1
-                    z[1] = z2
-                }
-            }
-        }
-
-        if limiterActive {
-            var gain = limiterGain
-            for frame in 0..<frames {
-                var peak: Float = 0
-                for channel in 0..<channels { peak = max(peak, abs(samples[frame * channels + channel])) }
-                gain = limiterStep(peak: peak, gain: gain)
-                if gain < 1 {
-                    for channel in 0..<channels { samples[frame * channels + channel] *= gain }
-                }
-            }
-            limiterGain = gain
-        }
-    }
-
-    private func filter(_ samples: UnsafeMutablePointer<Float>, frames: Int, channel: Int) {
-        for band in 0..<activeBands {
-            let c = coefficients[band]
-            let z = state + (channel * Equalizer.bandCount + band) * 2
-            var z1 = z[0], z2 = z[1]
-            for frame in 0..<frames {
-                let x = samples[frame]
-                let y = c.b0 * x + z1
-                z1 = c.b1 * x - c.a1 * y + z2
-                z2 = c.b2 * x - c.a2 * y
-                samples[frame] = y
-            }
-            // Denormals are slow on some cores and inaudible on all of them.
-            z[0] = abs(z1) < 1e-20 ? 0 : z1
-            z[1] = abs(z2) < 1e-20 ? 0 : z2
-        }
-    }
-
-    /// Instant attack, smooth release: no sample ever leaves above the ceiling, and the
-    /// gain recovers over ~60 ms instead of snapping back.
-    private func limit(
-        _ channels: UnsafeMutableBufferPointer<UnsafeMutablePointer<Float>>,
-        count: Int,
-        frames: Int
-    ) {
-        var gain = limiterGain
-        for frame in 0..<frames {
-            var peak: Float = 0
-            for channel in 0..<count { peak = max(peak, abs(channels[channel][frame])) }
-            gain = limiterStep(peak: peak, gain: gain)
-            if gain < 1 {
-                for channel in 0..<count { channels[channel][frame] *= gain }
-            }
-        }
-        limiterGain = gain
-    }
-
-    @inline(__always)
-    private func limiterStep(peak: Float, gain: Float) -> Float {
-        var next = 1 - (1 - gain) * limiterRelease
-        if peak * next > Self.limiterCeiling {
-            next = Self.limiterCeiling / peak
-        }
-        return next
-    }
-}
-
-
-/// ITU-R BS.1770: K-weighted, 400 ms windows, measured every 100 ms.
-///
-/// K-weighting is two filters — a shelf that adds 4 dB above ~1.5 kHz, roughly how the
-/// head boosts presence, and a high-pass that ignores sub-bass — and it is what makes the
-/// numbers LUFS rather than plain RMS, and so comparable with the server's ReplayGain.
+/// ITU-R BS.1770.
 enum LoudnessMeter {
     static let window = 0.4
     static let hop = 0.1
@@ -507,9 +163,7 @@ enum LoudnessMeter {
         return meter.finish()
     }
 
-    /// Gated integrated loudness of whatever was measured: BS.1770's −70 LUFS absolute
-    /// gate, then a −10 LU relative one. Over a track's first and last seconds rather
-    /// than the whole thing, it is an estimate — used only when the server has no gain.
+    /// BS.1770's gates: −70 LUFS absolute, then −10 LU relative.
     static func integrated(_ levels: [Float]) -> Double? {
         let audible = levels.filter { $0 > -70 }
         guard !audible.isEmpty else { return nil }
@@ -522,23 +176,17 @@ enum LoudnessMeter {
     }
 }
 
-/// `LoudnessMeter.momentary` a block at a time, so a whole track can be measured in the
-/// memory of one block rather than of the whole file: the seekbar draws a track's
-/// momentary loudness from its first second to its last.
-///
-/// Fed in one piece or in many, the readings are the same, to the bit.
+/// Block by block, a whole track is measured in the memory of one block.
 struct MomentaryLoudness {
     private let shelf: Biquad
     private let highPass: Biquad
     private let windowFrames: Int
     private let hopFrames: Int
     private var state: [(Float, Float, Float, Float)]
-    /// Weighted power summed since the first frame, so a window is one subtraction.
     private var total: Double = 0
     private var frames = 0
     private var nextStart = 0
     private var open: [(start: Int, total: Double)] = []
-    /// One block's weighted power, kept between blocks to save reallocating it.
     private var power: [Double] = []
     private var levels: [Float] = []
 
@@ -556,8 +204,6 @@ struct MomentaryLoudness {
         if power.count < length { power = [Double](repeating: 0, count: length) }
         for index in 0..<length { power[index] = 0 }
 
-        // Squared, weighted samples summed across channels (equal channel weights: front
-        // left and right, which is everything this app will meet).
         for (channel, samples) in channels.prefix(state.count).enumerated() {
             var z = state[channel]
             for index in 0..<min(length, samples.count) {
@@ -600,15 +246,11 @@ struct MomentaryLoudness {
     }
 }
 
-/// `levels` run forwards in time for an intro and **backwards from the end** for an
-/// outro, so in both cases index 0 is the track boundary and "how long until the music
-/// is properly going" is the same search.
 struct LoudnessRamp: Codable, Hashable, Sendable {
     var levels: [Float]
     var hop: Double = LoudnessMeter.hop
 
-    /// Zero when the level never gets there in the measured span — Plexamp's own answer
-    /// for "no ramp", and the safe one: no overlap rather than a guessed one.
+    /// Never there in the measured span: no overlap rather than a guessed one.
     func time(toReach threshold: Double) -> Double {
         let target = Float(threshold)
         for (index, level) in levels.enumerated() where level >= target {
@@ -622,7 +264,6 @@ struct LoudnessRamp: Codable, Hashable, Sendable {
 }
 
 enum SweetFades {
-    /// Only analysed seconds can be searched; past these the music is assumed going.
     static let analysedSeconds = 15.0
 
     static func threshold(loudness: Double) -> Double {

@@ -241,8 +241,10 @@ pub fn streaming_settings_changed() {
 }
 
 #[uniffi::export]
-pub fn transition_settings_changed() {
-    with_engine(|e| e.send(|g| g.playback.transition_settings_changed()));
+pub fn sound_settings_changed() {
+    if let Some(app) = crate::app_slot().lock().unwrap().clone() {
+        music_engine::audio_settings::AudioSettings::reload(&app);
+    }
 }
 
 #[uniffi::export]

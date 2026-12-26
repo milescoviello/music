@@ -1,13 +1,8 @@
 import Foundation
 import Observation
 
-/// The player as the Rust engine drives it: every observable the screens read is
-/// republished from the engine's snapshot -- the engine's dedup is the only dedup --
-/// and every action crosses the bridge as JSON. The engine is the only source of truth,
-/// and this is its view.
-///
-/// The snapshot arrives on the engine thread (the sink the bridge sets); each one hops
-/// to the main actor before touching an observable.
+/// The engine is the only source of truth, and its dedup the only dedup. Snapshots arrive on its
+/// thread and hop to the main actor before touching an observable.
 @MainActor
 @Observable
 final class RustPlaybackController {
@@ -22,9 +17,7 @@ final class RustPlaybackController {
     private(set) var speed: Float = 1
     private(set) var duration: Double = 0
 
-    /// Seconds into the track at this moment, not at the last tick: the engine's snapshot
-    /// moves a few times a second, and a line of lyrics timed by a tap from it was up to
-    /// a quarter of a second early. Carried on from the last tick at the playing speed.
+    /// At this moment, not at the last tick: a line of lyrics timed by a tap was up to a quarter second early.
     var elapsedNow: Double {
         guard isPlaying && !isBuffering else { return elapsed }
         let since = min(max(0, Date.now.timeIntervalSince(elapsedChangedAt)), 0.5)
@@ -35,12 +28,8 @@ final class RustPlaybackController {
     private(set) var hasQueue = false
     private(set) var canAddToUpNext = false
     private(set) var canGoNext = false
-    /// The track that could not be fetched because the server did not answer, until it
-    /// plays. Drives the "Can't reach the server · Try Again" strip.
     private(set) var unreachableSongID: String?
 
-    /// Set when playback started somewhere other than the beginning because a resume
-    /// position was known. Drives the "Resumed from 42:10 · Start over" strip.
     var resumeNotice: ResumeNotice?
 
     struct ResumeNotice: Equatable, Sendable {
@@ -48,9 +37,6 @@ final class RustPlaybackController {
         let seconds: Double
     }
 
-    /// A song that would not play though the server answered, and what was done about it.
-    /// Drives the player's "Couldn't play" strip. The engine's copy is the source; this
-    /// is decoded from its snapshot.
     private(set) var playTrouble: PlayTrouble? {
         didSet { if let playTrouble { Task { await Diagnostics.shared.record("playback", "shown: wouldn't play \(playTrouble.songID), \(playTrouble.step)") } } }
     }
@@ -59,7 +45,6 @@ final class RustPlaybackController {
         enum Step: Equatable, Sendable {
             case retrying
             case skipped
-            /// Too many in a row: stopped, rather than working through the queue.
             case stopped
         }
         let songID: String
@@ -77,35 +62,20 @@ final class RustPlaybackController {
 
     nonisolated static let unplayableLimit = 3
 
-    /// The lock screen, Control Centre and the headphones' own commands. The engine is
-    /// the only source; this publishes what it says, at the moments it says it.
     private let nowPlaying = NowPlayingCenter()
 
-    /// Counts every time something new is put on to play: what a station's batch reads
-    /// before and after, to stand down if something else was put on in the wait.
     private(set) var playGeneration = 0
-    /// Whether the queue tops itself up (a station, or a mix that extends): the Autoplay
-    /// carousel asks before offering to extend it.
     private(set) var isSelfExtending = false
     private(set) var isStreaming = false
-    /// The current track while it has still not opened: what a handoff waits on before
-    /// moving to the other device's place.
     private(set) var isOpening = false
     private(set) var isMixing = false
-    /// When the local queue was last written to disk: what QueueSync and Handoff compare
-    /// a remote queue against.
     private(set) var lastSavedAt: Date?
 
-    /// Another device this one is playing to. The engine carries the followed queue;
-    /// while one is followed, this stays nil and the engine's snapshot shows the place.
     private(set) var remote: (any RemotePlayerLink)?
 
-    /// A video standing in for the track. The engine carries its own copy for the guards;
-    /// this is the phone's, for the screens' "is a video up" checks.
     @ObservationIgnored private(set) var video: (any VideoStandIn)?
 
-    /// Set while two songs are being compared: moving between them is listening, not a
-    /// verdict on either. The engine's copy guards its skip counting.
+    /// Moving between two songs being compared is not a verdict on either.
     @ObservationIgnored var isComparing = false {
         didSet { setComparing(playing: isComparing) }
     }
@@ -115,12 +85,8 @@ final class RustPlaybackController {
     @ObservationIgnored private var toldVideoMode: Bool?
     @ObservationIgnored private var attached = false
 
-    /// This device's own sound: headphones pulled out, a call. The engine's pause and
-    /// play are the same ones the screens make.
     @ObservationIgnored let session = AudioSessionCoordinator()
 
-    /// The snapshot's shape, as the engine writes it (camelCase; the engine's dedup is
-    /// the only dedup, so every snapshot is a changed one).
     private struct Snapshot: Decodable {
         let current: Song?
         let isPlaying: Bool
@@ -153,7 +119,6 @@ final class RustPlaybackController {
         let step: String
     }
 
-    /// The queue's JSON, read when its version changes: what `queue` is rebuilt from.
     private struct QueueJSON: Decodable {
         let tracks: [Song]
         let order: [Int]
@@ -166,15 +131,12 @@ final class RustPlaybackController {
         let baseCount: Int?
     }
 
-    /// Starts the engine (once) and listens to it. Called by `AppState` at launch, in
-    /// place of building a local player.
     func attach(appState: AppState) {
         guard !attached else { return }
         attached = true
         self.appState = appState
         session.configure()
-        // About this device's own sound: headphones pulled out, a call. A computer being
-        // played to is not affected, and pausing it from here also never resumed it.
+        // A computer being played to is not affected: pausing it from here never resumed it.
         session.onPause = { [weak self] in
             guard let self, remote == nil else { return }
             self.pause()
@@ -187,27 +149,18 @@ final class RustPlaybackController {
             appState?.audio.outputChanged(to: device)
         }
         session.reportOutput()
-        // The headphones', car's and lock screen's own presses: the engine's, as any
-        // screen's are. No guard on a followed device -- these are this device's presses.
         nowPlaying.onPlay = { [weak self] in self?.play() }
         nowPlaying.onPause = { [weak self] in self?.pause() }
         nowPlaying.onToggle = { [weak self] in self?.togglePlayPause() }
         nowPlaying.onNext = { [weak self] in self?.next() }
         nowPlaying.onPrevious = { [weak self] in self?.previous() }
         nowPlaying.onSeek = { [weak self] time in self?.seek(to: time) }
-        // The engine's roots are Swift's roots, exactly: the data root where downloads and
-        // the queue file live, the caches root where the stream cache and covers live. The
-        // engine creates what is missing; Swift's bootstrap has already made and marked them.
-        // The settings ride along: the engine's reads and writes are the phone's defaults.
-        // Before the engine starts: its log lines go to this app's log (which it shows and
-        // sends), and the plays and skips it counts to this app's history and skip log.
+        // Before the engine starts: its log lines go to this app's log, and its plays to this app's history.
         registerPhoneHooksEngine(PhoneHooksBridge(appState))
-        // The name other devices know this phone by, where the engine reads it: it saves the
-        // queue under it, and without it called the phone "Desktop".
+        // The engine saves the queue under this name, and without it called the phone "Desktop".
         if UserDefaults.standard.string(forKey: "remote.name")?.isEmpty ?? true {
             UserDefaults.standard.set(RemoteControlServer.shared.name, forKey: "remote.name")
         }
-        // End of track and end of album: the engine knows when a track ends, and stops there.
         appState.sleepTimer.onModeChange = { mode in
             switch mode {
             case .endOfTrack: setSleepAtTrackEndEngine("track", albumID: nil)
@@ -215,8 +168,7 @@ final class RustPlaybackController {
             case .off, .at: setSleepAtTrackEndEngine("off", albumID: nil)
             }
         }
-        // The saved sign-in first: the queue the engine restores as it starts needs it
-        // for its stream address.
+        // First: the queue restored as the engine starts needs it for its stream address.
         useCredentials(appState.credentials ?? Keychain.loadCredentials())
         startEngine(
             dataDir: Paths.root.path,
@@ -228,15 +180,11 @@ final class RustPlaybackController {
             Task { @MainActor in self?.apply(json) }
         }
         registerPlaybackListener(listener: pump)
-        // The song's video follows the engine's songs: it says when one changes, or when
-        // play is pressed with Video chosen.
         registerVideoFollowerEngine(VideoFollowerBridge(appState))
         videoModeChanged()
         networkChanged()
     }
 
-    /// The sign-in, to the engine: what its stream addresses and its own requests to the
-    /// server are made with. The phone's Keychain keeps it; the engine does not save it.
     func useCredentials(_ credentials: SubsonicClient.Credentials?) {
         useEngineCredentials(
             baseUrl: credentials?.baseURL.absoluteString,
@@ -245,8 +193,6 @@ final class RustPlaybackController {
         )
     }
 
-    /// Video chosen and the service answering, to the engine: while it is, a new song's track
-    /// waits silent for its video rather than being heard first.
     func videoModeChanged() {
         guard let video = appState?.video else { return }
         let mode = video.isVideoMode
@@ -255,13 +201,10 @@ final class RustPlaybackController {
         setVideoModeEngine(mode)
     }
 
-    /// The app came back to the foreground: resume music that an interruption paused and
-    /// never said so about.
     func appBecameActive() {
         session.resumeIfInterruptionWentUnreported()
     }
 
-    /// One snapshot: republish what changed, and read the queue when it moved.
     private func apply(_ json: String) {
         guard let data = json.data(using: .utf8),
               let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data)
@@ -305,22 +248,18 @@ final class RustPlaybackController {
             lastQueueVersion = snapshot.queueVersion
             refreshQueue()
         }
-        // The service's answering comes and goes without telling: read with every snapshot.
         videoModeChanged()
-        // The lock screen at the moments it should change: a new song, a play, a pause,
-        // or the position jumping back -- a restart, which the extrapolation would miss.
+        // A position that jumps back is a restart, which the system's extrapolation would miss.
         if currentSong?.id != wasSongID || isPlaying != wasPlaying || (wasPlaying && elapsed + 2 < wasElapsed) {
             publishNowPlaying()
         }
-        // A new track: the most-played downloads may go on (they wait for no stream).
         if currentSong?.id != wasSongID, currentSong != nil {
             appState?.mostPlayed.advance()
         }
     }
 
-    /// What the lock screen and the widgets show now: the engine's song and status.
-    /// The position goes with it only at these moments -- the system extrapolates
-    /// between them, and a per-tick publish makes its scrubber stutter.
+    /// The position only at these moments: the system extrapolates between them, and a publish on every
+    /// tick makes its scrubber stutter.
     private func publishNowPlaying(elapsed override: Double? = nil) {
         guard let song = currentSong else {
             nowPlaying.clear()
@@ -336,9 +275,7 @@ final class RustPlaybackController {
             queueCount: queue.order.count,
             canGoNext: canGoNext
         )
-        // The cover, and the next two tracks' too, so a skip lands on its artwork rather
-        // than on a grey square that fills in. A fetch that started for the previous
-        // track must not land on this one.
+        // A fetch that started for the previous track must not land on this one.
         if let artwork = appState?.artwork {
             let id = song.coverArt
             let songID = song.id
@@ -368,9 +305,7 @@ final class RustPlaybackController {
         rebuilt.station = json.station
         rebuilt.baseCount = json.baseCount
         queue = rebuilt
-        // What the Swift player told on every change of the queue: Autoplay works out what
-        // could come next (the suggestions under the queue), and a Guest DJ puts its picks
-        // in. Stations are not told: the engine fills a station itself.
+        // Stations are not told: the engine fills a station itself.
         appState?.autoplay.queueChanged()
         appState?.guestDJ.queueChanged()
     }
@@ -386,7 +321,6 @@ final class RustPlaybackController {
         guard !songs.isEmpty else { return }
         let (songs, index) = PlaybackQueue.oneCopyEach(songs, startingAt: index)
         recordStart(of: songs, source: source, station: station)
-        // A new queue: a Guest DJ's run ends with the one it was playing into.
         appState?.guestDJ.queueReplaced()
         playSongs(
             songsJson: jsonString(songs),
@@ -402,10 +336,6 @@ final class RustPlaybackController {
         transportPause()
     }
 
-    /// Resume: the engine's play carries on from where the queue was left. A press made
-    /// here (`handingOff`) with nothing playing first asks the handoff whether the music is
-    /// playing on another of the account's devices, to carry on from it, as the Swift
-    /// player did; the handoff then plays here itself, from the right place.
     func play(handingOff: Bool = true) {
         if handingOff, !isPlaying, remote == nil, appState?.handoff?.claimPlay() == true {
             return
@@ -413,7 +343,6 @@ final class RustPlaybackController {
         transportResume()
     }
 
-    /// Through `play()`, so a press that starts the music asks the handoff first.
     func togglePlayPause() {
         if isPlaying || remote != nil {
             togglePlayPauseEngine()
@@ -427,13 +356,11 @@ final class RustPlaybackController {
         playNextSongs(songsJson: jsonString(songs))
     }
 
-    /// Plexamp's Add to Queue: the very end.
     func append(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
         appendSongs(songsJson: jsonString(songs))
     }
 
-    /// Plexamp's Add to Up Next: after whatever was added last.
     func addToUpNext(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
         addToUpNextSongs(songsJson: jsonString(songs))
@@ -447,32 +374,26 @@ final class RustPlaybackController {
         clearQueueEngine()
     }
 
-    /// Plexamp's quick skip: a relative seek within the track, clamped to it.
     func skip(by seconds: Double) {
         skipEngine(seconds: seconds)
     }
 
-    /// To another track of the queue.
     func jump(toOrderIndex index: Int) {
         jumpEngine(index: Int64(index))
     }
 
-    /// A track out of the queue.
     func removeFromQueue(orderIndex index: Int) {
         removeFromQueueEngine(index: Int64(index))
     }
 
-    /// A track to another place in the queue.
     func moveInQueue(from source: Int, to destination: Int) {
         moveInQueueEngine(source: Int64(source), destination: Int64(destination))
     }
 
-    /// A track to the very end of the queue.
     func moveToEnd(fromOrderIndex index: Int) {
         moveToEndEngine(index: Int64(index))
     }
 
-    /// The "Couldn't play" strip cleared, for the trouble the engine is still showing.
     func dismissTrouble(_ trouble: PlayTrouble) {
         let step: String
         switch trouble.step {
@@ -485,8 +406,6 @@ final class RustPlaybackController {
 
     func seek(to seconds: Double) {
         seekEngine(seconds: seconds)
-        // The position the lock screen shows is the place asked for; the engine's next
-        // snapshot confirms it.
         publishNowPlaying(elapsed: seconds)
     }
 
@@ -510,8 +429,6 @@ final class RustPlaybackController {
         previousTrack()
     }
 
-    /// The network as the phone sees it now, to the engine: its streaming settings, its
-    /// cache plan and its retries follow it.
     func networkChanged() {
         let network: String
         switch appState?.reachability.network {
@@ -526,10 +443,6 @@ final class RustPlaybackController {
         streamingSettingsChangedEngine()
     }
 
-    func transitionSettingsChanged() {
-        transitionSettingsChangedEngine()
-    }
-
     func sourceChanged(_ songID: String) {
         sourceChangedEngine(songId: songID)
     }
@@ -542,42 +455,32 @@ final class RustPlaybackController {
         fadeOutAndPauseEngine(seconds: duration)
     }
 
-    /// The engine restores its queue at launch; nothing to do here.
     func restore() async {}
 
-    /// Something the press waited on, by whoever did the waiting: the handoff asking the
-    /// paired devices, say.
     func notePressStep(_ step: String) {
         notePressStepEngine(step: step)
     }
 
-    /// Let go of the music to another device.
     func release(to device: String?) {
         releaseEngine(device: device)
     }
 
-    /// Following another device on to another place in the queue both hold: shown there,
-    /// paused, at `seconds`.
     func follow(to index: Int, at seconds: Double) {
         followEngine(index: Int64(index), seconds: seconds)
     }
 
-    /// The followed device's time, shown as this one's while it waits.
     func showFollowed(elapsed seconds: Double, playing: Bool) {
         showFollowedEngine(seconds: seconds, playing: playing)
     }
 
-    /// No longer following: the time stands still again unless this device plays.
     func endFollowing() {
         endFollowingEngine()
     }
 
-    /// The local queue written to disk now, not at the debounce.
     func persistNow(uploading: Bool = true) {
         persistNowEngine(uploading: uploading)
     }
 
-    /// Replaces the queue with one from another device, paused at its position.
     func adopt(songs: [Song], currentID: String?, positionSeconds: Double, source: String) {
         let index = currentID.flatMap { id in songs.firstIndex { $0.id == id } } ?? 0
         appState?.guestDJ.queueReplaced()
@@ -592,9 +495,7 @@ final class RustPlaybackController {
         )
     }
 
-    /// Another device's queue, loaded here paused at `positionSeconds` into the track at
-    /// `index`. Not `uploading` when it came from that device or the server, which have
-    /// it already: this device's copy goes up once it plays.
+    /// Not `uploading` when the queue came from another device or the server, which have it already.
     func adopt(
         songs: [Song],
         index: Int,
@@ -616,20 +517,16 @@ final class RustPlaybackController {
         )
     }
 
-    /// The picks a carousel offers, put in after one track.
     func insertPicks(_ songs: [Song], afterOrderIndex index: Int) {
         guard !songs.isEmpty else { return }
         insertPicksEngine(songsJson: jsonString(songs), afterOrderIndex: Int64(index))
     }
 
-    /// The upcoming tracks a carousel's picks replaced, out of the queue.
     func removeUpcoming(ids: Set<String>) {
         guard !ids.isEmpty else { return }
         removeUpcomingEngine(ids: Array(ids))
     }
 
-    /// Until the current track has opened, or `seconds` have gone: a handoff starts it
-    /// at the other device's place only once it can start at once.
     func waitUntilOpened(atMost seconds: Double) async {
         let deadline = Date.now.addingTimeInterval(seconds)
         while isOpening, Date.now < deadline {
@@ -637,7 +534,6 @@ final class RustPlaybackController {
         }
     }
 
-    /// Until the track is actually sounding, or `seconds` have gone.
     func waitUntilSounding(atMost seconds: Double) async {
         let start = elapsed
         let deadline = Date.now.addingTimeInterval(seconds)
@@ -646,8 +542,6 @@ final class RustPlaybackController {
         }
     }
 
-    /// Plays to `link` from now on. Whatever was playing here is paused and saved, to
-    /// come back to with `controlLocally`.
     func control(_ link: any RemotePlayerLink) {
         guard let session = link as? RemoteSession else { return }
         if remote == nil {
@@ -658,15 +552,12 @@ final class RustPlaybackController {
         controlEngine(link: RemoteLinkBridge(session))
     }
 
-    /// Plays here again, from this device's own queue as it was saved, paused.
     func controlLocally() async {
         guard remote != nil else { return }
         remote = nil
         controlLocallyEngine()
     }
 
-    /// Shows what the remote player reports as if it were playing here. The engine keeps
-    /// its copy and republishes it; this crosses the session's latest reading across.
     func mirror(_ incoming: RemoteMirror, at time: Date = .now) {
         guard remote != nil else { return }
         let state = incoming.state
@@ -681,37 +572,30 @@ final class RustPlaybackController {
         )
     }
 
-    /// The video takes over: the track pauses where it is, and the transport goes to
-    /// `standIn` until `endVideo`. `other` is for a video that is not the song's own.
     func beginVideo(_ standIn: any VideoStandIn, showing other: Song? = nil) {
         video = standIn
         beginVideoEngine(standIn: VideoStandInBridge(standIn), showingJson: other.map(jsonString))
     }
 
-    /// The video closed, and the track carries on where it was.
     func endVideo(resumingAt position: Double?, play: Bool) {
         video = nil
         endVideoEngine(resumingAt: position, play: play)
     }
 
-    /// The video played to its end: the track carries on.
     func videoFinished() {
         video = nil
         videoFinishedEngine()
     }
 
-    /// The play state, and the audio session told of every change: it latches it when an
-    /// interruption begins and resumes afterwards only if it was playing. Untold, every
-    /// interruption looked like one of paused music and nothing ever resumed.
+    /// The audio session resumes after an interruption only what it was told was playing.
     private func setPlaying(_ playing: Bool) {
         guard playing != isPlaying else { return }
         isPlaying = playing
         session.noteIsPlaying(playing)
     }
 
-    /// A video's place mirrored in from the video engine. Each value is assigned only
-    /// when it differs: this runs four times a second, and a property assigned its own
-    /// value still redraws whatever reads it. The engine carries the followed place.
+    /// Assigned only when it differs: this runs four times a second, and a property assigned its own value
+    /// still redraws whatever reads it.
     func mirrorVideo(elapsed newElapsed: Double, duration length: Double, isPlaying playing: Bool, isBuffering buffering: Bool) {
         elapsed = newElapsed
         setPlaying(playing)
@@ -719,8 +603,6 @@ final class RustPlaybackController {
         mirrorVideoEngine(elapsed: newElapsed, duration: length, playing: playing, buffering: buffering)
     }
 
-    /// Each album, playlist or artist put on, for Siri to learn from: on the phone,
-    /// `SiriPlayMedia.donate`, which tells Siri this app plays it.
     static var onOrigin: (@MainActor (PlayOrigin) -> Void)?
 
     private func recordStart(of songs: [Song], source: String, station: Station?) {
