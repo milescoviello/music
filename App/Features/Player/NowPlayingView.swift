@@ -15,7 +15,6 @@ struct NowPlayingView: View {
     var onDismiss: () -> Void = {}
 
     @State private var mode: PlayerMode = .artwork
-    /// Written by a sideways swipe over the visualiser; `VisualizerView` reads the same key.
     @AppStorage(VisualizerProgram.storageKey) private var visualizerName = VisualizerProgram.defaultName
     /// The visualiser was turned over in place of the artwork, kept across launches: only the
     /// program was remembered, so every launch came back to the artwork.
@@ -25,11 +24,10 @@ struct NowPlayingView: View {
     @State private var aboutSong: Song?
     @State private var showsVisualizerPicker = false
     @State private var timingWords: Song?
-    /// Change Video, for this song.
     @State private var changingVideo: Song?
+    @State private var sharesTransition = false
     @State private var showsFullScreenVideo = false
     @Namespace private var modeNamespace
-    /// The player's own size, for `shape`, and the bars around it, for `hinge`.
     @State private var layoutSize = CGSize.zero
     @State private var layoutInsets = EdgeInsets()
 
@@ -54,12 +52,10 @@ struct NowPlayingView: View {
         return .phone
     }
 
-    /// One column on a phone, which shrinks the art a little while paused.
     private var isPhone: Bool {
         shape == .phone || shape == .shortPhone
     }
 
-    /// The art's largest side opened out flat; nil folded, where the screen limits it.
     private var largestArt: CGFloat? {
         switch shape {
         case .wide: 470
@@ -119,28 +115,26 @@ struct NowPlayingView: View {
             WordTimingView(song: song)
         }
         .sheet(isPresented: $showsVisualizerPicker) {
-            // Choosing one from the artwork shows it, as in Plexamp.
             VisualizerPicker(onSelect: { show(visualizer: true) })
         }
         .sheet(item: $changingVideo) { song in
             ChangeVideoSheet(song: song)
         }
+        .sheet(isPresented: $sharesTransition) {
+            ShareTransitionView()
+        }
         .fullScreenCover(isPresented: $showsFullScreenVideo) {
             VideoFullScreenView(watching: nil)
         }
-        // The song's video looked up while the player is open, so the switch is quick.
         .task(id: player.currentSong?.id) {
             if let song = player.currentSong { await videos.prepare(song) }
         }
-        // A video starting is shown, rather than left behind the visualiser; one chosen
-        // while it plays stays.
         .onChange(of: videos.isStandingIn) { _, standing in
             if standing, mode == .visualizer { mode = .artwork }
         }
         .onAppear {
             if mode == .artwork, visualizerShown, !videos.wantsVideo { mode = .visualizer }
             #if targetEnvironment(simulator)
-            // The Duo look's pictures of each mode (duo-look.yml).
             if let wanted = ProcessInfo.processInfo.environment["MUSIC_PLAYER_MODE"].flatMap(PlayerMode.init(rawValue:)) {
                 mode = wanted
             }
@@ -148,7 +142,6 @@ struct NowPlayingView: View {
         }
     }
 
-    /// The artwork turned over to the visualiser or back, by them: remembered.
     private func show(visualizer: Bool) {
         visualizerShown = visualizer
         mode = visualizer ? .visualizer : .artwork
@@ -201,11 +194,8 @@ struct NowPlayingView: View {
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { layoutInsets = $0 }
     }
 
-    /// The player as one column: the phone's, and the unfolded Duo's upright, where the art
-    /// grows to the width.
     @ViewBuilder
     private var onePlayerColumn: some View {
-        // Folded and upright unfolded, the top bar up beside the clock (decided 11-30).
         if shape == .shortPhone || shape == .upright {
             statusBarRow
             VideoNote(bottomPadding: 4)
@@ -313,9 +303,6 @@ struct NowPlayingView: View {
         }
     }
 
-    /// Everything under the picture, in the Linux player's order: the seekbar under the
-    /// cover, then the three centred lines and the codec line with the stars and the heart
-    /// in it, the transport and the volume.
     @ViewBuilder
     private func controls(_ song: Song) -> some View {
         PlayerStrips()
@@ -340,12 +327,9 @@ struct NowPlayingView: View {
         videos.isAvailable || videos.wantsVideo
     }
 
-    /// The side of the picture that was up before the lyrics or the queue.
     private var pictureMode: PlayerMode {
         visualizerShown && !videos.wantsVideo ? .visualizer : .artwork
     }
-
-    // MARK: - Dismissal
 
     /// The dismiss gesture, entirely hand-rolled.
     ///
@@ -369,7 +353,6 @@ struct NowPlayingView: View {
                 guard abs(value.translation.height) > abs(value.translation.width) else {
                     return
                 }
-                // Downward only: allowing up would let the screen be pulled off the top.
                 drag.offset = max(0, value.translation.height)
             }
             .onEnded { value in
@@ -380,7 +363,6 @@ struct NowPlayingView: View {
                 if mode == .visualizer, abs(dx) > abs(value.translation.height), abs(dx) >= 50 {
                     let program = VisualizerProgram.named(visualizerName)
                     visualizerName = (dx < 0 ? program.next : program.previous).name
-                    // A swipe can start downward enough to have moved the player.
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                         drag.offset = 0
                     }
@@ -469,13 +451,8 @@ struct NowPlayingView: View {
     private var moreMenu: some View {
         if let song = player.currentSong {
             Menu {
-                // No Rate and Note here: the score is already on screen a few points
-                // below, and a heart is what marks a favourite now — one meaning per glyph.
-                // `showsNavigation: false` because the menu's own Go to Album/Artist
-                // are `NavigationLink`s, which push *inside* the player — the dead end
-                // this screen's own jumps avoid. Replaced below with jumps.
-                // No queue items either: this song is already playing, so Play Next and
-                // Add to Queue would only queue a second copy of it.
+                // No Rate and Note: the score is on screen a few points below. No links: pushed inside the
+                // player they lead nowhere. No queue items: this song is already playing.
                 SongMenu(song: song, showsNavigation: false, showsRating: false, showsQueueItems: false)
 
                 if let albumId = song.albumId, let album = song.album {
@@ -507,7 +484,6 @@ struct NowPlayingView: View {
                 Button("Sonic Adventure…", systemImage: Station.adventure(fromID: "", toID: "").symbol) {
                     appState.navigator.open(.sonicAdventure(song))
                 }
-                // This song against the rest of the queue, two at a time (`CompareView`).
                 Button("Rank Against the Queue", systemImage: "rectangle.on.rectangle") {
                     appState.navigator.open(.rank(.queue))
                 }
@@ -515,6 +491,9 @@ struct NowPlayingView: View {
                     Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
                         changingVideo = song
                     }
+                }
+                Button("Share a Transition…", systemImage: "square.and.arrow.up") {
+                    sharesTransition = true
                 }
                 Divider()
 
@@ -572,7 +551,6 @@ struct NowPlayingView: View {
                 .drawingGroup()
                 .ignoresSafeArea()
         case .smooth, .flat:
-            // Plexamp's other two: the artwork's own colour, as a gradient or flat.
             ArtworkColorBackdrop(coverArt: player.currentSong?.coverArt, isGradient: playerSettings.background == .smooth)
                 .ignoresSafeArea()
         }
@@ -595,7 +573,6 @@ struct NowPlayingView: View {
                 // Unfolded, no bigger than 500 upright and a little smaller wide: as large as it
                 // would go was too big, either way up (decided 11-30).
                 .frame(maxWidth: largestArt, maxHeight: largestArt)
-                // Wide, the column it is in has the margin.
                 .padding(.horizontal, shape == .wide ? 0 : 24)
                 .shadow(radius: 24, y: 12)
                 // One small motion cue that makes the screen feel alive. On the phone only:
@@ -639,14 +616,10 @@ struct NowPlayingView: View {
         }
     }
 
-    // MARK: - Video
-
-    /// The song's video is on screen instead of its artwork.
     private var showsVideo: Bool {
         videos.wantsVideo && videos.isStandingIn
     }
 
-    /// YouTube Music's Song | Video switch. A long press is Change Video.
     private var videoSwitch: some View {
         VStack(spacing: 4) {
             songVideoSwitch(segmentWidth: 84)
@@ -659,7 +632,6 @@ struct NowPlayingView: View {
     private func songVideoSwitch(segmentWidth: CGFloat) -> some View {
         SongVideoSwitch(
             segmentWidth: segmentWidth,
-            // Chosen from the lyrics or the visualiser: it is asking to see it.
             onVideo: { mode = .artwork },
             onChangeVideo: { changingVideo = $0 }
         )
@@ -689,7 +661,6 @@ struct NowPlayingView: View {
                 .frame(width: 22, height: 22)
                 .frame(width: Metrics.minimumTouchTarget, height: Metrics.minimumTouchTarget)
         }
-        // Wide, in a column only just wide enough for it.
         .padding(.horizontal, shape == .wide ? 4 : 20)
         .padding(.top, 4)
         .padding(.bottom, 4)
@@ -732,7 +703,6 @@ private extension View {
     }
 }
 
-/// A view's rectangle and `by` points above it.
 private struct ReachingUp: Shape {
     var by: CGFloat
 

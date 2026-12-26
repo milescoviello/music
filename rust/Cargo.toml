@@ -6,6 +6,7 @@ members = [
     "crates/music-core",
     "crates/music-engine",
     "crates/music-player",
+    "crates/music-pictures",
     "crates/music-analysis",
     "crates/music-ffi",
     "crates/uniffi-bindgen",

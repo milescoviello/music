@@ -92,6 +92,8 @@
 	<array>
 		<string>INMediaCategoryMusic</string>
 	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves the videos and pictures you share from Music to your photos.</string>
 	<key>NSSiriUsageDescription</key>
 	<string>Siri plays your playlists, artists, albums and songs from your library.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
