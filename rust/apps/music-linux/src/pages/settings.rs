@@ -11,6 +11,7 @@ use crate::env::{Destination, Env};
 use crate::page::{self, Page, PageOptions};
 
 mod diagnostics;
+mod direct;
 mod enhancement;
 mod equalizer;
 mod experience;

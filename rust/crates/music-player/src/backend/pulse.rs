@@ -1,7 +1,6 @@
 //! 300 ms are written ahead in 100 ms requests: 80 in 20 had the sound server and the app
 //! up fifty times a second each while playing. A seek, a skip and a pause flush or cork it
 //! at the server, so none of them waits on it.
-//!
 //! Locking: PulseAudio's threaded mainloop has one lock, and every call into PulseAudio here
 //! is made holding it -- the callbacks run on the mainloop's thread with it held, and every
 //! method takes it first. That lock is what makes the shared cells below safe.
@@ -126,7 +125,6 @@ impl Inner {
             });
     }
 
-    /// If the device it was on has gone, the music pauses rather than carrying on aloud.
     /// Lock held.
     fn moved(&'static self) {
         let Some(stream) = self.stream() else { return };
@@ -166,6 +164,11 @@ impl Inner {
     }
 }
 
+fn shared<T: Default>() -> (Arc<Mutex<T>>, Arc<Mutex<T>>) {
+    let made = Arc::<Mutex<T>>::default();
+    (made.clone(), made)
+}
+
 fn new_context(mainloop: &Mainloop) -> Option<Context> {
     let mut props = Proplist::new()?;
     let _ = props.set_str(properties::APPLICATION_NAME, "Music");
@@ -183,10 +186,10 @@ impl PulseBackend {
         Self::connect_to(None)
     }
 
-    fn connect_to(server: Option<String>) -> Option<Self> {
+    pub(super) fn connect_to(server: Option<String>) -> Option<Self> {
         let mainloop = Mainloop::new()?;
         let context = new_context(&mainloop)?;
-        // Leaked on purpose: one stream for the process's life, as `PulseOutput.shared` was.
+        // Leaked on purpose: one stream for the process's life.
         let inner: &'static Inner = Box::leak(Box::new(Inner {
             server,
             mainloop: UnsafeCell::new(mainloop),
@@ -245,10 +248,65 @@ impl PulseBackend {
         true
     }
 
+    pub fn level_heard(&self, card: Option<i32>) -> f64 {
+        let inner = self.inner;
+        inner.lock();
+        let (stream, sink) = (inner.stream().and_then(|s| s.get_index()), inner.sink_index.get());
+        let own = stream.and_then(|index| {
+            let (own, into) = shared::<Option<f64>>();
+            let asked = inner
+                .context()
+                .introspect()
+                .get_sink_input_info(index, move |found| match found {
+                    ListResult::Item(info) => *into.lock().unwrap() = Some(VolumeLinear::from(info.volume.avg()).0),
+                    _ => inner.mainloop().signal(false),
+                });
+            Self::wait_for(inner, &asked);
+            *own.lock().unwrap()
+        });
+        let (sinks, into) = shared::<Vec<f64>>();
+        let asked = inner
+            .context()
+            .introspect()
+            .get_sink_info_list(move |found| match found {
+                ListResult::Item(info) => {
+                    let of_card = info.proplist.get_str("alsa.card").and_then(|n| n.parse::<i32>().ok());
+                    if Some(info.index) == sink || (card.is_some() && of_card == card) {
+                        let level = if info.mute {
+                            0.0
+                        } else {
+                            VolumeLinear::from(info.volume.avg()).0
+                        };
+                        into.lock().unwrap().push(level);
+                    }
+                }
+                _ => inner.mainloop().signal(false),
+            });
+        Self::wait_for(inner, &asked);
+        inner.unlock();
+        let through = sinks.lock().unwrap().iter().product::<f64>();
+        (own.unwrap_or(1.0) * through).cbrt()
+    }
+
+    /// Lock held.
+    fn wait_for<T: ?Sized>(inner: &'static Inner, asked: &pa::operation::Operation<T>) {
+        while asked.get_state() == pa::operation::State::Running {
+            inner.mainloop().wait();
+        }
+    }
+
+    pub fn announce(&self) {
+        let inner = self.inner;
+        inner.lock();
+        if let Some(index) = inner.sink_index.get() {
+            inner.query_sink(index);
+        }
+        inner.read_volume();
+        inner.unlock();
+    }
+
     /// Lock held.
     fn read_rate(inner: &'static Inner) {
-        // The rate the server runs at (PipeWire's graph rate, usually 48 kHz), so the only
-        // resampling is the decoder's, once per track at high quality.
         let rate = Arc::new(Mutex::new(None::<u32>));
         let found = rate.clone();
         let op = inner.context().introspect().get_server_info(move |info| {
@@ -333,8 +391,6 @@ impl PulseBackend {
         stream.set_state_callback(Some(Box::new(move || inner.mainloop().signal(false))));
         stream.set_write_callback(Some(Box::new(move |bytes| inner.write(bytes))));
         stream.set_moved_callback(Some(Box::new(move || inner.moved())));
-        // The sound server asking music to stand aside, for a call, and saying when it may
-        // carry on: the desktop's audio interruption.
         stream.set_event_callback(Some(Box::new(move |name, _props| {
             let cork = match name.as_str() {
                 "request-cork" => true,
@@ -467,12 +523,7 @@ impl Backend for PulseBackend {
 
     fn set_on_output(&self, callback: Box<dyn Fn(OutputDevice) + Send + Sync>) {
         *self.inner.on_output.lock().unwrap() = Some(Arc::from(callback));
-        let inner = self.inner;
-        inner.lock();
-        if let Some(index) = inner.sink_index.get() {
-            inner.query_sink(index);
-        }
-        inner.unlock();
+        self.announce();
     }
 
     fn set_on_lost(&self, callback: Box<dyn Fn() + Send + Sync>) {

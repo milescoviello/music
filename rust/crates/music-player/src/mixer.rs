@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use crate::bass::{Handover, Side, Timing};
 use crate::beatmatch::Plan as BeatPlan;
 use crate::clip::Meter;
-use crate::dsp::Enhancer;
 use crate::dsp::sweet_fades::MINIMUM_OVERLAP;
+use crate::dsp::{DspStore, Enhancer};
 use crate::sample_buffer::SampleBuffer;
 use crate::source::TrackSource;
 
@@ -250,7 +250,8 @@ pub struct MixerState {
     pub speed: f64,
     pub volume: f32,
     pub spectrum: Option<Arc<Mutex<SampleBuffer>>>,
-    pub enhancer: Option<Enhancer>,
+    pub sound_settings: Option<Arc<DspStore>>,
+    enhancer: Option<Enhancer>,
     pub written_frames: i64,
     pub released: Vec<Arc<TrackSource>>,
     pub notes: Vec<String>,
@@ -276,6 +277,7 @@ impl MixerState {
             speed: 1.0,
             volume: 1.0,
             spectrum: None,
+            sound_settings: None,
             enhancer: None,
             written_frames: 0,
             released: Vec::with_capacity(32),
@@ -290,6 +292,14 @@ impl MixerState {
             mix_right: vec![0.0; 16_384],
             applied_volume: 1.0,
         }
+    }
+
+    pub fn set_rate(&mut self, rate: u32) {
+        self.rate = rate;
+        self.enhancer = self
+            .sound_settings
+            .clone()
+            .map(|settings| Enhancer::new(settings, rate));
     }
 
     fn ensure_capacity(&mut self, frames: usize) {

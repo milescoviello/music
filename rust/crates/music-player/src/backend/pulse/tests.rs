@@ -1,100 +1,12 @@
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use super::super::private_server::{PrivateServer, within};
 use super::*;
 
 /// At this rate the prebuffer is more than one memory-pool block, so writing only the first
 /// block of a request never starts the stream; at 44.1 kHz a null sink starts either way.
 const SERVER_RATE: usize = 96_000;
-
-struct PrivateServer {
-    child: Child,
-    dir: PathBuf,
-}
-
-impl PrivateServer {
-    fn is_installed() -> bool {
-        let found = Command::new("pulseaudio")
-            .arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok();
-        let required = std::env::var_os("CI").is_some() || std::env::var_os("CCHECK_IMAGE").is_some();
-        assert!(found || !required, "the check needs pulseaudio installed");
-        if !found {
-            eprintln!("pulseaudio is not installed: not tested against a real server");
-        }
-        found
-    }
-
-    fn start(dir: &Path) -> PrivateServer {
-        let _ = std::fs::remove_dir_all(dir);
-        std::fs::create_dir_all(dir).unwrap();
-        let settings = format!("default-sample-rate = {SERVER_RATE}\n");
-        std::fs::write(dir.join("daemon.conf"), settings).unwrap();
-        let socket = dir.join("native");
-        let child = Command::new("pulseaudio")
-            .args([
-                "-n",
-                "--daemonize=no",
-                "--use-pid-file=no",
-                "--exit-idle-time=-1",
-                "--realtime=no",
-                "--high-priority=no",
-            ])
-            .arg("-L")
-            .arg(format!("module-null-sink rate={SERVER_RATE}"))
-            .arg("-L")
-            .arg(format!(
-                "module-native-protocol-unix auth-anonymous=1 socket={}",
-                socket.display()
-            ))
-            .env("PULSE_CONFIG", dir.join("daemon.conf"))
-            .env("HOME", dir)
-            .env("XDG_CONFIG_HOME", dir)
-            .env("XDG_RUNTIME_DIR", dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let server = PrivateServer {
-            child,
-            dir: dir.to_path_buf(),
-        };
-        assert!(
-            within(Duration::from_secs(10), || socket.exists()),
-            "the private server never opened its socket"
-        );
-        server
-    }
-
-    fn address(&self) -> String {
-        format!("unix:{}", self.dir.join("native").display())
-    }
-}
-
-impl Drop for PrivateServer {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-fn within(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
-    let began = Instant::now();
-    while began.elapsed() < limit {
-        if done() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    done()
-}
 
 fn asks_for_more(rendered: &AtomicUsize, limit: Duration) -> bool {
     let before = rendered.load(Ordering::Relaxed);
@@ -109,7 +21,7 @@ fn a_real_server_plays_and_plays_again_after_it_restarts() {
         return;
     }
     let dir = std::env::temp_dir().join(format!("music-pulse-{}", std::process::id()));
-    let server = PrivateServer::start(&dir);
+    let server = PrivateServer::start(&dir, SERVER_RATE);
     let backend = PulseBackend::connect_to(Some(server.address())).expect("a connection");
     assert_eq!(backend.rate() as usize, SERVER_RATE);
     let rendered = Arc::new(AtomicUsize::new(0));
@@ -129,7 +41,7 @@ fn a_real_server_plays_and_plays_again_after_it_restarts() {
         !asks_for_more(&rendered, Duration::from_secs(1)),
         "nothing should ask once the server is gone"
     );
-    let server = PrivateServer::start(&dir);
+    let server = PrivateServer::start(&dir, SERVER_RATE);
     backend.restart();
     assert!(
         asks_for_more(&rendered, Duration::from_secs(5)),

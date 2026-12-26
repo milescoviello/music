@@ -1,5 +1,6 @@
 use music_analysis::bandwidth::Reach;
 use music_core::models::Song;
+use music_player::backend::DirectReading;
 use music_player::dsp::{DspParameters, EnhancementPart, leveling_gain};
 use music_player::output::PlayingFormat;
 use serde::{Deserialize, Serialize};
@@ -77,6 +78,8 @@ pub struct OutputRoute {
     pub kind: OutputKind,
     pub rate: Option<u32>,
     pub shared: Option<bool>,
+    pub bits: Option<u32>,
+    pub scales_samples: bool,
 }
 
 impl OutputRoute {
@@ -98,6 +101,17 @@ impl OutputRoute {
             kind,
             rate: None,
             shared: Some(true),
+            bits: None,
+            scales_samples: false,
+        }
+    }
+
+    pub fn alone(id: &str, name: &str, reading: &DirectReading) -> Self {
+        OutputRoute {
+            shared: Some(false),
+            bits: reading.bits,
+            scales_samples: reading.scales_samples,
+            ..Self::from_sink(id, name)
         }
     }
 }
@@ -384,6 +398,16 @@ fn output_step(inputs: &Inputs, format: &PlayingFormat) -> Step {
         Some(false) => detail.push_str("\nExclusive: no other app's sound is mixed in"),
         None => {}
     }
+    if let Some(bits) = route.and_then(|r| r.bits) {
+        detail.push_str(&format!(", {bits}-bit"));
+        if source.bits.is_some_and(|b| b > bits) {
+            effect = Effect::Changes;
+        }
+    }
+    if route.is_some_and(|r| r.scales_samples) {
+        detail.push_str("\nIts volume is set in the samples: at 100% they are left as they are");
+        effect = Effect::Changes;
+    }
     if rate != format.output_rate {
         detail.push_str(&format!(
             "\nThe system resamples from {}",
@@ -533,7 +557,14 @@ impl crate::app::App {
         let snapshot = self.engine().map(|engine| engine.snapshot()).unwrap_or_default();
         let dsp = self.audio.dsp.current();
         let audio = self.audio.state();
-        let route = route.or_else(|| audio.output.as_ref().map(|d| OutputRoute::from_sink(&d.id, &d.name)));
+        let reading = self.sound_output.get().and_then(|output| output.direct_reading());
+        let alone = reading.as_ref().filter(|r| r.bits.is_some());
+        let route = route.or_else(|| {
+            audio.output.as_ref().map(|d| match alone {
+                Some(reading) => OutputRoute::alone(&d.id, &d.name, reading),
+                None => OutputRoute::from_sink(&d.id, &d.name),
+            })
+        });
         let equalizer_name = equalizer_name.or_else(|| audio.equalizer.then(|| audio.preset_name.clone()));
         let fallback = Song::default();
         let song = snapshot.current.as_ref().unwrap_or(&fallback);

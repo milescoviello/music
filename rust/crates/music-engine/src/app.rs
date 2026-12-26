@@ -207,6 +207,7 @@ pub struct App {
     pub sleep_timer: Mutex<crate::sleep_timer::SleepTimer>,
     sleep_generation: std::sync::atomic::AtomicU64,
     engine: std::sync::OnceLock<crate::runtime::EngineHandle>,
+    pub sound_output: std::sync::OnceLock<Arc<dyn music_player::backend::Backend>>,
 }
 
 impl App {
@@ -297,6 +298,7 @@ impl App {
             sleep_timer: Mutex::new(crate::sleep_timer::SleepTimer::new()),
             sleep_generation: Default::default(),
             engine: std::sync::OnceLock::new(),
+            sound_output: std::sync::OnceLock::new(),
             downloads: Mutex::new(DownloadCatalogStore::new(paths.clone())),
             paths,
             settings,

@@ -2757,6 +2757,7 @@ dependencies = [
 name = "music-player"
 version = "0.2.0"
 dependencies = [
+ "alsa",
  "approx",
  "cpal",
  "ffmpeg-next",
@@ -2769,7 +2770,9 @@ dependencies = [
  "signalsmith-stretch",
  "symphonia",
  "tempfile",
+ "tokio",
  "ureq",
+ "zbus",
 ]
 
 [[package]]

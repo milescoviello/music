@@ -141,6 +141,12 @@ impl PlaybackController {
         }
     }
 
+    pub fn output_switched(&mut self) {
+        if self.remote.is_none() && self.video.is_none() {
+            self.rebuild_output(self.is_playing, self.elapsed_now());
+        }
+    }
+
     pub fn source_changed(&mut self, song_id: &str) {
         self.output.source_changed(song_id);
     }

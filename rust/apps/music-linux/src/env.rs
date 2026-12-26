@@ -1,7 +1,3 @@
-//! What every screen is given: the app's services, the engine, and the values screens watch.
-//! (Swift: `Env` -- the app state and the navigation -- plus the observable state of
-//! `AppState` the pages read.)
-
 use std::cell::RefCell;
 use std::future::Future;
 use std::rc::{Rc, Weak};
@@ -21,48 +17,35 @@ use crate::reactive::Observable;
 mod destination;
 pub use destination::Destination;
 
-/// The hub's changes, counted, for pages to follow (Swift: observing `AppState`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Hub {
-    /// Times the server came back after a silence: pages showing saved copies load again.
     pub server_returns: u64,
     pub server_silent: bool,
-    /// Whether there is a network at all (GIO's monitor).
     pub online: bool,
-    /// Another library was chosen.
     pub scope: u64,
     pub recent_plays: u64,
     pub history_relinked: u64,
     pub playlists: u64,
     pub cached_data: bool,
-    /// A station started or finished being fetched.
     pub stations: u64,
     pub mixes: u64,
     pub opinions: u64,
     pub recent_searches: u64,
-    /// A love or rating changed.
     pub user_state: u64,
     pub downloads: u64,
-    /// A playlist's own cover was chosen or removed.
     pub playlist_artwork: u64,
-    /// Autoplay's carousel or the songs under it.
     pub autoplay: u64,
     pub guest_dj: u64,
     pub player_settings: u64,
     pub sleep_timer: u64,
     pub seekbar_levels: u64,
     pub track_analysis: u64,
-    /// Leveling, Sweet Fades or the equaliser.
     pub audio: u64,
     pub playlist_sync: u64,
     pub streaming: u64,
-    /// The radar's or the shows' answer arrived: Home's discovery shelves.
     pub discovery: u64,
-    /// A request was asked for, moved on or landed; or the Soulseek monitor changed.
     pub requests: u64,
-    /// A song's video was found, chosen or reset.
     pub video: u64,
-    /// The latest thing to tell the user, numbered so the same words twice show twice.
     pub message: Option<(u64, String)>,
 }
 
@@ -75,40 +58,24 @@ pub struct EnvInner {
     pub playlists: Observable<Vec<Playlist>>,
     pub pinned: Observable<Vec<String>>,
     pub shows_player: Observable<bool>,
-    /// The stream's volume, 0...1, as the desktop's mixer shows it.
     pub volume: Observable<f64>,
-    /// The ring the mixer copies what it plays into, while the visualiser is up.
     pub spectrum_buffer: Arc<std::sync::Mutex<music_player::sample_buffer::SampleBuffer>>,
     audio: Arc<dyn music_player::backend::Backend>,
-    /// Where the song was at the last snapshot, and when that came: for what moves faster
-    /// than snapshots (words lighting up as they are sung).
     clock: std::cell::Cell<(f64, std::time::Instant, bool, f32)>,
     navigate: RefCell<Option<Box<dyn Fn(Destination)>>>,
     go_back: RefCell<Option<Box<dyn Fn()>>>,
     toast: RefCell<Option<Box<dyn Fn(&str)>>>,
-    /// What the desktop's Raise does: open or raise the window. Set by the app.
     pub desktop_raise: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    /// What the desktop's Quit does: end the application. Set by the app.
     pub desktop_quit: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    /// What the local client's `quit` does: end the engine only while no window is open.
     pub desktop_local_quit: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    /// The desktop's media controls. (Swift: `NowPlayingCenter`.)
     pub mpris: music_engine::mpris::Mpris,
-    /// The stream's volume as the phone's player screen reads it.
     pub remote_volume: Arc<std::sync::Mutex<f64>>,
-    /// The stream's volume, set the way the desktop's slider sets it: what a handoff's
-    /// carry plays at. (Swift: the `setVolume` the player keeps.)
     pub volume_mirror: Arc<dyn Fn(f64) + Send + Sync>,
-    /// The state a press of play keeps: who went quiet, the question up. (Swift:
-    /// `Handoff`'s `silentSince`/`question`.)
     pub handoff: Arc<std::sync::Mutex<crate::handoff::State>>,
-    /// The question going up or down: what the window listens on to show or drop the ask.
     pub handoff_wake: async_channel::Receiver<()>,
-    /// The port the engine's control server took, while it listens.
     pub remote: Option<std::sync::Arc<crate::remote::Remote>>,
 }
 
-/// Cheap to clone: one per window, shared by every page.
 #[derive(Clone)]
 pub struct Env(pub Rc<EnvInner>);
 
@@ -120,7 +87,6 @@ impl std::ops::Deref for Env {
 }
 
 impl Env {
-    /// The app and its engine, started: the queue restored, paused.
     pub fn start(app: Arc<App>, headless: bool) -> Env {
         let context: Arc<dyn AppContext> = Arc::new(EngineContext(app.clone()));
         let backend = music_player::backend::system();
@@ -130,7 +96,6 @@ impl Env {
         audio.set_on_volume(Box::new(move |level| {
             let _ = volume_sender.send_blocking(level);
         }));
-        // Where the sound is going: each output keeps its own equaliser.
         let for_output = app.clone();
         audio.set_on_output(Box::new(move |device| {
             let device = music_player::profiles::OutputDevice {
@@ -139,6 +104,10 @@ impl Env {
             };
             music_engine::audio_settings::AudioSettings::output_changed(&for_output, device);
         }));
+        if let Some(device) = app.audio.state().direct_device {
+            audio.set_direct(Some(&device), app.audio.direct_level());
+        }
+        let _ = app.sound_output.set(audio.clone());
         let (events_tx, events_rx) = std::sync::mpsc::channel();
         let (bridge_tx, bridge_rx) = crossbeam_channel::unbounded();
         std::thread::Builder::new()
@@ -160,37 +129,31 @@ impl Env {
             Engine::new(controller)
         });
         app.attach_engine(engine.clone());
+        let when_lost = engine.clone();
+        audio.set_on_lost(Box::new(move || when_lost.send(|e| e.playback.pause())));
         let playback = Observable::new(PlaybackSnapshot::default());
         let sender = playback.sender();
         engine.subscribe(move |snapshot| {
             let _ = sender.send_blocking(snapshot.clone());
         });
-        // The desktop's media controls: MPRIS on the session bus. (Swift: `NowPlayingCenter`.)
         let volume_for_desktop = volume.sender();
         let audio_for_desktop = audio.clone();
+        let app_for_level = app.clone();
         let set_volume: Arc<dyn Fn(f64) + Send + Sync> = Arc::new(move |level| {
             audio_for_desktop.set_volume(level);
+            app_for_level.audio.note_level_if_direct(&app_for_level, level);
             let _ = volume_for_desktop.send_blocking(level);
         });
-        // What a handoff's carry plays at: the same setter the desktop's slider uses.
         let volume_mirror = set_volume.clone();
-        // The state a press of play keeps: who went quiet, the question up.
         let handoff = Arc::new(std::sync::Mutex::new(crate::handoff::State::default()));
-        // The question's bell: rung when it goes up or down, so the window can act on the
-        // main loop. (Swift: the window's `observe` on `handoff.question`.)
         let (handoff_wake_tx, handoff_wake_rx) = async_channel::bounded::<()>(1);
         handoff.lock().unwrap().set_wake(handoff_wake_tx);
-        // Following a paired device that plays while this one is idle. (Swift:
-        // `Handoff`'s watch/listen/keepUp.) Started once; it watches nothing without a
-        // pairing, and lets the followed device go when the music moves here.
         let hub = crate::follow::Hub::new(app.clone(), engine.clone(), handoff.clone());
         crate::follow::start(hub);
-        // The mirror the phone's player screen reads, kept current by the app's own slider.
         let remote_volume = Arc::new(std::sync::Mutex::new(1.0));
         enum DesktopAction {
             Raise,
             Quit,
-            /// The local client's `quit`: ends the engine only while no window is open.
             LocalQuit,
         }
         let (desktop_tx, desktop_rx) = async_channel::unbounded::<DesktopAction>();
@@ -243,8 +206,6 @@ impl Env {
             headless,
             Some(local_quit),
         );
-        // The log to the server every 15 minutes (Swift: `AutoLogs`), in the version the
-        // server's device list shows.
         let version = remote
             .as_ref()
             .map(|r| r.link.version.clone())
@@ -259,9 +220,6 @@ impl Env {
             raise,
             quit,
         );
-        // The stream's volume, however it changes -- the slider, the desktop's Set, or the
-        // backend's own callback (the desktop mixer, Pulse's on_volume) -- reaches the
-        // published Volume and the phone's mirror, not only the slider's path.
         {
             let mpris = mpris.clone();
             let remote_volume = remote_volume.clone();
@@ -271,8 +229,6 @@ impl Env {
                 true
             });
         }
-        // Covers for `mpris:artUrl`: the current song's, fetched the way the screens fetch
-        // theirs -- the kept copy, then the cache, then the server.
         let mpris_for_art = mpris.clone();
         let app_for_art = app.clone();
         let last_art: Arc<std::sync::Mutex<Option<String>>> = Arc::new(std::sync::Mutex::new(None));
@@ -301,7 +257,7 @@ impl Env {
         });
         // GIO's network monitor: none at all is offline, and a metered one (a phone's
         // hotspot) is treated as cellular, as the phone's Low Data Mode is: the streaming
-        // settings go by it. (Swift: `Reachability`.)
+        // settings go by it.
         {
             use gtk4::gio::prelude::NetworkMonitorExt;
             fn read(monitor: &gtk4::gio::NetworkMonitor) -> Network {
@@ -321,7 +277,6 @@ impl Env {
             monitor.connect_network_metered_notify(move |m| a.network_changed(read(m)));
         }
         let phase = Observable::new(app.phase());
-        // The account's token follows the sign-in.
         {
             let app = app.clone();
             phase.observe(move |_| {
@@ -463,11 +418,8 @@ impl Env {
             ));
             true
         });
-        // A phone asking to pair: its code, in the window and as a notification.
         crate::pairing_prompt::install(&env);
-        // Play On's state, to the buttons, the banner and the picker.
         crate::play_on::install(&env);
-        // The terminal's devices and remote pages, and its volume, from this app.
         if let Some(remote) = env.remote.clone() {
             music_engine::local_more::set_devices(std::sync::Arc::new(crate::remote_session::TerminalDevices(remote)));
         }
@@ -475,9 +427,6 @@ impl Env {
             let (read, write) = (env.remote_volume.clone(), env.volume_mirror.clone());
             music_engine::local_more::set_volume_hooks(std::sync::Arc::new(move || *read.lock().unwrap()), write);
         }
-        // The question on the player screens: "Playing on <device> -- move it here, or play
-        // here and leave it playing there?" (Swift: the window's `observe` on
-        // `handoff.question`, shown once per question.)
         {
             let e = env.clone();
             glib::spawn_future_local(async move {
@@ -531,23 +480,20 @@ impl Env {
 
     pub fn set_volume(&self, level: f64) {
         self.audio.set_volume(level);
+        self.app.audio.note_level_if_direct(&self.app, level);
         self.volume.set(level);
         *self.remote_volume.lock().unwrap() = level;
         self.mpris.note_volume(level);
     }
 
-    /// What MPRIS's Raise does: the app says how a window is opened or raised.
     pub fn set_desktop_raise(&self, f: impl Fn() + 'static) {
         *self.desktop_raise.borrow_mut() = Some(Box::new(f));
     }
 
-    /// What MPRIS's Quit does: the app says how it ends.
     pub fn set_desktop_quit(&self, f: impl Fn() + 'static) {
         *self.desktop_quit.borrow_mut() = Some(Box::new(f));
     }
 
-    /// Ends the application as MPRIS's Quit does: the window closes, the queue is saved and
-    /// the engine stops. False when the app has not said how it ends.
     pub fn quit_app(&self) -> bool {
         match self.desktop_quit.borrow().as_ref() {
             Some(quit) => {
@@ -558,12 +504,10 @@ impl Env {
         }
     }
 
-    /// What the local client's `quit` does: the app says when an open window keeps it.
     pub fn set_desktop_local_quit(&self, f: impl Fn() + 'static) {
         *self.desktop_local_quit.borrow_mut() = Some(Box::new(f));
     }
 
-    /// Where the song is now, between snapshots.
     pub fn elapsed_now(&self) -> f64 {
         let (elapsed, at, moving, speed) = self.clock.get();
         if moving {
@@ -581,7 +525,6 @@ impl Env {
         Rc::downgrade(&self.0)
     }
 
-    /// Runs `work` on the app's network runtime and `then` back on the main loop.
     pub fn load<T: Send + 'static>(
         &self,
         work: impl Future<Output = T> + Send + 'static,
@@ -595,7 +538,6 @@ impl Env {
         });
     }
 
-    /// A copy of the Subsonic client for a background task.
     pub fn client(&self) -> music_core::subsonic::SubsonicClient {
         self.app.tasks_client()
     }
@@ -617,7 +559,6 @@ impl Env {
         *self.go_back.borrow_mut() = Some(Box::new(back));
     }
 
-    /// Back a step, as the header's back button (Swift: `navigation.pop()`).
     pub fn go_back(&self) {
         if let Some(back) = self.go_back.borrow().as_ref() {
             back();
@@ -640,15 +581,7 @@ impl Env {
         }
     }
 
-    // MARK: Playback, sent to the engine thread
-
     pub fn play(&self, songs: Vec<Song>, index: usize, source: &str, shuffled: bool) {
-        // A press of play with nothing playing: if a paired device has been playing
-        // lately, ask first so the music is taken over at the same second; otherwise play
-        // here and look at whether another has newer music as it plays. (Swift:
-        // `claimPlay`.)
-        // Playing to another device: the music goes there, no handoff. (Swift: `claimPlay`'s
-        // `player.remote == nil`.)
         if self.remote.as_ref().is_some_and(|r| r.session().is_some()) {
             let source = source.to_string();
             self.engine
@@ -661,8 +594,6 @@ impl Env {
             state.claim(has_peers, false)
         };
         if take {
-            // What "Play Here Separately" would play, until the question is answered or
-            // the next press replaces it. (Swift: `pendingPlay`.)
             {
                 let mut state = self.handoff.lock().unwrap();
                 state.set_pending(songs.clone(), index, source.to_string(), shuffled);
@@ -674,8 +605,6 @@ impl Env {
                 self.handoff.clone(),
             );
             let (songs, source, shuffled) = (songs.clone(), source.to_string(), shuffled);
-            // The future holds its own clone: `app` itself stays out of the move, so the
-            // runtime it spawns on is not borrowed and moved at once.
             let inside = app.clone();
             app.runtime.spawn(async move {
                 let pressed = crate::handoff::Pressed {
@@ -698,7 +627,6 @@ impl Env {
             );
             let inside = app.clone();
             app.runtime.spawn(async move {
-                // The queue the press put on, once it is in place: the carry waits for it.
                 let list_id: String = inside
                     .engine_ask(|e| e.playback.queue().list_id())
                     .await
@@ -712,9 +640,6 @@ impl Env {
         self.engine.send(move |e| f(&mut e.playback));
     }
 
-    /// The question's answer: true moves the music here and pauses the other device;
-    /// false plays here separately, with what the press carried. (Swift:
-    /// `handoff.answer(moveHere:)`.)
     pub fn answer_question(&self, move_here: bool) {
         let (songs, index, source, shuffled) = self
             .handoff
@@ -740,7 +665,6 @@ impl Env {
         });
     }
 
-    /// Neither: the question goes, nothing changes. (Swift: `dismissQuestion`.)
     pub fn dismiss_question(&self) {
         crate::handoff::dismiss(&self.handoff);
     }

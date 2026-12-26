@@ -21,6 +21,7 @@ tests; the things most worth checking by hand are listed at the end.
 | Loudness Leveling, preamp +6…0 (default +4), limiter | Same rule: album gain → track gain, preamp, peak cap without limiter | `music-player/src/dsp` |
 | 10-band EQ, presets, custom curves | Same bands (31.25 Hz…16 kHz, 1 octave), presets, saved curves, legacy 5-band migration | `music-player/src/dsp`, `AudioSettings.swift`, `EqualizerView` |
 | Sonic Sparkle: shimmer, room, stage, depth, energy | The same five controls over the whole mix, after the equalizer; off, no bit changes | `music-player/src/dsp/enhance.rs` |
+| USB DAC Direct (Android) | On Linux: one sound card opened alone at each track's own rate, its own volume where it has one | `music-player/src/backend/direct.rs` |
 | Sweet Fades | Fade every transition except album order; overlap = outro tail + intro build at loudness + 2 dB, capped 15 s, measured from the files | `TrackShape.swift`, `TrackShapeStore.swift`, `QueuePlayerOutput.swift` |
 | Sharing a transition | The last transition or the next one as a square MP4: both covers, both waveforms and the sound the player makes of it | `music-player/src/clip.rs`, `music-pictures/src/clip.rs` |
 | Streaming quality Wi-Fi / cellular | Maximum, 320…128 (+96, 64 on cellular); converts only what is above the ceiling | `StreamingPolicy.swift` |

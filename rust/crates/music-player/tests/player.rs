@@ -21,6 +21,10 @@ fn dir() -> PathBuf {
 }
 
 fn wav(path: &Path, frames: usize, value: impl Fn(usize) -> f32) {
+    wav_at(RATE, path, frames, value);
+}
+
+fn wav_at(rate: u32, path: &Path, frames: usize, value: impl Fn(usize) -> f32) {
     let mut data = Vec::with_capacity(frames * 4);
     for i in 0..frames {
         let v = (value(i).clamp(-1.0, 1.0) * 32767.0) as i16;
@@ -34,8 +38,8 @@ fn wav(path: &Path, frames: usize, value: impl Fn(usize) -> f32) {
     f.write_all(&16u32.to_le_bytes()).unwrap();
     f.write_all(&1u16.to_le_bytes()).unwrap();
     f.write_all(&2u16.to_le_bytes()).unwrap();
-    f.write_all(&RATE.to_le_bytes()).unwrap();
-    f.write_all(&(RATE * 4).to_le_bytes()).unwrap();
+    f.write_all(&rate.to_le_bytes()).unwrap();
+    f.write_all(&(rate * 4).to_le_bytes()).unwrap();
     f.write_all(&4u16.to_le_bytes()).unwrap();
     f.write_all(&16u16.to_le_bytes()).unwrap();
     f.write_all(b"data").unwrap();
@@ -516,4 +520,64 @@ fn a_beat_matched_fade_says_so_only_while_it_is_heard() {
     assert!(!heard_after(1.0), "before the fade");
     assert!(heard_after(2.0), "in the fade");
     assert!(!heard_after(1.5), "after it");
+}
+
+#[test]
+fn a_card_played_to_alone_runs_at_each_tracks_own_rate() {
+    let paths: Vec<PathBuf> = ["r1", "r2", "r3"]
+        .iter()
+        .map(|n| dir().join(format!("{n}.wav")))
+        .collect();
+    let ramp = |scale: f32| move |i: usize| ((i * 37 % 20_000) as f32 - 10_000.0) * scale / 32_768.0;
+    wav_at(44_100, &paths[0], 44_100, ramp(1.0));
+    wav_at(44_100, &paths[1], 44_100, ramp(0.5));
+    wav_at(96_000, &paths[2], 96_000, ramp(1.0));
+    let backend = Arc::new(ManualBackend::following_tracks());
+    let policy = Arc::new(TestPolicy {
+        paths: ["a", "b", "c"].iter().map(|s| s.to_string()).zip(paths).collect(),
+        fallbacks: HashMap::new(),
+        fades: Mutex::new(HashMap::from([(("b".into(), "c".into()), 0.5)])),
+    });
+    let (tx, events) = channel();
+    let mut output = QueueOutput::new(backend.clone() as Arc<dyn Backend>, policy, tx);
+    let at = |id: &str, rate: i64| Song {
+        sampling_rate: Some(rate),
+        ..song(id, 1)
+    };
+    let list = [at("a", 44_100), at("b", 44_100), at("c", 96_000)];
+    output.load(&list, 0.0);
+    output.play();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!((backend.rate(), output.rate()), (44_100, 44_100));
+    let mut both = Vec::new();
+    for _ in 0..4 {
+        both.extend(left(&backend, 22_050.0 / RATE as f64));
+        output.tick();
+    }
+    let rounded = |x: f32| (x * 32_767.0) as i16 as f32 / 32_768.0;
+    let same = |heard: &[f32], scale: f32| {
+        for (i, sample) in heard.iter().enumerate() {
+            assert_eq!(*sample, rounded(ramp(scale)(i)), "frame {i}");
+        }
+    };
+    same(&both[..44_100], 1.0);
+    same(&both[44_100..], 0.5);
+
+    left(&backend, 0.1);
+    output.tick();
+    output.tick();
+    let advanced: Vec<Option<String>> = events
+        .try_iter()
+        .filter_map(|e| match e {
+            PlayerEvent::Advanced(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(advanced.last(), Some(&None), "the other rate is put on afresh");
+    output.load(&list[2..], 0.0);
+    assert!(output.reused_waiting(), "it was decoded while it waited");
+    assert_eq!(backend.rate(), 96_000);
+    std::thread::sleep(Duration::from_millis(300));
+    let next = left(&backend, 1.0);
+    same(&next, 1.0);
 }
