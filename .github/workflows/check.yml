@@ -25,20 +25,15 @@ jobs:
         timeout-minutes: 60
 
         steps:
-            - name: Build tools and libraries
-              run: |
-                  apt-get update -qq
-                  apt-get install -y -qq --no-install-recommends ca-certificates curl git build-essential clang \
-                    pkg-config dbus libgtk-4-dev libadwaita-1-dev libpulse-dev libepoxy-dev librubberband-dev \
-                    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
-                    libavfilter-dev libavdevice-dev xvfb xauth pulseaudio >/dev/null
+            # Without git in the container, checkout leaves no repository behind.
+            - name: Git
+              run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git >/dev/null
 
             - uses: actions/checkout@v5
 
-            - name: Rust
-              run: |
-                  curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --component rustfmt,clippy
-                  echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            - uses: ./.github/actions/linux-libraries
+              with:
+                  components: rustfmt,clippy
 
             - uses: actions/cache@v4
               with:
