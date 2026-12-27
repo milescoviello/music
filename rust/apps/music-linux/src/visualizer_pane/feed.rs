@@ -149,19 +149,22 @@ impl Feed {
 
     pub(super) fn tick(&mut self, playing: bool, elapsed: f64, duration: f64) {
         if self.data.wants_spectrum() {
-            let rate = {
-                let buffer = self.buffer.lock().unwrap();
+            let (rate, afar) = {
+                let mut buffer = self.buffer.lock().unwrap();
                 if playing {
                     buffer.snapshot(&mut self.samples);
                 }
-                buffer.sample_rate
+                (buffer.sample_rate, buffer.watch())
             };
             if playing {
                 self.fft.magnitudes(&self.samples, &mut self.magnitudes);
             } else {
                 self.magnitudes.iter_mut().for_each(|m| *m = 0.0);
             }
-            spectrum::bands(&self.magnitudes, rate as i32, &mut self.bands);
+            match afar.filter(|_| playing) {
+                Some(frame) => self.bands.copy_from_slice(&frame.bands),
+                None => spectrum::bands(&self.magnitudes, rate as i32, &mut self.bands),
+            }
             let (bands, data) = (self.bands.clone(), self.data.clone());
             self.host.tick(&bands, &data);
         }

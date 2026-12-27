@@ -1,11 +1,3 @@
-//! The HTTP surface of the engine (App/Core/RemoteHTTPServer.swift + the routes of
-//! RemoteControlServer.swift): one request per connection, answered and closed, except
-//! an event stream, which stays open for writing.
-//!
-//! Plain HTTP/1.1 through axum/hyper; peers on loopback, private (RFC 1918), link-local
-//! and Tailscale (100.64.0.0/10) addresses only -- anything else is closed unanswered,
-//! as the Swift server closes it at accept.
-
 use std::convert::Infallible;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,9 +18,7 @@ use crate::dates::Date;
 mod registry;
 pub use registry::{Kind, Registry};
 
-/// Loopback, RFC 1918, link-local, and 100.64.0.0/10, which is Tailscale's: on a network
-/// that keeps devices apart, such as a campus's Wi-Fi, the tailnet is how the phone
-/// reaches the computer, and only the owner's own devices are on it.
+/// Tailscale's range counts as local: on a network that keeps devices apart, it is the only way between them.
 pub fn is_local(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
@@ -45,8 +35,8 @@ pub fn is_local(ip: IpAddr) -> bool {
     }
 }
 
-/// The monotonic seconds since boot, as `ProcessInfo.systemUptime` gives them
-/// (`GET /v1/clock`, for the car to measure its own against).
+/// The monotonic seconds since boot, as `ProcessInfo.systemUptime` gives them (`GET /v1/clock`, for the car to
+/// measure its own against).
 pub fn system_uptime() -> f64 {
     std::fs::read_to_string("/proc/uptime")
         .ok()
@@ -58,18 +48,8 @@ pub fn system_uptime() -> f64 {
         .unwrap_or(0.0)
 }
 
-/// What the local clients (the terminal, the tests) may ask for that no route here
-/// covers: the desktop's pages as data (AGENTS.md: mcli). Set by whoever serves them;
-/// asked for a local client's request this server has no route for, answering true when
-/// it took it.
 pub type LocalRoute = Arc<dyn Fn(&str, &str, Option<&[u8]>) -> Option<Response> + Send + Sync>;
 
-/// The engine's own local route (Swift: `LocalAPI.handle`'s `page`, `menu` and `do`):
-/// the requests pages and the actions over them, the row menus (`local_menus`), then
-/// the playback surface (`local_play`), answered off the engine's models. The pages,
-/// menus and actions are async and the hook is not, so each is driven to its answer
-/// here -- the runtime is the app's own, multi-threaded, and `block_in_place` keeps a
-/// worker free for the rest while one page is made.
 pub fn local_route(app: Arc<crate::app::App>) -> LocalRoute {
     Arc::new(move |method, path, body| {
         let rest = path.strip_prefix("/v1/local/")?;
@@ -86,8 +66,6 @@ pub fn local_route(app: Arc<crate::app::App>) -> LocalRoute {
             ("POST", "menu") => {
                 let body = body?;
                 let ask: serde_json::Value = serde_json::from_slice(body).ok()?;
-                // The downloads' folders follow the catalog only once something shows
-                // them (Swift: `downloadFolders.activate()`).
                 app.folders();
                 let handle = app.runtime.handle().clone();
                 let menu = tokio::task::block_in_place(|| handle.block_on(crate::local_menus::menu(&app, &ask)));
@@ -98,13 +76,10 @@ pub fn local_route(app: Arc<crate::app::App>) -> LocalRoute {
                 let body = body?;
                 let ask: serde_json::Value = serde_json::from_slice(body).ok()?;
                 let handle = app.runtime.handle().clone();
-                // The requests route first, then the playback surface; neither knows
-                // every name, so one tries the other before the 404.
                 let done = tokio::task::block_in_place(|| {
                     let answered = handle.block_on(crate::local::perform(&app, &ask));
                     let answered = answered.or_else(|| handle.block_on(crate::local_play::perform(&app, &ask)));
                     let answered = answered.or_else(|| handle.block_on(crate::local_more::perform(&app, &ask)));
-                    // Swift's answer for a name nobody knows.
                     Some(answered.unwrap_or_else(|| {
                         crate::local::failed(&format!("No such action: {}", ask["do"].as_str().unwrap_or("")))
                     }))
@@ -113,7 +88,6 @@ pub fn local_route(app: Arc<crate::app::App>) -> LocalRoute {
                 Some(json(if ok { StatusCode::OK } else { StatusCode::CONFLICT }, &done))
             }
             ("GET", "art") => {
-                // The cover as RGB pixels: `art/<cover>/<size>`, the size 8...600.
                 let (Some(cover), Some(size_text)) = (parts.next(), parts.next()) else {
                     return Some(bad_request());
                 };
@@ -138,8 +112,6 @@ pub fn local_route(app: Arc<crate::app::App>) -> LocalRoute {
                 )
             }
             ("GET", "spectrum") => {
-                // The live levels, twenty a second, until the terminal's connection
-                // drops: the send fails and the task ends with it.
                 let (tx, rx) = mpsc::unbounded_channel();
                 let app2 = app.clone();
                 tokio::spawn(crate::local_spectrum::follow(app2, tx));
@@ -157,8 +129,6 @@ pub fn local_route(app: Arc<crate::app::App>) -> LocalRoute {
     })
 }
 
-/// An event stream: the frames it is given, nothing more. When the connection ends the
-/// receiver drops with it, and the registry entry goes.
 struct TrackedStream {
     id: u64,
     registry: Arc<Registry>,
@@ -184,8 +154,6 @@ impl Drop for TrackedStream {
     }
 }
 
-/// The terminal's spectrum: the levels frames until the connection drops -- then the
-/// receiver goes, the send fails, and the task that fed it ends with it.
 struct LevelStream {
     rx: mpsc::UnboundedReceiver<String>,
 }
@@ -203,10 +171,8 @@ impl futures_core::Stream for LevelStream {
     }
 }
 
-/// The engine's control server: devices, pairing, and the routes.
 pub struct ControlServer {
     pub id: String,
-    /// What phones see this computer called; renamed in Settings while it listens.
     pub name: std::sync::RwLock<String>,
     pub addresses: Vec<String>,
     pub devices_path: std::path::PathBuf,
@@ -214,21 +180,16 @@ pub struct ControlServer {
     pub local_token: String,
     pub player: Arc<dyn Player>,
     pub registry: Arc<Registry>,
-    /// The device name a code confirm belongs to, for the window to say so.
     pub on_paired: Option<Arc<dyn Fn(String) + Send + Sync>>,
-    /// Shows a new pairing's code, and takes it away again when it is nil.
     pub on_pairing: Option<Arc<dyn Fn(Option<super::server::Pairing>) + Send + Sync>>,
-    /// The engine's own pages for its local clients (AGENTS.md: mcli).
     pub local_route: Option<LocalRoute>,
-    /// The local client's `quit` asks for, when no window is open.
     pub on_local_quit: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// The home server, following like any other device would, and the music server
-    /// this one plays from (`ServerLink`, `RemoteHello.server`).
+    /// The home server, following like any other device would, and the music server this one plays from
+    /// (`ServerLink`, `RemoteHello.server`).
     pub uplink: super::publish::Uplink,
 }
 
 impl ControlServer {
-    /// What phones see this computer called.
     pub fn name(&self) -> String {
         self.name.read().unwrap().clone()
     }
@@ -237,8 +198,6 @@ impl ControlServer {
         *self.name.write().unwrap() = name.to_string();
     }
 
-    /// The pairing code on show taken away: refused by the person, or replaced.
-    /// (Swift: `cancelPairing`.)
     pub fn cancel_pairing(&self) {
         let cancelled = self.state.lock().unwrap().cancel_pairing();
         if cancelled.is_some()
@@ -248,8 +207,6 @@ impl ControlServer {
         }
     }
 
-    /// The pairing link for the QR code, its key good for ten minutes and made again once
-    /// it has run out or been used. (Swift: `pairingLink()`.)
     pub fn pairing_link(&self, port: u16, addresses: Vec<String>) -> super::super::remote::PairingLink {
         let key = {
             let mut state = self.state.lock().unwrap();
@@ -271,7 +228,6 @@ impl ControlServer {
         }
     }
 
-    /// The bearer token a request carries, or "" for none.
     fn token_of(headers: &HeaderMap) -> String {
         headers
             .get(header::AUTHORIZATION)
@@ -302,11 +258,7 @@ impl ControlServer {
         !token.is_empty() && token == self.local_token && peer.starts_with("127.")
     }
 
-    /// One request, answered. The whole route table of `RemoteControlServer.handle`.
     pub async fn handle(&self, method: &str, path: &str, headers: &HeaderMap, body: &[u8], peer: &str) -> Response {
-        // LAN only: anything off the networks this is for is closed unanswered. The
-        // Swift server drops it at accept; here it gets a bare 400 and the connection
-        // closes after.
         if !peer_is_local(peer) {
             return Response::builder()
                 .status(StatusCode::BAD_REQUEST)
@@ -379,7 +331,6 @@ impl ControlServer {
                 if let Some(callback) = &self.on_pairing {
                     callback(Some(pairing.clone()));
                 }
-                // Gone after two minutes unless a newer request has replaced it.
                 let state = self.state.clone();
                 let callback = self.on_pairing.clone();
                 let code = pairing.code.clone();
@@ -427,8 +378,8 @@ impl ControlServer {
                     return status(StatusCode::BAD_REQUEST);
                 };
                 if command.action == Action::Quit {
-                    // Only the engine's own local client may end it, and only while no
-                    // window is open (`onLocalQuit` checks that).
+                    // Only the engine's own local client may end it, and only while no window is open
+                    // (`onLocalQuit` checks that).
                     if !self.is_local_token(headers, peer) {
                         return status(StatusCode::CONFLICT);
                     }
@@ -451,6 +402,22 @@ impl ControlServer {
                 }
                 json(StatusCode::OK, &serde_json::json!({ "uptime": system_uptime() }))
             }
+            ("GET", "/v1/sound") => {
+                if !authenticated {
+                    return status(StatusCode::UNAUTHORIZED);
+                }
+                let (follower, frames) = mpsc::channel(2);
+                tokio::spawn(super::sound::send(self.player.clone(), follower));
+                let frames = futures::stream::unfold(frames, |mut frames| async move {
+                    let frame = frames.recv().await?;
+                    Some((Ok::<_, Infallible>(Bytes::from(frame)), frames))
+                });
+                Response::builder()
+                    .header(header::CONTENT_TYPE, "text/event-stream")
+                    .header(header::CACHE_CONTROL, "no-store")
+                    .body(Body::from_stream(frames))
+                    .unwrap()
+            }
             ("GET", "/v1/media/index") => {
                 if !authenticated {
                     return status(StatusCode::UNAUTHORIZED);
@@ -462,7 +429,6 @@ impl ControlServer {
                 )
             }
             _ => {
-                // The car's routes and the local pages come here; neither is wired yet.
                 if let Some(local) = &self.local_route
                     && self.is_local_token(headers, peer)
                     && let Some(response) = local(method, path, Some(body))
@@ -509,7 +475,6 @@ impl ControlServer {
                 super::server::CodeResult::Confirmed(device) => Some(device),
                 super::server::CodeResult::Wrong(left) => {
                     drop(state);
-                    // Out of tries: the code goes from the screen too.
                     if left == 0
                         && let Some(callback) = &self.on_pairing
                     {
@@ -529,7 +494,6 @@ impl ControlServer {
             let mut state = self.state.lock().unwrap();
             state.grant(&device_name, confirm.peer.as_ref(), Some(peer), &self.devices_path())
         };
-        // Paired: the code on screen has done its job.
         if let Some(callback) = &self.on_pairing {
             callback(None);
         }
@@ -544,7 +508,6 @@ impl ControlServer {
         )
     }
 
-    /// What plays here, for a device deciding whether to take it over.
     pub(crate) fn now(&self) -> RemoteNow {
         let queue = self.player.queue();
         RemoteNow {
@@ -598,10 +561,8 @@ impl ControlServer {
         self.devices_path.clone()
     }
 
-    /// Begins an event stream: the headers, and then whatever `send` is given.
     fn sse(&self, kind: Kind) -> Response {
         let (id, rx) = self.registry.open(kind);
-        // A follower is greeted at once: who this is, and the music server it plays from.
         if kind != Kind::Watcher {
             let hello = super::RemoteHello {
                 id: self.id.clone(),
@@ -652,7 +613,6 @@ fn json(code: StatusCode, value: &serde_json::Value) -> Response {
         .unwrap()
 }
 
-/// The router mcli and the phone talk to.
 pub fn router(server: Arc<ControlServer>) -> Router {
     Router::new()
         .fallback(move |req: axum::extract::Request| {
@@ -673,9 +633,7 @@ pub fn router(server: Arc<ControlServer>) -> Router {
         .with_state(())
 }
 
-/// Listens on `preferred`, or on any free port if that is taken (Swift's
-/// `HTTPServer.start`), and serves from the runtime this runs on. Returns the port
-/// taken, so the caller can write the engine's card with it.
+/// Returns the port taken, so the caller can write the engine's card with it.
 pub async fn listen(server: Arc<ControlServer>, preferred: u16) -> Option<u16> {
     listen_until(server, preferred).await.map(|(port, stop)| {
         // Never stopped: the server lives as long as the runtime.
@@ -684,8 +642,6 @@ pub async fn listen(server: Arc<ControlServer>, preferred: u16) -> Option<u16> {
     })
 }
 
-/// As `listen`, with the way to stop again: send on (or drop) the sender and the socket
-/// closes, and every open event stream with it (Swift's `stopListening`).
 pub async fn listen_until(
     server: Arc<ControlServer>,
     preferred: u16,
@@ -702,7 +658,6 @@ pub async fn listen_until(
         tokio::spawn(async move {
             let shutdown = async move {
                 let _ = stopped.await;
-                // The streams end, so their connections can: a graceful stop waits for them.
                 registry.close_all();
                 for_stop.cancel_pairing();
             };

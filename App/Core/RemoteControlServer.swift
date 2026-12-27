@@ -4,37 +4,30 @@ import Observation
 import UIKit
 #endif
 
-/// What announces this player on the network: Avahi on the desktop, Bonjour on the phone.
 protocol RemoteAdvertising: AnyObject, Sendable {
     func publish(name: String, type: String, port: UInt16, txt: [String])
     func withdraw()
 }
 
-/// The played-to half of remote players: another device's commands played here, and what
-/// plays here told to it. The desktop's from the start; the phone's too, so the desktop
-/// can play to it. The protocol is `RemoteControl`'s, in the shared core.
+/// The desktop's from the start; the phone's too, so the desktop can play to it.
 ///
-/// Every command is a call the desktop's own screens make, on the same
-/// `RustPlaybackController`, so a phone playing an album does exactly what a click on it
-/// would -- Sweet Fades, Autoplay, the recently played shelf and all.
+/// Every command is a call the desktop's own screens make, on the same `RustPlaybackController`, so a phone
+/// playing an album does exactly what a click on it would -- Sweet Fades, Autoplay, the recently played shelf
+/// and all.
 @MainActor
 @Observable
 final class RemoteControlServer {
     static let shared = RemoteControlServer()
 
-    /// A phone that may control this computer.
     struct Device: Codable, Equatable, Identifiable, Sendable {
         var id: UUID
         var name: String
         var token: String
         var pairedAt: Date
         var lastSeenAt: Date?
-        /// The device's own id as a player (`RemoteInfo.id`), when it is one too: the
-        /// token it was given for a handoff's way back. Nil for a pairing older than that.
         var peerID: String?
     }
 
-    /// A pairing waiting for its code.
     struct Pairing: Equatable {
         var device: String
         var code: String
@@ -50,7 +43,6 @@ final class RemoteControlServer {
         }
     }
 
-    /// What phones see this computer called.
     var name: String {
         didSet {
             guard name != oldValue else { return }
@@ -61,37 +53,20 @@ final class RemoteControlServer {
 
     private(set) var devices: [Device] = []
     private(set) var pairing: Pairing?
-    /// The port being listened on, while listening.
     private(set) var port: UInt16?
-    /// How many phones are following along right now.
     private(set) var listenerCount = 0
-    /// The local client's token, written to `engine.json` for anything on this computer
-    /// (the TUI, tests): a peer on loopback carrying it is a client of this engine,
-    /// paired with nothing. New for every start, so an old one dies with the engine.
+    /// New for every start, so an old one dies with the engine.
     private(set) var localToken: String?
-    /// Local clients holding `GET /v1/events` open right now: the engine's keep-alive
-    /// while the window is closed.
     @ObservationIgnored private var localStreams: Set<ObjectIdentifier> = []
 
-    /// True while a local client follows the engine over its event stream.
     var hasLocalClient: Bool { !localStreams.isEmpty }
 
-    /// What the local client's `quit` asks for, when no window is open (set by the
-    /// desktop app's entry point).
     @ObservationIgnored var onLocalQuit: (@MainActor () -> Void)?
-    /// The engine's own pages and actions for its local clients (the terminal's
-    /// `/v1/local/...`), set by the desktop app: asked for a local client's request this
-    /// server has no route for, answering true when it took it.
     @ObservationIgnored var localRoute: (@MainActor (HTTPServer.Request, HTTPConnection) -> Bool)?
 
-    /// Shows a new pairing's code, and takes it away again when it is nil.
     @ObservationIgnored var onPairing: (@MainActor (Pairing?) -> Void)?
-    /// The devices this one plays to, which a device pairing here becomes one of, so
-    /// either can hand playback to the other.
     @ObservationIgnored weak var players: RemotePlayers?
-    /// Someone paired by scanning the code: for the window to say so.
     @ObservationIgnored var onPaired: (@MainActor (String) -> Void)?
-    /// The key in the QR code now on show, good for ten minutes (`PairingLink`).
     @ObservationIgnored private var linkKey: (key: String, expiresAt: Date)?
 
     @ObservationIgnored let id: String
@@ -99,33 +74,26 @@ final class RemoteControlServer {
     @ObservationIgnored private var server: HTTPServer?
     @ObservationIgnored private var advertiser: (any RemoteAdvertising)?
     @ObservationIgnored private var streams: [ObjectIdentifier: HTTPConnection] = [:]
-    /// Paired devices following what plays here for a handoff (`/v1/now/events`).
     @ObservationIgnored private var watchers: [ObjectIdentifier: HTTPConnection] = [:]
     @ObservationIgnored private var observer: ChangeTracker?
-    /// The app's own volume, 0...1, as the other device's slider sets it: the sound
-    /// server's stream on the desktop (set in `MusicApplication`). The phone's volume is
-    /// the system's, set by its buttons, so there it says full and leaves it.
     @ObservationIgnored var volume: (read: @MainActor () -> Double, write: @MainActor (Double) -> Void) = ({ 1 }, { _ in })
     @ObservationIgnored private var pinger: Task<Void, Never>?
     /// What only the iPhone app can serve a car (`RemoteCarProvider`); nil on the desktop.
     @ObservationIgnored var carProvider: (any RemoteCarProvider)?
-    /// Turn-by-turn for the car (`RemoteCarNav`); the iPhone's is `CarNavigation`.
     @ObservationIgnored var carNavigator: (any RemoteCarNavigator)?
-    /// Cars following the spectrum, and what feeds them while any do.
     @ObservationIgnored var spectrumStreams: [ObjectIdentifier: HTTPConnection] = [:]
     @ObservationIgnored var spectrumFeed: Task<Void, Never>?
+    @ObservationIgnored var soundStreams: [ObjectIdentifier: HTTPConnection] = [:]
+    @ObservationIgnored var soundFeed: Task<Void, Never>?
     @ObservationIgnored private var expiry: Task<Void, Never>?
-    /// What the phones were last told, to say only what they could not work out.
     @ObservationIgnored private var sentState: (state: RemoteState, at: Date)?
     @ObservationIgnored private var sentWindow: (list: UUID, range: Range<Int>)?
     @ObservationIgnored private var sentNow: (now: RemoteNow, at: Date)?
-    /// The shared queue last published (`SharedSession`), by what makes it news.
     @ObservationIgnored private var sentSession: (list: UUID, count: Int, position: Int, playing: Bool)?
-    /// Where that session put the song, and when: a jump from there is news too.
     @ObservationIgnored private var sentSessionPlace: SharedSession.Place?
 
-    /// The home server, following like any other device would (`ServerLink`): every frame the
-    /// streams carry goes to it too, and the shared queue (`session`). Set while linked.
+    /// The home server, following like any other device would (`ServerLink`): every frame the streams carry goes
+    /// to it too, and the shared queue (`session`).
     @ObservationIgnored var uplink: (@MainActor (_ name: String, _ data: String) -> Void)? {
         didSet {
             guard (uplink == nil) != (oldValue == nil) else { return }
@@ -151,9 +119,8 @@ final class RemoteControlServer {
 
     private init() {
         let defaults = UserDefaults.standard
-        // On by default everywhere: a computer taking over from the phone has to ask it
-        // where it has got to and tell it to stop (`Handoff`). The phone listens only while
-        // Music is open or playing, and only to devices on its own network or tailnet.
+        // The phone listens only while Music is open or playing, and only to devices on its own network or
+        // tailnet.
         isEnabled = defaults.object(forKey: Keys.enabled) as? Bool ?? true
         name = defaults.string(forKey: Keys.name) ?? Self.hostName
         if let id = defaults.string(forKey: Keys.id) {
@@ -165,11 +132,8 @@ final class RemoteControlServer {
         devices = Keychain.loadRemoteDevices()
     }
 
-    /// This installation's id as a player: `RemoteInfo.id`.
     var serverID: String { id }
 
-    /// Who this device is and where it listens, with the token `peerID` is to use: what a
-    /// pairing or an introduction tells the other device.
     func introduction(for peerID: String, named peerName: String) -> RemotePeer? {
         guard let port else { return nil }
         return RemotePeer(
@@ -181,7 +145,6 @@ final class RemoteControlServer {
         )
     }
 
-    /// The token `peerID` may use here, made the first time it is asked for.
     private func token(for peerID: String, named peerName: String) -> String {
         if let device = devices.first(where: { $0.peerID == peerID }) { return device.token }
         let device = Device(id: UUID(), name: peerName, token: Self.randomToken(), pairedAt: .now, peerID: peerID)
@@ -190,8 +153,6 @@ final class RemoteControlServer {
         return device.token
     }
 
-    /// The pairing link for the QR code: scanning it pairs both ways at once. The same key
-    /// while one is on show, a new one once it has expired or been used.
     func pairingLink() -> PairingLink? {
         guard isEnabled, let port else { return nil }
         if linkKey == nil || linkKey!.expiresAt < .now {
@@ -209,8 +170,6 @@ final class RemoteControlServer {
         #endif
     }
 
-    // MARK: - Running
-
     func start(app: AppState, advertiser: any RemoteAdvertising) {
         self.app = app
         self.advertiser = advertiser
@@ -219,8 +178,8 @@ final class RemoteControlServer {
         ServerLink.shared.start(app: app)
     }
 
-    /// Back in front on the phone: iOS may have closed the listening socket while the app
-    /// was suspended, so it is opened afresh.
+    /// Back in front on the phone: iOS may have closed the listening socket while the app was suspended, so it
+    /// is opened afresh.
     func appBecameActive() {
         guard isEnabled, app != nil else { return }
         stopListening()
@@ -243,8 +202,8 @@ final class RemoteControlServer {
         advertise()
     }
 
-    /// The keep-alive, only while some device follows along: with nobody listening it woke
-    /// the app every fifteen seconds to say nothing to no one.
+    /// The keep-alive, only while some device follows along: with nobody listening it woke the app every fifteen
+    /// seconds to say nothing to no one.
     private func startPinging() {
         guard pinger == nil else { return }
         pinger = Task { [weak self] in
@@ -282,8 +241,6 @@ final class RemoteControlServer {
         )
     }
 
-    // MARK: - Devices
-
     func forget(_ device: Device) {
         devices.removeAll { $0.id == device.id }
         Keychain.saveRemoteDevices(devices)
@@ -296,7 +253,6 @@ final class RemoteControlServer {
         onPairing?(nil)
     }
 
-    /// The bearer token a request carries, or "" for none.
     private func token(of request: HTTPServer.Request) -> String {
         guard let header = request.headers["authorization"], header.hasPrefix("Bearer ") else { return "" }
         return String(header.dropFirst(7))
@@ -311,23 +267,19 @@ final class RemoteControlServer {
         return device(forToken: token)
     }
 
-    /// The token in `engine.json`, from a loopback peer: the engine's own client (the
-    /// TUI, a test), with no pairing.
     private func isLocal(token: String, from peer: String) -> Bool {
         guard let localToken, peer.hasPrefix("127.") else { return false }
         return Self.equal(Array(token.utf8), Array(localToken.utf8))
     }
 
-    /// The id local clients are known by here: none of them is kept.
     private static let localDevice = UUID(uuidString: "00000000-0000-4000-8000-0000000cafe0")!
 
-    /// The paired device a token is; or, for the account's own token (`AccountTrust`), one of
-    /// its owner's devices, which needs no pairing.
+    /// The paired device a token is; or, for the account's own token (`AccountTrust`), one of its owner's
+    /// devices, which needs no pairing.
     func device(forToken given: String) -> Device? {
         let token = Array(given.utf8)
         if let index = devices.firstIndex(where: { Self.equal(Array($0.token.utf8), token) }) {
-            // Kept for the settings page; written with the next change rather than on every
-            // request.
+            // Kept for the settings page; written with the next change rather than on every request.
             devices[index].lastSeenAt = .now
             return devices[index]
         }
@@ -338,10 +290,8 @@ final class RemoteControlServer {
         return nil
     }
 
-    /// The id every device of the account is known by here: none of them is kept.
     private static let accountDevice = UUID(uuidString: "00000000-0000-4000-8000-0000000acc07")!
 
-    /// This account's own token, for `RemotePlayers` to reach the other devices with.
     var accountToken: String? {
         app?.credentials.map(AccountTrust.token(for:))
     }
@@ -356,8 +306,6 @@ final class RemoteControlServer {
         var generator = SystemRandomNumberGenerator()
         return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &generator)) }.joined()
     }
-
-    // MARK: - Requests
 
     private func handle(_ request: HTTPServer.Request, on connection: HTTPConnection) {
         switch (request.method, request.path) {
@@ -402,8 +350,8 @@ final class RemoteControlServer {
                 return connection.respond(400)
             }
             if command.action == .quit {
-                // Only the engine's own local client may end it, and only while no
-                // window is open (`onLocalQuit` checks that).
+                // Only the engine's own local client may end it, and only while no window is open (`onLocalQuit`
+                // checks that).
                 guard isLocal(token: token(of: request), from: request.peer) else { return connection.respond(409) }
                 connection.respond(204)
                 onLocalQuit?()
@@ -417,6 +365,9 @@ final class RemoteControlServer {
             guard device(for: request) != nil else { return connection.respond(401) }
             guard carProvider != nil else { return connection.respond(404) }
             followSpectrum(on: connection)
+        case ("GET", "/v1/sound"):
+            guard device(for: request) != nil else { return connection.respond(401) }
+            followSound(on: connection)
         case ("GET", "/v1/media/index"):
             guard device(for: request) != nil else { return connection.respond(401) }
             let ids = app?.downloads.catalog.entries.keys.sorted() ?? []
@@ -428,8 +379,8 @@ final class RemoteControlServer {
         }
     }
 
-    /// An event for the local clients alone (the terminal): what changed, so a page on
-    /// screen is asked for again.
+    /// An event for the local clients alone (the terminal): what changed, so a page on screen is asked for
+    /// again.
     func sendLocal(_ name: String, _ data: String) {
         let frame = EventStream.frame(name, data)
         for key in localStreams { streams[key]?.send(frame) }
@@ -483,8 +434,6 @@ final class RemoteControlServer {
         connection.respond(200, json: encode(RemotePairing.Grant(token: device.token, id: id, name: name)))
     }
 
-    /// A new token for a device that has just paired, and, if it plays too, it added to
-    /// the devices this one plays to, with the token it gave for the way back.
     private func grant(to name: String, peer: RemotePeer?, from address: String) -> Device {
         // Pairing again replaces the old token rather than leaving it to pile up.
         if let peer { devices.removeAll { $0.peerID == peer.id } }
@@ -495,7 +444,6 @@ final class RemoteControlServer {
         return device
     }
 
-    /// A paired device saying who it is as a player, where, and with what token.
     private func meet(_ peer: RemotePeer, from address: String, device deviceID: UUID) {
         if let index = devices.firstIndex(where: { $0.id == deviceID }), devices[index].peerID != peer.id {
             devices[index].peerID = peer.id
@@ -504,11 +452,8 @@ final class RemoteControlServer {
         players?.met(peer, at: address)
     }
 
-    // MARK: - Commands
-
     /// False for a command that cannot apply: a place no longer in the queue.
     func perform(_ command: RemoteCommand) -> Bool {
-        // What another device asked for, in its words (the command's own line follows).
         var parts = ["from another device: \(command.action.rawValue)"]
         if let seconds = command.seconds { parts.append("\(seconds) s") }
         if let value = command.value { parts.append("value \(value)") }
@@ -527,8 +472,8 @@ final class RemoteControlServer {
             return index
         }
 
-        // Another device's own commands: played here as they are, never taken for a press
-        // of play here, which would look for a device to take the music from.
+        // Another device's own commands: played here as they are, never taken for a press of play here, which
+        // would look for a device to take the music from.
         switch command.action {
         case .play: player.play(handingOff: false)
         case .pause: player.pause()
@@ -582,7 +527,6 @@ final class RemoteControlServer {
             player.removeFromQueue(orderIndex: index)
         case .move:
             guard let index = valid(command.index), let destination = command.to, destination >= 0 else { return false }
-            // `count` is the end: the destination is counted before the row is lifted out.
             player.moveInQueue(from: index, to: min(destination, count))
         case .clearQueue:
             player.clearQueue()
@@ -600,13 +544,10 @@ final class RemoteControlServer {
             let shuffled = command.shuffled ?? false
             Task { _ = await provider.playItem(kind: kind, id: id, index: index, shuffled: shuffled) }
         case .quit:
-            // Handled in `handle`, for the local client only; anyone else gets a 409.
             return false
         }
         return true
     }
-
-    // MARK: - Following
 
     private func follow(on connection: HTTPConnection, local: Bool) {
         let key = ObjectIdentifier(connection)
@@ -620,20 +561,19 @@ final class RemoteControlServer {
         connection.send(EventStream.frame("hello", json(RemoteHello(
             id: id, name: name, server: app?.credentials?.baseURL.absoluteString
         ))))
-        // A car joining mid-drive picks up the route being followed.
         if var route = carNavigator?.route {
             route.new = false
             connection.send(EventStream.frame("route", json(route)))
         }
-        // Everyone is told the whole picture again, which a newcomer needs and the others
-        // can take; it keeps one record of what was last said.
+        // Everyone is told the whole picture again, which a newcomer needs and the others can take; it keeps one
+        // record of what was last said.
         sentWindow = nil
         sentState = nil
         track()
     }
 
-    /// A paired device following what plays here (`Handoff`): told `now` at once, and
-    /// again only when it has news.
+    /// A paired device following what plays here (`Handoff`): told `now` at once, and again only when it has
+    /// news.
     private func watch(on connection: HTTPConnection) {
         let key = ObjectIdentifier(connection)
         connection.onClose = {
@@ -645,8 +585,7 @@ final class RemoteControlServer {
         track()
     }
 
-    /// Follows the player afresh, so that whatever a newcomer is told is read, and so
-    /// watched, from now on.
+    /// Follows the player afresh, so that whatever a newcomer is told is read, and so watched, from now on.
     private func track() {
         startPinging()
         observer?.cancel()
@@ -673,8 +612,8 @@ final class RemoteControlServer {
         sentNow = nil
     }
 
-    /// Runs whenever anything it reads changes, which while playing is the elapsed time,
-    /// four times a second; says something only when that is news.
+    /// Runs whenever anything it reads changes, which while playing is the elapsed time, four times a second;
+    /// says something only when that is news.
     private func publish() {
         guard let player = app?.player else { return }
         if !watchers.isEmpty || uplink != nil { publishNow() }
@@ -710,20 +649,15 @@ final class RemoteControlServer {
         uplink?("state", timedState)
     }
 
-    /// The shared queue, to the home server, when it is this device's to say: playing here,
-    /// not to another device. News is a new list, a new place in it, play and pause, or the
-    /// song more than five seconds from where the last one said it would be (a seek, a
-    /// stall): the server's copy is the place other devices pick up from, and the phone no
-    /// longer sends it to the music server every minute while linked (`QueueSync.pushPlace`).
+    /// News is a new list, a new place in it, play and pause, or the song more than five seconds from where the
+    /// last one said it would be (a seek, a stall): the server's copy is the place other devices pick up from,
+    /// and the phone no longer sends it to the music server every minute while linked (`QueueSync.pushPlace`).
     private func publishSession(_ player: RustPlaybackController) {
         guard player.remote == nil, !player.queue.isEmpty else { return }
         let mark = (player.queue.listID, player.queue.order.count, player.queue.position, player.isPlaying)
         let now = Date.now
         let jumped = sentSessionPlace?.isOff(from: player.elapsedNow, playing: player.isPlaying,
                                              speed: Double(player.speed), at: now) ?? false
-        // Before the queue is gathered: this runs at every tick while linked, and gathering
-        // it is a pass over the whole queue (a smart playlist of the library, four times a
-        // second, for a session that had not changed).
         if let sent = sentSession, sent == mark, !jumped { return }
         guard let queue = handoffQueue() else { return }
         sentSession = mark
@@ -736,14 +670,12 @@ final class RemoteControlServer {
         uplink?("session", json(session))
     }
 
-    /// What plays here, to the devices following it, when it is news: closer than the
-    /// remote's second, since the lyrics there are lit word by word from it.
+    /// What plays here, to the devices following it, when it is news: closer than the remote's second, since the
+    /// lyrics there are lit word by word from it.
     private func publishNow() {
         guard let player = app?.player else { return }
         let now = now()
         let at = Date.now
-        // Following another device itself, its time is that one's, which the follower can
-        // hear from there: only what changes here is news.
         let tolerance = !player.isPlaying && player.isTimeMoving ? Double.infinity : 0.3
         if let sent = sentNow, sent.now.listID == now.listID, sent.now.count == now.count,
            sent.now.name == now.name,
@@ -765,8 +697,6 @@ final class RemoteControlServer {
         for connection in streams.values { connection.send(EventStream.ping) }
         for connection in watchers.values { connection.send(EventStream.ping) }
     }
-
-    // MARK: - Encoding
 
     func encode(_ value: some Encodable) -> Data {
         (try? JSONEncoder().encode(value)) ?? Data("{}".utf8)

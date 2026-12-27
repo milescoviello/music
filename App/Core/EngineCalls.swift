@@ -48,8 +48,8 @@ func adoptEngine(songsJson: String, currentId: String?, index: Int64, positionSe
     adopt(songsJson: songsJson, currentId: currentId, index: index, positionSeconds: positionSeconds, source: source, stationJson: stationJson, uploading: uploading)
 }
 func controlEngine(link: RemoteLinkBridge) { control(link: link) }
-func mirrorEngine(queueJson: String, isPlaying: Bool, isBuffering: Bool, canAddToUpNext: Bool, duration: Double, speed: Float, elapsed: Double) {
-    mirror(queueJson: queueJson, isPlaying: isPlaying, isBuffering: isBuffering, canAddToUpNext: canAddToUpNext, duration: duration, speed: speed, elapsed: elapsed)
+func mirrorEngine(newListJson: String?, state: MirroredState) {
+    mirror(newListJson: newListJson, state: state)
 }
 func beginVideoEngine(standIn: VideoStandInBridge, showingJson: String?) {
     beginVideo(standIn: standIn, showingJson: showingJson)

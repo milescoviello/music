@@ -209,9 +209,13 @@ impl FaceView {
 
     fn now(&self) -> Now {
         let (mut sample_rate, mut levels) = (48_000.0, [0.0; 2]);
-        if let Ok(buffer) = self.env.spectrum_buffer.lock() {
+        let mut bands = None;
+        if let Ok(mut buffer) = self.env.spectrum_buffer.lock() {
             buffer.snapshot(&mut self.samples.borrow_mut());
             (sample_rate, levels) = (buffer.sample_rate, buffer.levels());
+            if let Some(afar) = buffer.watch() {
+                (bands, levels) = (Some(afar.bands.to_vec()), afar.levels);
+            }
         }
         self.env.playback.with(|state| {
             let song = state.current.as_ref();
@@ -236,6 +240,7 @@ impl FaceView {
                 has_equalizer: self.env.app.audio.state().equalizer,
                 samples: self.samples.borrow().clone(),
                 levels,
+                bands,
                 waveform: shown.waveform.clone(),
                 format: shown.format.clone(),
                 sample_rate,

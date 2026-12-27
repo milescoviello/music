@@ -307,3 +307,19 @@ fn the_example_in_the_documentation_is_a_skin() {
     let mut skin = Skin::read(example.unwrap()).unwrap();
     assert!(!skin.pieces(&playing(), 0.0, Space::plain(360, 560), &Blocks).is_empty());
 }
+
+#[test]
+fn the_bars_follow_sound_another_device_plays() {
+    let mut skin = skin(r##"{"rect":[0,0,10,10],"fill":"#ffffff"}"##);
+    let mut now = Now {
+        bands: Some(vec![0.4; 64]),
+        ..playing()
+    };
+    skin.pieces(&now, 0.05, CANVAS, &Blocks);
+    assert!(skin.inputs.bars(8).iter().all(|bar| *bar > 0.3));
+    now.is_playing = false;
+    for _ in 0..40 {
+        skin.pieces(&now, 0.05, CANVAS, &Blocks);
+    }
+    assert_eq!(skin.inputs.bars(8), vec![0.0; 8]);
+}

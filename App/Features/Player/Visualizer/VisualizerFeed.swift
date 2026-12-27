@@ -1,12 +1,12 @@
 import Accelerate
 import Foundation
 
-/// BASS's `BASS_DATA_FFT512 | BASS_DATA_FFT_REMOVEDC`, which is what Plexamp asks of its
-/// engine: the newest 512 samples, the mean taken out, a Hann window, and 256 magnitudes
-/// scaled so that a full-scale sine reads about 0.5 (1.0 before the window halves it).
+/// BASS's `BASS_DATA_FFT512 | BASS_DATA_FFT_REMOVEDC`, which is what Plexamp asks of its engine: the newest 512
+/// samples, the mean taken out, a Hann window, and 256 magnitudes scaled so that a full-scale sine reads about
+/// 0.5 (1.0 before the window halves it).
 ///
-/// Its own type rather than part of the feed because a `@MainActor` class cannot free
-/// non-`Sendable` storage in `deinit` under strict concurrency.
+/// Its own type rather than part of the feed because a `@MainActor` class cannot free non-`Sendable` storage in
+/// `deinit` under strict concurrency.
 private final class VisualizerFFT: @unchecked Sendable {
     static let size = VisualizerSpectrum.fftSize
     private static let half = size / 2
@@ -23,8 +23,6 @@ private final class VisualizerFFT: @unchecked Sendable {
         windowed = .allocate(capacity: Self.size)
         realp = .allocate(capacity: Self.half)
         imagp = .allocate(capacity: Self.half)
-        // The plain 0.5 − 0.5·cos window, not vDSP's energy-normalised one: BASS's
-        // scaling assumes a window whose peak is 1.
         window.initialize(repeating: 0, count: Self.size)
         vDSP_hann_window(window, vDSP_Length(Self.size), Int32(vDSP_HANN_DENORM))
         windowed.initialize(repeating: 0, count: Self.size)
@@ -41,7 +39,6 @@ private final class VisualizerFFT: @unchecked Sendable {
         imagp.deallocate()
     }
 
-    /// `samples` is the whole ring, oldest first; the last 512 are used.
     func magnitudes(of samples: [Float], into output: inout [Float]) {
         guard let setup, samples.count >= Self.size, output.count == Self.half else { return }
 
@@ -64,7 +61,6 @@ private final class VisualizerFFT: @unchecked Sendable {
         output.withUnsafeMutableBufferPointer { out in
             guard let base = out.baseAddress else { return }
             vDSP_zvabs(&split, 1, base, 1, vDSP_Length(Self.half))
-            // zrip's forward result is twice the DFT, so |X|·2/N is |zrip|/N.
             var scale = 1 / Float(Self.size)
             vDSP_vsmul(base, 1, &scale, base, 1, vDSP_Length(Self.half))
             // Bin 0 holds DC and Nyquist packed together; the bands never read it.
@@ -73,12 +69,9 @@ private final class VisualizerFFT: @unchecked Sendable {
     }
 }
 
-/// Everything the visualiser textures hold, kept current one frame at a time: Plexamp's
-/// `VisualizerHost`, driven by the engine's ring instead of BASS.
-///
-/// One for the app, so the colours and the motion carry over when the player is closed
-/// and opened again, as Plexamp's singleton host's do. The very first show fades in from
-/// black over a second, because the palette starts empty, which is also Plexamp's.
+/// One for the app, so the colours and the motion carry over when the player is closed and opened again, as
+/// Plexamp's singleton host's do. The very first show fades in from black over a second, because the palette
+/// starts empty, which is also Plexamp's.
 @MainActor
 final class VisualizerFeed {
     private static var instance: VisualizerFeed?
@@ -90,7 +83,6 @@ final class VisualizerFeed {
         return feed
     }
 
-    /// Read once a frame, outside any view body, so its 4 Hz ticks invalidate nothing.
     weak var player: RustPlaybackController?
 
     private let fft = VisualizerFFT()
@@ -101,14 +93,10 @@ final class VisualizerFeed {
     private var crossfade = VisualizerCrossfade()
     private var data = VisualizerData()
 
-    /// 32 RGBA texels per row, row 0 this track's and row 1 the last's. Alpha is zero,
-    /// as in Plexamp; the shaders only read colour.
     private(set) var paletteTexels = [UInt8](repeating: 0, count: VisualizerPalette.size * 2 * 4)
-    /// 128 per row, the same two rows.
     private(set) var loudnessTexels = [Float](repeating: 0, count: VisualizerLoudness.texels * 2)
 
     private(set) var crossfadeValue: Float = 1
-    /// Percent through the track, whole numbers, as Plexamp's engine reports it.
     private(set) var progress: Float = 0
 
     private init() {}
@@ -119,7 +107,6 @@ final class VisualizerFeed {
         host.select(data)
     }
 
-    /// A new track's colours: the old row moves down and the fade starts.
     func setPalette(_ colours: [VisualizerPalette.RGB]) {
         guard colours.count == VisualizerPalette.size else { return }
         let row = VisualizerPalette.size * 4
@@ -143,21 +130,24 @@ final class VisualizerFeed {
         crossfade.start()
     }
 
-    /// One frame: what `VisualizerHost::tick` does per `requestAnimationFrame`.
+    private func readBands(isPlaying: Bool) {
+        if isPlaying, let afar = bandsFromAfar() {
+            bands = afar
+            return
+        }
+        if isPlaying {
+            fft.magnitudes(of: spectrumSnapshot(), into: &magnitudes)
+        } else {
+            for index in magnitudes.indices { magnitudes[index] = 0 }
+        }
+        VisualizerSpectrum.bands(magnitudes: magnitudes, sampleRate: Int(spectrumSampleRate()), into: &bands)
+    }
+
     func tick() {
         if data.wantsSpectrum {
-            // Paused, Plexamp's engine reads nothing and the bands fall to zero; the
-            // engine's ring would otherwise hold the last moment before the pause forever.
-            if player?.isPlaying == true {
-                fft.magnitudes(of: spectrumSnapshot(), into: &magnitudes)
-            } else {
-                for index in magnitudes.indices { magnitudes[index] = 0 }
-            }
-            VisualizerSpectrum.bands(
-                magnitudes: magnitudes,
-                sampleRate: Int(spectrumSampleRate()),
-                into: &bands
-            )
+            // Paused, Plexamp's engine reads nothing and the bands fall to zero; the engine's ring would
+            // otherwise hold the last moment before the pause forever.
+            readBands(isPlaying: player?.isPlaying == true)
             host.tick(bands: bands, data: data)
         }
 

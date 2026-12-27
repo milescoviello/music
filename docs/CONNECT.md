@@ -82,6 +82,8 @@ The devices keep the protocol they speak now (`RemoteControl.swift`): an event s
   instead of a paired token (paired tokens still work during the change-over).
 - `GET /v1/peers`: the devices and addresses this one knows (gossip).
 - `GET /v1/media/<song id>`: a downloaded song.
+- `GET /v1/sound`: an event stream of what a visualizer draws, thirty times a second while this device plays: a
+  `sound` event with 64 bands and the left and right level, a byte each, as hex. Open only while something draws it.
 
 sonic presents every linked device at `/v2/devices/<id>/` with the same paths, relayed
 over the device's own link to sonic (`/v2/link`), so a device reached through sonic looks

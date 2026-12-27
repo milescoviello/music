@@ -1,5 +1,11 @@
+use std::time::{Duration, Instant};
+
+use crate::sound_frame::SoundFrame;
+
 /// 43 ms at 48 kHz. Twice that smeared a snare into a slow swell.
 pub const CAPACITY: usize = 2048;
+const AFAR_LASTS: Duration = Duration::from_millis(500);
+const WATCHED_FOR: Duration = Duration::from_secs(2);
 
 pub struct SampleBuffer {
     storage: Vec<f32>,
@@ -8,6 +14,8 @@ pub struct SampleBuffer {
     pub sample_rate: f64,
     newest_media_time: f64,
     loudness: [f32; 2],
+    afar: Option<(SoundFrame, Instant)>,
+    watched_at: Option<Instant>,
 }
 
 const LOUDNESS_OVER: f64 = 0.05;
@@ -21,6 +29,8 @@ impl SampleBuffer {
             sample_rate: 48_000.0,
             newest_media_time: -1.0,
             loudness: [0.0; 2],
+            afar: None,
+            watched_at: None,
         }
     }
 
@@ -53,6 +63,22 @@ impl SampleBuffer {
                 *kept += (square - *kept) * part as f32;
             }
         }
+    }
+
+    /// Sound another device plays while this one shows it, in place of this one's own.
+    pub fn hear_from_afar(&mut self, frame: SoundFrame) {
+        self.afar = Some((frame, Instant::now()));
+    }
+
+    /// Whoever draws the sound calls this at every frame, which is how a frame from afar is known to be wanted.
+    pub fn watch(&mut self) -> Option<SoundFrame> {
+        self.watched_at = Some(Instant::now());
+        let afar = self.afar.as_ref().filter(|(_, at)| at.elapsed() < AFAR_LASTS);
+        afar.map(|(frame, _)| frame.clone())
+    }
+
+    pub fn is_watched(&self) -> bool {
+        self.watched_at.is_some_and(|at| at.elapsed() < WATCHED_FOR)
     }
 
     pub fn levels(&self) -> [f32; 2] {

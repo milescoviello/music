@@ -122,13 +122,34 @@ pub fn adopt(
     });
 }
 
+#[derive(Debug, uniffi::Record)]
+pub struct QueueRead {
+    pub list_id: String,
+    pub position: i64,
+    pub repeat_mode: String,
+    /// `None` when the reader's `known` list is still the one.
+    pub list_json: Option<String>,
+}
+
 #[uniffi::export]
-pub fn queue_json() -> String {
-    let (tx, rx) = std::sync::mpsc::channel();
-    with_engine(move |e| {
-        let _ = tx.send(e.ask(|g| serde_json::to_string(&g.playback.queue()).ok()).flatten());
-    });
-    rx.recv().ok().flatten().unwrap_or_else(|| "{}".to_string())
+pub fn read_queue(known: String) -> Option<QueueRead> {
+    engine_slot()
+        .get()?
+        .ask(move |engine| read_of(engine.playback.queue(), &known))
+}
+
+fn read_of(queue: &music_engine::queue::PlaybackQueue, known: &str) -> QueueRead {
+    let list_id = queue.list_id();
+    let is_known = known.eq_ignore_ascii_case(&list_id);
+    let repeat_mode = serde_json::to_value(queue.repeat_mode).ok();
+    QueueRead {
+        position: queue.position as i64,
+        repeat_mode: repeat_mode
+            .and_then(|mode| mode.as_str().map(str::to_string))
+            .unwrap_or_default(),
+        list_json: (!is_known).then(|| serde_json::to_string(queue).unwrap_or_default()),
+        list_id,
+    }
 }
 
 #[uniffi::export]
@@ -258,4 +279,32 @@ pub fn end_following() {
 #[uniffi::export]
 pub fn persist_now(uploading: bool) {
     with_engine(move |e| e.send(move |g| g.playback.persist_now(uploading)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use music_engine::queue::PlaybackQueue;
+
+    #[test]
+    fn a_queue_already_read_gives_its_place_and_not_its_songs() {
+        let songs: Vec<_> = ["a", "b", "c"]
+            .iter()
+            .map(|id| music_engine::models::song(id, "Song"))
+            .collect();
+        let mut queue = PlaybackQueue {
+            order: (0..songs.len()).collect(),
+            tracks: songs,
+            ..PlaybackQueue::default()
+        };
+        let first = read_of(&queue, "");
+        assert!(first.list_json.is_some());
+        queue.position = 2;
+        let moved = read_of(&queue, &first.list_id.to_uppercase());
+        assert_eq!((moved.position, moved.list_json), (2, None));
+        assert_eq!(moved.list_id, first.list_id);
+        queue.tracks.pop();
+        queue.order.pop();
+        assert!(read_of(&queue, &first.list_id).list_json.is_some());
+    }
 }

@@ -1,12 +1,7 @@
-//! Playing elsewhere and around the track: a remote player, a music video in its place,
-//! scrobbles, and the output.
-
 use super::*;
+use crate::remote::Mirrored;
 
 impl PlaybackController {
-    // MARK: - Remote player
-
-    /// Plays to another device from here on: this device's own queue waits on disk.
     pub fn control(&mut self, link: Box<dyn RemoteLink>) {
         self.log_command("control another device");
         if self.video.is_some() {
@@ -33,7 +28,6 @@ impl PlaybackController {
         self.duration = 0.0;
     }
 
-    /// Back to this device: its own queue from disk, paused.
     pub fn control_locally(&mut self) {
         self.log_command("control this device again");
         if self.remote.is_none() {
@@ -48,37 +42,29 @@ impl PlaybackController {
         self.restore();
     }
 
-    /// What the device being controlled says it is doing.
-    pub fn mirror(
-        &mut self,
-        queue: PlaybackQueue,
-        is_playing: bool,
-        is_buffering: bool,
-        can_add_to_up_next: bool,
-        duration: f64,
-        speed: f32,
-        elapsed: f64,
-    ) {
+    pub fn mirror(&mut self, new_list: Option<PlaybackQueue>, state: Mirrored) {
         if self.remote.is_none() {
             return;
         }
-        if self.queue.list_id() != queue.list_id()
-            || self.queue.position != queue.position
-            || self.queue.repeat_mode != queue.repeat_mode
-        {
-            self.set_queue(queue);
+        let is_moved = self.queue.position != state.position || self.queue.repeat_mode != state.repeat_mode;
+        let is_new = new_list.is_some();
+        if let Some(list) = new_list {
+            self.queue = list;
         }
-        self.can_add_to_up_next = can_add_to_up_next;
-        self.is_playing = is_playing;
-        self.is_buffering = is_buffering;
-        self.duration = duration;
-        self.speed = speed;
-        if self.elapsed != elapsed {
-            self.set_elapsed(elapsed);
+        if is_new || is_moved {
+            self.queue.position = state.position;
+            self.queue.repeat_mode = state.repeat_mode;
+            self.queue_did_change();
+        }
+        self.can_add_to_up_next = state.can_add_to_up_next;
+        self.is_playing = state.is_playing;
+        self.is_buffering = state.is_buffering;
+        self.duration = state.duration;
+        self.speed = state.speed;
+        if self.elapsed != state.elapsed {
+            self.set_elapsed(state.elapsed);
         }
     }
-
-    // MARK: - A music video in the track's place
 
     pub fn begin_video(&mut self, stand_in: Box<dyn VideoStandIn>, showing: Option<Song>) {
         if self.remote.is_some() {
@@ -167,7 +153,6 @@ impl PlaybackController {
         }
     }
 
-    /// The queue repeats the one song.
     pub fn repeats_one(&self) -> bool {
         self.queue.repeat_mode == RepeatMode::One
     }
@@ -196,13 +181,10 @@ impl PlaybackController {
         }
     }
 
-    // MARK: - Scrobbling
-
     pub(super) fn report(&mut self, reports: Vec<Report>) {
         for report in reports {
             match report {
                 Report::NowPlaying(event) => {
-                    // Ephemeral on the server: lost rather than queued when it is away.
                     if !self.app.is_server_silent() {
                         self.app.scrobble(&event.song_id, false, event.listened_at);
                     }
@@ -210,7 +192,6 @@ impl PlaybackController {
                 Report::PlayCounted(event) => {
                     self.app.top_up_mixes_while_listening();
                     if let Some(song) = self.queue.current().filter(|s| s.id == event.song_id) {
-                        // The local history and the server's count, from the same decision.
                         self.app.record_play(song, event.listened_at);
                     }
                     self.app.scrobble(&event.song_id, true, event.listened_at);
@@ -218,8 +199,6 @@ impl PlaybackController {
             }
         }
     }
-
-    // MARK: - Output
 
     pub(super) fn rebuild_output(&mut self, start_playing: bool, seconds: f64) {
         let window = self.current_window();
@@ -229,8 +208,6 @@ impl PlaybackController {
             self.app.plan_cache(&[], &[], false);
             return;
         };
-        // With no server, a song that would have to be streamed cannot start: on to the next
-        // one on this device rather than a stream that never comes.
         if start_playing
             && self.app.is_server_unreachable()
             && self.streams(&current)
@@ -248,7 +225,6 @@ impl PlaybackController {
         self.set_elapsed(seconds);
         self.tracker.track_changed(Some(&current), self.duration, true);
         self.tracker.interrupted(seconds);
-        // A new track or a new start: any try pending for the old one is moot.
         self.cancel_timer("retry");
         self.retrying = false;
         if start_playing {
@@ -258,7 +234,6 @@ impl PlaybackController {
         }
     }
 
-    /// Whether `locate` would stream this song: no download it may use, no good cached copy.
     pub(super) fn streams(&self, song: &Song) -> bool {
         let network = self.app.network();
         if network == Network::Offline {
