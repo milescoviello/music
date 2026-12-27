@@ -53,7 +53,7 @@ impl App {
                     music_core::diagnostics::duration(silent.elapsed().as_secs_f64())
                 ),
             );
-            self.ask_waiting_reads_again();
+            self.server_found();
             self.server_returns.fetch_add(1, Ordering::SeqCst);
             self.flush_outbox();
             self.emit(Event::ServerReturned);
@@ -127,7 +127,7 @@ impl App {
         if self.route.hosts().len() < 2 {
             let answered = client.ping_with_timeout(QUICK).await.is_ok();
             if answered {
-                self.ask_waiting_reads_again();
+                self.server_found();
             }
             return answered;
         }
@@ -146,7 +146,7 @@ impl App {
             return false;
         };
         self.use_address(&host);
-        self.ask_waiting_reads_again();
+        self.server_found();
         self.server_answered_request(asked);
         true
     }
@@ -157,21 +157,24 @@ impl App {
             return;
         }
         self.route.use_host(Some(host));
-        self.ask_again_at_new_address();
         self.log(
             "network",
             &format!("the server answers at {host} first, used from now on"),
         );
     }
 
-    fn ask_waiting_reads_again(&self) {
-        let waiting = self.route.found_asking_again();
+    fn server_found(&self) {
+        let Some(waiting) = self.route.found_asking_again() else {
+            return;
+        };
         if waiting > 0 {
             self.log(
                 "network",
                 &format!("the server is found: {waiting} waiting requests asked again"),
             );
         }
+        self.audio.forget_failed_fetches();
+        self.engine_send(|e| e.playback.prepare_transitions());
     }
 
     pub fn server_address_changed(&self) {
@@ -186,13 +189,7 @@ impl App {
                 host.as_deref().unwrap_or("its address")
             ),
         );
-        self.ask_again_at_new_address();
-    }
-
-    fn ask_again_at_new_address(&self) {
-        self.ask_waiting_reads_again();
-        self.audio.forget_failed_fetches();
-        self.engine_send(|e| e.playback.prepare_transitions());
+        self.server_found();
     }
 
     pub async fn cached<T, F, Fut>(self: &Arc<Self>, key: &str, fetch: F) -> Option<T>

@@ -92,13 +92,13 @@ impl ServerRoute {
         *self.changes.borrow()
     }
 
-    pub fn found_asking_again(&self) -> usize {
+    pub fn found_asking_again(&self) -> Option<usize> {
         let change = self.change();
         let waiting = self.found_after.receiver_count();
         let first = self
             .found_after
             .send_if_modified(|last| std::mem::replace(last, change) != change);
-        if first { waiting } else { 0 }
+        first.then_some(waiting)
     }
 
     /// A request sent before a change waits out its whole timeout, so it is asked again once the server is
@@ -393,10 +393,10 @@ mod tests {
         };
         let found = async {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            assert_eq!(route.found_asking_again(), 0, "nothing had changed");
+            assert_eq!(route.found_asking_again(), None, "nothing had changed");
             route.changed();
-            assert_eq!(route.found_asking_again(), 1);
-            assert_eq!(route.found_asking_again(), 0, "already asked again");
+            assert_eq!(route.found_asking_again(), Some(1));
+            assert_eq!(route.found_asking_again(), None, "already asked again");
         };
         let (answer, ()) = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(route.read(ask), found) })
             .await

@@ -81,6 +81,26 @@ fn the_service_coming_back_forgets_failed_fetches() {
 }
 
 #[test]
+fn a_song_that_ran_out_of_tries_is_asked_for_again_once_the_server_answers_at_the_same_address() {
+    let dir = std::env::temp_dir().join(format!("dead-spot-{}", uuid::Uuid::new_v4()));
+    let app = App::with(
+        music_core::paths::Paths::new(Some(dir.clone()), Some(dir.clone())),
+        Settings::memory(),
+    );
+    app.server_went_silent();
+    for _ in 0..FETCH_ATTEMPTS {
+        let mut t = app.audio.transitions.lock().unwrap();
+        failed(&mut t.rhythm_failures, "s1");
+        failed(&mut t.shape_failures, "s1");
+    }
+    app.server_answered();
+    let t = app.audio.transitions.lock().unwrap();
+    assert!(worth_asking(&t.rhythm_failures, "s1") && worth_asking(&t.shape_failures, "s1"));
+    drop(t);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_fade_is_planned_for_the_length_the_track_really_has() {
     let from = Song {
         duration: Some(255),
