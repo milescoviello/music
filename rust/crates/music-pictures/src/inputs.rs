@@ -77,16 +77,24 @@ impl Inputs {
         self.position = held.position.unwrap_or(now.position());
         self.elapsed = held.position.map_or(now.elapsed, |position| position * now.duration);
         self.volume = held.volume.unwrap_or(now.volume);
-        self.follow_spectrum(samples, now.sample_rate, seconds as f32);
+        let heard = match &now.bands {
+            Some(bands) if now.is_playing => bands.clone(),
+            _ => self.bands_of(samples, now.sample_rate),
+        };
+        self.follow_bands(heard, seconds as f32);
     }
 
-    fn follow_spectrum(&mut self, samples: &[f32], sample_rate: f64, seconds: f32) {
+    fn bands_of(&mut self, samples: &[f32], sample_rate: f64) -> Vec<f32> {
         let mut heard = vec![0.0; spectrum::BAND_COUNT];
         if samples.len() >= spectrum::FFT_SIZE {
             let mut magnitudes = vec![0.0; spectrum::BIN_COUNT];
             self.fft.magnitudes(samples, &mut magnitudes);
             spectrum::bands(&magnitudes, sample_rate as i32, &mut heard);
         }
+        heard
+    }
+
+    fn follow_bands(&mut self, heard: Vec<f32>, seconds: f32) {
         for (shown, heard) in self.bands.iter_mut().zip(heard) {
             let fallen = (*shown - BARS_FALL_A_SECOND * seconds).max(0.0);
             *shown = fallen.max(heard.clamp(0.0, 1.0));

@@ -15,7 +15,7 @@ pub const BAND_COUNT: usize = 64;
 /// The highest frequency the bands reach.
 const TOP_HZ: f64 = 8000.0;
 /// What a band reads at full scale and above: 61/129.
-const FULL_SCALE: f32 = 0.4728682;
+pub const FULL_SCALE: f32 = 0.4728682;
 
 /// The band levels for one FFT, each 0 to [`FULL_SCALE`], into `output` (one per band).
 pub fn bands(magnitudes: &[f32], sample_rate: i32, output: &mut [f32]) {

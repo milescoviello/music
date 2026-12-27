@@ -372,5 +372,8 @@ fn add_sound(now: &mut Now) {
         now.sample_rate = buffer.sample_rate;
         buffer.snapshot(&mut now.samples);
         now.levels = buffer.levels();
+        if let Some(afar) = buffer.watch() {
+            (now.bands, now.levels) = (Some(afar.bands.to_vec()), afar.levels);
+        }
     });
 }

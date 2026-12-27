@@ -13,6 +13,8 @@ use music_engine::remote::{
     Action, RemoteCommand, RemoteHello, RemoteInfo, RemoteMirror, RemoteNow, RemotePeer, events, pairing,
 };
 use music_engine::runtime::EngineHandle;
+use music_player::sample_buffer::SampleBuffer;
+use music_player::sound_frame::SoundFrame;
 
 use crate::remote::Remote;
 
@@ -23,6 +25,7 @@ pub use play_on::PlayOnState;
 pub use terminal::TerminalDevices;
 
 pub const PATIENCE: Duration = Duration::from_secs(20);
+const NO_SOUND_THERE: Duration = Duration::from_secs(30);
 
 /// How a command went: there, or never left for want of a way to the computer (its app closed, the network
 /// gone), or not known (it timed out, perhaps after arriving).
@@ -50,6 +53,7 @@ pub struct Session {
     pub hello: Mutex<Option<RemoteHello>>,
     pub mirror: Mutex<RemoteMirror>,
     pushed_list: AtomicU64,
+    is_hearing: AtomicBool,
     commands: tokio::sync::mpsc::UnboundedSender<RemoteCommand>,
     commands_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<RemoteCommand>>>,
     pending_volume: Mutex<Option<f64>>,
@@ -97,6 +101,7 @@ impl Session {
             hello: Mutex::new(None),
             mirror: Mutex::new(RemoteMirror::default()),
             pushed_list: AtomicU64::new(0),
+            is_hearing: AtomicBool::new(false),
             commands,
             commands_rx: Mutex::new(Some(commands_rx)),
             pending_volume: Mutex::new(None),
@@ -155,8 +160,10 @@ impl Session {
         tasks.push(runtime.spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_millis(250)).await;
-                if ticking.mirror.lock().unwrap().state().is_playing {
+                let is_playing = ticking.mirror.lock().unwrap().state().is_playing;
+                if is_playing {
                     ticking.push();
+                    ticking.clone().hear_while_watched();
                 }
             }
         }));
@@ -242,6 +249,49 @@ impl Session {
                 return;
             }
             tokio::time::sleep(Duration::from_secs_f64((failures as f64 * 2.0).min(10.0))).await;
+        }
+    }
+
+    fn hear_while_watched(self: Arc<Self>) {
+        let engine = self.engine.clone();
+        tokio::spawn(async move {
+            let ring = tokio::task::spawn_blocking(move || engine.ask(|e| e.playback.spectrum()).flatten());
+            let Some(ring) = ring.await.ok().flatten() else { return };
+            let is_wanted = ring.lock().unwrap().is_watched();
+            if !is_wanted || self.is_hearing.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            self.hear(&ring).await;
+            self.is_hearing.store(false, Ordering::SeqCst);
+        });
+    }
+
+    async fn hear(&self, ring: &Mutex<SampleBuffer>) {
+        let request = self
+            .client
+            .get(format!("{}/v1/sound", self.base))
+            .bearer_auth(&self.token);
+        let Ok(mut response) = request.send().await else { return };
+        if !response.status().is_success() {
+            tokio::time::sleep(NO_SOUND_THERE).await;
+            return;
+        }
+        let mut parser = events::Parser::new();
+        let mut pending: Vec<u8> = Vec::new();
+        while let Ok(Ok(Some(chunk))) = tokio::time::timeout(PATIENCE, response.chunk()).await {
+            pending.extend_from_slice(&chunk);
+            while let Some(end) = pending.iter().position(|byte| *byte == b'\n') {
+                let raw: Vec<u8> = pending.drain(..=end).collect();
+                let event = parser.feed(String::from_utf8_lossy(&raw[..end]).as_ref());
+                let frame = event.and_then(|event| SoundFrame::from_hex(&event.data));
+                if let Some(frame) = frame {
+                    ring.lock().unwrap().hear_from_afar(frame);
+                }
+            }
+            let is_wanted = ring.lock().unwrap().is_watched();
+            if !is_wanted || self.lost.load(Ordering::SeqCst) {
+                return;
+            }
         }
     }
 

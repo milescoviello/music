@@ -99,3 +99,19 @@ fn each_side_keeps_its_own_level() {
     ring.clear();
     assert_eq!(ring.levels(), [0.0; 2]);
 }
+
+#[test]
+fn a_frame_from_afar_is_kept_a_moment_and_only_wanted_while_watched() {
+    let mut ring = SampleBuffer::new();
+    assert!(!ring.is_watched());
+    assert_eq!(ring.watch(), None);
+    assert!(ring.is_watched());
+    let frame = music_player::sound_frame::SoundFrame {
+        bands: [0.1; spectrum::BAND_COUNT],
+        levels: [0.3, 0.2],
+    };
+    ring.hear_from_afar(frame.clone());
+    assert_eq!(ring.watch(), Some(frame));
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(ring.watch(), None);
+}

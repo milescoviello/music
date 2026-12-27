@@ -14,6 +14,7 @@ pub mod http;
 pub mod players;
 pub mod publish;
 pub mod server;
+pub mod sound;
 
 mod choice;
 mod pairing_link;

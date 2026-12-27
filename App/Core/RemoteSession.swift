@@ -4,16 +4,10 @@ import FoundationNetworking
 #endif
 import Observation
 
-/// One computer being played to: its event stream followed into the player, and the
-/// player's commands sent to it, in order.
-///
-/// The stream is retried, sooner at first and every ten seconds after that, so a computer
-/// that drops off Wi-Fi for a moment comes back by itself. One silent for longer than
-/// `patience`, or one a command cannot reach, or one silent while a command to it times out,
-/// is given up on (`onLost`): the phone goes back to playing itself, the command with it,
-/// rather than sending every press to a computer whose app was closed or which is asleep.
-/// Between events the elapsed time is moved on here, four times a second, the way the
-/// phone's own output ticks.
+/// The stream is retried, sooner at first and every ten seconds after that, so a computer that drops off Wi-Fi
+/// for a moment comes back by itself. One silent for longer than `patience`, or one a command cannot reach, or
+/// one silent while a command to it times out, is given up on (`onLost`): the phone goes back to playing itself,
+/// the command with it, rather than sending every press to a computer whose app was closed or which is asleep.
 @MainActor
 @Observable
 final class RemoteSession: RemotePlayerLink {
@@ -24,18 +18,12 @@ final class RemoteSession: RemotePlayerLink {
     let computer: RemotePlayers.Computer
     private(set) var status = Status.connecting
     private(set) var hello: RemoteHello?
-    /// What the computer last said, and what the player shows of it.
     private(set) var mirror = RemoteMirror()
 
-    /// The computer refused the token: it has forgotten this phone.
     @ObservationIgnored var onUnauthorized: (@MainActor () -> Void)?
-    /// The computer has stopped answering: its stream silent past `patience`, or a command
-    /// that could not reach it, given here to be done on this device instead. Once.
     @ObservationIgnored var onLost: (@MainActor (_ undelivered: RemoteCommand?) -> Void)?
 
-    /// How long a computer may be out of reach before it is given up on.
     static let patience: TimeInterval = 20
-    /// When the computer was last heard from: any line of its stream, a ping included.
     @ObservationIgnored private var lastHeard = Date.now
     @ObservationIgnored private var isLost = false
 
@@ -46,11 +34,13 @@ final class RemoteSession: RemotePlayerLink {
     @ObservationIgnored private let streaming: URLSessionConfiguration
     @ObservationIgnored private var stream: Task<Void, Never>?
     @ObservationIgnored private var ticker: Task<Void, Never>?
-    /// The last command sent; each waits for the one before, so a seek and a play arrive
-    /// in the order they were made.
+    /// The last command sent; each waits for the one before, so a seek and a play arrive in the order they were
+    /// made.
     @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var pendingVolume: Double?
     @ObservationIgnored private var sendsVolume = false
+    @ObservationIgnored private var hearing: Task<Void, Never>?
+    @ObservationIgnored var direct: (base: URL, token: String)?
 
     init(computer: RemotePlayers.Computer, base: URL, token: String, player: RustPlaybackController) {
         self.computer = computer
@@ -66,10 +56,7 @@ final class RemoteSession: RemotePlayerLink {
         streaming = configuration
     }
 
-    /// 0...1, the computer's own volume for the app.
     var volume: Double { mirror.state.volume }
-
-    // MARK: - Following
 
     func start() {
         stream?.cancel()
@@ -79,7 +66,10 @@ final class RemoteSession: RemotePlayerLink {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard let self else { return }
-                if mirror.state.isPlaying { player?.mirror(mirror) }
+                if mirror.state.isPlaying {
+                    player?.mirror(mirror)
+                    hearWhileWatched()
+                }
             }
         }
     }
@@ -88,14 +78,12 @@ final class RemoteSession: RemotePlayerLink {
         isLost = true
         stream?.cancel()
         ticker?.cancel()
+        hearing?.cancel()
         stream = nil
         ticker = nil
         connection.invalidateAndCancel()
     }
 
-    /// Opens the stream again now. Coming back from the background, a stream can still
-    /// look connected though iOS let it die while the app was suspended; a new one is
-    /// told the whole picture at once.
     func reconnect() {
         guard stream != nil else { return }
         start()
@@ -108,8 +96,8 @@ final class RemoteSession: RemotePlayerLink {
                 var request = URLRequest(url: base.appendingPathComponent("v1/events"))
                 request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 request.timeoutInterval = RemoteControl.silence
-                // Its own line reader rather than `bytes(for:)`, which Linux's Foundation
-                // does not have: the desktop plays to other computers too.
+                // Its own line reader rather than `bytes(for:)`, which Linux's Foundation does not have: the
+                // desktop plays to other computers too.
                 let (code, lines) = try await RemoteLines.open(request, configuration: streaming)
                 if code == 401 {
                     onUnauthorized?()
@@ -139,6 +127,36 @@ final class RemoteSession: RemotePlayerLink {
         }
     }
 
+    private func hearWhileWatched() {
+        guard hearing == nil, isSoundWatched() else { return }
+        hearing = Task { [weak self] in
+            await self?.hear()
+            self?.hearing = nil
+        }
+    }
+
+    private func hear() async {
+        let route = direct ?? (base, token)
+        var request = URLRequest(url: route.base.appendingPathComponent("v1/sound"))
+        request.setValue("Bearer \(route.token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = Self.patience
+        do {
+            let (code, lines) = try await RemoteLines.open(request, configuration: streaming)
+            guard code == 200 else {
+                await Diagnostics.shared.record("remote", "\(computer.name) sends no sound to draw: \(code)")
+                try? await Task.sleep(for: .seconds(30))
+                return
+            }
+            var parser = EventStream.Parser()
+            for try await line in lines {
+                if let event = parser.feed(line), event.name == "sound" { hearFromAfar(frame: event.data) }
+                guard isSoundWatched(), !Task.isCancelled else { return }
+            }
+        } catch {
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
     private func receive(_ event: EventStream.Event) {
         let data = Data(event.data.utf8)
         let decoder = JSONDecoder()
@@ -158,10 +176,7 @@ final class RemoteSession: RemotePlayerLink {
         player?.mirror(mirror)
     }
 
-    // MARK: - Commands
-
     func send(_ command: RemoteCommand) {
-        // Out of reach a while already: what was asked is done here, not lost on the way.
         if status == .unreachable, Date.now.timeIntervalSince(lastHeard) >= 5 {
             lose(command)
             return
@@ -193,12 +208,11 @@ final class RemoteSession: RemotePlayerLink {
     /// What a command needs after a try: nothing more, another try, or doing it on this device.
     enum Next: Equatable { case done, retry, handBack }
 
-    /// After a try: delivered is done. One that never left (refused, no network) is tried once
-    /// more after a moment, a blip not being a computer gone, then handed back. One that timed
-    /// out may have arrived: if the computer has been heard from since it was sent (its stream
-    /// pings while it is there), it is left to the computer; if not, nothing shows it arrived
-    /// and the computer is not answering (asleep, off the network), so it is handed back
-    /// rather than lost.
+    /// One that never left (refused, no network) is tried once more after a moment, a blip not being a computer
+    /// gone, then handed back. One that timed out may have arrived: if the computer has been heard from since it
+    /// was sent (its stream pings while it is there), it is left to the computer; if not, nothing shows it
+    /// arrived and the computer is not answering (asleep, off the network), so it is handed back rather than
+    /// lost.
     static func next(after delivery: Delivery, tries: Int, heardSinceSent: Bool) -> Next {
         switch delivery {
         case .delivered: .done
@@ -213,8 +227,8 @@ final class RemoteSession: RemotePlayerLink {
         onLost?(undelivered)
     }
 
-    /// Volume follows a finger, so only the latest value is sent once the one before it
-    /// has gone, rather than every step of the drag.
+    /// Volume follows a finger, so only the latest value is sent once the one before it has gone, rather than
+    /// every step of the drag.
     func setVolume(_ value: Double) {
         mirror.anticipate(.volume(value), at: .now)
         pendingVolume = value
@@ -233,13 +247,12 @@ final class RemoteSession: RemotePlayerLink {
         return pendingVolume
     }
 
-    /// Waits until every command sent so far has been delivered or has failed.
     func finishSending() async {
         await sending?.value
     }
 
-    /// How a command went: there, or never left for want of a way to the computer (its app
-    /// closed, the network gone), or not known (it timed out, perhaps after arriving).
+    /// How a command went: there, or never left for want of a way to the computer (its app closed, the network
+    /// gone), or not known (it timed out, perhaps after arriving).
     enum Delivery { case delivered, unreachable, unknown }
 
     @discardableResult

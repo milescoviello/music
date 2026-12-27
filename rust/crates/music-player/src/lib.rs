@@ -19,6 +19,7 @@ pub mod profiles;
 pub mod programs;
 pub mod queue_output;
 pub mod sample_buffer;
+pub mod sound_frame;
 pub mod source;
 pub mod spectrum;
 pub mod stores;

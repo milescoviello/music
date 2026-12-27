@@ -1,11 +1,9 @@
-//! The player the remote server drives: the engine thread behind every call.
-//!
-//! The server lives on the app's async runtime; the controller lives on the engine
-//! thread. Reads go through the runtime's deduplicated snapshot (or an `ask` for the
-//! queue itself), writes are jobs -- so a command from the phone does exactly what the
-//! app's own button does: Sweet Fades, Autoplay, the recently played shelf included.
+//! Reads go through the runtime's deduplicated snapshot (or an `ask` for the queue itself), writes are jobs --
+//! so a command from the phone does exactly what the app's own button does:
 
 use std::sync::{Arc, Mutex};
+
+use music_player::sample_buffer::SampleBuffer;
 
 use crate::dates::Date;
 use crate::models::Song;
@@ -18,8 +16,8 @@ use super::{RemoteState, server::Player};
 
 pub struct EnginePlayer {
     engine: EngineHandle,
-    /// The app's stream volume, mirrored so the phone's slider reads without a round trip
-    /// -- and so the app's own slider keeps this mirror current.
+    /// The app's stream volume, mirrored so the phone's slider reads without a round trip -- and so the app's
+    /// own slider keeps this mirror current.
     volume: Arc<Mutex<f64>>,
     set_volume: Arc<dyn Fn(f64) + Send + Sync>,
     signal_path: Option<Arc<dyn Fn() -> SignalPath + Send + Sync>>,
@@ -35,7 +33,6 @@ impl EnginePlayer {
         }
     }
 
-    /// Sends the signal path of what plays with each state (`App::signal_path`).
     pub fn with_signal_path(mut self, path: impl Fn() -> SignalPath + Send + Sync + 'static) -> Self {
         self.signal_path = Some(Arc::new(path));
         self
@@ -92,8 +89,8 @@ impl Player for EnginePlayer {
                 .play_songs(songs, index, &source, shuffled, start_at, station)
         });
     }
-    /// Loads without playing, as a queue picked up from another device is: the track the
-    /// other device was on, at the place it had reached.
+    /// Loads without playing, as a queue picked up from another device is: the track the other device was on, at
+    /// the place it had reached.
     fn adopt(&self, songs: Vec<Song>, current_id: &str, position_seconds: f64, source: &str, station: Option<Station>) {
         let index = songs.iter().position(|s| s.id == current_id).unwrap_or(0);
         let source = source.to_string();
@@ -136,7 +133,6 @@ impl Player for EnginePlayer {
         *self.volume.lock().unwrap() = value.clamp(0.0, 1.0);
         (self.set_volume)(value.clamp(0.0, 1.0));
     }
-    /// What a player screen shows, as of the moment it was read.
     fn remote_state(&self) -> RemoteState {
         let s = self.engine.snapshot();
         RemoteState {
@@ -157,12 +153,10 @@ impl Player for EnginePlayer {
             signal_path: self.signal_path.as_ref().map(|path| path()),
         }
     }
-    /// When this device's queue last changed or moved: who listened last.
     fn last_saved_at(&self) -> Option<Date> {
         self.engine.ask(|e| e.playback.last_saved_at).flatten()
     }
-    /// Where a handoff is going: pause without telling the server, since the new device
-    /// now owns the queue.
+    /// Where a handoff is going: pause without telling the server, since the new device now owns the queue.
     fn release(&self, to: Option<&str>) {
         let to = to.map(str::to_string);
         self.engine.send(move |e| e.playback.release(to.as_deref()));
@@ -185,6 +179,9 @@ impl Player for EnginePlayer {
                 }
             })
             .unwrap_or_default()
+    }
+    fn sound(&self) -> Option<Arc<Mutex<SampleBuffer>>> {
+        self.engine.ask(|e| e.playback.spectrum()).flatten()
     }
     fn list_id(&self) -> String {
         self.engine

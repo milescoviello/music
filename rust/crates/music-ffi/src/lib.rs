@@ -9,6 +9,7 @@ mod local_analysis;
 mod phone;
 mod signal_path;
 mod slot;
+mod sound_afar;
 mod sound_ahead;
 mod transition_clip;
 mod transport;
@@ -115,10 +116,10 @@ pub(crate) fn spectrum_slot() -> &'static Slot<Arc<Mutex<music_player::sample_bu
     &SLOT
 }
 
-pub(crate) fn of_spectrum<T>(read: impl FnOnce(&music_player::sample_buffer::SampleBuffer) -> T) -> Option<T> {
+pub(crate) fn of_spectrum<T>(read: impl FnOnce(&mut music_player::sample_buffer::SampleBuffer) -> T) -> Option<T> {
     let buffer = spectrum_slot().get()?;
-    let buffer = buffer.lock().ok()?;
-    Some(read(&buffer))
+    let mut buffer = buffer.lock().ok()?;
+    Some(read(&mut buffer))
 }
 
 #[uniffi::export]

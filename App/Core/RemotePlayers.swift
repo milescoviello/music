@@ -518,6 +518,15 @@ final class RemotePlayers {
             Task { await self.lost(session, undelivered: undelivered) }
         }
         self.session = session
+        if ServerLink.shared.isRelay(base) {
+            let own = routes(for: computer).filter { !ServerLink.shared.isRelay($0.base) }
+            Task {
+                guard let found = await Self.firstAnswer(from: own, path: "v1/now", timeout: 3, session: quick), found.2 >= 0,
+                      let token = self.token(for: computer, at: found.1)
+                else { return }
+                session.direct = (found.1, token)
+            }
+        }
         await Diagnostics.shared.record("remote", "playing to \(computer.name)\(moving ? ", moving what was playing" : "")")
         player.control(session)
         session.start()

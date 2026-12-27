@@ -20,6 +20,8 @@ pub struct Now {
     pub is_stereo: bool,
     pub samples: Vec<f32>,
     pub levels: [f32; 2],
+    /// In place of `samples`, for sound another device plays.
+    pub bands: Option<Vec<f32>>,
     pub waveform: Arc<Vec<f32>>,
     pub format: String,
     pub queue: Arc<Queue>,
