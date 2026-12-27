@@ -7,15 +7,12 @@ import Observation
 import UIKit
 #endif
 
-/// What finds computers on the network: Bonjour through Network on the phone, Avahi on
-/// the desktop. Each sighting as it changes, the whole set each time.
 @MainActor
 protocol RemoteBrowsing: AnyObject {
     func start(_ found: @escaping @MainActor ([RemoteSighting]) -> Void)
     func stop()
 }
 
-/// A computer seen on the network, with where it is once that is known.
 struct RemoteSighting: Equatable, Sendable {
     var id: String
     var name: String
@@ -23,32 +20,20 @@ struct RemoteSighting: Equatable, Sendable {
     var port: UInt16?
 }
 
-/// Remote players, Plexamp's "play on": the computers on this network running Music, the
-/// ones paired, and the one being played to. The phone's, and the desktop's too: one
-/// computer can play to another.
-///
-/// Choosing one hands `RustPlaybackController` a `RemoteSession`, after which every screen
-/// that plays or shows music plays and shows it there. The protocol is `RemoteControl`'s.
-///
-/// The phone starts out playing to itself after every launch, whatever was chosen
-/// before: a computer that has been switched off since should not make the app open on
-/// an error.
+/// The phone starts out playing to itself after every launch, whatever was chosen before: a computer that has
+/// been switched off since should not make the app open on an error.
 @MainActor
 @Observable
 final class RemotePlayers {
-    /// A computer this phone knows of: seen on the network, paired, or both.
     struct Computer: Codable, Equatable, Identifiable, Sendable {
         var id: String
         var name: String
         var host: String?
         var port: UInt16?
-        /// Present once paired.
         var token: String?
-        /// Reached with the account's own token (`AccountTrust`): one of this account's
-        /// devices, which needs no pairing.
+        /// Reached with the account's own token (`AccountTrust`): one of this account's devices, which needs no
+        /// pairing.
         var viaAccount: Bool?
-        /// Every address it has said it listens at, its tailnet's among them: where to look
-        /// when `host` no longer answers, on another network or after a new lease.
         var addresses: [String]?
 
         var isPaired: Bool { token != nil || viaAccount == true }
@@ -58,7 +43,6 @@ final class RemotePlayers {
             return URL(string: "http://\(host):\(port)")
         }
 
-        /// Where to try, the last address that answered first.
         var candidates: [URL] {
             guard let port else { return [] }
             var hosts: [String] = []
@@ -69,29 +53,20 @@ final class RemotePlayers {
         }
     }
 
-    /// The paired computers, then any others seen on the network.
     private(set) var computers: [Computer] = []
-    /// The ids of the computers seen on the network while browsing.
     private(set) var nearby: Set<String> = []
-    /// The computer being played to, and its connection.
     private(set) var session: RemoteSession?
-    /// The computer whose code is being typed in.
     private(set) var pairing: Computer?
-    /// The last thing that went wrong, for the picker to say.
     var problem: String?
-    /// A pairing made from a scanned code, or why it failed: said over whatever is open.
     var notice: String? {
-        // What was shown, in the log.
         didSet { if let notice { Task { await Diagnostics.shared.record("remote", "shown: \(notice)") } } }
     }
-    /// What moves playback between this device and the paired ones.
     let handoff: Handoff
 
     private let appState: AppState
     private let requests: URLSession
     @ObservationIgnored private let browser: any RemoteBrowsing
     @ObservationIgnored private var isBrowsing = false
-    /// Computers told this run who this device is (`introduce`): once each is enough.
     @ObservationIgnored private var introduced: Set<String> = []
     /// Short-lived requests for a handoff, which must not keep a press of play waiting.
     @ObservationIgnored private let quick: URLSession
@@ -123,12 +98,7 @@ final class RemotePlayers {
         PeerMedia.shared.players = self
     }
 
-    // MARK: - Through the home server
-
-    /// The devices linked to the home server, listed from its side: each is one of this
-    /// account's, reachable at the addresses it gave and, while linked, through the server.
     private(set) var linkedThroughServer: Set<String> = []
-    /// Devices that refused the account's token: signed in as someone else.
     @ObservationIgnored private var refused: Set<String> = []
 
     private func serverListed(_ devices: [ServerLink.Device]) {
@@ -155,8 +125,8 @@ final class RemotePlayers {
         if changed { save() }
     }
 
-    /// Every way to a device, each with the token it takes: its own addresses with its
-    /// pairing token or the account's, then the home server's relay while it is linked there.
+    /// Every way to a device, each with the token it takes: its own addresses with its pairing token or the
+    /// account's, then the home server's relay while it is linked there.
     func routes(for computer: Computer) -> [(base: URL, token: String)] {
         var routes: [(base: URL, token: String)] = []
         if let token = computer.token ?? RemoteControlServer.shared.accountToken {
@@ -166,7 +136,6 @@ final class RemotePlayers {
         return routes
     }
 
-    /// The token for one of `routes`' addresses.
     func token(for computer: Computer, at base: URL) -> String? {
         if ServerLink.shared.isRelay(base) { return ServerLink.shared.key }
         return computer.token ?? RemoteControlServer.shared.accountToken
@@ -180,10 +149,6 @@ final class RemotePlayers {
         #endif
     }
 
-    // MARK: - Finding computers
-
-    /// Looks for computers while the picker is open. The first time, iOS asks whether the
-    /// app may use the local network.
     func startBrowsing() {
         guard !isBrowsing else { return }
         isBrowsing = true
@@ -203,8 +168,8 @@ final class RemotePlayers {
             if let index = computers.firstIndex(where: { $0.id == sighting.id }) {
                 // Renamed on the computer since it was paired.
                 if computers[index].name != sighting.name { computers[index].name = sighting.name }
-                // An address can change with every lease, so it is taken each time it is
-                // seen, and remembered for when it is not.
+                // An address can change with every lease, so it is taken each time it is seen, and remembered
+                // for when it is not.
                 if let host = sighting.host, let port = sighting.port,
                    computers[index].host != host || computers[index].port != port {
                     computers[index].host = host
@@ -219,8 +184,6 @@ final class RemotePlayers {
         if changed { save() }
     }
 
-    /// Adds a computer by the address its Remote Control settings show: `192.168.0.20`, or
-    /// with `:port`.
     func add(address text: String) async {
         let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":")
         guard let host = parts.first.map(String.init), !host.isEmpty,
@@ -246,14 +209,10 @@ final class RemotePlayers {
                 await beginPairing(computer)
             }
         } catch {
-            // The reason too: "nothing answered" covers iOS refusing the connection itself.
             problem = "Nothing at \(host) answered (\(error.localizedDescription)). Is Music open there, with Remote Control on?"
         }
     }
 
-    // MARK: - Pairing
-
-    /// Asks the computer to show a code.
     func beginPairing(_ computer: Computer) async {
         guard let base = computer.baseURL else {
             problem = "\(computer.name) hasn't been found on this network yet."
@@ -272,13 +231,10 @@ final class RemotePlayers {
         pairing = nil
     }
 
-    /// Sends the code typed in, and plays to the computer once it is paired.
     func finishPairing(code: String) async {
         guard let computer = pairing, let base = computer.baseURL else { return }
         pairing = nil
         do {
-            // This device as a player too, with a token for the way back: pairing once lets
-            // either end take the music from the other.
             let peer = RemoteControlServer.shared.introduction(for: computer.id, named: computer.name)
             let (data, status) = try await post(
                 base.appendingPathComponent("v1/pair/confirm"),
@@ -303,7 +259,6 @@ final class RemotePlayers {
         }
     }
 
-    /// Forgets a computer here and, if it can be reached, there too.
     func forget(_ computer: Computer) async {
         if session?.computer.id == computer.id { await playHere(moving: false) }
         if let base = computer.baseURL, let token = computer.token {
@@ -320,7 +275,6 @@ final class RemotePlayers {
         save()
     }
 
-    /// The computer stopped accepting this phone's token: forgotten there.
     private func lostPairing(_ computer: Computer) {
         if let index = computers.firstIndex(where: { $0.id == computer.id }) {
             computers[index].token = nil
@@ -330,11 +284,8 @@ final class RemotePlayers {
         Task { await playHere(moving: false) }
     }
 
-    // MARK: - Pairing by QR code
-
-    /// Pairs from a scanned `music-remote://pair` link: the desktop's Remote Control page
-    /// shows it as a QR code, and the camera opens it here. Both ways at once, and without
-    /// playing to the computer afterwards: it is for handing off, not for a remote.
+    /// Both ways at once, and without playing to the computer afterwards: it is for handing off, not for a
+    /// remote.
     func pair(link url: URL) async {
         guard let link = PairingLink(url) else {
             notice = "That code isn't a Music pairing code."
@@ -375,10 +326,6 @@ final class RemotePlayers {
         notice = "Couldn't reach \(link.name). Is this iPhone on the same network, or on Tailscale?"
     }
 
-    // MARK: - Reaching paired devices
-
-    /// A paired device introduced itself (`RemotePeer`): kept, or brought up to date, as one
-    /// this device can take the music from and play to.
     func met(_ peer: RemotePeer, at address: String) {
         var addresses = [address]
         for other in peer.addresses where !addresses.contains(other) { addresses.append(other) }
@@ -394,9 +341,6 @@ final class RemotePlayers {
         save()
     }
 
-    /// The devices to take the music from and play to: paired, of this account, seen on
-    /// the network (asked with the account's token, which tells), or linked through the
-    /// server. Not this one, should it see itself on the network.
     var paired: [Computer] {
         let me = RemoteControlServer.shared.serverID
         let account = RemoteControlServer.shared.accountToken != nil
@@ -406,8 +350,6 @@ final class RemotePlayers {
         }
     }
 
-    /// A paired device's `GET` answer, from the first of its addresses to answer, with the
-    /// round trip it took. The address that answered becomes the one tried first.
     func ask<Answer: Decodable>(
         _ computer: Computer,
         _ path: String,
@@ -421,10 +363,8 @@ final class RemotePlayers {
         if roundTrip < 0 {
             if let index = computers.firstIndex(where: { $0.id == computer.id }) {
                 if computers[index].token != nil {
-                    // It has forgotten this device: its token is no use any more.
                     computers[index].token = nil
                 } else {
-                    // The account's token refused: signed in as someone else.
                     computers[index].viaAccount = nil
                     refused.insert(computer.id)
                 }
@@ -437,7 +377,23 @@ final class RemotePlayers {
         return (answer, base, roundTrip, at)
     }
 
-    /// Every address at once; the first good answer wins (`Race`).
+    /// For an answer too long to send down every way to the device at once.
+    func askWhereAnswered<Answer: Decodable>(
+        _ computer: Computer,
+        at base: URL,
+        _ path: String,
+        as type: Answer.Type,
+        within timeout: TimeInterval
+    ) async -> (answer: Answer, base: URL, roundTrip: TimeInterval, at: Date)? {
+        if let token = token(for: computer, at: base),
+           let (data, base, roundTrip, at) = await Self.firstAnswer(
+               from: [(base, token)], path: path, timeout: timeout, session: quick
+           ), roundTrip >= 0, let answer = try? JSONDecoder().decode(Answer.self, from: data) {
+            return (answer, base, roundTrip, at)
+        }
+        return await ask(computer, path, as: type, within: timeout)
+    }
+
     private nonisolated static func firstAnswer(
         from routes: [(base: URL, token: String)],
         path: String,
@@ -453,8 +409,8 @@ final class RemotePlayers {
                 guard let (data, response) = try? await session.loggedData(for: request),
                       let status = (response as? HTTPURLResponse)?.statusCode
                 else { return nil }
-                // Refused: a roundTrip below zero says so. Never a relay's: the server's
-                // key is checked there, not this device's standing with the other one.
+                // Never a relay's: the server's key is checked there, not this device's standing with the other
+                // one.
                 if status == 401, !base.path.contains("/v2/devices/") { return (Data(), base, -1, .now) }
                 guard status == 200 else { return nil }
                 let received = Date.now
@@ -464,8 +420,8 @@ final class RemotePlayers {
         return await Race.first(of: jobs, within: timeout + 0.3)
     }
 
-    /// One command to a device, without playing to it: Shortcuts' "pause on the laptop". To the
-    /// way that answers first, so a command is sent once, never to two addresses at once.
+    /// One command to a device, without playing to it: To the way that answers first, so a command is sent once,
+    /// never to two addresses at once.
     func send(_ command: RemoteCommand, to computer: Computer) async -> Bool {
         guard let reached = await ask(computer, "v1/now", as: RemoteNow.self, within: 2),
               let token = token(for: computer, at: reached.base),
@@ -509,10 +465,8 @@ final class RemotePlayers {
         introduce(computers[index], at: base)
     }
 
-    /// Tells a paired device who this one is as a player, where it listens now, and the
-    /// token to use: so it can take the music from here too, and find this device on
-    /// whatever network it is on. Once a run; a pairing from before this existed gets its
-    /// way back the first time it is reached.
+    /// Tells a paired device who this one is as a player, where it listens now, and the token to use: so it can
+    /// take the music from here too, and find this device on whatever network it is on.
     private func introduce(_ computer: Computer, at base: URL) {
         guard !introduced.contains(computer.id), let token = token(for: computer, at: base),
               let peer = RemoteControlServer.shared.introduction(for: computer.id, named: computer.name)
@@ -529,8 +483,6 @@ final class RemotePlayers {
         }
     }
 
-    /// Looks on the local network for a few seconds, when some paired device did not
-    /// answer at any address it is known by: Bonjour may know its new one.
     func lookAround() {
         guard !isBrowsing else { return }
         startBrowsing()
@@ -540,17 +492,11 @@ final class RemotePlayers {
         }
     }
 
-    // MARK: - Choosing where to play
-
-    /// Plays to `computer` from now on, pairing first if need be. With `moving`, what is
-    /// playing here goes with it, at the same place in the same track.
+    /// Plays to `computer` from now on, pairing first if need be.
     func select(_ computer: Computer, moving: Bool = false) async {
         guard session?.computer.id != computer.id else { return }
-        // Whichever way answers first: its own address, or the home server's relay. One
-        // of this account's needs no pairing; only a device signed in elsewhere does. Only
-        // one that answers now is played to: a paired computer's old address was once
-        // taken on trust, and a computer whose app was closed then took every press made
-        // here, playing nowhere.
+        // Whichever way answers first: its own address, or the home server's relay. One of this account's needs
+        // no pairing; only a device signed in elsewhere does.
         let reached = await ask(computer, "v1/now", as: RemoteNow.self, within: 3)
         guard let base = reached?.base, let token = token(for: computer, at: base) else {
             if reached != nil || refused.contains(computer.id) || RemoteControlServer.shared.accountToken == nil {
@@ -562,7 +508,6 @@ final class RemotePlayers {
             return
         }
         let player = appState.player
-        // Read before `control`, which empties the player's queue.
         let handover = moving ? Self.handover(from: player) : nil
         session?.stop()
 
@@ -579,9 +524,8 @@ final class RemotePlayers {
         if let handover { session.send(handover) }
     }
 
-    /// The computer played to stopped answering (its app closed, its network gone): back
-    /// to this phone and its own queue, said so, and a song or list just chosen played here
-    /// rather than lost on the way.
+    /// The computer played to stopped answering (its app closed, its network gone): back to this phone and its
+    /// own queue, said so, and a song or list just chosen played here rather than lost on the way.
     private func lost(_ lost: RemoteSession, undelivered: RemoteCommand?) async {
         guard session === lost else { return }
         let name = lost.computer.name
@@ -607,8 +551,6 @@ final class RemotePlayers {
         }
     }
 
-    /// Plays on this phone again. With `moving`, what the computer was playing comes
-    /// here -- the part of its queue the phone was shown -- and the computer pauses.
     func playHere(moving: Bool) async {
         guard let session else { return }
         let mirror = session.mirror
@@ -630,7 +572,6 @@ final class RemotePlayers {
         )
     }
 
-    /// The queue playing here, as one command to start it there.
     private static func handover(from player: RustPlaybackController) -> RemoteCommand? {
         let queue = player.queue
         guard !queue.isEmpty else { return nil }
@@ -644,14 +585,14 @@ final class RemotePlayers {
         )
     }
 
-    /// The app came back to the foreground, where the stream is worth opening again now
-    /// rather than waiting out its silence or its back-off.
+    /// The app came back to the foreground, where the stream is worth opening again now rather than waiting out
+    /// its silence or its back-off.
     func appBecameActive() {
         session?.reconnect()
     }
 
-    /// Whether the computer being played to plays from a different server than this phone:
-    /// its songs' ids would mean nothing there.
+    /// Whether the computer being played to plays from a different server than this phone: its songs' ids would
+    /// mean nothing there.
     var playsFromAnotherServer: Bool {
         guard let server = session?.hello?.server, let ours = appState.credentials?.baseURL.absoluteString else {
             return false
@@ -659,8 +600,6 @@ final class RemotePlayers {
         func trimmed(_ address: String) -> String { address.hasSuffix("/") ? String(address.dropLast()) : address }
         return trimmed(server) != trimmed(ours)
     }
-
-    // MARK: - Plumbing
 
     private func post(_ url: URL, _ body: some Encodable) async throws -> (Data, Int) {
         var request = URLRequest(url: url)
@@ -671,7 +610,6 @@ final class RemotePlayers {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    /// Only paired computers and this account's are kept; the rest are found again by browsing.
     private func save() {
         let paired = computers.filter(\.isPaired)
         guard let data = try? JSONEncoder().encode(paired) else { return }

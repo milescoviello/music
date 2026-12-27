@@ -25,32 +25,41 @@ pub fn control_locally() {
     with_engine(|e| e.send(|g| g.playback.control_locally()));
 }
 
+#[derive(uniffi::Record)]
+pub struct MirroredState {
+    pub position: i64,
+    pub repeat_mode: String,
+    pub is_playing: bool,
+    pub is_buffering: bool,
+    pub can_add_to_up_next: bool,
+    pub duration: f64,
+    pub speed: f32,
+    pub elapsed: f64,
+}
+
+/// The list only when it is another one: this is called four times a second, on the main thread.
 #[uniffi::export]
-pub fn mirror(
-    queue_json: String,
-    is_playing: bool,
-    is_buffering: bool,
-    can_add_to_up_next: bool,
-    duration: f64,
-    speed: f32,
-    elapsed: f64,
-) {
-    let Ok(queue) = serde_json::from_str::<music_engine::queue::PlaybackQueue>(&queue_json) else {
-        return;
+pub fn mirror(new_list_json: Option<String>, state: MirroredState) {
+    let state = music_engine::remote::Mirrored {
+        position: usize::try_from(state.position).unwrap_or(0),
+        repeat_mode: repeat_mode_of(&state.repeat_mode),
+        is_playing: state.is_playing,
+        is_buffering: state.is_buffering,
+        can_add_to_up_next: state.can_add_to_up_next,
+        duration: state.duration,
+        speed: state.speed,
+        elapsed: state.elapsed,
     };
     with_engine(move |e| {
         e.send(move |g| {
-            g.playback.mirror(
-                queue,
-                is_playing,
-                is_buffering,
-                can_add_to_up_next,
-                duration,
-                speed,
-                elapsed,
-            )
+            let new_list = new_list_json.and_then(|json| serde_json::from_str(&json).ok());
+            g.playback.mirror(new_list, state);
         })
     });
+}
+
+fn repeat_mode_of(name: &str) -> music_engine::models::RepeatMode {
+    serde_json::from_value(name.into()).unwrap_or_default()
 }
 
 #[uniffi::export(with_foreign)]

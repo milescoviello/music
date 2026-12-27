@@ -7,6 +7,7 @@ import Observation
 @Observable
 final class RustPlaybackController {
     private(set) var queue = PlaybackQueue()
+    @ObservationIgnored private var mirroredList: UUID?
     private(set) var isPlaying = false
     private(set) var isBuffering = false
     private(set) var isTimeMoving = false
@@ -291,9 +292,19 @@ final class RustPlaybackController {
     }
 
     private func refreshQueue() {
-        guard let data = queueJson().data(using: .utf8),
-              let json = try? JSONDecoder().decode(QueueJSON.self, from: data)
-        else { return }
+        guard let read = readQueue(known: queue.listID.uuidString) else { return }
+        if let list = read.listJson, let json = try? JSONDecoder().decode(QueueJSON.self, from: Data(list.utf8)) {
+            queue = rebuilt(from: json, listID: UUID(uuidString: read.listId))
+        } else {
+            queue.position = Int(read.position)
+            queue.repeatMode = RepeatMode(rawValue: read.repeatMode) ?? .off
+        }
+        // Stations are not told: the engine fills a station itself.
+        appState?.autoplay.queueChanged()
+        appState?.guestDJ.queueChanged()
+    }
+
+    private func rebuilt(from json: QueueJSON, listID: UUID?) -> PlaybackQueue {
         var rebuilt = PlaybackQueue()
         rebuilt.tracks = json.tracks
         rebuilt.order = json.order
@@ -304,10 +315,10 @@ final class RustPlaybackController {
         rebuilt.lastAddedTrackIndex = json.lastAddedTrackIndex
         rebuilt.station = json.station
         rebuilt.baseCount = json.baseCount
-        queue = rebuilt
-        // Stations are not told: the engine fills a station itself.
-        appState?.autoplay.queueChanged()
-        appState?.guestDJ.queueChanged()
+        // The engine's id, which is the same whenever the songs are: other devices tell by it whether they
+        // have this queue already.
+        if let listID { rebuilt.listID = listID }
+        return rebuilt
     }
 
     func play(
@@ -527,6 +538,14 @@ final class RustPlaybackController {
         removeUpcomingEngine(ids: Array(ids))
     }
 
+    /// The engine takes a queue over on its own thread: until it has, `queue` is the one from before.
+    func waitUntilHolding(count: Int, songID: String, atMost seconds: Double) async {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while queue.order.count != count || queue.current?.id != songID, Date.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     func waitUntilOpened(atMost seconds: Double) async {
         let deadline = Date.now.addingTimeInterval(seconds)
         while isOpening, Date.now < deadline {
@@ -548,6 +567,7 @@ final class RustPlaybackController {
             appState?.streamCache.pause()
         }
         remote = session
+        mirroredList = nil
         resumeNotice = nil
         controlEngine(link: RemoteLinkBridge(session))
     }
@@ -561,14 +581,20 @@ final class RustPlaybackController {
     func mirror(_ incoming: RemoteMirror, at time: Date = .now) {
         guard remote != nil else { return }
         let state = incoming.state
+        let isNew = incoming.queue.listID != mirroredList
+        mirroredList = incoming.queue.listID
         mirrorEngine(
-            queueJson: jsonString(incoming.queue),
-            isPlaying: state.isPlaying,
-            isBuffering: state.isBuffering,
-            canAddToUpNext: state.canAddToUpNext,
-            duration: state.duration,
-            speed: Float(state.speed),
-            elapsed: incoming.elapsed(at: time)
+            newListJson: isNew ? jsonString(incoming.queue) : nil,
+            state: MirroredState(
+                position: Int64(incoming.queue.position),
+                repeatMode: incoming.queue.repeatMode.rawValue,
+                isPlaying: state.isPlaying,
+                isBuffering: state.isBuffering,
+                canAddToUpNext: state.canAddToUpNext,
+                duration: state.duration,
+                speed: Float(state.speed),
+                elapsed: incoming.elapsed(at: time)
+            )
         )
     }
 

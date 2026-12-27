@@ -1,11 +1,5 @@
-//! Asking the other computers what they play, and taking it over (Swift: `Handoff`'s
-//! asking, `RemotePlayers.ask` and `bring`). The decision itself is [`choose`], kept
-//! apart from the network; this is the network around it: every address a peer lists at
-//! once, the first good answer winning, and the queue fetched whole from the peer that
-//! answered.
-//!
-//! Runs on the app's runtime, never the engine thread: the answers come back as values
-//! the caller hands to the player through the [`Player`](super::server::Player) bridge.
+//! Runs on the app's runtime, never the engine thread: the answers come back as values the caller hands to the
+//! player through the [`Player`](super::server::Player) bridge.
 
 use std::future::Future;
 use std::time::Duration;
@@ -19,20 +13,12 @@ use crate::models::Song;
 use super::server::Player;
 use super::{HandoffChoice, RemoteHandoffQueue, RemoteNow, RemotePeer, choose};
 
-/// How long a press waits for a device (Swift: 1.2 seconds), and half that for one that
-/// went quiet a moment ago -- asked, but not waited on.
 pub const ASK: Duration = Duration::from_millis(1200);
 pub const QUIET: Duration = Duration::from_millis(500);
-/// A device that has not answered for five minutes counts as quiet (Swift: 300).
 pub const QUIET_AFTER: Duration = Duration::from_secs(300);
-/// The queue is the whole list and takes a while to come (Swift: 10 seconds).
 pub const QUEUE: Duration = Duration::from_secs(10);
-/// Releasing a device it has handed over to (Swift: 3 seconds).
 pub const RELEASE: Duration = Duration::from_secs(3);
 
-/// One peer's answer: what it says it plays, and the address that answered -- the one
-/// later calls go to. `at` is when it came, by this clock: the place it describes is
-/// extrapolated from there.
 pub struct Answer {
     pub peer: RemotePeer,
     pub now: RemoteNow,
@@ -44,24 +30,29 @@ fn base_of(address: &str, port: u16) -> String {
     format!("http://{address}:{port}")
 }
 
-/// GETs `path` from every address the peer lists, the first good answer winning
-/// (Swift: `RemotePlayers.firstAnswer`). `None` when no address answered in time, or
-/// the answer was not the shape asked for.
+/// `None` when no address answered in time, or the answer was not the shape asked for.
 pub async fn first_answer<T: DeserializeOwned + Send>(
     peer: &RemotePeer,
     path: &str,
     timeout: Duration,
 ) -> Option<(T, String)> {
+    let bases = peer.addresses.iter().map(|address| base_of(address, peer.port));
+    first_of(bases.collect(), peer, path, timeout).await
+}
+
+async fn first_of<T: DeserializeOwned + Send>(
+    bases: Vec<String>,
+    peer: &RemotePeer,
+    path: &str,
+    timeout: Duration,
+) -> Option<(T, String)> {
     let client = reqwest::Client::new();
-    let attempts: Vec<_> = peer
-        .addresses
-        .iter()
-        .map(|address| {
+    let attempts: Vec<_> = bases
+        .into_iter()
+        .map(|base| {
             let client = &client;
-            let base = base_of(address, peer.port);
             let token = peer.token.clone();
-            // Boxed so the race can hold them: what a request holds mid-flight is not
-            // always pinned-friendly.
+            // Boxed so the race can hold them: what a request holds mid-flight is not always pinned-friendly.
             async move {
                 let response = client
                     .get(format!("{base}/{path}"))
@@ -82,7 +73,6 @@ pub async fn first_answer<T: DeserializeOwned + Send>(
     if attempts.is_empty() {
         return None;
     }
-    // The first address to answer well wins; the rest are dropped with it.
     let Ok(Ok(((answer, base), _rest))) = tokio::time::timeout(timeout, futures::future::select_ok(attempts)).await
     else {
         return None;
@@ -90,8 +80,6 @@ pub async fn first_answer<T: DeserializeOwned + Send>(
     Some((answer, base))
 }
 
-/// Asks one peer what it plays. The timeout the caller picks: the quiet ones get the
-/// shorter one (Swift's `askAll`).
 pub async fn ask(peer: &RemotePeer, timeout: Duration) -> Option<Answer> {
     let (now, base) = first_answer::<RemoteNow>(peer, "v1/now", timeout).await?;
     Some(Answer {
@@ -102,10 +90,7 @@ pub async fn ask(peer: &RemotePeer, timeout: Duration) -> Option<Answer> {
     })
 }
 
-/// Asks every paired player at once; the ones that answered (Swift: `askAll`). `quiet`
-/// says which of them went quiet a moment ago and is asked quicker.
 pub async fn ask_all(peers: &[RemotePeer], quiet: impl Fn(&RemotePeer) -> bool) -> Vec<Answer> {
-    // Each peer's own timeout, decided before the asking starts.
     let timeouts: Vec<Duration> = peers.iter().map(|peer| if quiet(peer) { QUIET } else { ASK }).collect();
     let asks: Vec<_> = peers
         .iter()
@@ -115,18 +100,17 @@ pub async fn ask_all(peers: &[RemotePeer], quiet: impl Fn(&RemotePeer) -> bool) 
     futures::future::join_all(asks).await.into_iter().flatten().collect()
 }
 
-/// The whole queue of the peer that answered, for the one taking over (Swift:
-/// `bring`'s fetch). `None` when it could not be had -- then the press plays here.
-pub async fn fetch_queue(peer: &RemotePeer, timeout: Duration) -> Option<RemoteHandoffQueue> {
-    let (queue, _base) = first_answer::<RemoteHandoffQueue>(peer, "v1/queue", timeout).await?;
-    if queue.songs.is_empty() {
-        return None;
-    }
-    Some(queue)
+pub async fn fetch_queue(peer: &RemotePeer, answered_at: &str, timeout: Duration) -> Option<RemoteHandoffQueue> {
+    let known = vec![answered_at.to_string()];
+    let (queue, _) = match first_of::<RemoteHandoffQueue>(known, peer, "v1/queue", timeout).await {
+        Some(answer) => answer,
+        None => first_answer(peer, "v1/queue", timeout).await?,
+    };
+    (!queue.songs.is_empty()).then_some(queue)
 }
 
-/// Tells the peer the music has moved: it pauses without telling the server, since this
-/// device now owns the queue (Swift: `release`, `to` the taking-over device's name).
+/// Tells the peer the music has moved: it pauses without telling the server, since this device now owns the
+/// queue.
 pub async fn release(peer: &RemotePeer, to: &str) -> bool {
     let client = reqwest::Client::new();
     let body = serde_json::to_string(&serde_json::json!({ "to": to })).unwrap_or_default();
@@ -147,7 +131,6 @@ pub async fn release(peer: &RemotePeer, to: &str) -> bool {
     false
 }
 
-/// The shared queue as another device left it (Swift: `QueueSync.Remote`).
 pub struct ServerQueue {
     pub songs: Vec<Song>,
     pub current_id: Option<String>,
@@ -156,8 +139,8 @@ pub struct ServerQueue {
     pub changed_by: String,
 }
 
-/// The shared queue from the music server, unless it is this device's own save, came
-/// back without a time, or took too long (Swift: `QueueSync.newest(notSavedBy:within:)`).
+/// The shared queue from the music server, unless it is this device's own save, came back without a time, or
+/// took too long`).
 pub async fn server_queue(
     client: &music_core::subsonic::SubsonicClient,
     own: &str,
@@ -180,10 +163,8 @@ pub async fn server_queue(
     })
 }
 
-/// The press-time flow (Swift: `Handoff.move`): the paired devices and the shared queue
-/// asked at once, the decision made. The answers and the server's queue come back with
-/// it, so the caller can ask its own question and carry the music on; nothing here moves
-/// anything yet.
+/// The answers and the server's queue come back with it, so the caller can ask its own question and carry the
+/// music on; nothing here moves anything yet.
 pub async fn decide(
     peers: &[RemotePeer],
     player: &dyn Player,
@@ -197,27 +178,20 @@ pub async fn decide(
     (answers, server, choice)
 }
 
-/// Carries the music on from the peer that answered (Swift: `bring`): the queue fetched
-/// whole, the place asked once more when the queue took a while, adopted -- and played,
-/// if asked to. The peer is released when it had been playing and this one took over.
-/// `true` when the music moved here.
-pub async fn bring(player: &dyn Player, answer: Answer, play: bool, own_name: &str) -> bool {
+pub async fn bring(player: &dyn Player, answer: Answer, play: bool, own_name: &str) -> Option<String> {
     let Answer {
         peer,
         mut now,
-        base: _,
+        base,
         at,
     } = answer;
-    let queue = match fetch_queue(&peer, QUEUE).await {
-        Some(queue) => queue,
-        None => {
-            if play {
-                player.play(false);
-            }
-            return false;
+    let Some(queue) = fetch_queue(&peer, &base, QUEUE).await else {
+        if play {
+            player.play(false);
         }
+        return None;
     };
-    // A long queue takes a while to come: where the other has got to, once more.
+    let list_id = queue.list_id.clone();
     let mut position = queue.position;
     if (position != now.state.position || Date::now().time_interval_since(at) > 1.0)
         && let Some(again) = ask(&peer, ASK).await
@@ -230,9 +204,8 @@ pub async fn bring(player: &dyn Player, answer: Answer, play: bool, own_name: &s
         if play {
             player.play(false);
         }
-        return false;
+        return None;
     };
-    // Where the other has got to by now, not where it said it was.
     let their_place = now.state.elapsed_after(Date::now().time_interval_since(at));
     let source = if queue.source.is_empty() {
         peer.name.clone()
@@ -245,12 +218,10 @@ pub async fn bring(player: &dyn Player, answer: Answer, play: bool, own_name: &s
         player.play(false);
         if taking_over {
             // It had been playing: it is paused now, since this device owns the queue.
-            // (Swift waits for the track to open and sound before releasing; the
-            // engine's own fades cover the gap until they do.)
             release(&peer, own_name).await;
         }
     }
-    true
+    Some(list_id)
 }
 
 #[cfg(test)]
@@ -271,8 +242,6 @@ mod tests {
         }
     }
 
-    /// A server with `count` tracks and a token, on a free port; the port and the token
-    /// the peer card carries.
     async fn rig(count: usize) -> (u16, String) {
         rig_with(count, "peer-1", "Other computer").await
     }
@@ -338,19 +307,54 @@ mod tests {
     async fn the_queue_comes_whole_from_the_one_that_plays() {
         let (port, token) = rig(3).await;
         let peer = peer(port, &token);
-        let queue = fetch_queue(&peer, QUEUE).await;
+        let queue = fetch_queue(&peer, &format!("http://127.0.0.1:{port}"), QUEUE).await;
         assert!(queue.is_some(), "the queue of a playing peer came");
         assert_eq!(queue.unwrap().songs.len(), 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_queue_is_asked_for_once_where_the_device_answered() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let asked = Arc::new(AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let counted = asked.clone();
+        let queue = RemoteHandoffQueue {
+            list_id: "L1".into(),
+            songs: vec![crate::models::song("a", "Song A")],
+            position: 0,
+            source: "Test".into(),
+            station: None,
+            repeat_mode: Default::default(),
+        };
+        let body = serde_json::to_string(&queue).unwrap();
+        let app = axum::Router::new().route(
+            "/v1/queue",
+            axum::routing::get(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                std::future::ready(body)
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let mut peer = peer(port, "any");
+        peer.addresses = vec!["127.0.0.1".into(), "localhost".into(), "127.0.0.2".into()];
+        let answered_at = format!("http://127.0.0.1:{port}");
+        assert!(fetch_queue(&peer, &answered_at, QUEUE).await.is_some());
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        assert!(fetch_queue(&peer, "http://127.0.0.1:1", QUEUE).await.is_some());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_empty_queue_is_no_queue() {
         let (port, token) = rig(0).await;
         let peer = peer(port, &token);
-        assert!(fetch_queue(&peer, QUEUE).await.is_none());
+        assert!(
+            fetch_queue(&peer, &format!("http://127.0.0.1:{port}"), QUEUE)
+                .await
+                .is_none()
+        );
     }
 
-    /// A player that remembers what it was asked to do.
     struct Memo {
         lines: std::sync::Mutex<Vec<String>>,
     }
@@ -437,7 +441,7 @@ mod tests {
             lines: Default::default(),
         };
         let moved = bring(&memo, answer, true, "This computer").await;
-        assert!(moved, "the music moved here");
+        assert!(moved.is_some(), "the music moved here");
         let lines = memo.lines.lock().unwrap().clone();
         assert!(
             lines.iter().any(|line| line.starts_with("adopt 3 ")),

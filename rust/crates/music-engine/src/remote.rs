@@ -1,15 +1,5 @@
-//! The remote control protocol (App/Core/RemoteControl.swift): the wire between the
-//! phone and the desktop. Both ends are this code, so what is here is what each end can
-//! rely on of the other: the JSON a terminal can type, the window's arithmetic, and the
-//! phone's translation of its places back into the desktop's.
-//!
-//! - Discovery: DNS-SD over mDNS, `_music-remote._tcp`, TXT `id=<uuid>` and `v=1`.
-//! - Pairing: a six-digit code (two minutes, five tries) or a QR key; one token per
-//!   device until forgotten on either side.
-//! - Commands: `POST /v1/command`, one flat `RemoteCommand`, 204.
-//! - State: `GET /v1/events`, server-sent events -- `hello`, `queue`, `state`, `now`.
-//!
-//! The HTTP server itself lives in `remote::server`.
+//! Both ends are this code, so what is here is what each end can rely on of the other: the JSON a terminal can
+//! type, the window's arithmetic, and the phone's translation of its places back into the desktop's.
 
 use serde::{Deserialize, Serialize};
 
@@ -38,23 +28,17 @@ use crate::stations::Station;
 pub const SERVICE_TYPE: &str = "_music-remote._tcp";
 pub const DEFAULT_PORT: u16 = 47823;
 pub const PROTOCOL_VERSION: i64 = 1;
-/// How long the stream may stay silent before the phone gives up on it. The desktop
-/// pings every 15 seconds.
 pub const SILENCE_SECONDS: f64 = 40.0;
 pub const PING_INTERVAL_SECONDS: f64 = 15.0;
 
-/// What a desktop says about itself, before any pairing: `GET /v1/info`, and the TXT
-/// record's `id`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteInfo {
-    /// Stable for the installation.
     pub id: String,
     pub name: String,
     pub version: i64,
-    /// Every address it can be reached at -- the LAN's and Tailscale's -- so a device
-    /// that has seen it once can find it again on another network. Absent from older
-    /// builds.
+    /// Every address it can be reached at -- the LAN's and Tailscale's -- so a device that has seen it once can
+    /// find it again on another network.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub addresses: Option<Vec<String>>,
 }
@@ -85,8 +69,6 @@ pub mod pairing {
     pub struct Confirm {
         pub device: String,
         pub code: String,
-        /// The pairing device as a player in its own right, with a token for the way
-        /// back: one pairing lets either end hand playback to the other (`Handoff`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub peer: Option<RemotePeer>,
     }
@@ -99,10 +81,6 @@ pub mod pairing {
     }
 }
 
-/// A device introducing itself as one that can be played to and handed off from: who it
-/// is, where it listens, and the token it will accept from the device it tells. Sent in
-/// a pairing's `Confirm`, and as `POST /v1/peer` each time a paired device is reached, so
-/// either end always knows the other's current addresses.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemotePeer {
@@ -113,37 +91,29 @@ pub struct RemotePeer {
     pub token: String,
 }
 
-/// What a device is playing right now, for a handoff to decide on: `GET /v1/now`. Small,
-/// so it can be asked of every paired device on each press of play.
+/// Small, so it can be asked of every paired device on each press of play.
 ///
-/// `GET /v1/now/events` is the same as a server-sent event stream, for a device
-/// following this one: a `now` event at once and then only with news -- another track or
-/// list, a pause, a seek, a time a third of a second from where the last one puts it --
-/// and a `: ping` every 15 seconds. An older build answers 404, and is asked instead.
+/// An older build answers 404, and is asked instead.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteNow {
     pub id: String,
     pub name: String,
-    /// Empty when nothing is queued here.
     #[serde(rename = "listID")]
     pub list_id: String,
     pub count: usize,
     pub state: RemoteState,
-    /// When this device's queue last changed or moved: who listened last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saved_at: Option<Date>,
 }
 
-/// The whole queue, for a device taking playback over: `GET /v1/queue`. Every track in
-/// play order, not `RemoteQueue`'s window, because the one taking over keeps it.
+/// Every track in play order, not `RemoteQueue`'s window, because the one taking over keeps it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteHandoffQueue {
     #[serde(rename = "listID")]
     pub list_id: String,
     pub songs: Vec<Song>,
-    /// Place in `songs` of the current track.
     pub position: usize,
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -151,26 +121,23 @@ pub struct RemoteHandoffQueue {
     pub repeat_mode: RepeatMode,
 }
 
-/// Where a handoff is going, so the device let go can say so: `POST /v1/release`, which
-/// pauses it without telling the server, since the new device now owns the queue.
+/// Where a handoff is going, so the device let go can say so: `POST /v1/release`, which pauses it without
+/// telling the server, since the new device now owns the queue.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RemoteRelease {
     pub to: Option<String>,
 }
 
-/// Sent once at the start of the event stream.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteHello {
     pub id: String,
     pub name: String,
-    /// The Navidrome server the desktop plays from. The phone warns when it is not its
-    /// own, since its songs' ids would mean nothing there.
+    /// The phone warns when it is not its own, since its songs' ids would mean nothing there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
 }
 
-/// One thing for the player to do. Which fields mean anything depends on `action`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteCommand {
@@ -195,7 +162,6 @@ pub struct RemoteCommand {
     pub repeat_mode: Option<RepeatMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub station: Option<Station>,
-    /// `playItem`: what to play, as `RemoteCarBrowse.Item` names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -210,38 +176,24 @@ pub enum Action {
     Toggle,
     Next,
     Previous,
-    /// To `seconds`.
     Seek,
-    /// By `seconds`, either way.
     Skip,
-    /// To `value`, 0.5...2.
     Speed,
-    /// To `value`, 0...1.
     Volume,
     StartOver,
-    /// `songs`, from `index`, called `source`; `shuffled`, `seconds` into the first,
-    /// `station`; `paused` to load without playing, as a queue picked up from another
-    /// device is.
+    /// `paused` to load without playing, as a queue picked up from another device is.
     PlaySongs,
     PlayNext,
     AddToUpNext,
     Append,
-    /// To `index`.
     Jump,
-    /// The track at `index`.
     Remove,
-    /// From `index` to `to`.
     Move,
     ClearQueue,
-    /// Until the queue is `shuffled`.
     Shuffle,
-    /// Until the queue repeats `repeatMode`.
     Repeat,
-    /// `kind` (album, artist, playlist) `id`, from `index`, `shuffled`: for a remote
-    /// that browses with `GET /v1/browse` and has no songs of its own to send.
     PlayItem,
-    /// Ends a headless engine with no window open. The local token only (`engine.json`):
-    /// a paired phone cannot quit the computer's player.
+    /// The local token only (`engine.json`): a paired phone cannot quit the computer's player.
     Quit,
 }
 
@@ -361,7 +313,6 @@ fn default_volume() -> f64 {
     1.0
 }
 
-/// What a player screen shows, as of the moment it was read.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteState {
@@ -371,27 +322,21 @@ pub struct RemoteState {
     pub is_playing: bool,
     #[serde(default)]
     pub is_buffering: bool,
-    /// Seconds into `song` when this was read.
     #[serde(default)]
     pub elapsed: f64,
     #[serde(default)]
     pub duration: f64,
     #[serde(default = "default_speed")]
     pub speed: f64,
-    /// 0...1, the desktop's own volume for the app.
     #[serde(default = "default_volume")]
     pub volume: f64,
-    /// Place of `song` in the play order.
     #[serde(default)]
     pub position: usize,
     #[serde(default)]
     pub repeat_mode: RepeatMode,
     #[serde(default)]
     pub can_add_to_up_next: bool,
-    /// The car's timing (`RemoteCarProvider`): the song position leaving the speakers at
-    /// `atUptime` on the phone's clock, moving at `rate` (0 while paused);
-    /// `outputLatency` is the delay already taken off. Set only on the copy sent, never
-    /// on the one compared: it changes every instant.
+    /// Set only on the copy sent, never on the one compared: it changes every instant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_time: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -400,7 +345,6 @@ pub struct RemoteState {
     pub rate: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_latency: Option<f64>,
-    /// The signal path of what plays there, for a device controlling it to show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signal_path: Option<crate::signal_path::SignalPath>,
 }
@@ -428,7 +372,6 @@ impl Default for RemoteState {
 }
 
 impl RemoteState {
-    /// Where playback has got to, `interval` seconds after this was read.
     pub fn elapsed_after(&self, interval: f64) -> f64 {
         if !self.is_playing || self.is_buffering {
             return self.elapsed;
@@ -441,9 +384,6 @@ impl RemoteState {
         }
     }
 
-    /// Whether `self`, read `interval` seconds after `previous`, says anything a
-    /// listener of `previous` could not have worked out: any change but the time, or a
-    /// time more than `tolerance` seconds from where extrapolating `previous` puts it.
     pub fn differs_from(&self, previous: &RemoteState, interval: f64, tolerance: f64) -> bool {
         let mut timeless = self.clone();
         timeless.elapsed = previous.elapsed;
@@ -454,17 +394,13 @@ impl RemoteState {
     }
 }
 
-/// A stretch of the play order around the current track, with its songs.
-///
-/// A window rather than the queue, because the queue can be a smart playlist of the
-/// whole library, 28,000 songs that would be megabytes on every change. The window moves
-/// in steps, so a long queue is re-sent every fifty tracks rather than every track.
+/// A window rather than the queue, because the queue can be a smart playlist of the whole library, 28,000 songs
+/// that would be megabytes on every change. The window moves in steps, so a long queue is re-sent every fifty
+/// tracks rather than every track.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteQueue {
-    /// Place in the play order of `songs[0]`.
     pub offset: usize,
-    /// The whole queue's length.
     pub count: usize,
     pub songs: Vec<Song>,
     pub source: String,
@@ -473,7 +409,6 @@ pub struct RemoteQueue {
     pub station: Option<Station>,
 }
 
-/// The range of the play order a window around `position` covers.
 pub fn window_range(around: usize, count: usize) -> std::ops::Range<usize> {
     pub const BEHIND: usize = 25;
     pub const STEP: usize = 50;
@@ -499,16 +434,26 @@ impl RemoteQueue {
     }
 }
 
-/// The phone's picture of a remote player: the last window and state it sent, the queue
-/// the phone's player screens show for it, and where its time has got to since.
-///
-/// The phone's queue is the window, numbered from zero; `translate` turns a command's
-/// places in it back into places in the desktop's play order.
+/// The phone's picture of a remote player: the last window and state it sent, the queue the phone's player
+/// screens show for it, and where its time has got to since.
 pub struct RemoteMirror {
     window: Option<RemoteQueue>,
     state: RemoteState,
     state_received_at: Date,
     queue: PlaybackQueue,
+    list_version: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mirrored {
+    pub position: usize,
+    pub repeat_mode: RepeatMode,
+    pub is_playing: bool,
+    pub is_buffering: bool,
+    pub can_add_to_up_next: bool,
+    pub duration: f64,
+    pub speed: f32,
+    pub elapsed: f64,
 }
 
 impl Default for RemoteMirror {
@@ -518,6 +463,7 @@ impl Default for RemoteMirror {
             state: RemoteState::default(),
             state_received_at: Date::distant_past(),
             queue: PlaybackQueue::default(),
+            list_version: 0,
         }
     }
 }
@@ -535,7 +481,25 @@ impl RemoteMirror {
         &self.queue
     }
 
+    pub fn list_version(&self) -> u64 {
+        self.list_version
+    }
+
+    pub fn mirrored(&self, at: Date) -> Mirrored {
+        Mirrored {
+            position: self.queue.position,
+            repeat_mode: self.queue.repeat_mode,
+            is_playing: self.state.is_playing,
+            is_buffering: self.state.is_buffering,
+            can_add_to_up_next: self.state.can_add_to_up_next,
+            duration: self.state.duration,
+            speed: self.state.speed as f32,
+            elapsed: self.elapsed(at),
+        }
+    }
+
     pub fn apply_window(&mut self, window: RemoteQueue) {
+        self.list_version += 1;
         let position = Self::local_position(self.state.position, &window);
         self.queue = PlaybackQueue {
             tracks: window.songs.clone(),
@@ -555,8 +519,7 @@ impl RemoteMirror {
         let repeat_mode = state.repeat_mode;
         self.state = state;
         self.state_received_at = at;
-        // Position and repeat leave the queue's list alone, so the queue view keeps
-        // its rows.
+        // Position and repeat leave the queue's list alone, so the queue view keeps its rows.
         if let Some(window) = &self.window {
             let local = Self::local_position(position, window);
             if self.queue.position != local {
@@ -572,9 +535,8 @@ impl RemoteMirror {
         self.state.elapsed_after(at.time_interval_since(self.state_received_at))
     }
 
-    /// Shows a command's effect before the desktop confirms it, where waiting would show
-    /// the old value for a moment: a seek would snap the slider back, a volume slider
-    /// would fight the finger.
+    /// Shows a command's effect before the desktop confirms it, where waiting would show the old value for a
+    /// moment: a seek would snap the slider back, a volume slider would fight the finger.
     pub fn anticipate(&mut self, command: &RemoteCommand, at: Date) {
         match command.action {
             Action::Seek => {
@@ -592,8 +554,6 @@ impl RemoteMirror {
         }
     }
 
-    /// `command` with its places in the phone's window turned into places in the
-    /// desktop's play order.
     pub fn translate(&self, command: RemoteCommand) -> RemoteCommand {
         let offset = self.window.as_ref().map_or(0, |window| window.offset);
         let mut command = command;
@@ -614,8 +574,6 @@ impl RemoteMirror {
     }
 }
 
-/// Server-sent events, as this protocol uses them: one `event:` and one `data:` line
-/// each.
 pub mod events {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Event {
@@ -623,15 +581,13 @@ pub mod events {
         pub data: String,
     }
 
-    /// One event, ready to write. `data` must be a single line, which JSON output is
-    /// unless asked to pretty-print.
+    /// `data` must be a single line, which JSON output is unless asked to pretty-print.
     pub fn frame(name: &str, data: &str) -> String {
         format!("event: {}\ndata: {}\n\n", name, data)
     }
 
     pub const PING: &str = ": ping\n\n";
 
-    /// Reads a stream a line at a time.
     #[derive(Default)]
     pub struct Parser {
         name: Option<String>,
@@ -642,8 +598,6 @@ pub mod events {
             Self::default()
         }
 
-        /// The event this line completes, if it does. Blank lines, comments and fields
-        /// this protocol does not use are skipped.
         pub fn feed(&mut self, line: &str) -> Option<Event> {
             let line = line.strip_suffix('\r').unwrap_or(line);
             if let Some(value) = line.strip_prefix("event:") {
@@ -663,10 +617,6 @@ pub mod events {
     }
 }
 
-/// The shared queue (docs/CONNECT.md, "One session"), as the device playing it tells the
-/// home server: the whole queue with where it is, and a version, the newer winning.
-/// `listID`, `count` and `source` are repeated at the top for the server, which reads
-/// only those.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SharedSession {
@@ -690,9 +640,9 @@ pub struct Version {
     pub device: String,
 }
 
-/// Where a session sent put the song, kept by the device that sent it: a song more than
-/// five seconds from where that says it should be by now (a seek, a stall) is news,
-/// since the server's copy is where the other devices pick the music up.
+/// Where a session sent put the song, kept by the device that sent it: a song more than five seconds from where
+/// that says it should be by now (a seek, a stall) is news, since the server's copy is where the other devices
+/// pick the music up.
 pub struct Place {
     pub elapsed: f64,
     pub at: Date,
@@ -712,16 +662,12 @@ impl Place {
     }
 }
 
-/// `GET /v1/media/index`: the songs downloaded on a device, which it serves to the
-/// others.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RemoteMediaIndex {
     pub ids: Vec<String>,
 }
 
 pub mod media {
-    /// `bytes=a-b` or `bytes=a-` (or `bytes=-n`, the last n), within a file of `total`
-    /// bytes, at most `limit` at a time; nil for no range at all.
     pub fn range(header: Option<&str>, total: usize, limit: usize) -> Option<std::ops::Range<usize>> {
         const DEFAULT_LIMIT: usize = 16 << 20;
         let limit = if limit == 0 { DEFAULT_LIMIT } else { limit };
@@ -757,7 +703,6 @@ pub mod media {
     }
 }
 
-/// `GET /v1/clock`: the phone's monotonic clock, for the car to measure its own against.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RemoteClock {
     pub uptime: f64,

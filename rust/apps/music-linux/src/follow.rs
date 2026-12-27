@@ -1,13 +1,5 @@
-//! Following a paired device that plays, while this one is idle (Swift: `Handoff`'s
-//! `watch`/`listen`/`heard`/`consider`/`keepUp`/`tick`). One watch per paired device:
-//! asked once a while (`v1/now`), then told over the open stream (`v1/now/events`) whenever
-//! what it plays changes; out of reach, asked again less and less often, to every fifteen
-//! seconds. What it plays becomes this device's own queue, paused, and the time moves
-//! here as it moves there.
-//!
-//! The watch runs on the app's runtime. The bookkeeping the press also reads -- who went
-//! quiet, who last said it was playing -- is the press's own [`State`], so the two never
-//! disagree.
+//! The bookkeeping the press also reads -- who went quiet, who last said it was playing -- is the press's own
+//! [`State`], so the two never disagree.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -23,23 +15,27 @@ use music_engine::runtime::EngineHandle;
 
 use crate::handoff::State;
 
-/// The device being followed: its id, its last word and when it was read (the place is
-/// extrapolated from there).
 struct Followed {
     peer_id: String,
     now: RemoteNow,
     read_at: Date,
 }
 
-/// The queue taken over from a peer, so later news can tell it still holds that queue.
 #[derive(Clone)]
 struct Taken {
     peer_id: String,
-    list_id: String,
+    their_list: String,
+    own_list: String,
 }
 
-/// What the following keeps: the last word of every watched device, the news not yet
-/// acted on, the device being followed and the queue taken from it.
+impl Taken {
+    fn is_still(&self, now: &RemoteNow, own_list: &str) -> bool {
+        self.peer_id == now.id && self.their_list == now.list_id && self.own_list == own_list
+    }
+}
+
+/// What the following keeps: the last word of every watched device, the news not yet acted on, the device being
+/// followed and the queue taken from it.
 #[derive(Default)]
 struct Inner {
     latest: HashMap<String, RemoteNow>,
@@ -66,9 +62,7 @@ impl Hub {
         })
     }
 
-    /// Whether this device watches at all: idle here, with somewhere to show it.
     async fn should_watch(&self, peer_id: &str) -> bool {
-        // Playing here, or playing to another device: no watching. (Swift: `isIdle`.)
         let playing = !self
             .app
             .engine_ask(|e| e.playback.is_idle_here())
@@ -92,8 +86,6 @@ impl Hub {
         self.state.lock().unwrap().is_quiet(peer_id)
     }
 
-    /// News from a watched device, in order: noted for the press, then acted on one at a
-    /// time (a take-over fetches the queue, during which more may come).
     fn heard(self: &Arc<Hub>, answer: Answer) {
         let playing = answer.now.state.is_playing;
         {
@@ -127,8 +119,6 @@ impl Hub {
         });
     }
 
-    /// What was heard, acted on: following it keeps up; a device newly playing is taken
-    /// over (paused) and followed.
     async fn consider(&self, answer: Answer) {
         if !(self.should_watch(&answer.peer.id).await) {
             return;
@@ -149,16 +139,12 @@ impl Hub {
         }
     }
 
-    /// Shows what the followed device says: its track at its place, paused. The same list
-    /// still held: moved to the place it moved to. Another list there, or this one changed:
-    /// the whole of it, once, taken over paused.
     async fn keep_up(&self, answer: Answer) {
         let peer_id = answer.peer.id.clone();
         let now = answer.now.clone();
         let read_at = answer.at;
         let place = now.state.elapsed_after(Date::now().time_interval_since(read_at));
         let index = now.state.position;
-        // This device's queue, as it stands.
         let local = self
             .app
             .engine_ask(move |e| {
@@ -168,24 +154,18 @@ impl Hub {
                     .get(index)
                     .and_then(|i| queue.tracks.get(*i))
                     .map(|s| s.id.clone());
-                (queue.list_id(), queue.order.len(), track)
+                (queue.list_id(), track)
             })
             .await;
-        let Some((list_id, order_len, track_id)) = local else {
+        let Some((own_list, track_id)) = local else {
             return;
         };
         let taken = self.inner.lock().unwrap().taken.clone();
-        let holds_theirs = taken
-            .map(|t| t.peer_id == peer_id && t.list_id == now.list_id)
-            .unwrap_or(false)
-            && list_id == now.list_id
-            && order_len == now.count;
+        let holds_theirs = taken.is_some_and(|taken| taken.is_still(&now, &own_list));
         if holds_theirs && track_id.as_deref() == now.state.song.as_ref().map(|s| s.id.as_str()) {
-            // The place it moved to: shown there, paused.
             let index = now.state.position;
             self.app.engine_send(move |e| e.playback.follow(index, place));
         } else {
-            // The whole of it, once: fetched and adopted, paused.
             let taken_answer = Answer {
                 peer: answer.peer.clone(),
                 now: answer.now.clone(),
@@ -195,16 +175,18 @@ impl Hub {
             let volume = Arc::new(std::sync::Mutex::new(1.0));
             let set_volume: Arc<dyn Fn(f64) + Send + Sync> = Arc::new(|_| {});
             let player = EnginePlayer::new(self.engine.clone(), volume, set_volume);
-            if handoff::bring(&player, taken_answer, false, &self.app.device_name()).await {
-                let list_id: String = self
+            let brought = handoff::bring(&player, taken_answer, false, &self.app.device_name()).await;
+            if let Some(their_list) = brought {
+                let own_list: String = self
                     .app
                     .engine_ask(|e| e.playback.queue().list_id())
                     .await
                     .unwrap_or_default();
                 let mut inner = self.inner.lock().unwrap();
                 inner.taken = Some(Taken {
-                    peer_id: peer_id.clone(),
-                    list_id,
+                    peer_id: now.id.clone(),
+                    their_list,
+                    own_list,
                 });
             }
         }
@@ -214,7 +196,6 @@ impl Hub {
         self.tick();
     }
 
-    /// The followed device went quiet: its last word stays on screen, standing still.
     fn stand_still(&self, peer_id: &str) {
         let mut inner = self.inner.lock().unwrap();
         if let Some(followed) = inner.followed.as_mut()
@@ -227,7 +208,6 @@ impl Hub {
         self.tick();
     }
 
-    /// The music moved here: the device followed is let go, and the following ends.
     async fn clear_follow(&self) {
         let peer_id = self.inner.lock().unwrap().followed.as_ref().map(|f| f.peer_id.clone());
         {
@@ -245,8 +225,8 @@ impl Hub {
         self.tick();
     }
 
-    /// The time, four times a second, as the player's own ticks would move it: only while
-    /// a device being followed is playing.
+    /// The time, four times a second, as the player's own ticks would move it: only while a device being
+    /// followed is playing.
     fn tick(&self) {
         let inner = self.inner.lock().unwrap();
         let Some(followed) = inner.followed.as_ref() else {
@@ -264,8 +244,6 @@ impl Hub {
     }
 }
 
-/// The watch of one paired device: asked where it answers, then told over its stream;
-/// out of reach, asked again less and less often, to every fifteen seconds.
 async fn watch(hub: Arc<Hub>, peer_id: String) {
     let mut wait: f64 = 3.0;
     let mut streams = true;
@@ -275,7 +253,6 @@ async fn watch(hub: Arc<Hub>, peer_id: String) {
             return;
         };
         if !hub.should_watch(&peer_id).await {
-            // Playing here, or gone from the pairing: the watch ends; the manager notes it.
             return;
         }
         let quiet = hub.is_quiet(&peer_id);
@@ -290,8 +267,7 @@ async fn watch(hub: Arc<Hub>, peer_id: String) {
             if streams {
                 let started = Instant::now();
                 streams = listen(&peer, &base, &hub).await;
-                // Ended after a good while: asked again at once. Straight away, or not
-                // there to listen to: a second's rest, so nothing spins.
+                // Straight away, or not there to listen to: a second's rest, so nothing spins.
                 wait = if streams && started.elapsed() > Duration::from_secs(10) {
                     0.0
                 } else {
@@ -317,8 +293,7 @@ async fn watch(hub: Arc<Hub>, peer_id: String) {
     }
 }
 
-/// Listens to one device's news until the stream ends. False when it has no such stream,
-/// being an older build (a 404); true when it ended for any other reason.
+/// False when it has no such stream, being an older build (a 404); true when it ended for any other reason.
 async fn listen(peer: &RemotePeer, base: &str, hub: &Arc<Hub>) -> bool {
     let client = reqwest::Client::new();
     let response = match client
@@ -339,8 +314,6 @@ async fn listen(peer: &RemotePeer, base: &str, hub: &Arc<Hub>) -> bool {
     let mut stream = response.bytes_stream();
     let mut event = String::new();
     let mut data = String::new();
-    // Whole lines only: a frame may come split across chunks. Silence past the remote's
-    // limit (pings come every fifteen seconds) is a dead link.
     let mut pending: Vec<u8> = Vec::new();
     let silence = std::time::Duration::from_secs_f64(music_engine::remote::SILENCE_SECONDS);
     while let Ok(Some(chunk)) = tokio::time::timeout(silence, stream.next()).await {
@@ -371,23 +344,19 @@ async fn listen(peer: &RemotePeer, base: &str, hub: &Arc<Hub>) -> bool {
                 event.clear();
                 data.clear();
             }
-            // A `: ping` and anything else passes by.
         }
     }
     true
 }
 
-/// Keeps the watching in step: a watch for every paired device while this one is idle,
-/// none while it plays -- and the device followed is let go when the music moves here.
 pub fn start(hub: Arc<Hub>) {
     let hub2 = hub.clone();
     hub.app.runtime.spawn(async move {
         let mut running: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
         loop {
             let peers = crate::handoff::paired_peers(&hub2.app);
-            // The ones gone from the pairing, and the one that started playing here.
-            // Playing here, or playing to another device (whose music must never read as
-            // having moved here): the watching stands down. (Swift: `isIdle`.)
+            // Playing here, or playing to another device (whose music must never read as having moved here): the
+            // watching stands down.
             let playing = !hub2.app.engine_ask(|e| e.playback.is_idle_here()).await.unwrap_or(true);
             if playing {
                 hub2.clear_follow().await;
@@ -404,8 +373,6 @@ pub fn start(hub: Arc<Hub>) {
                     if running.contains_key(&peer.id) {
                         continue;
                     }
-                    // The runtime stays out of the move: one clone spawns on it, another
-                    // goes into the watch.
                     let spawner = hub2.clone();
                     let watched = hub2.clone();
                     let id = peer.id.clone();
@@ -415,4 +382,34 @@ pub fn start(hub: Arc<Hub>) {
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_queue_taken_is_still_theirs_until_either_list_changes() {
+        let taken = Taken {
+            peer_id: "phone".into(),
+            their_list: "THEIRS-1".into(),
+            own_list: "own-1".into(),
+        };
+        let now = |list: &str, position: usize| {
+            let mut now = RemoteNow {
+                id: "phone".into(),
+                name: "Phone".into(),
+                list_id: list.into(),
+                count: 9,
+                state: Default::default(),
+                saved_at: None,
+            };
+            now.state.position = position;
+            now
+        };
+        assert!(taken.is_still(&now("THEIRS-1", 0), "own-1"));
+        assert!(taken.is_still(&now("THEIRS-1", 7), "own-1"));
+        assert!(!taken.is_still(&now("THEIRS-2", 7), "own-1"));
+        assert!(!taken.is_still(&now("THEIRS-1", 7), "own-2"));
+    }
 }
