@@ -13,15 +13,11 @@ actor SubsonicClient {
     enum ClientError: LocalizedError {
         case notConfigured
         case server(String)
-        /// The server answered, with a Subsonic error: this request was refused -- an id
-        /// it no longer has, say -- not the network or the server being down. Kept apart
-        /// from `server`, which also covers a reply that is not the server's at all (a
-        /// captive portal's page), so the outbox can tell one bad item from no server.
+        /// Kept apart from `server`, which also covers a reply that is not the server's at all (a captive
+        /// portal's page), so the outbox can tell one bad item from no server.
         case rejected(String)
         case transport(String)
-        /// Sent, but no answer came back: a timeout, or the connection dropped. Unlike
-        /// `transport`, the server may have acted on it, so a play sent again could count
-        /// twice.
+        /// Unlike `transport`, the server may have acted on it, so a play sent again could count twice.
         case unanswered(String)
 
         var errorDescription: String? {
@@ -32,8 +28,6 @@ actor SubsonicClient {
             }
         }
 
-        /// Transport failures mean "the server was unreachable", which is what
-        /// offline detection keys on. A server *error* means we reached it fine.
         var isTransport: Bool {
             switch self {
             case .transport, .unanswered: return true
@@ -61,9 +55,8 @@ actor SubsonicClient {
         onAnswer = hook
     }
 
-    /// `confirmed`: the quick question itself went unanswered (`ping(timeout:)`). Any other request
-    /// can go unanswered on its own -- one song whose file the server hangs reading -- while the
-    /// server answers everything else: only a reason to ask the quick question.
+    /// Any request but the quick question can go unanswered on its own (one song whose file the server hangs
+    /// reading) while the server answers everything else.
     private var onSilence: (@Sendable (_ confirmed: Bool) -> Void)?
 
     func setOnSilence(_ hook: @escaping @Sendable (_ confirmed: Bool) -> Void) {
@@ -73,9 +66,7 @@ actor SubsonicClient {
 
     init() {
         let configuration = URLSessionConfiguration.default
-        // The default 60s timeout is why offline apps feel broken: every tap hangs
-        // for a minute before falling back. Offline detection is only as fast as
-        // the failure, and this server is on the LAN.
+        // Offline detection is only as fast as the failure.
         configuration.timeoutIntervalForRequest = 8
         #if canImport(Darwin)
         configuration.waitsForConnectivity = false
@@ -85,6 +76,10 @@ actor SubsonicClient {
 
     func configure(_ credentials: Credentials?) {
         self.credentials = credentials
+    }
+
+    func dropConnections() async {
+        await session.flush()
     }
 
     func makeSigner() -> SubsonicSigner? {
@@ -151,9 +146,7 @@ actor SubsonicClient {
         await Diagnostics.shared.record(endpoint, "slow: answered after \(Diagnostics.duration(elapsed)), \(size)")
     }
 
-    /// Needed because `savePlayQueue` for a 292-track playlist is ~7 KB of repeated
-    /// `id=` parameters, and a URL that long is not something to rely on. The server
-    /// advertises the `formPost` extension, which is exactly this.
+    /// `savePlayQueue` for a 292-track playlist is ~7 KB of repeated `id=` parameters: too long for a URL.
     private func post(
         _ endpoint: String,
         _ query: [String: String?],
@@ -207,9 +200,12 @@ actor SubsonicClient {
         _ endpoint: String,
         query: [String: String?] = [:],
         repeated: [URLQueryItem] = [],
+        isWrite: Bool = false,
         as _: T.Type
     ) async throws -> T {
-        let data = try await fetch(endpoint, query, repeated)
+        let data = isWrite
+            ? try await fetch(endpoint, query, repeated)
+            : try await ServerRoute.shared.read { try await self.fetch(endpoint, query, repeated) }
 
         let envelope: SubsonicEnvelope<T>
         do {
@@ -322,6 +318,7 @@ actor SubsonicClient {
             "createPlaylist.view",
             query: ["name": name],
             repeated: songIDs.map { URLQueryItem(name: "songId", value: $0) },
+            isWrite: true,
             as: CreatedPlaylist.self
         ).playlist
     }
@@ -415,15 +412,13 @@ actor SubsonicClient {
 
     @discardableResult
     func startScan() async throws -> ScanStatus {
-        try await get("startScan.view", as: ScanStatus.self)
+        try await get("startScan.view", isWrite: true, as: ScanStatus.self)
     }
 
     enum StarKind: Sendable {
         case song, album, artist
 
-        /// Stable name for persistence. Distinct from `parameter`, which is the query
-        /// key the API wants -- those must not be conflated, because renaming one to
-        /// suit the other would silently break stored outbox entries.
+        /// Apart from `parameter`, as renaming one to suit the other would break stored outbox entries.
         var parameterName: String {
             switch self {
             case .song: return "song"

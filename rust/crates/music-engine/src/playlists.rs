@@ -293,17 +293,7 @@ impl App {
                 async move { client.playlist_detail(&id).await.map_err(|e| e.message()) }
             }
         };
-        if self.is_server_silent()
-            && let Some(saved) = self.cache.load::<PlaylistDetail>(&key)
-        {
-            let app = self.clone();
-            self.runtime.spawn(async move {
-                let _ = app.cache.value(&key, fetch).await;
-            });
-            return (Some(saved), true);
-        }
-        let (value, stale) = self.cache.value(&key, fetch).await;
-        (value, stale)
+        self.latest(&key, fetch).await
     }
 
     pub async fn playlist_songs_to_play(self: &Arc<Self>, id: &str) -> Vec<Song> {

@@ -1,17 +1,10 @@
-//! Navidrome's own API, beside Subsonic: what Subsonic cannot ask -- starred songs by when
-//! they were last played, most played songs, a song's library -- and the one write it lacks,
-//! moving a track inside a playlist. (Swift: `NavidromeClient`.)
-//!
-//! A JWT from `auth/login`, sent as `x-nd-authorization: Bearer <token>`; every answer
-//! carries a fresh one (bare, checked 12-07), adopted so a long session slides forward. One
-//! retry after a new login on 401.
-
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer};
 
+use crate::connections::Connections;
 use crate::models::NamedItem;
 use crate::server_route::ServerRoute;
 use crate::subsonic::{ClientError, Credentials};
@@ -70,7 +63,7 @@ pub struct Page<T> {
 
 #[derive(Clone)]
 pub struct NavidromeClient {
-    http: reqwest::Client,
+    http: Connections,
     credentials: Arc<Mutex<Option<Credentials>>>,
     token: Arc<Mutex<Option<String>>>,
     route: Option<Arc<ServerRoute>>,
@@ -80,12 +73,8 @@ pub const PAGE_SIZE: usize = 1000;
 
 impl NavidromeClient {
     pub fn new(route: Option<Arc<ServerRoute>>) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .build()
-            .unwrap_or_default();
         Self {
-            http,
+            http: Connections::new(Some(std::time::Duration::from_secs(10)), route.clone()),
             credentials: Arc::new(Mutex::new(None)),
             token: Arc::new(Mutex::new(None)),
             route,
@@ -122,6 +111,7 @@ impl NavidromeClient {
         let (base, credentials) = self.base()?;
         let answer = self
             .http
+            .client()
             .post(Self::join(&base, "auth/login")?)
             .json(&serde_json::json!({ "username": credentials.username, "password": credentials.password }))
             .send()
@@ -156,6 +146,14 @@ impl NavidromeClient {
         path: &str,
         query: &[(String, String)],
     ) -> Result<(T, Option<usize>), ClientError> {
+        self.http.read(|| self.request_once(path, query)).await
+    }
+
+    async fn request_once<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+    ) -> Result<(T, Option<usize>), ClientError> {
         for attempt in 0..2 {
             let bearer = self.bearer().await?;
             let (base, _) = self.base()?;
@@ -169,6 +167,7 @@ impl NavidromeClient {
             let started = std::time::Instant::now();
             let answer = self
                 .http
+                .client()
                 .get(url)
                 .header("x-nd-authorization", format!("Bearer {bearer}"))
                 .send()
@@ -219,8 +218,6 @@ impl NavidromeClient {
         Ok(Page { items, total })
     }
 
-    /// The songs with these ids, a hundred per request; ones the server no longer has are
-    /// simply not in the answer. (Swift: `NavidromeClient.songs(ids:)`.)
     pub async fn songs_by_ids(&self, ids: &[String]) -> Result<Vec<NativeSong>, ClientError> {
         let mut unique: Vec<&String> = ids.iter().collect();
         unique.sort();
@@ -236,7 +233,6 @@ impl NavidromeClient {
         Ok(found)
     }
 
-    /// Starred songs, least recently played first.
     pub async fn forgotten_favourites(&self, limit: usize) -> Result<Vec<NativeSong>, ClientError> {
         Ok(self
             .songs(&[("starred", "true")], "playDate", true, 0, limit)
@@ -264,7 +260,6 @@ impl NavidromeClient {
             .collect())
     }
 
-    /// Most played, copies of one recording (same title and artist) counted together.
     pub async fn most_played_recordings(&self, limit: usize) -> Result<Vec<NativeSong>, ClientError> {
         let counted = self.most_played(limit * 4).await?;
         let key = |s: &NativeSong| {
@@ -298,7 +293,6 @@ impl NavidromeClient {
         Ok(merged.into_iter().take(limit).map(|m| m.2).collect())
     }
 
-    /// Songs by id, a hundred to a request.
     pub async fn songs_by_id(&self, ids: &[String]) -> Result<Vec<NativeSong>, ClientError> {
         let unique: Vec<String> = ids.iter().cloned().collect::<HashSet<_>>().into_iter().collect();
         let mut found = Vec::new();
@@ -312,7 +306,6 @@ impl NavidromeClient {
         Ok(found)
     }
 
-    /// Which of `ids` are in library `library_id`.
     pub async fn song_ids_in_library(&self, ids: &[String], library_id: i64) -> Result<HashSet<String>, ClientError> {
         #[derive(Deserialize)]
         struct Row {
@@ -331,7 +324,6 @@ impl NavidromeClient {
         Ok(found)
     }
 
-    /// Which of the albums `ids` are in library `library_id`.
     pub async fn album_ids_in_library(&self, ids: &[String], library_id: i64) -> Result<HashSet<String>, ClientError> {
         #[derive(Deserialize)]
         struct Row {
@@ -350,7 +342,6 @@ impl NavidromeClient {
         Ok(found)
     }
 
-    /// Moves the track at `position` to just before `insert_before`, in place on the server.
     pub async fn move_playlist_track(
         &self,
         playlist_id: &str,
@@ -366,6 +357,7 @@ impl NavidromeClient {
             let url = Self::join(&base, &format!("api/playlist/{playlist_id}/tracks/{position}"))?;
             let answer = self
                 .http
+                .client()
                 .put(url)
                 .header("x-nd-authorization", format!("Bearer {bearer}"))
                 .json(&serde_json::json!({ "insert_before": insert_before.to_string() }))

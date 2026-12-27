@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::connections::Connections;
 use crate::sonic::{Configuration, SonicClient, SonicError, SonicErrorKind};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -130,14 +131,14 @@ impl VideoQuality {
 #[derive(Clone)]
 pub struct VideoClient {
     sonic: SonicClient,
-    http: reqwest::Client,
+    http: Connections,
 }
 
 impl VideoClient {
     pub fn new(configuration: Configuration) -> Self {
         Self {
             sonic: SonicClient::new(configuration),
-            http: reqwest::Client::new(),
+            http: Connections::new(None, None),
         }
     }
 
@@ -146,8 +147,8 @@ impl VideoClient {
         route: Option<std::sync::Arc<crate::server_route::ServerRoute>>,
     ) -> Self {
         Self {
+            http: Connections::new(None, route.clone()),
             sonic: SonicClient::with_route(configuration, route),
-            http: reqwest::Client::new(),
         }
     }
 
@@ -161,11 +162,9 @@ impl VideoClient {
             return Ok(Vec::new());
         }
         let answer = self
-            .send(
-                "GET",
+            .get(
                 "v1/video/search",
                 &[("q".into(), trimmed.into()), ("limit".into(), limit.to_string())],
-                None,
                 20,
             )
             .await?;
@@ -190,7 +189,7 @@ impl VideoClient {
         if warm {
             query.push(("warm".into(), "1".into()));
         }
-        let answer = self.send("GET", "v1/video/match", &query, None, 30).await?;
+        let answer = self.get("v1/video/match", &query, 30).await?;
         serde_json::from_slice(&answer).map_err(unreadable)
     }
 
@@ -225,9 +224,7 @@ impl VideoClient {
             .max_height()
             .map(|height| vec![("height".into(), height.to_string())])
             .unwrap_or_default();
-        let answer = self
-            .send("GET", &format!("v1/video/{video_id}/streams"), &query, None, 30)
-            .await?;
+        let answer = self.get(&format!("v1/video/{video_id}/streams"), &query, 30).await?;
         serde_json::from_slice(&answer).map_err(unreadable)
     }
 
@@ -245,7 +242,7 @@ impl VideoClient {
 
     /// The token rides on the address: a player fetching it cannot add our header.
     pub fn media_url(&self, path: &str, extra: &[(String, String)]) -> Option<Url> {
-        // The service names its paths with the token already on; it is not doubled.
+        // The service names its paths with the token already on.
         let bare = path.split('?').next().unwrap_or(path);
         let mut items: Vec<(String, String)> = extra.to_vec();
         if let Some(token) = self
@@ -295,6 +292,10 @@ impl VideoClient {
         self.sonic.url(path, query)
     }
 
+    async fn get(&self, path: &str, query: &[(String, String)], timeout: u64) -> Result<Vec<u8>, SonicError> {
+        self.http.read(|| self.send("GET", path, query, None, timeout)).await
+    }
+
     async fn send(
         &self,
         method: &str,
@@ -306,11 +307,12 @@ impl VideoClient {
         let url = self.sonic.url(path, query).ok_or(SonicError {
             kind: SonicErrorKind::BadURL,
         })?;
+        let http = self.http.client();
         let mut request = match method {
-            "GET" => self.http.get(url),
-            "PUT" => self.http.put(url),
-            "DELETE" => self.http.delete(url),
-            _ => self.http.get(url),
+            "GET" => http.get(url),
+            "PUT" => http.put(url),
+            "DELETE" => http.delete(url),
+            _ => http.get(url),
         };
         request = request.timeout(std::time::Duration::from_secs(timeout));
         if let Some(body) = body {

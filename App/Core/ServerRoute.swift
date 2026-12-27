@@ -10,6 +10,9 @@ final class ServerRoute: @unchecked Sendable {
     private var current: String?
     private var changed: (@Sendable () -> Void)?
     private var unansweredRequest: (@Sendable () -> Void)?
+    private var hasChanged = false
+    private let finds = Tally()
+    private let changes = Tally()
 
     private static let homeKey = "route.home"
     private static let othersKey = "route.others"
@@ -66,12 +69,78 @@ final class ServerRoute: @unchecked Sendable {
 
     /// Told outside the lock: the listener reads the settings back.
     private func change(_ body: () -> Void) {
-        let tell = locked { () -> (@Sendable () -> Void)? in
+        let (moved, tell) = locked { () -> (Bool, (@Sendable () -> Void)?) in
             let before = (home, current)
             body()
-            return before == (home, current) ? nil : changed
+            return (before != (home, current), changed)
         }
+        guard moved else { return }
+        wayChanged()
         tell?()
+    }
+
+    func wayChanged() {
+        locked { hasChanged = true }
+        changes.raise()
+    }
+
+    func foundAskingAgain() -> Int {
+        let isFirst = locked {
+            defer { hasChanged = false }
+            return hasChanged
+        }
+        return isFirst ? finds.raise() : 0
+    }
+
+    /// A request sent before a change waits out its whole timeout, so it is asked again once the server is
+    /// found. Never a write, which the server may have acted on.
+    func read<T: Sendable>(_ ask: @escaping @Sendable () async throws -> T) async throws -> T {
+        while true {
+            let answer = try await Self.unless(finds, ask)
+            if let answer { return answer }
+            try Task.checkCancellation()
+        }
+    }
+
+    func firstToAnswer(_ answers: @escaping @Sendable (String) async -> Bool) async -> String? {
+        while !Task.isCancelled {
+            let first = try? await Self.unless(changes) { [self] in await askAll(answers) }
+            if let first { return first.host }
+        }
+        return nil
+    }
+
+    private struct First: Sendable {
+        let host: String?
+    }
+
+    /// Where several answer, the one set up is the shorter way, so it gets a head start.
+    private func askAll(_ answers: @escaping @Sendable (String) async -> Bool) async -> First {
+        let home = setUp
+        return await withTaskGroup(of: String?.self) { group in
+            for host in hosts {
+                group.addTask {
+                    if host != home { try? await Task.sleep(for: .milliseconds(250)) }
+                    return await answers(host) ? host : nil
+                }
+            }
+            defer { group.cancelAll() }
+            for await case let host? in group { return First(host: host) }
+            return First(host: nil)
+        }
+    }
+
+    private static func unless<T: Sendable>(_ tally: Tally, _ ask: @escaping @Sendable () async throws -> T) async throws -> T? {
+        let seen = tally.count
+        return try await withThrowingTaskGroup(of: T?.self) { group in
+            group.addTask { try await ask() }
+            group.addTask {
+                await tally.past(seen)
+                return nil
+            }
+            defer { group.cancelAll() }
+            return try await group.next() ?? nil
+        }
     }
 
     func onUnanswered(_ action: @escaping @Sendable () -> Void) {

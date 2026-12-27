@@ -552,10 +552,12 @@ struct SonicClient: Sendable {
 
     func getIfPresent<T: Decodable>(_ path: String, _ query: [String: String], as type: T.Type,
                                             timeout: TimeInterval = 10) async throws -> T? {
-        guard let url = url(path, query) else { throw SonicError.badURL }
-        var request = URLRequest(url: url, timeoutInterval: timeout)
-        authorise(&request)
-        let (data, response) = try await fetched(request)
+        let (data, response) = try await ServerRoute.shared.read {
+            guard let url = url(path, query) else { throw SonicError.badURL }
+            var request = URLRequest(url: url, timeoutInterval: timeout)
+            authorise(&request)
+            return try await fetched(request)
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 { return nil }
         guard (200...299).contains(status) else { throw SonicError.status(status) }
@@ -574,13 +576,8 @@ enum SonicError: Error, Equatable {
     case status(Int)
     case refused(String)
 
-    /// Whether a failure is the service's as a whole — not reached, not let in, or
-    /// failing — rather than about the one track asked after.
-    ///
-    /// A reply that arrived but could not be read is about that track alone. The service
-    /// once sent `NaN` in the levels of every 96 kHz track, 2,887 of them, and a reply
-    /// with `NaN` is not JSON; taken for the service being down, any one of those tracks
-    /// blanked every seekbar for the two minutes after it.
+    /// A reply that could not be read is about that track alone: taken for the service being down, one track
+    /// whose levels held `NaN` blanked every seekbar for two minutes.
     static func isServiceWide(_ error: any Error) -> Bool {
         if let error = error as? URLError { return error.code != .cancelled }
         if (error as NSError).domain == NSURLErrorDomain { return true }
