@@ -2704,6 +2704,7 @@ dependencies = [
  "music-pictures",
  "music-player",
  "serde_json",
+ "tempfile",
  "tokio",
  "uniffi",
 ]

@@ -583,14 +583,15 @@ impl App {
     }
 
     pub fn subscribe(&self, f: impl Fn(Event) + Send + Sync + 'static) {
-        self.subscribers.lock().unwrap().push(Box::new(f));
+        self.subscribers.lock().unwrap().push(Arc::new(f));
     }
 
     pub fn emit(&self, event: Event) {
         if event == Event::Downloads {
             self.downloads_generation.fetch_add(1, Ordering::SeqCst);
         }
-        for f in self.subscribers.lock().unwrap().iter() {
+        let subscribers = self.subscribers.lock().unwrap().clone();
+        for f in subscribers {
             f(event);
         }
     }
@@ -657,7 +658,7 @@ impl App {
     }
 }
 
-type Subscriber = Box<dyn Fn(Event) + Send + Sync>;
+type Subscriber = Arc<dyn Fn(Event) + Send + Sync>;
 
 /// The phone has no host name to read, and one that called itself "Desktop" saved its queue as another
 /// device's, which every device, itself included, took for a handoff.

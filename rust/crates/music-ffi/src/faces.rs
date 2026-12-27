@@ -9,7 +9,6 @@ use music_pictures::face::{Action, Face, Now, Picture, Queue, QueuedSong, Space,
 use music_pictures::shelf::{Entry, Shelf};
 use music_player::sample_buffer;
 
-use crate::spectrum_slot;
 use crate::transition_clip::{ClipCover, ClipError, ClipLettering, PhoneLettering};
 
 #[derive(uniffi::Record)]
@@ -21,7 +20,7 @@ pub struct ListedSkin {
 }
 
 fn shelf() -> Result<Shelf, ClipError> {
-    let app = crate::app_slot().lock().unwrap().clone();
+    let app = crate::app_slot().get();
     let app = app.ok_or_else(|| failed("the player has not started".into()))?;
     Ok(Shelf::new(app.paths.root.join("Skins")))
 }
@@ -322,8 +321,8 @@ impl Shown {
             sample_rate: 48_000.0,
             ..Now::default()
         };
-        let engine = crate::engine_slot().lock().unwrap().clone();
-        let app = crate::app_slot().lock().unwrap().clone();
+        let engine = crate::engine_slot().get();
+        let app = crate::app_slot().get();
         let (Some(engine), Some(app)) = (engine, app) else {
             return made;
         };
@@ -368,11 +367,10 @@ fn queue_of(queue: &PlaybackQueue) -> Queue {
 }
 
 fn add_sound(now: &mut Now) {
-    let slot = spectrum_slot().lock().unwrap();
-    if let Some(buffer) = slot.as_ref().and_then(|buffer| buffer.lock().ok()) {
+    crate::of_spectrum(|buffer| {
         now.samples = vec![0.0; sample_buffer::CAPACITY];
         now.sample_rate = buffer.sample_rate;
         buffer.snapshot(&mut now.samples);
         now.levels = buffer.levels();
-    }
+    });
 }

@@ -85,9 +85,9 @@ pub trait PhoneHooks: Send + Sync {
     fn autoplay_songs(&self) -> String;
 }
 
-pub(crate) fn phone_hooks_slot() -> &'static Mutex<Option<std::sync::Arc<dyn PhoneHooks>>> {
-    static SLOT: OnceLock<Mutex<Option<std::sync::Arc<dyn PhoneHooks>>>> = OnceLock::new();
-    SLOT.get_or_init(Default::default)
+pub(crate) fn phone_hooks_slot() -> &'static Slot<std::sync::Arc<dyn PhoneHooks>> {
+    static SLOT: Slot<std::sync::Arc<dyn PhoneHooks>> = Slot::new();
+    &SLOT
 }
 
 pub(crate) struct PhonePlays(pub(crate) std::sync::Arc<dyn PhoneHooks>);
@@ -125,7 +125,7 @@ impl music_engine::app::PlayHooks for PhonePlays {
 /// A timer with a deadline stays the Swift side's, which fades the player out itself.
 #[uniffi::export]
 pub fn set_sleep_at_track_end(mode: String, album_id: Option<String>) {
-    let Some(app) = app_slot().lock().unwrap().clone() else {
+    let Some(app) = app_slot().get() else {
         return;
     };
     let mut timer = app.sleep_timer.lock().unwrap();
@@ -140,8 +140,8 @@ pub fn set_sleep_at_track_end(mode: String, album_id: Option<String>) {
 pub fn register_phone_hooks(hooks: std::sync::Arc<dyn PhoneHooks>) {
     let for_log = hooks.clone();
     music_core::diagnostics::forward_to(move |area, message| for_log.log(area.to_string(), message.to_string()));
-    *phone_hooks_slot().lock().unwrap() = Some(hooks.clone());
-    if let Some(app) = app_slot().lock().unwrap().clone() {
+    phone_hooks_slot().set(Some(hooks.clone()));
+    if let Some(app) = app_slot().get() {
         *app.play_hooks.write().unwrap() = Some(Box::new(PhonePlays(hooks)));
     }
 }
@@ -176,10 +176,9 @@ pub(crate) fn video_mode_slot() -> &'static std::sync::atomic::AtomicBool {
     &MODE
 }
 
-/// Registered once the engine has started.
 #[uniffi::export]
 pub fn register_video_follower(follower: std::sync::Arc<dyn VideoFollower>) {
-    let Some(app) = app_slot().lock().unwrap().clone() else {
+    let Some(app) = app_slot().get() else {
         return;
     };
     *app.video_hooks.write().unwrap() = Some(Box::new(FollowerHooks { follower }));
@@ -229,7 +228,7 @@ pub fn set_network(network: String) {
         "wired" => Network::Wired,
         _ => Network::Wifi,
     };
-    let app = app_slot().lock().unwrap().clone();
+    let app = app_slot().get();
     if let Some(app) = app {
         app.network_changed(network);
     }
@@ -242,7 +241,7 @@ pub fn streaming_settings_changed() {
 
 #[uniffi::export]
 pub fn sound_settings_changed() {
-    if let Some(app) = crate::app_slot().lock().unwrap().clone() {
+    if let Some(app) = crate::app_slot().get() {
         music_engine::audio_settings::AudioSettings::reload(&app);
         crate::sound_ahead::settings_changed();
     }
@@ -260,7 +259,7 @@ pub fn server_went_silent() {
 
 #[uniffi::export]
 pub fn server_address_changed() {
-    let app = app_slot().lock().unwrap().clone();
+    let app = app_slot().get();
     if let Some(app) = app {
         app.server_address_changed();
     }

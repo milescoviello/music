@@ -17,6 +17,9 @@ chrono = "0.4"
 tokio = { version = "1", features = ["time"] }
 uniffi = "0.33"
 
+[dev-dependencies]
+tempfile = "3"
+
 [lib]
 crate-type = ["lib", "staticlib"]
 

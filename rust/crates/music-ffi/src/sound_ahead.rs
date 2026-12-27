@@ -1,10 +1,11 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use music_player::backend::Backend;
 use music_player::backend::ahead::AheadSink;
 
+use crate::slot::Slot;
 use crate::{app_slot, backend_slot, with_engine};
 
 const SETTINGS_SETTLE: Duration = Duration::from_millis(400);
@@ -43,13 +44,13 @@ impl AheadSink for PhoneSink {
     }
 }
 
-static SINK: Mutex<Option<Arc<dyn SoundAhead>>> = Mutex::new(None);
+static SINK: Slot<Arc<dyn SoundAhead>> = Slot::new();
 static IS_WANTED: AtomicBool = AtomicBool::new(false);
 static SETTINGS_CHANGES: AtomicU64 = AtomicU64::new(0);
 
 /// The route is known before the engine starts, so both wait here for it.
 pub(crate) fn join(backend: &dyn Backend) {
-    if let Some(sink) = SINK.lock().unwrap().clone() {
+    if let Some(sink) = SINK.get() {
         backend.set_ahead_sink(Arc::new(PhoneSink(sink)));
     }
     backend.send_ahead(IS_WANTED.load(Ordering::SeqCst));
@@ -57,7 +58,7 @@ pub(crate) fn join(backend: &dyn Backend) {
 
 #[uniffi::export]
 pub fn register_sound_ahead(sink: Arc<dyn SoundAhead>) {
-    *SINK.lock().unwrap() = Some(sink);
+    SINK.set(Some(sink));
 }
 
 #[uniffi::export]
@@ -65,7 +66,7 @@ pub fn send_sound_ahead(on: bool) {
     IS_WANTED.store(on, Ordering::SeqCst);
     with_engine(move |engine| {
         engine.send(move |engine| {
-            let backend = backend_slot().lock().unwrap().clone();
+            let backend = backend_slot().get();
             if backend.is_some_and(|backend| backend.send_ahead(on)) {
                 engine.playback.output_switched();
             }
@@ -75,7 +76,7 @@ pub fn send_sound_ahead(on: bool) {
 
 #[uniffi::export]
 pub fn sound_sent_was_lost() {
-    let backend = backend_slot().lock().unwrap().clone();
+    let backend = backend_slot().get();
     if backend.is_some_and(|backend| backend.is_sending_ahead()) {
         with_engine(|engine| engine.send(|engine| engine.playback.output_switched()));
     }
@@ -83,7 +84,7 @@ pub fn sound_sent_was_lost() {
 
 /// Seconds of sound have the old settings in them already; made again once a slider stops moving.
 pub(crate) fn settings_changed() {
-    let Some(app) = app_slot().lock().unwrap().clone() else {
+    let Some(app) = app_slot().get() else {
         return;
     };
     let change = SETTINGS_CHANGES.fetch_add(1, Ordering::SeqCst) + 1;
