@@ -78,4 +78,97 @@ struct ServerRouteTests {
         _ = try? await route.reporting { throw URLError(.timedOut) }
         #expect(count.told == 1)
     }
+
+    private func twoAddresses() -> ServerRoute {
+        let route = ServerRoute(defaults: defaults())
+        route.learn(home: "192.0.2.20", others: ["198.51.100.103"])
+        _ = route.foundAskingAgain()
+        return route
+    }
+
+    private func hang() async {
+        try? await Task.sleep(for: .seconds(8))
+    }
+
+    @Test func addressesAreAskedAtOnceAndTheOneSetUpWinsATie() async {
+        let route = twoAddresses()
+        #expect(await route.firstToAnswer { _ in true } == "192.0.2.20")
+        let started = Date.now
+        let first = await route.firstToAnswer { host in
+            if host == "192.0.2.20" { await hang() }
+            return host != "192.0.2.20"
+        }
+        #expect(first == "198.51.100.103")
+        #expect(Date.now.timeIntervalSince(started) < 2)
+        #expect(await route.firstToAnswer { _ in false } == nil)
+    }
+
+    @Test func addressesAreAskedAgainWhenTheNetworkChangesMeanwhile() async {
+        let route = twoAddresses()
+        let asked = Tally()
+        let started = Date.now
+        async let first = route.firstToAnswer { host in
+            guard host == "192.0.2.20" else { return false }
+            asked.raise()
+            if asked.count == 1 { await hang() }
+            return true
+        }
+        await asked.past(0)
+        route.wayChanged()
+        #expect(await first == "192.0.2.20")
+        #expect(Date.now.timeIntervalSince(started) < 4)
+    }
+
+    @Test func aReadIsAskedAgainOnlyOnceTheServerIsFoundAfterAChange() async throws {
+        let route = twoAddresses()
+        let asked = Tally()
+        let started = Date.now
+        async let answer = route.read {
+            asked.raise()
+            if asked.count == 1 { await hang() }
+            return asked.count
+        }
+        await asked.past(0)
+        #expect(route.foundAskingAgain() == 0, "nothing had changed")
+        route.wayChanged()
+        while route.foundAskingAgain() == 0, Date.now.timeIntervalSince(started) < 4 {
+            route.wayChanged()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(try await answer == 2)
+        #expect(route.foundAskingAgain() == 0, "already asked again")
+        #expect(Date.now.timeIntervalSince(started) < 4)
+    }
+
+    @Test func aReadGivenUpOnStopsWaiting() async {
+        let route = twoAddresses()
+        let started = Date.now
+        let reading = Task { try await route.read { try await Task.sleep(for: .seconds(8)) } }
+        reading.cancel()
+        await #expect(throws: CancellationError.self) { try await reading.value }
+        #expect(Date.now.timeIntervalSince(started) < 4)
+    }
+
+    @Test func aPageAlreadyLoadingShowsItsSavedCopyOnceTheServerIsSilent() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("saved-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = LibraryCache(directory: folder)
+        await cache.store(["saved"], for: "page")
+        let silences = Tally()
+        let started = Date.now
+        async let shown: (value: [String]?, isStale: Bool) = cache.value(
+            for: "page", savedAfter: { await silences.past(0) }, fetch: { await hang(); return ["fresh"] }
+        )
+        silences.raise()
+        #expect(await shown.value == ["saved"])
+        #expect(await shown.isStale)
+        #expect(Date.now.timeIntervalSince(started) < 4)
+
+        let fresh: (value: [String]?, isStale: Bool) = await cache.value(
+            for: "page", savedAfter: { await silences.past(1) }, fetch: { ["fresh"] }
+        )
+        #expect(fresh.value == ["fresh"])
+        #expect(!fresh.isStale)
+    }
 }

@@ -1,16 +1,7 @@
 import Foundation
 
-/// Last-known copies of everything the library screens display.
-///
-/// This is what lets the normal routes work with the server switched off. Playlists,
-/// albums and artists are cached to disk whenever they are successfully fetched, and
-/// served from disk when a fetch fails — so Library → Playlists → tap → play behaves the
-/// same offline as on, rather than being a special "Downloads" mode the user has to
-/// remember exists.
-///
-/// Deliberately a *fallback* rather than a read-through cache: online, the server is
-/// always asked and always wins, because stars and play counts change from the desktop
-/// client too. Stale data is only ever shown when the alternative is nothing.
+/// A fallback rather than a read-through cache: online, the server is always asked and always wins, because
+/// stars and play counts change from other clients too.
 actor LibraryCache {
     private let directory: URL
     private let encoder = JSONEncoder()
@@ -20,10 +11,6 @@ actor LibraryCache {
         self.directory = directory
     }
 
-    /// Fetches, caches on success, falls back to the cache on failure.
-    ///
-    /// Returns the value and whether it came from disk, because a screen showing
-    /// month-old data should be able to say so.
     func value<T: Codable & Sendable>(
         for key: String,
         fetch: @Sendable () async throws -> T
@@ -33,14 +20,31 @@ actor LibraryCache {
             store(fresh, for: key)
             return (fresh, false)
         } catch {
-            // Given up on by its caller -- a screen closed mid-load -- rather than failed:
-            // the saved copy, if anything wants it, but not "the server didn't answer".
-            // Counted as stale, a page left before it loaded had the whole app saying
-            // "Offline" (2026-11-08).
+            // Counted as stale, a page left before it loaded had the whole app saying "Offline".
             let wasCancelled = Task.isCancelled || error is CancellationError
                 || (error as NSError).code == NSURLErrorCancelled
             return (load(T.self, for: key), !wasCancelled)
         }
+    }
+
+    /// The fetch goes on after the saved copy is returned, for next time.
+    nonisolated func value<T: Codable & Sendable>(
+        for key: String,
+        savedAfter unanswered: @escaping @Sendable () async -> Void,
+        fetch: @escaping @Sendable () async throws -> T
+    ) async -> (value: T?, isStale: Bool) {
+        let loading = Task { await value(for: key, fetch: fetch) }
+        let (answers, answer) = AsyncStream<(value: T?, isStale: Bool)>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        Task { answer.yield(await loading.value) }
+        let saving = Task {
+            await unanswered()
+            guard !Task.isCancelled, let saved = await load(T.self, for: key) else { return }
+            answer.yield((saved, true))
+        }
+        defer { saving.cancel() }
+        for await first in answers { return first }
+        loading.cancel()
+        return await loading.value
     }
 
     func store<T: Encodable>(_ value: T, for key: String) {
@@ -63,8 +67,7 @@ actor LibraryCache {
         }
     }
 
-    /// Keys become filenames, so anything that could appear in an id — slashes in a
-    /// path-style id, colons — has to go.
+    /// An id can hold what a filename cannot: slashes, colons.
     private func url(for key: String) -> URL {
         let safe = key.unicodeScalars.map { scalar -> String in
             CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "."
@@ -75,8 +78,7 @@ actor LibraryCache {
     }
 }
 
-/// Cache keys in one place, so a typo cannot silently create a second cache entry that
-/// is never read.
+/// In one place, so a typo cannot silently create a second cache entry that is never read.
 enum CacheKey {
     static let playlists = "playlists"
     static let musicFolders = "musicFolders"
@@ -92,6 +94,5 @@ enum CacheKey {
     static func genres(_ scope: String) -> String { "genres-\(scope)" }
     static func starred(_ scope: String) -> String { "starred-\(scope)" }
     static func shelf(_ name: String, _ scope: String) -> String { "shelf-\(name)-\(scope)" }
-    /// A song's or album's About, from the sonic service.
     static func about(_ kind: AboutKind, _ id: String) -> String { "about-\(kind.rawValue)-\(id)" }
 }

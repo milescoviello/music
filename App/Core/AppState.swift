@@ -137,11 +137,10 @@ final class AppState {
             let network = reachability.network
             Task { await Diagnostics.shared.record("network", "now \(network)") }
             player.networkChanged()
-            if network != .offline, credentials != nil {
-                Task {
-                    await self.preferSetUpAddress()
-                    _ = await self.serverAnswersQuickly()
-                }
+            Task {
+                await self.wayToServerChanged()
+                guard network != .offline, self.credentials != nil else { return }
+                _ = await self.serverAnswersQuickly()
             }
         }
 
@@ -149,7 +148,7 @@ final class AppState {
             Task { await self?.flushOutbox() }
         }
 
-        // Intents cannot be injected into. Last, once everything above is wired.
+        // Intents cannot be injected into.
         MusicIntentBridge.appState = self
 
         streamCache.onSongCached = { [weak self] song in self?.downloadExtras.keepCached(song) }
@@ -197,7 +196,6 @@ final class AppState {
         downloads.resumeWaiting()
         phase = .ready
         async let answers = serverAnswersQuickly()
-        Task { await preferSetUpAddress() }
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 20 * 1_000_000_000)
             await self?.mostPlayed.refresh()
@@ -235,7 +233,7 @@ final class AppState {
     func cameBack() {
         guard phase == .ready else { return }
         Task {
-            await preferSetUpAddress()
+            await wayToServerChanged()
             guard await serverAnswersQuickly() else { return }
             catchUp()
         }
@@ -261,46 +259,57 @@ final class AppState {
     }
 
     func serverAnswersQuickly() async -> Bool {
-        do {
-            try await client.ping(timeout: 3)
+        let route = ServerRoute.shared
+        guard route.hosts.count > 1 else {
+            guard (try? await client.ping(timeout: 3)) != nil else { return false }
+            askWaitingReadsAgain()
             return true
-        } catch {
-            guard await tryOtherAddresses() else { return false }
-            return (try? await client.ping(timeout: 3)) != nil
         }
+        let asked = Date.now
+        guard await findServer() else {
+            if credentials != nil { requestUnanswered(confirmed: true) }
+            return false
+        }
+        askWaitingReadsAgain()
+        serverAnswered(sentAt: asked)
+        return true
     }
 
     /// Away from home the address set up can reach nothing: on a network that uses the same range
     /// of addresses it answered nothing for 25 minutes.
-    @discardableResult
-    private func tryOtherAddresses() async -> Bool {
-        if let rerouting { return await rerouting.value }
+    private func findServer() async -> Bool {
+        if let finding { return await finding.value }
         let client = client
         let task = Task { () -> Bool in
             let route = ServerRoute.shared
-            let inUse = route.away ?? route.setUp
-            for host in route.hosts where host != inUse {
-                guard await client.answers(at: host, timeout: 3) else { continue }
+            guard let host = await route.firstToAnswer({ await client.answers(at: $0, timeout: 3) }) else { return false }
+            if host != route.away ?? route.setUp {
                 route.use(host)
-                await Diagnostics.shared.record("network", "\(inUse ?? "the server's address") answers nothing; "
-                    + "the server answers at \(host), used from now on")
-                return true
+                await Diagnostics.shared.record("network", "the server answers at \(host) first, used from now on")
             }
-            return false
+            return true
         }
-        rerouting = task
+        finding = task
         let found = await task.value
-        rerouting = nil
+        finding = nil
         return found
     }
 
-    @ObservationIgnored private var rerouting: Task<Bool, Never>?
+    @ObservationIgnored private var finding: Task<Bool, Never>?
 
-    private func preferSetUpAddress() async {
-        let route = ServerRoute.shared
-        guard route.away != nil, let home = route.setUp, await client.answers(at: home, timeout: 2) else { return }
-        route.use(nil)
-        await Diagnostics.shared.record("network", "the server answers at \(home) again, used from now on")
+    /// A connection kept from before the network changed, or the app slept, leads nowhere, and a request sent on
+    /// it waits out its whole timeout.
+    private func wayToServerChanged() async {
+        ServerRoute.shared.wayChanged()
+        await client.dropConnections()
+        await native.dropConnections()
+        await URLSession.shared.flush()
+    }
+
+    private func askWaitingReadsAgain() {
+        let waiting = ServerRoute.shared.foundAskingAgain()
+        guard waiting > 0 else { return }
+        Task { await Diagnostics.shared.record("network", "the server is found: \(waiting) waiting requests asked again") }
     }
 
     private func catchUp() {
@@ -402,17 +411,8 @@ final class AppState {
         _ key: String,
         _ fetch: @escaping @Sendable () async throws -> T
     ) async -> T? {
-        if isServerSilent, let saved = await cache.load(T.self, for: key) {
-            let cache = cache
-            Task.detached(priority: .utility) { _ = await cache.value(for: key, fetch: fetch) }
-            isShowingCachedData = true
-            cachedDataSince = .now
-            return saved
-        }
-        let (value, isStale) = await cache.value(for: key, fetch: fetch)
-        // Only ever raised here, never lowered. Home loads four shelves concurrently, so
-        // an assignment here meant the last fetch to finish decided the answer for all of
-        // them -- one stale shelf among three fresh ones silently cleared the flag.
+        let (value, isStale) = await latest(key, fetch)
+        // Never lowered here: Home loads its shelves at once, and one fresh shelf cleared the flag for a stale one.
         if isStale, value != nil {
             isShowingCachedData = true
             cachedDataSince = .now
@@ -420,6 +420,16 @@ final class AppState {
         return value
     }
 
+    func latest<T: Codable & Sendable>(
+        _ key: String,
+        _ fetch: @escaping @Sendable () async throws -> T
+    ) async -> (value: T?, isStale: Bool) {
+        let silences = silences
+        let seen = isServerSilent ? silences.count - 1 : silences.count
+        return await cache.value(for: key, savedAfter: { await silences.past(seen) }, fetch: fetch)
+    }
+
+    @ObservationIgnored private let silences = Tally()
     @ObservationIgnored private var cachedDataSince: Date?
 
     func serverAnswered(sentAt sent: Date) {
@@ -427,6 +437,7 @@ final class AppState {
             serverSilentSince = nil
             let quiet = Diagnostics.duration(Date.now.timeIntervalSince(silent))
             Task { await Diagnostics.shared.record("network", "the server answers again, after \(quiet) without") }
+            askWaitingReadsAgain()
             downloadExtras.serverAnswered()
             autoplay.serverChanged()
             serverReturns += 1
@@ -441,10 +452,8 @@ final class AppState {
         isShowingCachedData = false
     }
 
-    /// A request went unanswered. Silent only when the quick question goes unanswered too:
-    /// one request can hang on its own -- the server stuck reading one song's file -- while
-    /// it answers everything else, and taking that for silence flipped the whole app into
-    /// its offline ways and back every fifteen seconds.
+    /// One request can hang on its own, the server stuck reading one song's file, while it answers everything
+    /// else: taking that for silence flipped the whole app offline and back every fifteen seconds.
     private func requestUnanswered(confirmed: Bool) {
         if confirmed { return serverWentSilent() }
         guard !isServerSilent, silenceCheck == nil else { return }
@@ -459,11 +468,12 @@ final class AppState {
     private func serverWentSilent() {
         guard serverSilentSince == nil else { return }
         serverSilentSince = .now
+        silences.raise()
         PeerMedia.shared.refresh()
         Task { await Diagnostics.shared.record("network", "the server isn't answering: saved copies first until it does") }
         Task { [weak self] in
-            guard let self, await self.tryOtherAddresses() else { return }
-            try? await self.client.ping(timeout: 3)
+            await self?.wayToServerChanged()
+            _ = await self?.serverAnswersQuickly()
         }
         probeWhileSilent()
         player.serverWentSilent()
@@ -477,7 +487,7 @@ final class AppState {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(wait))
                 guard let self, self.isServerSilent else { break }
-                try? await self.client.ping()
+                _ = await self.serverAnswersQuickly()
                 wait = min(wait * 2, 60)
             }
             self?.silenceProbe = nil
@@ -558,8 +568,7 @@ final class AppState {
     }
 
     private func loadServerContext() async {
-        // Cached so the scope switcher still exists after a cold launch with no network;
-        // without it the control simply vanishes and the app looks single-library.
+        // Cached so the scope switcher is still there after a cold launch with no network.
         let client = self.client
         if let folders: [MusicFolder] = await cached(CacheKey.musicFolders, {
             try await client.musicFolders()

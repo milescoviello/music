@@ -63,7 +63,7 @@ struct VideoClient: Sendable {
     func search(_ query: String, limit: Int = 12) async throws -> [Video] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let data = try await send("GET", "v1/video/search", ["q": trimmed, "limit": String(limit)], timeout: 20)
+        let data = try await get("v1/video/search", ["q": trimmed, "limit": String(limit)], timeout: 20)
         return try JSONDecoder().decode(Items.self, from: data).items
     }
 
@@ -71,7 +71,7 @@ struct VideoClient: Sendable {
         var query = ["artist": artist, "title": title]
         if let duration, duration > 0 { query["duration"] = String(Int(duration.rounded())) }
         if warm { query["warm"] = "1" }
-        let data = try await send("GET", "v1/video/match", query, timeout: 30)
+        let data = try await get("v1/video/match", query, timeout: 30)
         return try JSONDecoder().decode(Match.self, from: data)
     }
 
@@ -87,7 +87,7 @@ struct VideoClient: Sendable {
 
     func streams(videoID: String, quality: VideoQuality = .auto) async throws -> Streams {
         let height = quality.maxHeight.map { ["height": String($0)] } ?? [:]
-        let data = try await send("GET", "v1/video/\(videoID)/streams", height, timeout: 30)
+        let data = try await get("v1/video/\(videoID)/streams", height, timeout: 30)
         return try JSONDecoder().decode(Streams.self, from: data)
     }
 
@@ -141,6 +141,10 @@ struct VideoClient: Sendable {
 
     func url(_ path: String, _ query: [String: String] = [:]) -> URL? {
         SonicClient(configuration: configuration).url(path, query)
+    }
+
+    private func get(_ path: String, _ query: [String: String], timeout: TimeInterval) async throws -> Data {
+        try await ServerRoute.shared.read { try await send("GET", path, query, timeout: timeout) }
     }
 
     private func send(

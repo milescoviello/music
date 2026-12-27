@@ -4,6 +4,7 @@ use super::*;
 const FIRST_PROBE_SECONDS: f64 = 15.0;
 #[cfg(test)]
 const FIRST_PROBE_SECONDS: f64 = 0.05;
+const QUICK: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl App {
     pub fn network(&self) -> Network {
@@ -11,7 +12,7 @@ impl App {
     }
 
     pub fn is_server_silent(&self) -> bool {
-        self.server_silent_since.lock().unwrap().is_some()
+        self.server_silent_since.borrow().is_some()
     }
 
     pub fn server_silent_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
@@ -42,7 +43,7 @@ impl App {
     }
 
     pub fn server_answered_request(&self, sent: Instant) {
-        let was = self.server_silent_since.lock().unwrap().take();
+        let was = self.server_silent_since.send_replace(None);
         *self.server_silent_at.lock().unwrap() = None;
         if let Some(silent) = was {
             self.log(
@@ -52,6 +53,7 @@ impl App {
                     music_core::diagnostics::duration(silent.elapsed().as_secs_f64())
                 ),
             );
+            self.ask_waiting_reads_again();
             self.server_returns.fetch_add(1, Ordering::SeqCst);
             self.flush_outbox();
             self.emit(Event::ServerReturned);
@@ -64,10 +66,8 @@ impl App {
         }
     }
 
-    /// A request went unanswered. Silent only when the quick question goes unanswered too:
-    /// one request can hang on its own -- the server stuck reading one song's file -- while
-    /// it answers everything else, and taking that for silence flipped the whole app into
-    /// its offline ways and back every fifteen seconds.
+    /// One request can hang on its own, the server stuck reading one song's file, while it answers everything
+    /// else: taking that for silence flipped the whole app offline and back every fifteen seconds.
     pub(super) fn request_unanswered(self: &Arc<Self>, confirmed: bool) {
         if confirmed {
             return self.server_went_silent();
@@ -83,26 +83,23 @@ impl App {
     }
 
     pub fn server_went_silent(self: &Arc<Self>) {
-        {
-            let mut since = self.server_silent_since.lock().unwrap();
-            if since.is_some() {
-                return;
-            }
-            *since = Some(Instant::now());
-            *self.server_silent_at.lock().unwrap() = Some(chrono::Utc::now());
+        let went_silent = self.server_silent_since.send_if_modified(|since| {
+            let first = since.is_none();
+            since.get_or_insert_with(Instant::now);
+            first
+        });
+        if !went_silent {
+            return;
         }
+        *self.server_silent_at.lock().unwrap() = Some(chrono::Utc::now());
+        self.route.changed();
         self.log(
             "network",
             "the server isn't answering: saved copies first until it does",
         );
         self.emit(Event::ServerSilent);
         let app = self.clone();
-        self.runtime.spawn(async move {
-            if app.try_other_addresses().await {
-                let client = app.tasks_client();
-                let _ = client.ping_with_timeout(std::time::Duration::from_secs(3)).await;
-            }
-        });
+        self.runtime.spawn(async move { app.server_answers_quickly().await });
         self.probe_while_silent();
     }
 
@@ -127,20 +124,54 @@ impl App {
 
     pub async fn server_answers_quickly(self: &Arc<Self>) -> bool {
         let client = self.tasks_client();
-        if client
-            .ping_with_timeout(std::time::Duration::from_secs(3))
-            .await
-            .is_ok()
-        {
-            return true;
+        if self.route.hosts().len() < 2 {
+            let answered = client.ping_with_timeout(QUICK).await.is_ok();
+            if answered {
+                self.ask_waiting_reads_again();
+            }
+            return answered;
         }
-        if !self.try_other_addresses().await {
+        let asked = Instant::now();
+        let Some(host) = self
+            .route
+            .first_to_answer(|host| {
+                let client = client.clone();
+                async move { client.answers_at(&host, QUICK).await }
+            })
+            .await
+        else {
+            if client.is_configured() {
+                self.request_unanswered(true);
+            }
             return false;
+        };
+        self.use_address(&host);
+        self.ask_waiting_reads_again();
+        self.server_answered_request(asked);
+        true
+    }
+
+    fn use_address(&self, host: &str) {
+        let in_use = self.route.away().or_else(|| self.route.set_up());
+        if in_use.as_deref() == Some(host) {
+            return;
         }
-        client
-            .ping_with_timeout(std::time::Duration::from_secs(3))
-            .await
-            .is_ok()
+        self.route.use_host(Some(host));
+        self.ask_again_at_new_address();
+        self.log(
+            "network",
+            &format!("the server answers at {host} first, used from now on"),
+        );
+    }
+
+    fn ask_waiting_reads_again(&self) {
+        let waiting = self.route.found_asking_again();
+        if waiting > 0 {
+            self.log(
+                "network",
+                &format!("the server is found: {waiting} waiting requests asked again"),
+            );
+        }
     }
 
     pub fn server_address_changed(&self) {
@@ -159,33 +190,9 @@ impl App {
     }
 
     fn ask_again_at_new_address(&self) {
+        self.ask_waiting_reads_again();
         self.audio.forget_failed_fetches();
         self.engine_send(|e| e.playback.prepare_transitions());
-    }
-
-    pub(super) async fn try_other_addresses(&self) -> bool {
-        let _one_at_a_time = self.rerouting.lock().await;
-        let client = self.tasks_client();
-        let in_use = self.route.away().or_else(|| self.route.set_up());
-        for host in self.route.hosts() {
-            if Some(&host) == in_use.as_ref() {
-                continue;
-            }
-            if !client.answers_at(&host, std::time::Duration::from_secs(3)).await {
-                continue;
-            }
-            self.route.use_host(Some(&host));
-            self.ask_again_at_new_address();
-            self.log(
-                "network",
-                &format!(
-                    "{} answers nothing; the server answers at {host}, used from now on",
-                    in_use.as_deref().unwrap_or("the server's address")
-                ),
-            );
-            return true;
-        }
-        false
     }
 
     pub async fn cached<T, F, Fut>(self: &Arc<Self>, key: &str, fetch: F) -> Option<T>
@@ -194,22 +201,40 @@ impl App {
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<T, String>> + Send + 'static,
     {
-        if self.is_server_silent()
-            && let Some(saved) = self.cache.load::<T>(key)
-        {
-            let app = self.clone();
-            let key = key.to_string();
-            self.runtime.spawn(async move {
-                let _ = app.cache.value(&key, fetch).await;
-            });
-            self.showing_cached();
-            return Some(saved);
-        }
-        let (value, is_stale) = self.cache.value(key, fetch).await;
+        let (value, is_stale) = self.latest(key, fetch).await;
         if is_stale && value.is_some() {
             self.showing_cached();
         }
         value
+    }
+
+    /// The fetch goes on after the saved copy is returned, for next time.
+    pub async fn latest<T, F, Fut>(self: &Arc<Self>, key: &str, fetch: F) -> (Option<T>, bool)
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = Result<T, String>> + Send + 'static,
+    {
+        let app = self.clone();
+        let owned = key.to_string();
+        let mut loading = Box::pin(async move { app.cache.value(&owned, fetch).await });
+        tokio::select! {
+            answer = &mut loading => answer,
+            saved = self.saved_once_silent(key) => {
+                self.runtime.spawn(loading);
+                (Some(saved), true)
+            }
+        }
+    }
+
+    async fn saved_once_silent<T: serde::de::DeserializeOwned>(&self, key: &str) -> T {
+        let mut silent = self.server_silent_since.subscribe();
+        if silent.wait_for(Option::is_some).await.is_ok()
+            && let Some(saved) = self.cache.load(key)
+        {
+            return saved;
+        }
+        std::future::pending().await
     }
 
     pub fn library_scope(&self) -> LibraryScope {
@@ -305,6 +330,11 @@ impl App {
             return;
         }
         self.set_network(network);
+        self.route.changed();
+        if network != Network::Offline {
+            let app = self.clone();
+            self.runtime.spawn(async move { app.server_answers_quickly().await });
+        }
         self.engine_send(|e| e.playback.network_changed());
         if previous == Network::Offline {
             self.flush_outbox();
@@ -423,6 +453,84 @@ mod tests {
         });
         assert!(found, "still silent though another address answers");
         assert_eq!(app.route.away().as_deref(), Some("127.0.0.1"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    async fn answer_only_when_asked_at_127_0_0_1(listener: tokio::net::TcpListener, body: &'static str) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut asked = [0u8; 4096];
+                let read = socket.read(&mut asked).await.unwrap_or(0);
+                if !String::from_utf8_lossy(&asked[..read])
+                    .to_ascii_lowercase()
+                    .contains("host: 127.0.0.1")
+                {
+                    return std::future::pending().await;
+                }
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(answer.as_bytes()).await;
+            });
+        }
+    }
+
+    #[test]
+    fn a_read_under_way_when_the_network_changes_is_answered_at_the_other_address() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dir = std::env::temp_dir().join(format!("under-way-{}", uuid::Uuid::new_v4()));
+        let app = App::with(Paths::new(Some(dir.clone()), Some(dir.clone())), Settings::memory());
+        app.use_credentials(Some(StoredCredentials {
+            base_url: format!("http://localhost:{port}"),
+            username: "tester".into(),
+            password: "secret".into(),
+        }));
+        app.route.learn("localhost", &["127.0.0.1".to_string()]);
+        let body = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlists":{"playlist":[{"id":"p1","name":"List A","songCount":1,"duration":60}]}}}"#;
+        let (playlists, took) = app.runtime.block_on(async {
+            tokio::spawn(answer_only_when_asked_at_127_0_0_1(
+                tokio::net::TcpListener::from_std(listener).unwrap(),
+                body,
+            ));
+            let client = app.tasks_client();
+            let started = Instant::now();
+            let loading = tokio::spawn(async move { client.playlists().await });
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            app.network_changed(Network::Cellular);
+            (loading.await.unwrap(), started.elapsed())
+        });
+        assert_eq!(playlists.expect("an answer").len(), 1);
+        assert!(took < Duration::from_secs(3), "{took:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_page_already_loading_shows_its_saved_copy_once_the_server_is_silent() {
+        let dir = std::env::temp_dir().join(format!("saved-{}", uuid::Uuid::new_v4()));
+        let app = App::with(Paths::new(Some(dir.clone()), Some(dir.clone())), Settings::memory());
+        app.cache.store(&"saved".to_string(), "page");
+        let shown = app.runtime.block_on(async {
+            let page = app.clone();
+            let loading = tokio::spawn(async move {
+                page.cached("page", || async {
+                    tokio::time::sleep(Duration::from_secs(8)).await;
+                    Err::<String, _>("timed out".to_string())
+                })
+                .await
+            });
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            app.server_went_silent();
+            tokio::time::timeout(Duration::from_secs(1), loading).await
+        });
+        assert_eq!(
+            shown.expect("still waiting for the server").unwrap().as_deref(),
+            Some("saved")
+        );
+        assert!(app.is_showing_cached_data());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

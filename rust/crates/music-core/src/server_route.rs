@@ -1,5 +1,10 @@
+use std::future::Future;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use futures_util::StreamExt;
+use futures_util::stream::FuturesUnordered;
+use tokio::sync::watch;
 use url::Url;
 
 pub trait SettingsStore: Send + Sync {
@@ -48,12 +53,17 @@ const HOME_KEY: &str = "route.home";
 const OTHERS_KEY: &str = "route.others";
 const CURRENT_KEY: &str = "route.current";
 
+/// Where several answer, the one set up is the shorter way.
+const HEAD_START: Duration = Duration::from_millis(250);
+
 type Hook = Arc<dyn Fn() + Send + Sync>;
 
 pub struct ServerRoute {
     store: Arc<dyn SettingsStore>,
     state: Mutex<State>,
     on_unanswered: Mutex<Option<Hook>>,
+    changes: watch::Sender<u64>,
+    found_after: watch::Sender<u64>,
 }
 
 struct State {
@@ -69,7 +79,72 @@ impl ServerRoute {
             store,
             state,
             on_unanswered: Mutex::default(),
+            changes: watch::Sender::new(0),
+            found_after: watch::Sender::new(0),
         }
+    }
+
+    pub fn changed(&self) {
+        self.changes.send_modify(|change| *change += 1);
+    }
+
+    pub fn change(&self) -> u64 {
+        *self.changes.borrow()
+    }
+
+    pub fn found_asking_again(&self) -> usize {
+        let change = self.change();
+        let waiting = self.found_after.receiver_count();
+        let first = self
+            .found_after
+            .send_if_modified(|last| std::mem::replace(last, change) != change);
+        if first { waiting } else { 0 }
+    }
+
+    /// A request sent before a change waits out its whole timeout, so it is asked again once the server is
+    /// found. Never a write, which the server may have acted on.
+    pub async fn read<T, F: Future<Output = T>>(&self, ask: impl Fn() -> F) -> T {
+        let mut found = self.found_after.subscribe();
+        loop {
+            tokio::select! {
+                answer = ask() => return answer,
+                Ok(()) = found.changed() => {}
+            }
+        }
+    }
+
+    pub async fn first_to_answer<F: Future<Output = bool>>(&self, answers: impl Fn(String) -> F) -> Option<String> {
+        let mut changes = self.changes.subscribe();
+        loop {
+            tokio::select! {
+                first = self.ask_all(&answers) => return first,
+                Ok(()) = changes.changed() => {}
+            }
+        }
+    }
+
+    async fn ask_all<F: Future<Output = bool>>(&self, answers: impl Fn(String) -> F) -> Option<String> {
+        let home = self.set_up();
+        let mut asked: FuturesUnordered<_> = self
+            .hosts()
+            .into_iter()
+            .map(|host| {
+                let waits = home.as_ref() != Some(&host);
+                let answer = answers(host.clone());
+                async move {
+                    if waits {
+                        tokio::time::sleep(HEAD_START).await;
+                    }
+                    answer.await.then_some(host)
+                }
+            })
+            .collect();
+        while let Some(answer) = asked.next().await {
+            if answer.is_some() {
+                return answer;
+            }
+        }
+        None
     }
 
     pub fn set_on_unanswered(&self, hook: impl Fn() + Send + Sync + 'static) {
@@ -92,13 +167,16 @@ impl ServerRoute {
         }
     }
 
-    /// On the phone the Swift side chooses the address and writes the same settings. True when
-    /// that moved the server.
+    /// On the phone the Swift side chooses the address and writes the same settings.
     pub fn reload(&self) -> bool {
         let saved = Self::saved(&self.store);
         let mut state = self.state.lock().unwrap();
         let moved = (&saved.home, &saved.current) != (&state.home, &state.current);
         *state = saved;
+        drop(state);
+        if moved {
+            self.changed();
+        }
         moved
     }
 
@@ -135,11 +213,17 @@ impl ServerRoute {
 
     pub fn use_host(&self, host: Option<&str>) {
         let mut state = self.state.lock().unwrap();
+        let before = state.current.clone();
         state.current = host
             .filter(|h| *h != state.home.as_deref().unwrap_or(""))
             .filter(|h| state.others.contains(&h.to_string()))
             .map(String::from);
         Self::save(&self.store, &state);
+        let moved = state.current != before;
+        drop(state);
+        if moved {
+            self.changed();
+        }
     }
 
     pub fn resolve(&self, url: &Url) -> Url {
@@ -241,5 +325,83 @@ mod tests {
         route.learn("10.1.1.1", &["100.70.70.70".to_string()]);
         assert_eq!(route.away(), None);
         assert_eq!(route.resolve(&stream()), stream());
+    }
+
+    fn two_addresses() -> ServerRoute {
+        let route = ServerRoute::new(Arc::new(MemoryStore::default()));
+        route.learn("192.0.2.20", &["198.51.100.103".to_string()]);
+        route
+    }
+
+    #[tokio::test]
+    async fn addresses_are_asked_at_once_and_the_one_set_up_wins_a_tie() {
+        let route = two_addresses();
+        assert_eq!(
+            route.first_to_answer(|_| async { true }).await.as_deref(),
+            Some("192.0.2.20")
+        );
+
+        let started = std::time::Instant::now();
+        let only_the_other = |host: String| async move {
+            if host == "192.0.2.20" {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+            host != "192.0.2.20"
+        };
+        assert_eq!(
+            route.first_to_answer(only_the_other).await.as_deref(),
+            Some("198.51.100.103")
+        );
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+
+        assert_eq!(route.first_to_answer(|_| async { false }).await, None);
+    }
+
+    #[tokio::test]
+    async fn addresses_are_asked_again_when_the_network_changes_meanwhile() {
+        let route = two_addresses();
+        let answers = |_| {
+            let sent_after = route.change();
+            async move {
+                if sent_after == 0 {
+                    std::future::pending::<()>().await;
+                }
+                true
+            }
+        };
+        let change = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            route.changed();
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            first = route.first_to_answer(answers) => assert_eq!(first.as_deref(), Some("192.0.2.20")),
+            () = change => {}
+            () = tokio::time::sleep(Duration::from_secs(5)) => panic!("still asking over the old network"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_read_is_asked_again_only_once_the_server_is_found_after_a_change() {
+        let route = two_addresses();
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let ask = || async {
+            if asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                std::future::pending::<()>().await;
+            }
+            "answer"
+        };
+        let found = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(route.found_asking_again(), 0, "nothing had changed");
+            route.changed();
+            assert_eq!(route.found_asking_again(), 1);
+            assert_eq!(route.found_asking_again(), 0, "already asked again");
+        };
+        let (answer, ()) = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(route.read(ask), found) })
+            .await
+            .expect("the read was never asked again");
+        assert_eq!(answer, "answer");
+        assert_eq!(asked.into_inner(), 2);
     }
 }

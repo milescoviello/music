@@ -4,6 +4,7 @@ use md5::Md5;
 use md5::digest::Digest;
 use url::Url;
 
+use crate::connections::Connections;
 use crate::models::test_copy;
 use crate::models::{PayloadKeyed, decode_payload};
 use crate::server_route::ServerRoute;
@@ -19,7 +20,7 @@ impl SubsonicAuth {
         uuid.chars().filter(|c| *c != '-').take(12).collect()
     }
 
-    /// Subsonic mandates a salted MD5. MD5 is not a choice we are making here.
+    /// Subsonic mandates a salted MD5.
     pub fn token(password: &str, salt: &str) -> String {
         let mut hasher = Md5::new();
         hasher.update(password.as_bytes());
@@ -88,8 +89,7 @@ impl SubsonicAuth {
     }
 }
 
-/// Percent-encode for a query component: everything but the unreserved set. A "+" left
-/// bare reads as a space to the server, so it goes as %2B (Swift's `encodingPlus`).
+/// A "+" left bare reads as a space to the server, so it goes as %2B.
 fn percent_encode(value: &str) -> String {
     let mut out = String::new();
     for byte in value.bytes() {
@@ -103,8 +103,7 @@ fn percent_encode(value: &str) -> String {
 
 fn uuid_v4() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
-    // Not cryptographic randomness for keys -- a salt only -- but mix the clock and an
-    // address so consecutive salts differ.
+    // A salt, not a key: the clock and an address are random enough.
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -122,10 +121,8 @@ fn uuid_v4() -> String {
     out
 }
 
-/// Media URLs are handed to the player and to the artwork cache, both of which key on
-/// the URL. The salt is therefore fixed for the life of the session: a fresh salt per
-/// call would produce a different URL for the same image on every access, so nothing
-/// would ever cache-hit and the player would re-authenticate on every seek.
+/// One salt for the session: the player and the artwork cache key on the URL, so a fresh salt per call would
+/// miss the cache every time and sign in again on every seek.
 pub struct SubsonicSigner {
     pub base_url: Url,
     pub username: String,
@@ -172,15 +169,11 @@ pub struct Credentials {
 pub enum ClientError {
     NotConfigured,
     Server(String),
-    /// The server answered, with a Subsonic error: this request was refused -- an id it
-    /// no longer has, say -- not the network or the server being down. Kept apart from
-    /// `Server`, which also covers a reply that is not the server's at all (a captive
-    /// portal's page), so the outbox can tell one bad item from no server.
+    /// Kept apart from `Server`, which also covers a reply that is not the server's at all (a captive portal's
+    /// page), so the outbox can tell one bad item from no server.
     Rejected(String),
     Transport(String),
-    /// Sent, but no answer came back: a timeout, or the connection dropped. Unlike
-    /// `Transport`, the server may have acted on it, so a play sent again could count
-    /// twice.
+    /// Unlike `Transport`, the server may have acted on it, so a play sent again could count twice.
     Unanswered(String),
 }
 
@@ -195,8 +188,6 @@ impl ClientError {
         }
     }
 
-    /// Transport failures mean "the server was unreachable", which is what offline
-    /// detection keys on. A server *error* means we reached it fine.
     pub fn is_transport(&self) -> bool {
         matches!(self, ClientError::Transport(_) | ClientError::Unanswered(_))
     }
@@ -247,7 +238,7 @@ fn write_blocked(endpoint: &str) -> bool {
 
 #[derive(Clone)]
 pub struct SubsonicClient {
-    http: reqwest::Client,
+    http: Connections,
     credentials: Option<Credentials>,
     route: Option<Arc<ServerRoute>>,
     hooks: Arc<Hooks>,
@@ -259,10 +250,8 @@ type SilenceHook = Arc<dyn Fn(bool) + Send + Sync>;
 #[derive(Default)]
 struct Hooks {
     on_answer: std::sync::RwLock<Option<AnswerHook>>,
-    /// Told of every request that got no answer at all -- refused, timed out, no route.
-    /// `confirmed`: the quick question itself went unanswered. Any other request can go
-    /// unanswered on its own -- one song whose file the server hangs reading -- while the
-    /// server answers everything else, so that is only a reason to ask the quick question.
+    /// Told `true` only when the quick question itself went unanswered: any other request can go unanswered on its
+    /// own (one song whose file the server hangs reading) while the server answers everything else.
     on_silence: std::sync::RwLock<Option<SilenceHook>>,
 }
 
@@ -305,15 +294,9 @@ impl SubsonicClient {
     }
 
     pub fn with_route(route: Option<Arc<ServerRoute>>) -> Self {
-        // The default 60s timeout is why offline apps feel broken: every tap hangs for a
-        // minute before falling back. Offline detection is only as fast as the failure,
-        // and this server is on the LAN.
-        let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(8))
-            .build()
-            .expect("reqwest client");
+        // Offline detection is only as fast as the failure.
         Self {
-            http,
+            http: Connections::new(Some(std::time::Duration::from_secs(8)), route.clone()),
             credentials: None,
             route,
             hooks: Arc::new(Hooks::default()),
@@ -371,6 +354,10 @@ impl SubsonicClient {
         self.credentials = credentials;
     }
 
+    pub fn is_configured(&self) -> bool {
+        self.credentials.is_some()
+    }
+
     pub fn make_signer(&self) -> Option<SubsonicSigner> {
         self.credentials.as_ref().map(SubsonicSigner::new)
     }
@@ -399,8 +386,7 @@ impl SubsonicClient {
         .ok_or(ClientError::NotConfigured)
     }
 
-    /// Same parameters, moved into a form body: a 292-track playlist's save is ~7 KB of
-    /// repeated `id=` parameters, and a URL that long is not something to rely on.
+    /// A form body, as a 292-track playlist's save is ~7 KB of repeated `id=` parameters: too long for a URL.
     async fn post(
         &self,
         endpoint: &str,
@@ -425,6 +411,7 @@ impl SubsonicClient {
         self.send(
             endpoint,
             self.http
+                .client()
                 .post(url)
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .body(body),
@@ -442,7 +429,7 @@ impl SubsonicClient {
             return Err(ClientError::Server("A test copy does not write to the server.".into()));
         }
         let url = self.data_url(endpoint, query, repeated)?;
-        self.send(endpoint, self.http.get(url)).await
+        self.send(endpoint, self.http.client().get(url)).await
     }
 
     async fn get<T: PayloadKeyed>(
@@ -454,7 +441,11 @@ impl SubsonicClient {
         if write_blocked(endpoint) {
             return Err(ClientError::Server("Server returned no data.".into()));
         }
-        let envelope = self.fetch(endpoint, query, repeated).await?;
+        let envelope = if WRITE_ENDPOINTS.contains(&endpoint) {
+            self.fetch(endpoint, query, repeated).await?
+        } else {
+            self.http.read(|| self.fetch(endpoint, query, repeated)).await?
+        };
         self.envelope::<T>(&envelope, endpoint)
     }
 
@@ -512,7 +503,7 @@ impl SubsonicClient {
     pub async fn ping_with_timeout(&self, timeout: std::time::Duration) -> Result<(), ClientError> {
         let url = self.data_url("ping.view", &[], &[])?;
         let started = std::time::Instant::now();
-        match self.http.get(url).timeout(timeout).send().await {
+        match self.http.client().get(url).timeout(timeout).send().await {
             Ok(_) => {
                 self.answered(started);
                 Ok(())
@@ -526,9 +517,7 @@ impl SubsonicClient {
         }
     }
 
-    /// Whether the server answers at `host`, one of its machine's addresses, whichever
-    /// is in use: a Subsonic answer, not just any, since on a stranger's network the
-    /// address set up can belong to something else.
+    /// A Subsonic answer, not just any: on a stranger's network the address set up can belong to something else.
     pub async fn answers_at(&self, host: &str, timeout: std::time::Duration) -> bool {
         let Some(credentials) = &self.credentials else {
             return false;

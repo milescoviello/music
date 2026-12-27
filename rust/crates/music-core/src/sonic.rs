@@ -1,6 +1,7 @@
 use serde::de::DeserializeOwned;
 use url::Url;
 
+use crate::connections::Connections;
 use crate::server_route::ServerRoute;
 
 #[derive(Debug, Clone)]
@@ -24,10 +25,8 @@ impl SonicError {
         }
     }
 
-    /// A reply that arrived but could not be read is about that track alone. The service
-    /// once sent `NaN` in the levels of every 96 kHz track, 2,887 of them, and a reply
-    /// with `NaN` is not JSON; taken for the service being down, any one of those tracks
-    /// blanked every seekbar for the two minutes after it.
+    /// A reply that could not be read is about that track alone: taken for the service being down, one track whose
+    /// levels held `NaN` blanked every seekbar for two minutes.
     pub fn is_service_wide(&self) -> bool {
         match &self.kind {
             SonicErrorKind::Transport(_) => true,
@@ -84,7 +83,7 @@ fn percent_encode(value: &str) -> String {
 
 #[derive(Clone)]
 pub struct SonicClient {
-    http: reqwest::Client,
+    http: Connections,
     pub configuration: Configuration,
     route: Option<std::sync::Arc<ServerRoute>>,
 }
@@ -125,7 +124,7 @@ impl SonicClient {
 
     pub fn with_route(configuration: Configuration, route: Option<std::sync::Arc<ServerRoute>>) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: Connections::new(None, route.clone()),
             configuration,
             route,
         }
@@ -145,7 +144,7 @@ impl SonicClient {
     }
 
     fn request(&self, url: Url) -> reqwest::RequestBuilder {
-        let mut request = self.http.get(url);
+        let mut request = self.http.client().get(url);
         if let Some(token) = self.configuration.token.as_deref().filter(|t| !t.is_empty()) {
             request = request.header("X-Sonic-Token", token);
         }
@@ -153,6 +152,15 @@ impl SonicClient {
     }
 
     pub async fn get_if_present<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+        timeout: std::time::Duration,
+    ) -> Result<Option<T>, SonicError> {
+        self.http.read(|| self.get_once(path, query, timeout)).await
+    }
+
+    async fn get_once<T: DeserializeOwned>(
         &self,
         path: &str,
         query: &[(String, String)],
@@ -175,7 +183,6 @@ impl SonicClient {
             return Err(SonicError::status(status));
         }
         let data = answer.bytes().await.map_err(|e| self.unanswered(&e))?;
-        // A reply with NaN is not JSON, and must not be taken for a working service.
         serde_json::from_slice(&data).map(Some).map_err(|e| SonicError {
             kind: SonicErrorKind::Transport(format!("unreadable: {e}")),
         })
@@ -201,7 +208,7 @@ impl SonicClient {
         let url = self.url(path, &[]).ok_or(SonicError {
             kind: SonicErrorKind::BadURL,
         })?;
-        let mut request = self.http.post(url).timeout(timeout).json(body);
+        let mut request = self.http.client().post(url).timeout(timeout).json(body);
         if let Some(token) = self.configuration.token.as_deref().filter(|t| !t.is_empty()) {
             request = request.header("X-Sonic-Token", token);
         }
@@ -301,6 +308,10 @@ impl SonicClient {
     }
 
     pub async fn radar_cover(&self, path: &str) -> Result<Option<Vec<u8>>, SonicError> {
+        self.http.read(|| self.radar_cover_once(path)).await
+    }
+
+    async fn radar_cover_once(&self, path: &str) -> Result<Option<Vec<u8>>, SonicError> {
         let url = self.url(path, &[]).ok_or(SonicError {
             kind: SonicErrorKind::BadURL,
         })?;
@@ -437,6 +448,7 @@ impl SonicClient {
         })?;
         let mut request = self
             .http
+            .client()
             .post(url)
             .timeout(timeout)
             .header("Content-Type", "text/plain; charset=utf-8")
@@ -539,8 +551,7 @@ pub struct RadarItem {
     pub upcoming: bool,
     #[serde(default)]
     pub cover: Option<String>,
-    /// The cover through the service, which fetches it from the archive once: the
-    /// archive's own address redirects to archive.org, which some networks refuse.
+    /// Through the service: the archive's own address redirects to archive.org, which some networks refuse.
     #[serde(default, rename = "coverPath")]
     pub cover_path: Option<String>,
 }
