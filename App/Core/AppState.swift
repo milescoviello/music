@@ -156,7 +156,8 @@ final class AppState {
         queueSync.isPlaceShared = { ServerLink.shared.status == .linked }
 
         let client = client
-        Task {
+        let outbox = outbox
+        Task { [weak self] in
             await client.setOnAnswer { [weak self] sent in
                 guard let self else { return }
                 Task { @MainActor in self.serverAnswered(sentAt: sent) }
@@ -170,7 +171,7 @@ final class AppState {
             await outbox.setOnChange { [weak self] in
                 Task { @MainActor in self?.refreshWaitingToSync() }
             }
-            self.refreshWaitingToSync()
+            self?.refreshWaitingToSync()
         }
         downloadExtras.attach(self)
 
