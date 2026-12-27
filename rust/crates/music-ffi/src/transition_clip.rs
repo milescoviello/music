@@ -94,7 +94,7 @@ pub struct ShareableTransitions {
 
 #[uniffi::export]
 pub fn shareable_transitions() -> ShareableTransitions {
-    let engine = crate::engine_slot().lock().unwrap().clone();
+    let engine = crate::engine_slot().get();
     let pairs =
         engine.and_then(|engine| engine.ask(|e| (e.playback.last_transition(), e.playback.coming_transition())));
     let (last, coming) = pairs.unwrap_or_default();
@@ -123,7 +123,7 @@ impl TransitionPair {
         letters: Arc<dyn ClipLettering>,
     ) -> Result<Arc<TransitionClip>, ClipError> {
         let failed = |why: String| ClipError::Failed { why };
-        let app = crate::app_slot().lock().unwrap().clone();
+        let app = crate::app_slot().get();
         let app = app.ok_or_else(|| failed("the player has not started".into()))?;
         let made = transition_clip::record(&app, self.from.clone(), self.into.clone()).map_err(failed)?;
         let sides = [

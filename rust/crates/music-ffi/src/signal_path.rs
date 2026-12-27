@@ -67,7 +67,7 @@ pub fn signal_path(
     output_rate: Option<u32>,
     equalizer_name: Option<String>,
 ) -> Option<SignalPathInfo> {
-    let app = crate::app_slot().lock().unwrap().clone()?;
+    let app = crate::app_slot().get()?;
     let route = OutputRoute {
         name: output_name,
         kind: kind(output_kind),

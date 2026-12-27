@@ -49,7 +49,7 @@ pub fn cycle_repeat() {
 pub fn set_volume(level: f64) {
     let level = level.clamp(0.0, 1.0);
     volume_bits().store(level.to_bits(), Ordering::SeqCst);
-    if let Some(backend) = backend_slot().lock().unwrap().as_ref() {
+    if let Some(backend) = backend_slot().get() {
         backend.set_volume(level);
     }
 }
@@ -62,7 +62,7 @@ pub fn get_volume() -> f64 {
 /// The system's media services restarted, and the stream from before plays to nothing.
 #[uniffi::export]
 pub fn restart_audio_output() {
-    if let Some(backend) = backend_slot().lock().unwrap().as_ref() {
+    if let Some(backend) = backend_slot().get() {
         backend.restart();
     }
     crate::sound_ahead::sound_sent_was_lost();
