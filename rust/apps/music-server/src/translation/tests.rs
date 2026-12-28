@@ -45,7 +45,8 @@ impl Fixture {
     fn settled(&self, words: &[&str]) -> (u16, Value) {
         for _ in 0..500 {
             let answer = self.ask(words, None, false);
-            if answer.0 != 202 && answer.1.get("draft").is_none() {
+            let works = !locked(&self.translations.waiting).pending.is_empty();
+            if answer.0 != 202 && answer.1.get("draft").is_none() && !works {
                 return answer;
             }
             std::thread::sleep(Duration::from_millis(10));
