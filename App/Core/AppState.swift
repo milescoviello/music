@@ -439,6 +439,7 @@ final class AppState {
             let quiet = Diagnostics.duration(Date.now.timeIntervalSince(silent))
             Task { await Diagnostics.shared.record("network", "the server answers again, after \(quiet) without") }
             askWaitingReadsAgain()
+            player.serverMayBeBack()
             downloadExtras.serverAnswered()
             autoplay.serverChanged()
             serverReturns += 1
@@ -479,6 +480,11 @@ final class AppState {
         probeWhileSilent()
         player.serverWentSilent()
         autoplay.serverChanged()
+    }
+
+    func serverMayBeBack() {
+        guard isServerSilent else { return }
+        Task { _ = await serverAnswersQuickly() }
     }
 
     private func probeWhileSilent() {

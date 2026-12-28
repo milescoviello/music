@@ -122,6 +122,13 @@ impl App {
         });
     }
 
+    pub fn server_may_be_back(self: &Arc<Self>) {
+        if self.is_server_silent() {
+            let app = self.clone();
+            self.runtime.spawn(async move { app.server_answers_quickly().await });
+        }
+    }
+
     pub async fn server_answers_quickly(self: &Arc<Self>) -> bool {
         let client = self.tasks_client();
         if self.route.hosts().len() < 2 {

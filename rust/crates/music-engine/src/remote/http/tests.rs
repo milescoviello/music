@@ -109,7 +109,7 @@ impl _Player for Recorder {
     fn release(&self, _to: Option<&str>) {}
 }
 
-fn server(
+pub(crate) fn server(
     dir: &std::path::Path,
     on_pairing: Option<Arc<dyn Fn(Option<crate::remote::server::Pairing>) + Send + Sync>>,
 ) -> ControlServer {

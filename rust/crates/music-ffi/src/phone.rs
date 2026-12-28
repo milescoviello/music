@@ -267,6 +267,14 @@ pub fn server_went_silent() {
 }
 
 #[uniffi::export]
+pub fn server_may_be_back() {
+    let app = app_slot().get();
+    if let Some(app) = app {
+        app.server_may_be_back();
+    }
+}
+
+#[uniffi::export]
 pub fn server_address_changed() {
     let app = app_slot().get();
     if let Some(app) = app {
