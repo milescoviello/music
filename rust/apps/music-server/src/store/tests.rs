@@ -28,6 +28,44 @@ fn waiting(store: &Store) -> Vec<String> {
 }
 
 #[test]
+fn a_song_is_read_while_a_long_read_or_write_goes_on() {
+    let (_folder, store) = store();
+    store.sync(&[track("one")]).unwrap();
+    store.save("one", &analysed(&[-9.0])).unwrap();
+    let store = std::sync::Arc::new(store);
+    let busy = store.lock();
+    busy.execute_batch("begin immediate; update tracks set plays = 9")
+        .unwrap();
+    let (answered, answer) = std::sync::mpsc::channel();
+    let asking = store.clone();
+    std::thread::spawn(move || {
+        let rhythm = asking.rhythm("one").unwrap().unwrap();
+        let levels = asking.levels("one").unwrap().unwrap();
+        answered
+            .send((rhythm.bpm, levels.len(), asking.counts().unwrap()))
+            .unwrap();
+    });
+    let (bpm, levels, counts) = answer
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the song waited for the long one");
+    assert_eq!((bpm, levels), (Some(120.0), 2));
+    assert_eq!((counts.tracks, counts.analysed, counts.failed), (1, 1, 0));
+    busy.execute_batch("commit").unwrap();
+}
+
+#[test]
+fn the_counts_and_the_average_never_walk_the_table() {
+    let (_folder, store) = store();
+    for query in [COUNTS, LOUDNESS_AVERAGE] {
+        let plan: String = store
+            .quick()
+            .query_row(&format!("explain query plan {query}"), [], |row| row.get(3))
+            .unwrap();
+        assert!(plan.contains("COVERING INDEX tracks_state"), "{plan}");
+    }
+}
+
+#[test]
 fn a_library_is_taken_in_and_only_new_audio_is_analysed_again() {
     let (_folder, store) = store();
     let (one, two) = (track("one"), track("two"));

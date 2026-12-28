@@ -37,6 +37,7 @@ create table if not exists same_recording (
     id text primary key,
     grp integer not null
 );
+create index if not exists tracks_state on tracks (analysed_at, error, loudness);
 ";
 
 const ADDED_COLUMNS: [(&str, &str); 13] = [
@@ -55,10 +56,16 @@ const ADDED_COLUMNS: [(&str, &str); 13] = [
     ("end_beats", "text"),
 ];
 
+const COUNTS: &str = "select count(*), count(analysed_at), count(error) from tracks";
+const LOUDNESS_AVERAGE: &str =
+    "select avg(loudness) from tracks where loudness is not null and analysed_at is not null";
+
 pub type Result<T> = rusqlite::Result<T>;
 
 pub struct Store {
     connection: Mutex<Connection>,
+    /// A walk of the whole table takes seconds once the file has left memory: what the apps wait for is read here.
+    quick: Mutex<Connection>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -183,13 +190,21 @@ impl Store {
                 connection.execute(&format!("alter table tracks add column {name} {kind}"), [])?;
             }
         }
+        let quick = Connection::open(path)?;
+        quick.busy_timeout(Duration::from_secs(30))?;
+        quick.pragma_update(None, "query_only", true)?;
         Ok(Store {
             connection: Mutex::new(connection),
+            quick: Mutex::new(quick),
         })
     }
 
     fn lock(&self) -> MutexGuard<'_, Connection> {
         self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn quick(&self) -> MutexGuard<'_, Connection> {
+        self.quick.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn rows<T>(&self, sql: &str, parameters: impl Params, read: impl FnMut(&Row) -> Result<T>) -> Result<Vec<T>> {
@@ -198,7 +213,7 @@ impl Store {
 
     fn column<T: rusqlite::types::FromSql>(&self, column: &str, id: &str) -> Result<Option<T>> {
         let found = self
-            .lock()
+            .quick()
             .query_row(&format!("select {column} from tracks where id = ?1"), [id], |row| {
                 row.get(0)
             })
@@ -357,17 +372,13 @@ impl Store {
     }
 
     pub fn counts(&self) -> Result<Counts> {
-        self.lock().query_row(
-            "select count(*), count(analysed_at), count(error) from tracks",
-            [],
-            |row| {
-                Ok(Counts {
-                    tracks: row.get(0)?,
-                    analysed: row.get(1)?,
-                    failed: row.get(2)?,
-                })
-            },
-        )
+        self.quick().query_row(COUNTS, [], |row| {
+            Ok(Counts {
+                tracks: row.get(0)?,
+                analysed: row.get(1)?,
+                failed: row.get(2)?,
+            })
+        })
     }
 
     pub fn vectors_by_path(&self) -> Result<Vec<(String, Vec<u8>)>> {
@@ -396,7 +407,7 @@ impl Store {
     }
 
     pub fn rhythm(&self, id: &str) -> Result<Option<Rhythm>> {
-        self.lock()
+        self.quick()
             .query_row(
                 "select bpm, beat_confidence, beats, key, scale, key_strength, coalesce(heard, duration), loudness, \
                  end_beats from tracks where id = ?1 and analysed_at is not null",
@@ -471,11 +482,7 @@ impl Store {
     }
 
     pub fn loudness_average(&self) -> Result<Option<f64>> {
-        self.lock().query_row(
-            "select avg(loudness) from tracks where loudness is not null and analysed_at is not null",
-            [],
-            |row| row.get(0),
-        )
+        self.quick().query_row(LOUDNESS_AVERAGE, [], |row| row.get(0))
     }
 
     pub fn path(&self, id: &str) -> Result<Option<String>> {
