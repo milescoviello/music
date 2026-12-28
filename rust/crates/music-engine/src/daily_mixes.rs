@@ -1,9 +1,4 @@
-//! Made for You: the day's mixes, built a few at a time from what is played, kept for the
-//! day, and grown while one plays to its end. (Swift: `DailyMixes`.)
-//!
-//! Kept in the cache as `daily-mixes-2-<scope>`, `{"day":<start of day>,"scope":..,
-//! "mixes":[..],"nextRecipe":..}`, as Swift kept it, so both apps show the same mixes on
-//! a day.
+//! Kept in the cache as Swift kept it, so both apps show the same mixes on a day.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -152,7 +147,6 @@ fn cache_key(scope_key: &str) -> String {
     format!("daily-mixes-2-{scope_key}")
 }
 
-/// The start of today, local, in seconds since 2001 (Swift's `startOfDay`).
 fn today() -> f64 {
     use chrono::TimeZone;
     let midnight = chrono::Local::now().date_naive().and_hms_opt(0, 0, 0).unwrap();
@@ -201,7 +195,6 @@ impl DailyMixes {
         self.inner.lock().unwrap().can_load_more
     }
 
-    /// Whether a mix of this title is playing and can still grow.
     pub fn extends(&self, title: &str) -> bool {
         self.inner
             .lock()
@@ -412,10 +405,6 @@ impl DailyMixes {
         app.cache.store(&stored, &cache_key(scope_key));
     }
 
-    // MARK: Growing a mix as it plays
-
-    /// From the engine thread when a mix playing has few songs left: more, appended to the
-    /// queue if it is still that mix.
     pub fn extend(app: &Arc<App>, title: &str, scope: LibraryScope) {
         let Some(found) = ({
             let mut inner = app.mixes.inner.lock().unwrap();
@@ -533,8 +522,6 @@ impl DailyMixes {
         self.persist(app, &scope_key);
     }
 
-    // MARK: Building
-
     async fn build(
         &self,
         app: &Arc<App>,
@@ -603,14 +590,14 @@ impl DailyMixes {
                 decade_mix(app, *decades.get(p)?, index, scope, day, &used, &identities).await
             }
         }?;
-        // Kept to the instrumental filter; a mix left with nothing is not offered.
         let songs = VoicesService::keep(app, built.songs).await;
         (!songs.is_empty()).then_some(Mix { songs, ..built })
     }
 
     async fn ensure_context(&self, app: &Arc<App>, scope: &LibraryScope, generation: u64) -> Option<Arc<Context>> {
-        if let Some(context) = self.inner.lock().unwrap().context.clone() {
-            return Some(context);
+        let kept = self.inner.lock().unwrap().context.clone();
+        if kept.is_some() {
+            return kept;
         }
         let samples = samples(app).await;
         if samples.is_empty() {

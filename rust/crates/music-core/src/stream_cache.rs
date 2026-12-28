@@ -1,11 +1,4 @@
-//! Whole copies of what plays next, fetched ahead so a skip, a fade or a lost signal finds
-//! the song already here. (Swift: `StreamCache`.)
-//!
-//! The controller plans it (`prefetch`): the current song and the next ones, at the quality
-//! this network asks for. One file at a time, in that order; a plan that changes cancels a
-//! fetch no longer wanted, but never refetches the one on its way. Least recently used
-//! files go when the cache passes its size; what the plan wants is never evicted. A cache
-//! must never be what fills the disk: nothing is fetched with less than 512 MB free.
+//! A cache must never be what fills the disk: nothing is fetched with less than 512 MB free.
 
 use std::collections::HashSet;
 use std::io::Read;
@@ -21,7 +14,6 @@ use crate::models::Song;
 use crate::paths::Paths;
 use crate::streaming::StreamVariant;
 
-/// One song to have here, at a quality, from an address.
 #[derive(Debug, Clone)]
 pub struct Request {
     pub song: Song,
@@ -55,7 +47,6 @@ pub struct StreamCache {
 }
 
 impl StreamCache {
-    /// The song being fetched right now, if any (Swift's `fetchingSongID`).
     pub fn fetching_song_id(&self) -> Option<String> {
         self.state
             .lock()
@@ -92,12 +83,10 @@ impl StreamCache {
         cache
     }
 
-    /// Told when a song lands: the player swaps a waiting stream for the file.
     pub fn set_on_cached(&self, callback: impl Fn(&Song, &PathBuf) + Send + Sync + 'static) {
         *self.on_cached.lock().unwrap() = Some(Arc::new(callback));
     }
 
-    /// Told the song id of each copy taken out to make room, for what is kept beside it.
     pub fn set_on_evicted(&self, callback: impl Fn(&str) + Send + Sync + 'static) {
         *self.on_evicted.lock().unwrap() = Some(Arc::new(callback));
     }
@@ -107,7 +96,8 @@ impl StreamCache {
     }
 
     fn note(&self, line: &str) {
-        if let Some(log) = self.log.lock().unwrap().clone() {
+        let log = self.log.lock().unwrap().clone();
+        if let Some(log) = log {
             log(line);
         }
     }
@@ -115,8 +105,6 @@ impl StreamCache {
     fn index_path(&self) -> PathBuf {
         self.directory.join("index.json")
     }
-
-    // MARK: Reading
 
     pub fn total_bytes(&self) -> i64 {
         self.state.lock().unwrap().index.total_bytes()
@@ -135,21 +123,18 @@ impl StreamCache {
         self.tell_evicted(&evicted);
     }
 
-    /// The copy of a song at least as good as `wanted`, if here.
     pub fn file(&self, song_id: &str, wanted: &StreamVariant) -> Option<PathBuf> {
         let mut state = self.state.lock().unwrap();
         let entry = state.index.entry(song_id, wanted)?.clone();
         self.verified(&mut state, &entry)
     }
 
-    /// Any copy, whatever its quality.
     pub fn any_file(&self, song_id: &str) -> Option<PathBuf> {
         let mut state = self.state.lock().unwrap();
         let entry = state.index.get(song_id)?.clone();
         self.verified(&mut state, &entry)
     }
 
-    /// Whether there is a copy good enough, without touching the bookkeeping.
     pub fn has(&self, song_id: &str, wanted: &StreamVariant) -> bool {
         self.state.lock().unwrap().index.entry(song_id, wanted).is_some()
     }
@@ -157,7 +142,6 @@ impl StreamCache {
     fn verified(&self, state: &mut State, entry: &CacheEntry) -> Option<PathBuf> {
         let path = self.directory.join(&entry.file_name);
         if !path.exists() {
-            // Purged behind the index's back.
             state.index.remove(&entry.song_id);
             state.dirty = true;
             return None;
@@ -167,10 +151,6 @@ impl StreamCache {
         Some(path)
     }
 
-    // MARK: Planning
-
-    /// What will be needed, in order. Anything already here, refused, or waiting out a retry
-    /// is skipped.
     pub fn prefetch(self: &Arc<Self>, requests: Vec<Request>) {
         let mut state = self.state.lock().unwrap();
         state.protected = requests.iter().map(|r| r.song.id.clone()).collect();
@@ -214,7 +194,6 @@ impl StreamCache {
         self.state.lock().unwrap().retries.network_returned(SystemTime::now());
     }
 
-    /// The next retry, if one is waiting: the owner calls `retry_due` then.
     pub fn next_retry(&self) -> Option<SystemTime> {
         let state = self.state.lock().unwrap();
         let ids: Vec<String> = state.last_requests.iter().map(|r| r.song.id.clone()).collect();
@@ -238,8 +217,6 @@ impl StreamCache {
         drop(state);
         self.save();
     }
-
-    // MARK: Fetching
 
     fn start_next(self: &Arc<Self>) {
         let mut state = self.state.lock().unwrap();
@@ -364,7 +341,8 @@ impl StreamCache {
                 let evicted = self.evict(&mut state);
                 drop(state);
                 self.tell_evicted(&evicted);
-                if let Some(callback) = self.on_cached.lock().unwrap().clone() {
+                let callback = self.on_cached.lock().unwrap().clone();
+                if let Some(callback) = callback {
                     callback(&request.song, &destination);
                 }
             }
@@ -412,8 +390,6 @@ impl StreamCache {
         }
     }
 
-    // MARK: Persistence
-
     fn load(&self) {
         let mut state = self.state.lock().unwrap();
         if let Some(index) = std::fs::read(self.index_path())
@@ -452,7 +428,6 @@ impl StreamCache {
         }
     }
 
-    /// Writes the index (atomically). Called after changes and on quit.
     pub fn save(&self) {
         let mut state = self.state.lock().unwrap();
         state.dirty = false;

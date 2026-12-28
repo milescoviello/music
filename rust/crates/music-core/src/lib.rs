@@ -22,6 +22,7 @@ pub mod server_route;
 pub mod server_text;
 pub mod settings;
 pub mod settings_log;
+pub mod slot;
 pub mod sonic;
 pub mod stream_cache;
 pub mod streaming;

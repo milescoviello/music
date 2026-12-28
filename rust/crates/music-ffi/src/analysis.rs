@@ -4,7 +4,7 @@ use music_core::analysis::{Analysis, Fetched, facts, section_title};
 use music_engine::app::{App, Event};
 use music_engine::track_analyses::TrackAnalyses;
 
-use crate::slot::Slot;
+use music_core::slot::Slot;
 
 #[derive(Debug, PartialEq, uniffi::Record)]
 pub struct AnalysisFact {

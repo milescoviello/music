@@ -85,8 +85,6 @@ impl Remote {
         self.server.state.lock().unwrap().players.found(&seen);
     }
 
-    /// Every way to a device, each with the token it takes: its own addresses with its pairing token or the
-    /// account's, then the home server's relay while it is linked.
     fn routes(&self, computer: &Computer) -> Vec<(String, String)> {
         let account = self.server.state.lock().unwrap().account_token.clone();
         let mut routes: Vec<(String, String)> = Vec::new();
@@ -168,7 +166,6 @@ impl Remote {
         })
     }
 
-    /// Plays to `computer` from now on, pairing first if need be.
     pub async fn select(self: &Arc<Self>, computer: Computer, moving: bool) {
         if self.session().is_some_and(|s| s.computer.id == computer.id) {
             return;
@@ -189,7 +186,8 @@ impl Remote {
             return;
         };
         let handover = if moving { self.handover() } else { None };
-        if let Some(old) = self.play_on_state.lock().unwrap().session.take() {
+        let old = self.play_on_state.lock().unwrap().session.take();
+        if let Some(old) = old {
             old.stop();
         }
         let notify = self.play_on_changed.0.clone();
@@ -200,19 +198,19 @@ impl Remote {
         {
             let weak = Arc::downgrade(self);
             let lost = computer.clone();
-            *session.on_unauthorized.lock().unwrap() = Some(Box::new(move || {
+            session.on_unauthorized.set(Some(Arc::new(move || {
                 if let Some(remote) = weak.upgrade() {
                     remote.lost_pairing(&lost);
                 }
-            }));
+            })));
             let weak = Arc::downgrade(self);
             let gone = Arc::downgrade(&session);
-            *session.on_lost.lock().unwrap() = Some(Box::new(move |undelivered| {
+            session.on_lost.set(Some(Arc::new(move |undelivered| {
                 let (Some(remote), Some(session)) = (weak.upgrade(), gone.upgrade()) else {
                     return;
                 };
                 remote.lost(&session, undelivered);
-            }));
+            })));
         }
         self.app.log(
             "remote",
@@ -294,8 +292,6 @@ impl Remote {
             .send(move |e| e.playback.play_songs(songs, position, &source, false, elapsed, station));
     }
 
-    /// The computer played to stopped answering (its app closed, its network gone): back to this computer and
-    /// its own queue, said so, and a song or list just chosen played here rather than lost on the way.
     fn lost(self: &Arc<Self>, session: &Arc<Session>, undelivered: Option<RemoteCommand>) {
         {
             let mut state = self.play_on_state.lock().unwrap();
@@ -510,8 +506,7 @@ impl Remote {
         }
     }
 
-    /// Whether the computer being played to plays from a different server than this one: its songs' ids would
-    /// mean nothing there.
+    /// This one's song ids would mean nothing on another server.
     pub fn plays_from_another_server(&self) -> bool {
         let Some(session) = self.session() else {
             return false;

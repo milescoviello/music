@@ -1,14 +1,11 @@
-//! The engine's one thread. (Swift: the main actor.)
-//!
-//! Everything that changes playback happens here, in turn: commands from the UI or the
-//! iPhone layer, events from the player, timers, and the answers of work done on workers.
-//! The UI never touches the controller directly; it sends jobs and reads snapshots.
+//! Everything that changes playback happens on this one thread, in turn, so a listener called on it must not block.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use music_core::models::Song;
+use music_core::slot::Slot;
 use music_player::output::PlayerEvent;
 use serde::Serialize;
 
@@ -41,7 +38,6 @@ pub struct PlaybackSnapshot {
     pub speed: f32,
     pub position: usize,
     pub count: usize,
-    /// Changes whenever the queue does: what shows it fetches `QueueView` then.
     pub queue_version: u64,
     pub is_shuffled: bool,
     pub repeat: RepeatMode,
@@ -52,18 +48,10 @@ pub struct PlaybackSnapshot {
     pub trouble: Option<PlayTrouble>,
     pub resumed_from: Option<f64>,
     pub up_next_count: usize,
-    /// Counts every time something new is put on to play: what a station's batch reads
-    /// before and after, to stand down if something else was put on in the wait.
     pub play_generation: u64,
-    /// Whether the queue tops itself up (a station, or a mix that extends): the Autoplay
-    /// carousel asks before offering to extend it.
     pub is_self_extending: bool,
     pub is_streaming: bool,
-    /// The current track while it has still not opened: what a handoff waits on before
-    /// moving to the other device's place.
     pub is_opening: bool,
-    /// When the local queue was last written to disk, in unix seconds: what QueueSync and
-    /// Handoff compare a remote queue against.
     pub last_saved_at: Option<f64>,
     #[serde(skip)]
     pub playing_format: Option<music_player::output::PlayingFormat>,
@@ -139,7 +127,7 @@ impl QueueView {
     }
 }
 
-type Listener = Box<dyn Fn(&PlaybackSnapshot) + Send>;
+type Listener = Arc<dyn Fn(&PlaybackSnapshot) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct EngineHandle {
@@ -153,8 +141,6 @@ impl EngineHandle {
         let _ = self.jobs.send(Box::new(job));
     }
 
-    /// Runs `job` on the engine thread and waits for its answer. Not from the engine
-    /// thread itself.
     pub fn ask<R: Send + 'static>(&self, job: impl FnOnce(&mut Engine) -> R + Send + 'static) -> Option<R> {
         let (tx, rx) = crossbeam_channel::bounded(1);
         self.send(move |engine| {
@@ -163,11 +149,10 @@ impl EngineHandle {
         rx.recv_timeout(Duration::from_secs(10)).ok()
     }
 
-    /// Told every new snapshot, on the engine thread (hop to your own thread from there).
-    pub fn subscribe(&self, listener: impl Fn(&PlaybackSnapshot) + Send + 'static) {
+    pub fn subscribe(&self, listener: impl Fn(&PlaybackSnapshot) + Send + Sync + 'static) {
         let current = self.latest.lock().unwrap().clone();
         listener(&current);
-        self.listeners.lock().unwrap().push(Box::new(listener));
+        self.listeners.lock().unwrap().push(Arc::new(listener));
     }
 
     pub fn snapshot(&self) -> PlaybackSnapshot {
@@ -194,8 +179,6 @@ pub fn start(
     std::thread::Builder::new()
         .name("Music engine".into())
         .spawn(move || {
-            // The controller's own answers arrive on a std channel; a small bridge moves them
-            // into the select.
             let (controller_tx, controller_rx) = std::sync::mpsc::channel::<ControllerJob>();
             let (bridged_tx, bridged_rx) = unbounded::<ControllerJob>();
             std::thread::Builder::new()
@@ -250,27 +233,21 @@ fn publish(engine: &Engine, listeners: &Arc<Mutex<Vec<Listener>>>, latest: &Arc<
     }
     *last = snapshot.clone();
     drop(last);
-    for listener in listeners.lock().unwrap().iter() {
+    let listeners = listeners.lock().unwrap().clone();
+    for listener in listeners {
         listener(&snapshot);
     }
-    // The one place outside this thread that hears every changed snapshot: the UniFFI
-    // bridge forwards it to the phone's playback listener. The dedup above is the only
-    // one; a sink must not block.
-    if let Some(sink) = sink().lock().unwrap().as_ref() {
+    if let Some(sink) = SINK.get() {
         sink(&snapshot);
     }
 }
 
-/// The sink the bridge sets once, for every changed snapshot on every engine.
 type SnapshotSink = Arc<dyn Fn(&PlaybackSnapshot) + Send + Sync + 'static>;
 
-fn sink() -> &'static Mutex<Option<SnapshotSink>> {
-    static SINK: std::sync::OnceLock<Mutex<Option<SnapshotSink>>> = std::sync::OnceLock::new();
-    SINK.get_or_init(Default::default)
-}
+static SINK: Slot<SnapshotSink> = Slot::new();
 
 pub fn set_snapshot_sink(new_sink: Option<SnapshotSink>) {
-    *sink().lock().unwrap() = new_sink;
+    SINK.set(new_sink);
 }
 
 impl Engine {

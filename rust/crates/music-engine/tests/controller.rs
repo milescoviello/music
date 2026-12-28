@@ -474,10 +474,10 @@ fn phone() -> (Arc<App>, Arc<Mutex<Vec<String>>>) {
         music_core::settings::Settings::memory(),
     );
     let plays = Arc::new(Mutex::new(Vec::new()));
-    *app.play_hooks.write().unwrap() = Some(Box::new(PhoneHooks {
+    app.play_hooks.set(Some(Arc::new(PhoneHooks {
         plays: plays.clone(),
         autoplay: songs(&["x", "y"]),
-    }));
+    })));
     (app, plays)
 }
 
@@ -527,10 +527,10 @@ fn the_engines_guest_dj_stays_out_of_the_phones() {
         GuestDJService::runs_here(&app),
         "on its own (the desktop), the engine's DJ runs"
     );
-    *app.play_hooks.write().unwrap() = Some(Box::new(PhoneHooks {
+    app.play_hooks.set(Some(Arc::new(PhoneHooks {
         plays: Arc::new(Mutex::new(Vec::new())),
         autoplay: Vec::new(),
-    }));
+    })));
     assert!(!GuestDJService::runs_here(&app), "beside the phone's DJ, it does not");
     EngineContext(app).queue_replaced();
     assert_eq!(

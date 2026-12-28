@@ -1,5 +1,3 @@
-#![warn(clippy::significant_drop_in_scrutinee)]
-
 uniffi::setup_scaffolding!();
 
 mod analysis;
@@ -8,7 +6,6 @@ mod faces;
 mod local_analysis;
 mod phone;
 mod signal_path;
-mod slot;
 mod sound_afar;
 mod sound_ahead;
 mod transition_clip;
@@ -158,7 +155,7 @@ use music_player::backend::Backend;
 use music_player::output::PlayerEvent;
 use music_player::queue_output::QueueOutput;
 
-use slot::Slot;
+use music_core::slot::Slot;
 
 pub(crate) fn engine_slot() -> &'static Slot<EngineHandle> {
     static SLOT: Slot<EngineHandle> = Slot::new();
@@ -321,7 +318,7 @@ pub fn start_engine(data_dir: Option<String>, cache_dir: Option<String>, setting
     let app = App::with(paths, settings);
     // The phone's own history and skip log, before anything plays.
     if let Some(hooks) = phone_hooks_slot().get() {
-        *app.play_hooks.write().unwrap() = Some(Box::new(PhonePlays(hooks)));
+        app.play_hooks.set(Some(Arc::new(PhonePlays(hooks))));
     }
     // Before the engine restores the queue, so the track it loads has its stream address.
     if let Some(saved) = pending_credentials().take() {

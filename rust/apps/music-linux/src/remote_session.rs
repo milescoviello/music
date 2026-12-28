@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use music_core::slot::Slot;
 use music_engine::dates::Date;
 use music_engine::remote::players::Computer;
 use music_engine::remote::{
@@ -60,8 +61,8 @@ pub struct Session {
     queued: AtomicU64,
     posted: AtomicU64,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
-    on_unauthorized: Mutex<Option<Box<dyn Fn() + Send>>>,
-    on_lost: Mutex<Option<Box<dyn Fn(Option<RemoteCommand>) + Send>>>,
+    on_unauthorized: Slot<Arc<dyn Fn() + Send + Sync>>,
+    on_lost: Slot<Arc<dyn Fn(Option<RemoteCommand>) + Send + Sync>>,
     last_heard: Mutex<Instant>,
     lost: AtomicBool,
     /// Told when anything the picker or the banner shows changes.
@@ -108,8 +109,8 @@ impl Session {
             queued: AtomicU64::new(0),
             posted: AtomicU64::new(0),
             tasks: Mutex::new(Vec::new()),
-            on_unauthorized: Mutex::new(None),
-            on_lost: Mutex::new(None),
+            on_unauthorized: Slot::new(),
+            on_lost: Slot::new(),
             last_heard: Mutex::new(Instant::now()),
             lost: AtomicBool::new(false),
             on_change,
@@ -167,7 +168,8 @@ impl Session {
                 }
             }
         }));
-        if let Some(mut rx) = self.commands_rx.lock().unwrap().take() {
+        let commands = self.commands_rx.lock().unwrap().take();
+        if let Some(mut rx) = commands {
             let sending = self.clone();
             // Each command waits for the one before, so a seek and a play arrive in the order they were made.
             tasks.push(runtime.spawn(async move {
@@ -189,7 +191,7 @@ impl Session {
         if self.lost.swap(true, Ordering::SeqCst) {
             return;
         }
-        if let Some(lost) = self.on_lost.lock().unwrap().as_ref() {
+        if let Some(lost) = self.on_lost.get() {
             lost(undelivered);
         }
     }
@@ -212,7 +214,7 @@ impl Session {
                 .send();
             if let Ok(Ok(mut response)) = tokio::time::timeout(silence, request).await {
                 if response.status().as_u16() == 401 {
-                    if let Some(lost) = self.on_unauthorized.lock().unwrap().as_ref() {
+                    if let Some(lost) = self.on_unauthorized.get() {
                         lost();
                     }
                     return;
@@ -372,7 +374,7 @@ impl Session {
             Ok(response) => {
                 *self.last_heard.lock().unwrap() = Instant::now();
                 if response.status().as_u16() == 401
-                    && let Some(lost) = self.on_unauthorized.lock().unwrap().as_ref()
+                    && let Some(lost) = self.on_unauthorized.get()
                 {
                     lost();
                 }
@@ -465,9 +467,9 @@ mod tests {
             Arc::new(|| {}),
         );
         let (lost, handed_back) = std::sync::mpsc::channel();
-        *session.on_lost.lock().unwrap() = Some(Box::new(move |command| {
+        session.on_lost.set(Some(Arc::new(move |command| {
             let _ = lost.send(command);
-        }));
+        })));
         session.start(runtime.handle());
         let song = music_core::models::Song {
             id: "a".into(),

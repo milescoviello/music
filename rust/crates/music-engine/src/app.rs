@@ -12,6 +12,7 @@ use music_core::outbox::ServerOutbox;
 use music_core::paths::Paths;
 use music_core::server_route::{ServerRoute, SettingsStore};
 use music_core::settings::Settings;
+use music_core::slot::Slot;
 use music_core::stream_cache::{Request as CacheRequest, StreamCache};
 use music_core::streaming::{NetworkKind, StreamVariant, StreamingPolicy};
 use music_core::subsonic::{Credentials, SubsonicClient, SubsonicSigner};
@@ -58,7 +59,7 @@ impl SettingsStore for RouteSettings {
     }
 }
 
-type Hook<T> = Mutex<Option<Box<dyn Fn(T) + Send + Sync>>>;
+type Hook<T> = Slot<Arc<dyn Fn(T) + Send + Sync>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
@@ -192,9 +193,9 @@ pub struct App {
     pub lyrics: crate::lyrics_service::LyricsService,
     pub grab: crate::grab_service::GrabService,
     pub video: crate::video_service::VideoService,
-    pub video_hooks: RwLock<Option<Box<dyn crate::video_service::VideoHooks>>>,
+    pub video_hooks: Slot<Arc<dyn crate::video_service::VideoHooks>>,
     /// The phone's Swift side owns the files its Stats, mixes and Taste sync read, so its plays go there.
-    pub play_hooks: RwLock<Option<Box<dyn PlayHooks>>>,
+    pub play_hooks: Slot<Arc<dyn PlayHooks>>,
     pub about_flags: crate::about::AboutFlags,
     pub seekbar_levels: crate::seekbar_levels::SeekbarLevels,
     pub track_analyses: crate::track_analyses::TrackAnalyses,
@@ -314,10 +315,10 @@ impl App {
             server_silent_since: Default::default(),
             server_silent_at: Mutex::new(None),
             test_copy: std::env::var_os("MUSIC_TEST_COPY").is_some(),
-            now_playing_hook: Mutex::new(None),
-            on_phase: Mutex::new(None),
-            video_hooks: RwLock::new(None),
-            play_hooks: RwLock::new(None),
+            now_playing_hook: Slot::new(),
+            on_phase: Slot::new(),
+            video_hooks: Slot::new(),
+            play_hooks: Slot::new(),
             flushing: AtomicBool::new(false),
         });
         {
@@ -644,7 +645,7 @@ impl App {
     }
 
     pub fn set_now_playing_hook(&self, hook: impl Fn(Option<NowPlaying>) + Send + Sync + 'static) {
-        *self.now_playing_hook.lock().unwrap() = Some(Box::new(hook));
+        self.now_playing_hook.set(Some(Arc::new(hook)));
     }
 
     pub fn download_path_of(&self, song_id: &str) -> Option<PathBuf> {

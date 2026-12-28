@@ -114,11 +114,7 @@ impl GuestDJService {
     /// Not where the app runs its own DJ: with two, each took the other's picks for the listener's and
     /// kept adding until both pools ran out.
     pub fn runs_here(app: &App) -> bool {
-        !app.play_hooks
-            .read()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|h| h.has_guest_dj())
+        !app.play_hooks.get().is_some_and(|h| h.has_guest_dj())
     }
 
     pub fn queue_replaced(app: &App) {

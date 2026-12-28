@@ -118,7 +118,8 @@ impl Inner {
                         .as_deref()
                         .map(str::to_string)
                         .unwrap_or_else(|| id.clone());
-                    if let Some(hook) = self.on_output.lock().unwrap().clone() {
+                    let hook = self.on_output.lock().unwrap().clone();
+                    if let Some(hook) = hook {
                         hook(OutputDevice { id, name });
                     }
                 }
@@ -156,7 +157,8 @@ impl Inner {
         let _ = self.context().introspect().get_sink_input_info(index, move |result| {
             if let ListResult::Item(info) = result {
                 let level = VolumeLinear::from(info.volume.avg()).0.cbrt();
-                if let Some(hook) = self.on_volume.lock().unwrap().clone() {
+                let hook = self.on_volume.lock().unwrap().clone();
+                if let Some(hook) = hook {
                     hook(level);
                 }
             }
@@ -397,7 +399,8 @@ impl PulseBackend {
                 "request-uncork" => false,
                 _ => return,
             };
-            if let Some(hook) = inner.on_cork.lock().unwrap().clone() {
+            let hook = inner.on_cork.lock().unwrap().clone();
+            if let Some(hook) = hook {
                 hook(cork);
             }
         })));
