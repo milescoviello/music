@@ -287,9 +287,9 @@ impl Env {
             });
         }
         let phase_sender = phase.sender();
-        *app.on_phase.lock().unwrap() = Some(Box::new(move |p| {
+        app.on_phase.set(Some(Arc::new(move |p| {
             let _ = phase_sender.send_blocking(p);
-        }));
+        })));
         let pinned = Observable::new(app.settings.strings("playlists.pinned").unwrap_or_default());
         let playlists = Observable::new(Vec::<Playlist>::new());
         let hub = Observable::new(Hub {

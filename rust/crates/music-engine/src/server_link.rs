@@ -155,7 +155,8 @@ impl ServerLink {
     }
 
     pub fn stop(&self) {
-        if let Some(task) = self.task.lock().unwrap().take() {
+        let task = self.task.lock().unwrap().take();
+        if let Some(task) = task {
             task.abort();
         }
         self.server.set_uplink(None);
@@ -358,7 +359,8 @@ impl ServerLink {
             query.append_pair("kind", Self::kind());
             query.append_pair("version", &self.version);
             query.append_pair("addresses", &self.server.addresses.join(","));
-            if let Some(port) = *self.port.lock().unwrap() {
+            let port = *self.port.lock().unwrap();
+            if let Some(port) = port {
                 query.append_pair("port", &port.to_string());
             }
         }

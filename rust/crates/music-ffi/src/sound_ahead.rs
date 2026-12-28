@@ -5,8 +5,8 @@ use std::time::Duration;
 use music_player::backend::Backend;
 use music_player::backend::ahead::AheadSink;
 
-use crate::slot::Slot;
 use crate::{app_slot, backend_slot, with_engine};
+use music_core::slot::Slot;
 
 const SETTINGS_SETTLE: Duration = Duration::from_millis(400);
 

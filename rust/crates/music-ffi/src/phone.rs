@@ -151,7 +151,7 @@ pub fn register_phone_hooks(hooks: std::sync::Arc<dyn PhoneHooks>) {
     music_core::diagnostics::forward_to(move |area, message| for_log.log(area.to_string(), message.to_string()));
     phone_hooks_slot().set(Some(hooks.clone()));
     if let Some(app) = app_slot().get() {
-        *app.play_hooks.write().unwrap() = Some(Box::new(PhonePlays(hooks)));
+        app.play_hooks.set(Some(std::sync::Arc::new(PhonePlays(hooks))));
     }
 }
 
@@ -190,7 +190,8 @@ pub fn register_video_follower(follower: std::sync::Arc<dyn VideoFollower>) {
     let Some(app) = app_slot().get() else {
         return;
     };
-    *app.video_hooks.write().unwrap() = Some(Box::new(FollowerHooks { follower }));
+    app.video_hooks
+        .set(Some(std::sync::Arc::new(FollowerHooks { follower })));
 }
 
 #[uniffi::export]

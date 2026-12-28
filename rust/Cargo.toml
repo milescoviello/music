@@ -21,6 +21,7 @@ members = [
 # better than zipped iterators where one index walks several arrays, as in the audio code.
 [workspace.lints.clippy]
 needless_range_loop = "allow"
+significant_drop_in_scrutinee = "warn"
 
 [workspace.package]
 edition = "2024"

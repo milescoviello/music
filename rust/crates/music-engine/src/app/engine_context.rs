@@ -4,12 +4,7 @@ pub struct EngineContext(pub Arc<App>);
 
 impl EngineContext {
     fn phone_autoplay(&self) -> bool {
-        self.0
-            .play_hooks
-            .read()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|h| h.has_autoplay())
+        self.0.play_hooks.get().is_some_and(|h| h.has_autoplay())
     }
 }
 
@@ -136,21 +131,21 @@ impl AppContext for EngineContext {
     }
 
     fn video_mode(&self) -> bool {
-        if let Some(hooks) = self.0.video_hooks.read().unwrap().as_ref() {
+        if let Some(hooks) = self.0.video_hooks.get() {
             return hooks.mode();
         }
         self.0.video.mode(&self.0)
     }
 
     fn video_takes_over(&self, song: &Song) -> bool {
-        if let Some(hooks) = self.0.video_hooks.read().unwrap().as_ref() {
+        if let Some(hooks) = self.0.video_hooks.get() {
             return hooks.mode();
         }
         self.0.video.takes_over(&self.0, song)
     }
 
     fn video_follow(&self, song: Option<Song>, at: f64, playing: bool, changed: bool) {
-        if let Some(hooks) = self.0.video_hooks.read().unwrap().as_ref() {
+        if let Some(hooks) = self.0.video_hooks.get() {
             hooks.follow(song, at, playing, changed);
             return;
         }
@@ -158,7 +153,7 @@ impl AppContext for EngineContext {
     }
 
     fn video_went_remote(&self) {
-        if let Some(hooks) = self.0.video_hooks.read().unwrap().as_ref() {
+        if let Some(hooks) = self.0.video_hooks.get() {
             hooks.went_remote();
             return;
         }
@@ -194,7 +189,7 @@ impl AppContext for EngineContext {
     }
 
     fn record_skip(&self, song: &Song, at: f64) {
-        if let Some(hooks) = self.0.play_hooks.read().unwrap().as_ref() {
+        if let Some(hooks) = self.0.play_hooks.get() {
             hooks.skipped(song, at);
             return;
         }
@@ -220,7 +215,7 @@ impl AppContext for EngineContext {
         if stops {
             self.0.log("sleep", "the track ended: stopping");
             self.0.emit(Event::SleepTimer);
-            if let Some(hooks) = self.0.play_hooks.read().unwrap().as_ref() {
+            if let Some(hooks) = self.0.play_hooks.get() {
                 hooks.sleep_stopped();
             }
         }
@@ -232,7 +227,7 @@ impl AppContext for EngineContext {
     }
 
     fn autoplay_extend(&self, generation: u64) -> Vec<Song> {
-        if let Some(hooks) = self.0.play_hooks.read().unwrap().as_ref().filter(|h| h.has_autoplay()) {
+        if let Some(hooks) = self.0.play_hooks.get().filter(|h| h.has_autoplay()) {
             let songs = hooks.autoplay_songs();
             self.0.log(
                 "autoplay",
@@ -250,7 +245,7 @@ impl AppContext for EngineContext {
     }
 
     fn record_play(&self, song: &Song, at: Date) {
-        if let Some(hooks) = self.0.play_hooks.read().unwrap().as_ref() {
+        if let Some(hooks) = self.0.play_hooks.get() {
             hooks.played(song, at.unix());
             return;
         }
@@ -354,7 +349,7 @@ impl AppContext for EngineContext {
     }
 
     fn now_playing(&self, info: Option<NowPlaying>) {
-        if let Some(hook) = self.0.now_playing_hook.lock().unwrap().as_ref() {
+        if let Some(hook) = self.0.now_playing_hook.get() {
             hook(info);
         }
     }

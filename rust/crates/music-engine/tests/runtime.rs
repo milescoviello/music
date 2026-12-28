@@ -1,6 +1,3 @@
-//! The whole chain, in real time: engine thread -> controller -> the player's QueueOutput ->
-//! mixer -> the silent output -> ticks -> controller -> snapshots.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,7 +40,6 @@ fn wav(path: &Path, seconds: f64, level: f32) {
     }
 }
 
-/// An app whose downloads are files in one folder, named by song id.
 struct Folder(PathBuf);
 
 impl AppContext for Folder {
@@ -73,14 +69,8 @@ fn wait_for(handle: &EngineHandle, what: &str, ok: impl Fn(&runtime::PlaybackSna
     panic!("timed out waiting for {what}: {:?}", handle.snapshot());
 }
 
-#[test]
-fn plays_skips_and_moves_on_by_itself() {
-    let dir = std::env::temp_dir().join(format!("engine-runtime-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    wav(&dir.join("a.wav"), 1.0, 0.2);
-    wav(&dir.join("b.wav"), 30.0, 0.4);
-    wav(&dir.join("c.wav"), 30.0, 0.6);
-    let app: Arc<dyn AppContext> = Arc::new(Folder(dir.clone()));
+fn engine_playing_from(dir: &Path) -> EngineHandle {
+    let app: Arc<dyn AppContext> = Arc::new(Folder(dir.to_path_buf()));
     let backend: Arc<dyn Backend> = Arc::new(NullBackend::new(48_000));
     let (events_tx, events_rx) = std::sync::mpsc::channel();
     let (bridge_tx, bridge_rx) = crossbeam_channel::unbounded();
@@ -94,7 +84,7 @@ fn plays_skips_and_moves_on_by_itself() {
     let policy = PlaybackPolicy::new(app.clone());
     let output = QueueOutput::new(backend, policy.clone(), events_tx);
     let store_dir = dir.join("state");
-    let handle = runtime::start(bridge_rx, move |jobs| {
+    runtime::start(bridge_rx, move |jobs| {
         Engine::new(PlaybackController::new(
             Box::new(output),
             app,
@@ -102,7 +92,41 @@ fn plays_skips_and_moves_on_by_itself() {
             PlaybackQueueStore::new(&store_dir, None),
             jobs,
         ))
+    })
+}
+
+#[test]
+fn a_listener_can_add_another_from_inside_its_own_call() {
+    let dir = std::env::temp_dir().join(format!("engine-runtime-listeners-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    wav(&dir.join("a.wav"), 30.0, 0.2);
+    let handle = engine_playing_from(&dir);
+    let (added, heard) = std::sync::mpsc::channel();
+    let adding = handle.clone();
+    let once = std::sync::atomic::AtomicBool::new(false);
+    handle.subscribe(move |snapshot| {
+        if snapshot.is_playing && !once.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let added = added.clone();
+            adding.subscribe(move |_| _ = added.send(()));
+        }
     });
+    handle.send(|e| e.playback.play_songs(vec![song("a", 30)], 0, "Test", false, 0.0, None));
+    for _ in 0..2 {
+        heard
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the engine's thread waited for its own lock");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn plays_skips_and_moves_on_by_itself() {
+    let dir = std::env::temp_dir().join(format!("engine-runtime-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    wav(&dir.join("a.wav"), 1.0, 0.2);
+    wav(&dir.join("b.wav"), 30.0, 0.4);
+    wav(&dir.join("c.wav"), 30.0, 0.6);
+    let handle = engine_playing_from(&dir);
 
     handle.send(|e| {
         e.playback.play_songs(
@@ -121,7 +145,6 @@ fn plays_skips_and_moves_on_by_itself() {
     wait_for(&handle, "b by itself", |s| {
         s.current.as_ref().is_some_and(|c| c.id == "b") && s.elapsed > 0.2
     });
-    // Next: c, and its time moves.
     handle.send(|e| e.playback.next());
     wait_for(&handle, "c after next", |s| {
         s.current.as_ref().is_some_and(|c| c.id == "c") && s.elapsed > 0.2 && s.is_playing
@@ -134,8 +157,6 @@ fn plays_skips_and_moves_on_by_itself() {
     handle.quit();
 }
 
-/// The files of `Folder`, with the Song | Video switch on Video: every follow the player
-/// asks of the video side is kept.
 struct VideoFolder {
     dir: PathBuf,
     follows: std::sync::Mutex<Vec<(Option<String>, bool, bool)>>,
