@@ -671,4 +671,4 @@ pub async fn listen_until(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

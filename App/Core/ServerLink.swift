@@ -7,20 +7,7 @@ import Observation
 import UIKit
 #endif
 
-/// This device's link to the home server (docs/CONNECT.md): how a device on any network
-/// that reaches home is found and played to, and how integrations see what plays here.
-///
-/// - **Signing in.** The app's own music-server sign-in buys a key once
-///   (`POST /v2/auth/app`), kept in the keychain: an admin's key, so Settings' Server API
-///   page can make keys for everything else.
-/// - **The link.** `GET /v2/link`, an event stream that stays open: `linked` with every
-///   device and the shared queue, `devices` whenever one links or drops, and `rpc` for
-///   what another device or an integration asks of this one, answered with
-///   `POST /v2/link/reply`. What this device tells its followers goes up too
-///   (`POST /v2/link/frames`): the server is one more follower (`RemoteControlServer.uplink`).
-/// - **Without it** everything still works device to device; the link adds reach.
-///
-/// A server without the music API (an older sonic) is asked again every ten minutes.
+/// The protocol: docs/CONNECT.md.
 @MainActor
 @Observable
 final class ServerLink {
@@ -33,7 +20,6 @@ final class ServerLink {
         case unavailable(String)
     }
 
-    /// A device the server knows of, as `GET /v2/devices` lists it.
     struct Device: Codable, Equatable, Identifiable, Sendable {
         var id: String
         var name: String
@@ -46,7 +32,6 @@ final class ServerLink {
         var lastSeen: Double?
     }
 
-    /// An API key, as `GET /v2/keys` lists it (never its token).
     struct APIKey: Codable, Equatable, Identifiable, Sendable {
         var id: String
         var name: String
@@ -60,26 +45,20 @@ final class ServerLink {
     static let scopes = ["read", "play", "library", "get", "admin"]
 
     private(set) var status: Status = .off
-    /// Every device the server knows, this one excepted.
     private(set) var devices: [Device] = []
     private(set) var keyScopes: [String] = []
-    /// The shared queue as the server last heard it from the device playing it.
     private(set) var session: SharedSession?
-    /// When the link last opened, and when the server last told the shared queue: one told
-    /// since the link opened is as it is now, where one kept from before this device slept
-    /// may have moved on.
+    /// When the link last opened, and when the server last told the shared queue: one told since the link opened
+    /// is as it is now, where one kept from before this device slept may have moved on.
     @ObservationIgnored private var linkedAt: Date?
     @ObservationIgnored private var sessionToldAt: Date?
     var isSessionCurrent: Bool {
         guard status == .linked, let linkedAt, let sessionToldAt else { return false }
         return sessionToldAt >= linkedAt
     }
-    /// Told when the server tells the shared queue, for `Handoff`.
     @ObservationIgnored var onSession: (@MainActor () -> Void)?
     var isAdmin: Bool { keyScopes.contains("admin") }
-    /// Told when the devices change, for `RemotePlayers`.
     @ObservationIgnored var onDevices: (@MainActor ([Device]) -> Void)?
-    /// The app's version, as the server's device list shows it. The desktop sets its own.
     @ObservationIgnored var version: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         ?? ProcessInfo.processInfo.environment["MUSIC_VERSION"] ?? ""
 
@@ -107,7 +86,6 @@ final class ServerLink {
         #endif
         requests = URLSession(configuration: configuration)
         let stream = URLSessionConfiguration.ephemeral
-        // Pings come every 15 s: silence past 40 is a dead link.
         stream.timeoutIntervalForRequest = RemoteControl.silence
         #if !canImport(FoundationNetworking)
         stream.waitsForConnectivity = false
@@ -119,10 +97,8 @@ final class ServerLink {
         }
     }
 
-    // MARK: - Running
-
-    /// From `RemoteControlServer.start`. A test copy (the simulator, a desktop copy) links only
-    /// when told to, so it never shows up among the real devices.
+    /// A test copy (the simulator, a desktop copy) links only when told to, so it never shows up among the real
+    /// devices.
     func start(app: AppState) {
         self.app = app
         if TestCopy.isOn, ProcessInfo.processInfo.environment["MUSIC_LINK"] != "1" { return }
@@ -137,7 +113,7 @@ final class ServerLink {
         status = .off
     }
 
-    /// Back in front on the phone: iOS lets the stream die while the app is suspended.
+    /// iOS lets the stream die while the app is suspended.
     func appBecameActive() {
         guard app != nil, !(TestCopy.isOn && ProcessInfo.processInfo.environment["MUSIC_LINK"] != "1") else { return }
         if status != .linked {
@@ -146,7 +122,6 @@ final class ServerLink {
         }
     }
 
-    /// Signed out, or signed in as someone else: the old key goes with the old sign-in.
     func forget() {
         stored = nil
         keyScopes = []
@@ -156,14 +131,11 @@ final class ServerLink {
         if let app, app.credentials != nil { start(app: app) }
     }
 
-    /// The server's address now, as `ServerRoute` would reach it.
     var base: URL? {
         guard let app else { return nil }
         return ServerRoute.shared.resolve(app.sonic.configuration.baseURL)
     }
 
-    /// Where another device is reached through the server, and the key to use, while it is
-    /// linked: `RemotePlayers` tries it after the device's own addresses.
     func relay(for deviceID: String) -> (base: URL, token: String)? {
         guard status == .linked, let base, let key = stored?.key,
               devices.contains(where: { $0.id == deviceID && $0.online })
@@ -171,7 +143,6 @@ final class ServerLink {
         return (base.appendingPathComponent("v2/devices/\(deviceID)/"), key)
     }
 
-    /// Whether `url` is one of this server's relayed device addresses.
     func isRelay(_ url: URL) -> Bool {
         guard let base else { return false }
         return url.absoluteString.hasPrefix(base.appendingPathComponent("v2/devices").absoluteString)
@@ -211,7 +182,6 @@ final class ServerLink {
             if Task.isCancelled { return }
             switch opened {
             case .refused:
-                // The key was revoked: a fresh one from the sign-in.
                 stored = nil
                 Keychain.saveServerLink(nil)
                 failures = 0
@@ -224,7 +194,6 @@ final class ServerLink {
                 failures += 1
                 status = .unavailable(why)
                 let wait = min(Double(failures) * 3, 60)
-                // The first failure, and then one in ten: a server down for hours says so once an hour or so.
                 if failures == 1 || failures % 10 == 0 {
                     await Diagnostics.shared.record("link", "couldn't link (\(why)), \(failures) in a row: again in \(Int(wait)) s")
                 }
@@ -289,6 +258,7 @@ final class ServerLink {
             linkedAt = .now
             status = .linked
             await Diagnostics.shared.record("link", "linked to the server")
+            app?.serverMayBeBack()
             server.uplink = { [weak self] name, data in self?.enqueue(name, data) }
             var parser = EventStream.Parser()
             for try await line in lines {
@@ -361,14 +331,11 @@ final class ServerLink {
         guard session.device != RemoteControlServer.shared.serverID else { return }
         if let current = self.session,
            (current.version.counter, current.version.device) > (session.version.counter, session.version.device) { return }
-        // The same one again (as the link opens) says it is still the shared queue.
         if self.session != session { self.session = session }
         sessionToldAt = .now
         onSession?()
     }
 
-    /// The shared queue as a saved queue, for `Handoff` to weigh against the music server's:
-    /// where it will have got to by now if it was playing.
     var sessionQueue: QueueSync.Remote? {
         guard let session, session.queue.songs.indices.contains(session.queue.position) else { return nil }
         var elapsed = session.elapsed
@@ -395,10 +362,7 @@ final class ServerLink {
         Task.detached { _ = try? await requests.loggedData(for: request) }
     }
 
-    // MARK: - Frames up
-
-    /// One frame for the server, sent with whatever else comes within a tick. A newer state
-    /// replaces one not yet sent: only the latest is news.
+    /// A newer state replaces one not yet sent: only the latest is news.
     private func enqueue(_ name: String, _ data: String) {
         if name == "state" || name == "now" || name == "session", let index = outbox.lastIndex(where: { $0.name == name }) {
             outbox[index] = (name, data)
@@ -420,7 +384,6 @@ final class ServerLink {
         }
         let frames = outbox
         outbox = []
-        // Each frame's data is JSON text already, sent as a string, as the server keeps it.
         guard let body = try? JSONSerialization.data(withJSONObject: frames.map { ["name": $0.name, "data": $0.data] }) else { return }
         guard var components = URLComponents(url: base.appendingPathComponent("v2/link/frames"), resolvingAgainstBaseURL: false) else { return }
         components.queryItems = [URLQueryItem(name: "device", value: RemoteControlServer.shared.serverID)]
@@ -432,8 +395,6 @@ final class ServerLink {
         request.httpBody = body
         _ = try? await requests.loggedData(for: request)
     }
-
-    // MARK: - Keys (Settings' Server API page)
 
     struct Failure: LocalizedError {
         var message: String
@@ -448,7 +409,6 @@ final class ServerLink {
         return try JSONDecoder().decode([APIKey].self, from: JSONSerialization.data(withJSONObject: items))
     }
 
-    /// A new key and its token, which the server shows only this once.
     func makeKey(name: String, scopes: [String]) async throws -> (key: APIKey, token: String) {
         let body = try JSONSerialization.data(withJSONObject: ["name": name, "scopes": scopes])
         let data = try await call("POST", "v2/keys", body: body)

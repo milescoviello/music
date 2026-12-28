@@ -462,6 +462,10 @@ final class RustPlaybackController {
         serverWentSilentEngine()
     }
 
+    func serverMayBeBack() {
+        serverMayBeBackEngine()
+    }
+
     func fadeOutAndPause(over duration: Double = 6) {
         fadeOutAndPauseEngine(seconds: duration)
     }

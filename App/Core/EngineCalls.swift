@@ -20,6 +20,7 @@ func cycleRepeatEngine() { cycleRepeat() }
 func setNetworkEngine(_ network: String) { setNetwork(network: network) }
 func streamingSettingsChangedEngine() { streamingSettingsChanged() }
 func serverWentSilentEngine() { serverWentSilent() }
+func serverMayBeBackEngine() { serverMayBeBack() }
 func endFollowingEngine() { endFollowing() }
 func persistNowEngine(uploading: Bool) { persistNow(uploading: uploading) }
 func controlLocallyEngine() { controlLocally() }

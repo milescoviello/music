@@ -1,18 +1,4 @@
-//! This device's link to the home server (docs/CONNECT.md): how a device on any network
-//! that reaches home is found and played to, and how integrations see what plays here.
-//! (Swift: `App/Core/ServerLink.swift`.)
-//!
-//! - **Signing in.** The app's own music-server sign-in buys a key once
-//!   (`POST /v2/auth/app`), kept in the keychain: an admin's key, so Settings' Server API
-//!   page can make keys for everything else.
-//! - **The link.** `GET /v2/link`, an event stream that stays open: `linked` with every
-//!   device and the shared queue, `devices` whenever one links or drops, and `rpc` for
-//!   what another device or an integration asks of this one, answered with
-//!   `POST /v2/link/reply`. What this device tells its followers goes up too
-//!   (`POST /v2/link/frames`): the server is one more follower (`ControlServer::set_uplink`).
-//! - **Without it** everything still works device to device; the link adds reach.
-//!
-//! A server without the music API (an older sonic) is asked again every ten minutes.
+//! The protocol: docs/CONNECT.md.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -33,7 +19,6 @@ pub enum Status {
     Unavailable(String),
 }
 
-/// A device the server knows of, as `GET /v2/devices` lists it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkDevice {
@@ -54,7 +39,6 @@ pub struct LinkDevice {
     pub last_seen: Option<f64>,
 }
 
-/// An API key, as `GET /v2/keys` lists it (never its token).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiKey {
@@ -71,7 +55,6 @@ pub struct ApiKey {
 
 pub const SCOPES: [&str; 5] = ["read", "play", "library", "get", "admin"];
 
-/// The keychain item (`server-link`), as Swift's `Stored` encodes it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Stored {
     key: String,
@@ -81,7 +64,7 @@ struct Stored {
 }
 
 const KEYCHAIN_ACCOUNT: &str = "server-link";
-/// Pings come every 15 s: silence past 40 is a dead link.
+/// Pings come every 15 s.
 const SILENCE: Duration = Duration::from_secs(40);
 
 #[derive(Default)]
@@ -100,11 +83,8 @@ pub struct ServerLink {
     app: Arc<App>,
     server: Arc<ControlServer>,
     inner: Mutex<Inner>,
-    /// The app's version, as the server's device list shows it.
     pub version: String,
-    /// The remote server's port while it listens, for the server to say where this is.
     port: Mutex<Option<u16>>,
-    /// Told when anything a screen shows changes (status, devices, keys' powers).
     on_change: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     requests: reqwest::Client,
@@ -161,8 +141,7 @@ impl ServerLink {
         if cfg!(target_os = "ios") { "ios" } else { "linux" }
     }
 
-    /// A test copy links only when told to (`MUSIC_LINK=1`), so it never shows up among
-    /// the real devices.
+    /// A test copy links only when told to (`MUSIC_LINK=1`), so it never shows up among the real devices.
     pub fn start(self: &Arc<Self>) {
         if self.app.is_test_copy() && std::env::var("MUSIC_LINK").ok().as_deref() != Some("1") {
             return;
@@ -195,7 +174,6 @@ impl ServerLink {
         self.inner.lock().unwrap().status.clone().unwrap_or(Status::Off)
     }
 
-    /// Every device the server knows, this one excepted.
     pub fn devices(&self) -> Vec<LinkDevice> {
         self.inner.lock().unwrap().devices.clone()
     }
@@ -204,7 +182,6 @@ impl ServerLink {
         self.inner.lock().unwrap().key_scopes.iter().any(|s| s == "admin")
     }
 
-    /// The shared queue as the server last heard it from the device playing it.
     pub fn session(&self) -> Option<SharedSession> {
         self.inner.lock().unwrap().session.clone()
     }
@@ -213,14 +190,11 @@ impl ServerLink {
         self.inner.lock().unwrap().stored.as_ref().map(|s| s.key.clone())
     }
 
-    /// The server's address now, as the route would reach it.
     pub fn base(&self) -> Option<Url> {
         let configured = self.app.sonic.configuration().base_url;
         Some(self.app.route.resolve(&configured))
     }
 
-    /// Where another device is reached through the server, and the key to use, while it
-    /// is linked: Play On tries it after the device's own addresses.
     pub fn relay(&self, device_id: &str) -> Option<(Url, String)> {
         let inner = self.inner.lock().unwrap();
         if inner.status != Some(Status::Linked) || !inner.devices.iter().any(|d| d.id == device_id && d.online) {
@@ -294,7 +268,6 @@ impl ServerLink {
             self.server.set_uplink(None);
             match opened {
                 Opened::Refused => {
-                    // The key was revoked: a fresh one from the sign-in.
                     {
                         let mut inner = self.inner.lock().unwrap();
                         inner.stored = None;
@@ -312,8 +285,6 @@ impl ServerLink {
                     failures += 1;
                     self.set_status(Status::Unavailable(why.clone()));
                     let wait = (failures as f64 * 3.0).min(60.0);
-                    // The first failure, and then one in ten: a server down for hours says
-                    // so once an hour or so.
                     if failures == 1 || failures.is_multiple_of(10) {
                         self.app.log(
                             "link",
@@ -392,7 +363,7 @@ impl ServerLink {
             }
         }
         let started = Instant::now();
-        // No overall timeout: the stream stays open. Silence past forty seconds is the end.
+        // No timeout for the whole request, as the stream stays open.
         let streaming = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(12))
             .build();
@@ -414,6 +385,7 @@ impl ServerLink {
         self.inner.lock().unwrap().last_base = Some(base.clone());
         self.set_status(Status::Linked);
         self.app.log("link", "linked to the server");
+        self.app.server_may_be_back();
         let link = Arc::downgrade(self);
         self.server.set_uplink(Some(Arc::new(move |name: &str, data: &str| {
             if let Some(link) = link.upgrade() {
@@ -426,7 +398,6 @@ impl ServerLink {
             match tokio::time::timeout(SILENCE, response.chunk()).await {
                 Ok(Ok(Some(chunk))) => {
                     pending.extend_from_slice(&chunk);
-                    // Whole lines only: a frame may come split across chunks.
                     while let Some(end) = pending.iter().position(|b| *b == b'\n') {
                         let line: Vec<u8> = pending.drain(..=end).collect();
                         let line = String::from_utf8_lossy(&line[..line.len() - 1]).into_owned();
@@ -470,7 +441,6 @@ impl ServerLink {
                     return;
                 };
                 let me = self.device_id();
-                // Each is one of this account's, for Play On and the handoff.
                 self.server.state.lock().unwrap().players.server_listed(&decoded, &me);
                 let devices: Vec<LinkDevice> = decoded.into_iter().filter(|d| d.id != me).collect();
                 let changed = {
@@ -556,10 +526,7 @@ impl ServerLink {
         });
     }
 
-    // MARK: Frames up
-
-    /// One frame for the server, sent with whatever else comes within a tick. A newer
-    /// state replaces one not yet sent: only the latest is news.
+    /// A newer state replaces one not yet sent: only the latest is news.
     fn enqueue(self: &Arc<Self>, name: &str, data: &str) {
         let start = {
             let mut inner = self.inner.lock().unwrap();
@@ -595,7 +562,6 @@ impl ServerLink {
         let (false, Some(base), Some(key)) = (frames.is_empty(), base, key) else {
             return;
         };
-        // Each frame's data is JSON text already, sent as a string, as the server keeps it.
         let body: Vec<serde_json::Value> = frames
             .iter()
             .map(|(name, data)| serde_json::json!({ "name": name, "data": data }))
@@ -607,8 +573,6 @@ impl ServerLink {
         let _ = self.requests.post(url).bearer_auth(key).json(&body).send().await;
     }
 
-    // MARK: Keys (Settings' Server API page)
-
     pub async fn keys(&self) -> Result<Vec<ApiKey>, Failure> {
         let data = self.call(reqwest::Method::GET, "v2/keys", None).await?;
         let object: serde_json::Value =
@@ -619,7 +583,6 @@ impl ServerLink {
         serde_json::from_value(items.clone()).map_err(|_| Failure("The server's answer made no sense".into()))
     }
 
-    /// A new key and its token, which the server shows only this once.
     pub async fn make_key(&self, name: &str, scopes: &[String]) -> Result<(ApiKey, String), Failure> {
         let body = serde_json::json!({ "name": name, "scopes": scopes });
         let data = self.call(reqwest::Method::POST, "v2/keys", Some(body)).await?;
@@ -667,7 +630,6 @@ impl ServerLink {
     }
 }
 
-/// `path` under `base`, as `appendingPathComponent` puts it: whatever `base` ends with.
 fn join(base: &Url, path: &str) -> Option<Url> {
     let mut text = base.as_str().trim_end_matches('/').to_string();
     text.push('/');
@@ -699,6 +661,64 @@ mod tests {
             join(&slashed, "v2/keys/abc").unwrap().as_str(),
             "http://192.0.2.5:8650/sonic/v2/keys/abc"
         );
+    }
+
+    async fn answer_pings_and_hold_links_open(listener: tokio::net::TcpListener) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut asked = [0u8; 4096];
+                let read = socket.read(&mut asked).await.unwrap_or(0);
+                if String::from_utf8_lossy(&asked[..read]).starts_with("GET /v2/link") {
+                    let opened = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+                    let _ = socket.write_all(opened.as_bytes()).await;
+                    return std::future::pending().await;
+                }
+                let body = r#"{"subsonic-response":{"status":"ok","version":"1.16.1"}}"#;
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(answer.as_bytes()).await;
+            });
+        }
+    }
+
+    #[test]
+    fn a_silent_server_is_asked_at_once_when_the_link_is_back() {
+        let dir = std::env::temp_dir().join(format!("link-back-{}", uuid::Uuid::new_v4()));
+        let paths = music_core::paths::Paths::new(Some(dir.clone()), Some(dir.clone()));
+        let app = App::with(paths, music_core::settings::Settings::memory());
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let base = Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+        app.use_credentials(Some(music_core::keychain::StoredCredentials {
+            base_url: base.to_string(),
+            username: "tester".into(),
+            password: "secret".into(),
+        }));
+        // Keeps the timer that asks a silent server again from starting.
+        app.probing.store(true, std::sync::atomic::Ordering::SeqCst);
+        app.server_went_silent();
+        let server = Arc::new(crate::remote::http::tests::server(&dir, None));
+        let link = ServerLink::new(app.clone(), server, "test".into());
+        let found = app.runtime.block_on(async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(app.is_server_silent(), "nothing answers yet");
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+            tokio::spawn(answer_pings_and_hold_links_open(listener));
+            tokio::spawn(async move { link.follow(&base, "key", "device").await });
+            let started = Instant::now();
+            while app.is_server_silent() && started.elapsed() < Duration::from_secs(5) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            !app.is_server_silent()
+        });
+        assert!(found, "still thought silent with the link open");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

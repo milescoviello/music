@@ -168,7 +168,7 @@ pub struct App {
     cached_data_since: Mutex<Option<Instant>>,
     pub server_returns: std::sync::atomic::AtomicU64,
     silence_check: AtomicBool,
-    probing: AtomicBool,
+    pub(crate) probing: AtomicBool,
     subscribers: Mutex<Vec<Subscriber>>,
     pub sonic: crate::sonic_service::SonicService,
     pub radar: Arc<crate::discovery::ReleaseRadar>,
