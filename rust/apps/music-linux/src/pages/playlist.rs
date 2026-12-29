@@ -7,6 +7,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
 use music_core::models::{PlaylistDetail, Song};
+use music_core::song_order::{SongOrder, SongSort};
 use music_engine::app::App;
 
 use crate::artwork::{ArtworkView, Shape, Size};
@@ -19,6 +20,7 @@ use crate::page::{self, Loader, Page, PageOptions};
 use crate::pages::album::pill;
 use crate::selection::TrackSelection;
 
+mod sorting;
 mod suggestions;
 
 use suggestions::SuggestionsSection;
@@ -55,6 +57,7 @@ pub fn make(env: &Env, playlist: PlaylistRef) -> Page {
     let download = DownloadButton::new(env, &playlist.id, &playlist.name, songs.clone());
     let suggestions = SuggestionsSection::new(env, &playlist.id);
     let current = Rc::new(RefCell::new(playlist));
+    let shown: Shown = Rc::new(RefCell::new(None));
     let (e, s, c) = (env.clone(), songs.clone(), current.clone());
     let menu = menus::menu_button("view-more-symbolic", &["flat"], "", move || {
         let list = s.borrow().clone();
@@ -99,6 +102,8 @@ pub fn make(env: &Env, playlist: PlaylistRef) -> Page {
         },
     );
     page.header.pack_end(&menu);
+    let sort = sorting::button(env, current.clone(), shown.clone());
+    page.header.pack_end(&sort);
     page.header.pack_end(&download.root);
     page.header.pack_end(&selection.button());
 
@@ -112,46 +117,53 @@ pub fn make(env: &Env, playlist: PlaylistRef) -> Page {
             }
         })
     };
-    let (e, bin, s, d, sel, c) = (
-        env.clone(),
-        loader.bin.downgrade(),
-        songs.clone(),
-        download.clone(),
-        selection.clone(),
-        current.clone(),
-    );
+    let (e, bin, d, c) = (env.clone(), loader.bin.downgrade(), download.clone(), current.clone());
+    let show: Rc<dyn Fn(PlaylistDetail, bool)> = Rc::new(move |detail, saved| {
+        let Some(bin) = bin.upgrade() else { return };
+        let order = e.app.song_order(&c.borrow().id);
+        let rows = Rows::new(&detail, order);
+        *songs.borrow_mut() = rows.songs.to_vec();
+        d.songs_changed();
+        selection.end();
+        let body = content(
+            &e,
+            &c.borrow(),
+            &detail,
+            rows,
+            saved,
+            &selection,
+            songs.clone(),
+            reload.clone(),
+        );
+        bin.set_child(Some(&body));
+    });
+    let (e, bin, c) = (env.clone(), loader.bin.downgrade(), current.clone());
     *load.borrow_mut() = Some(Rc::new(move || {
         let (app, id) = (e.app.clone(), c.borrow().id.clone());
-        let (env, bin, songs, download, selection, current, reload, suggestions) = (
-            e.clone(),
+        let (bin, show, shown, suggestions, sort) = (
             bin.clone(),
-            s.clone(),
-            d.clone(),
-            sel.clone(),
-            c.clone(),
-            reload.clone(),
+            show.clone(),
+            shown.clone(),
             suggestions.clone(),
+            sort.downgrade(),
         );
         e.load(async move { app.playlist(&id).await }, move |(detail, saved)| {
-            let Some(bin) = bin.upgrade() else { return };
             let Some(detail) = detail else {
-                bin.set_child(Some(&Loader::offline()));
+                if let Some(bin) = bin.upgrade() {
+                    bin.set_child(Some(&Loader::offline()));
+                }
                 return;
             };
-            *songs.borrow_mut() = detail.entry.clone().unwrap_or_default();
-            download.songs_changed();
-            selection.end();
-            let body = content(
-                &env,
-                &current.borrow(),
-                &detail,
-                saved,
-                &selection,
-                songs.clone(),
-                reload,
-            );
-            bin.set_child(Some(&body));
-            suggestions.playlist_loaded(&songs.borrow());
+            show(detail.clone(), saved);
+            suggestions.playlist_loaded(detail.songs());
+            if let Some(sort) = sort.upgrade() {
+                sort.set_sensitive(detail.songs().len() > 1);
+            }
+            let again = show.clone();
+            *shown.borrow_mut() = Some(Loaded {
+                has_dates: detail.added_order.is_some(),
+                rearrange: Rc::new(move || again(detail.clone(), saved)),
+            });
         });
     }));
     let load = move || {
@@ -183,21 +195,47 @@ pub fn make(env: &Env, playlist: PlaylistRef) -> Page {
     page
 }
 
+struct Loaded {
+    has_dates: bool,
+    rearrange: Rc<dyn Fn()>,
+}
+
+type Shown = Rc<RefCell<Option<Loaded>>>;
+
+#[derive(Clone)]
+struct Rows {
+    songs: Rc<Vec<Song>>,
+    places: Rc<Vec<usize>>,
+    can_move: bool,
+}
+
+impl Rows {
+    fn new(detail: &PlaylistDetail, order: SongOrder) -> Rows {
+        let places = order.places(detail);
+        Rows {
+            songs: Rc::new(places.iter().map(|place| detail.songs()[*place].clone()).collect()),
+            places: Rc::new(places),
+            can_move: order.by == SongSort::Own,
+        }
+    }
+}
+
 fn content(
     env: &Env,
     playlist: &PlaylistRef,
     detail: &PlaylistDetail,
+    rows: Rows,
     saved: bool,
     selection: &TrackSelection,
     all: Rc<RefCell<Vec<Song>>>,
     reload: Rc<dyn Fn()>,
 ) -> gtk::Box {
     let app = env.app.clone();
-    let songs = detail.entry.clone().unwrap_or_default();
+    let songs = rows.songs.clone();
     let playable = if saved {
-        app.playable_here(songs.clone())
+        app.playable_here(songs.to_vec())
     } else {
-        songs.clone()
+        songs.to_vec()
     };
     let artwork = ArtworkView::new(Some(200), Shape::Player);
     let (e, a, cover, id, name) = (
@@ -268,7 +306,6 @@ fn content(
     body.append(&sizer);
     body.append(&header);
     body.append(&selection.bar(env, all, &playlist.name));
-    let songs = Rc::new(songs);
     let pid = playlist.id.clone();
     if songs.len() > LONG_LIST {
         #[derive(Clone)]
@@ -280,7 +317,7 @@ fn content(
         let (e, sel, s, a, id, r) = (
             env.clone(),
             selection.clone(),
-            songs.clone(),
+            rows.clone(),
             app.clone(),
             pid.clone(),
             reload.clone(),
@@ -325,28 +362,30 @@ fn content(
         for (index, song) in songs.iter().enumerate() {
             let row = SongRowView::new(env, RowStyle::Artwork);
             row.bind(song, None, None, None);
-            let (a, s, id, r) = (app.clone(), songs.clone(), pid.clone(), reload.clone());
+            let (a, s, id, r) = (app.clone(), rows.clone(), pid.clone(), reload.clone());
             *row.own_items.borrow_mut() = Some(Box::new(move |song| own_items(&a, &id, &s, song, index, r.clone())));
             let wrapper = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             row.root.set_hexpand(true);
             wrapper.append(&row.root);
             let item = gtk::ListBoxRow::new();
             item.set_child(Some(&selection.row(&wrapper, song)));
-            let (a, s, id, r) = (app.clone(), songs.clone(), pid.clone(), reload.clone());
-            draggable(&item, index, move |from| {
-                if from == index {
-                    return false;
-                }
-                move_song(
-                    &a,
-                    &id,
-                    &s,
-                    from,
-                    if from < index { index + 1 } else { index },
-                    r.clone(),
-                );
-                true
-            });
+            if rows.can_move {
+                let (a, s, id, r) = (app.clone(), songs.clone(), pid.clone(), reload.clone());
+                draggable(&item, index, move |from| {
+                    if from == index {
+                        return false;
+                    }
+                    move_song(
+                        &a,
+                        &id,
+                        &s,
+                        from,
+                        if from < index { index + 1 } else { index },
+                        r.clone(),
+                    );
+                    true
+                });
+            }
             let (sel, e, s, song, name) = (
                 selection.clone(),
                 env.clone(),
@@ -399,32 +438,33 @@ fn draggable(row: &gtk::ListBoxRow, index: usize, on_drop: impl Fn(usize) -> boo
 fn own_items(
     app: &Arc<App>,
     playlist_id: &str,
-    songs: &Rc<Vec<Song>>,
+    rows: &Rows,
     song: &Song,
     index: usize,
     reload: Rc<dyn Fn()>,
 ) -> Vec<Item> {
     let mut own = Vec::new();
     let mover = |to: usize| {
-        let (a, id, s, r) = (app.clone(), playlist_id.to_string(), songs.clone(), reload.clone());
+        let (a, id, s, r) = (app.clone(), playlist_id.to_string(), rows.songs.clone(), reload.clone());
         move || move_song(&a, &id, &s, index, to, r.clone())
     };
-    if index > 0 {
+    if rows.can_move && index > 0 {
         own.push(action("Move to Top", mover(0)));
         own.push(action("Move Up", mover(index - 1)));
     }
-    if index + 1 < songs.len() {
+    if rows.can_move && index + 1 < rows.songs.len() {
         own.push(action("Move Down", mover(index + 2)));
-        own.push(action("Move to Bottom", mover(songs.len())));
+        own.push(action("Move to Bottom", mover(rows.songs.len())));
     }
     let (a, id, s, r) = (app.clone(), playlist_id.to_string(), song.clone(), reload);
+    let place = rows.places[index];
     own.push(Item::Destructive(
         "Remove from Playlist".into(),
         Rc::new(move || {
             let (a2, id, s, r) = (a.clone(), id.clone(), s.clone(), r.clone());
             let (tx, rx) = async_channel::bounded::<bool>(1);
             a.runtime.spawn(async move {
-                let _ = tx.send(a2.playlist_store.remove(&a2, &s, index, &id).await).await;
+                let _ = tx.send(a2.playlist_store.remove(&a2, &s, place, &id).await).await;
             });
             glib::spawn_future_local(async move {
                 if rx.recv().await == Ok(true) {

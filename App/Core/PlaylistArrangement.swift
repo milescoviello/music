@@ -1,13 +1,6 @@
 import Foundation
 import Observation
 
-/// How the playlists are listed: the pinned ones first, in the order they put them, then the
-/// rest -- in an order of their own, or by name, by when they last changed, by size.
-///
-/// Kept on this device, not on the server: Subsonic has no order or pin for playlists, and
-/// desktop Feishin keeps its own. Ids, not names, so renaming a playlist keeps its place.
-/// There is no cap on pins: four was the ask ("my main 4"), and a cap would only be a
-/// number to run into.
 @MainActor
 @Observable
 final class PlaylistArrangement {
@@ -36,16 +29,17 @@ final class PlaylistArrangement {
         static let custom = "playlists.custom"
         static let sort = "playlists.sort"
         static let picker = "playlists.picker"
+        static let songOrders = "playlists.songOrders"
     }
 
     private(set) var pinned: [String]
     private(set) var custom: [String]
-    /// Add to Playlist's own order, apart from the Playlists tab's: the ones they add to
-    /// most, at the top. Empty until they first move one there.
     private(set) var picker: [String]
     var sort: Sort {
         didSet { defaults.set(sort.rawValue, forKey: Key.sort) }
     }
+
+    private var songOrders: [String: String]
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -54,10 +48,9 @@ final class PlaylistArrangement {
         pinned = defaults.stringArray(forKey: Key.pinned) ?? []
         custom = defaults.stringArray(forKey: Key.custom) ?? []
         picker = defaults.stringArray(forKey: Key.picker) ?? []
+        songOrders = defaults.dictionary(forKey: Key.songOrders) as? [String: String] ?? [:]
         sort = (defaults.string(forKey: Key.sort)).flatMap(Sort.init(rawValue:)) ?? .name
     }
-
-    // MARK: - Reading
 
     func isPinned(_ playlist: Playlist) -> Bool {
         pinned.contains(playlist.id)
@@ -67,14 +60,19 @@ final class PlaylistArrangement {
         Self.arrange(playlists, pinned: pinned, custom: custom, sort: sort)
     }
 
-    /// The playlists as Add to Playlist lists them.
     func forPicker(_ playlists: [Playlist]) -> [Playlist] {
         Self.pickerOrder(playlists, picker: picker, pinned: pinned, custom: custom, sort: sort)
     }
 
-    // MARK: - Changing
+    func songOrder(of playlistID: String) -> SongOrder {
+        songOrders[playlistID].flatMap(SongOrder.init(rawValue:)) ?? .own
+    }
 
-    /// Pinned at the bottom of the pinned ones: the newest pin is the last to be chosen.
+    func setSongOrder(_ order: SongOrder, of playlistID: String) {
+        songOrders[playlistID] = order == .own ? nil : order.rawValue
+        defaults.set(songOrders, forKey: Key.songOrders)
+    }
+
     func togglePin(_ playlist: Playlist) {
         if let index = pinned.firstIndex(of: playlist.id) {
             pinned.remove(at: index)
@@ -84,31 +82,22 @@ final class PlaylistArrangement {
         defaults.set(pinned, forKey: Key.pinned)
     }
 
-    /// `shown` is the pinned list as it is on screen; offsets are SwiftUI's `onMove`.
     func movePinned(from source: IndexSet, to destination: Int, shown: [Playlist]) {
         pinned = Self.moved(shown.map(\.id), from: source, to: destination)
         defaults.set(pinned, forKey: Key.pinned)
     }
 
-    /// Moving one by hand is choosing an order of their own: the list as it is on screen,
-    /// with the move, becomes My Order.
     func moveRest(from source: IndexSet, to destination: Int, shown: [Playlist]) {
         custom = Self.moved(shown.map(\.id), from: source, to: destination)
         defaults.set(custom, forKey: Key.custom)
         if sort != .custom { sort = .custom }
     }
 
-    /// `shown` is the picker's list as it is on screen; offsets are SwiftUI's `onMove`.
     func movePicker(from source: IndexSet, to destination: Int, shown: [Playlist]) {
         picker = Self.moved(shown.map(\.id), from: source, to: destination)
         defaults.set(picker, forKey: Key.picker)
     }
 
-    // MARK: - The rules, Foundation-only so they are tested
-
-    /// Until they order the picker it follows the Playlists tab, pinned ones first, so the listener's
-    /// main ones are already at the top. After that the listener's order, then any playlist made
-    /// since, in the tab's order, at the end.
     static func pickerOrder(
         _ playlists: [Playlist], picker: [String], pinned: [String], custom: [String], sort: Sort
     ) -> [Playlist] {
@@ -139,7 +128,6 @@ final class PlaylistArrangement {
         case .name:
             return playlists.sorted(by: byName)
         case .custom:
-            // His order, then any playlist made since, by name, at the end.
             let place = Dictionary(custom.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
             let known = playlists.filter { place[$0.id] != nil }.sorted { place[$0.id]! < place[$1.id]! }
             let new = playlists.filter { place[$0.id] == nil }.sorted(by: byName)
@@ -160,7 +148,6 @@ final class PlaylistArrangement {
         }
     }
 
-    /// `Array.move(fromOffsets:toOffset:)`, which is SwiftUI's, in Foundation.
     static func moved(_ ids: [String], from source: IndexSet, to destination: Int) -> [String] {
         let moving = source.map { ids[$0] }
         var rest = ids.enumerated().filter { !source.contains($0.offset) }.map(\.element)

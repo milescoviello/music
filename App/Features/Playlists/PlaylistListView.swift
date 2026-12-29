@@ -236,6 +236,11 @@ struct PlaylistDetailView: View {
     let playlist: PlaylistRef
 
     @State private var detail: PlaylistDetail?
+    @State private var songs: [Song] = []
+    @State private var places: [Int] = []
+
+    private var arrangement: PlaylistArrangement { appState.playlistArrangement }
+    private var order: SongOrder { arrangement.songOrder(of: playlist.id) }
 
     private var name: String {
         store.playlists.first(where: { $0.id == playlist.id })?.name ?? detail?.name ?? playlist.name
@@ -268,11 +273,37 @@ struct PlaylistDetailView: View {
 
         detail.entry?.move(fromOffsets: offsets, toOffset: destination)
         self.detail = detail
+        songs = detail.songs
 
         Task {
             await store.move(song, shownAt: source, before: anchor, shownAt: destination, in: playlist.id)
             await load()
         }
+    }
+
+    private func remove(at index: Int) {
+        let song = songs.remove(at: index)
+        let place = places.remove(at: index)
+        places = places.map { $0 > place ? $0 - 1 : $0 }
+        detail?.entry?.remove(at: place)
+        Task {
+            _ = await store.remove(song, shownAt: place, from: playlist.id)
+            await load()
+        }
+    }
+
+    /// Off the main thread: a smart playlist can be the whole library.
+    private func show(_ fresh: PlaylistDetail) async {
+        let order = order
+        let shown = await Task.detached(priority: .userInitiated) { () -> (places: [Int], songs: [Song]) in
+            let places = order.places(in: fresh)
+            let songs = fresh.songs
+            return (places, places.map { songs[$0] })
+        }.value
+        guard order == self.order else { return await show(fresh) }
+        detail = fresh
+        places = shown.places
+        songs = shown.songs
     }
 
     var body: some View {
@@ -301,6 +332,15 @@ struct PlaylistDetailView: View {
                     )
                 }
             }
+            if !isReordering {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SongOrderMenu(
+                        order: Binding(get: { order }, set: { arrangement.setSongOrder($0, of: playlist.id) }),
+                        hasDates: detail?.addedOrder != nil
+                    )
+                    .disabled(songs.count < 2)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     QueueInsertItems(songs: songs)
@@ -311,7 +351,8 @@ struct PlaylistDetailView: View {
                     Button("Select Tracks", systemImage: "checkmark.circle") {
                         selection.begin()
                     }
-                    Button("Reorder", systemImage: "arrow.up.arrow.down") {
+                    Button("Reorder", systemImage: "line.3.horizontal") {
+                        arrangement.setSongOrder(.own, of: playlist.id)
                         isReordering = true
                     }
                     Divider()
@@ -368,6 +409,10 @@ struct PlaylistDetailView: View {
         }
         .task { await load() }
         .onChange(of: appState.serverReturns) { Task { await load() } }
+        .onChange(of: order) {
+            guard let detail else { return }
+            Task { await show(detail) }
+        }
     }
 
     private var songList: some View {
@@ -385,19 +430,9 @@ struct PlaylistDetailView: View {
                 // Indices, not `Array(songs.enumerated())`, which copies every song on each redraw.
                 ForEach(keyedRows, id: \.key) { row in
                     let index = row.index
-                    let song = songs[index]
                     PlayableSongRow(
                         songs: songs, index: index, source: name, selection: selection,
-                        onRemove: {
-                            if var shown = detail, shown.entry?.indices.contains(index) == true {
-                                shown.entry?.remove(at: index)
-                                detail = shown
-                            }
-                            Task {
-                                _ = await store.remove(song, shownAt: index, from: playlist.id)
-                                await load()
-                            }
-                        }
+                        onRemove: { remove(at: index) }
                     )
                 }
                 .onMove { offsets, destination in
@@ -475,7 +510,6 @@ struct PlaylistDetailView: View {
 
     @State private var editing: Playlist?
 
-    private var songs: [Song] { detail?.songs ?? [] }
     private var writable: Playlist? { store.writable.first { $0.id == playlist.id } }
     @State private var isSaved = false
     private var playable: [Song] { isSaved ? appState.playableHere(songs) : songs }
@@ -501,12 +535,12 @@ struct PlaylistDetailView: View {
     private func load() async {
         let id = playlist.id
         if detail == nil, let saved = await appState.savedPlaylist(id) {
-            detail = saved
+            await show(saved)
             isSaved = true
         }
         let (fresh, saved) = await appState.playlist(id)
         if let fresh {
-            detail = fresh
+            await show(fresh)
             isSaved = saved
             await suggester.playlistLoaded(fresh.songs, takesSongs: writable != nil && !saved, appState: appState)
         }

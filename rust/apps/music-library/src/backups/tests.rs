@@ -23,6 +23,7 @@ fn library() -> (tempfile::TempDir, Library, PathBuf) {
                      ('mix', 'Mix', 'for tests', 0, 'u1', null), ('other', 'Other', '', 0, 'u1', ''),
                      ('smart', 'Smart', '', 0, 'u1', '{\"all\":[]}');",
             )?;
+            playlists::keep_when_added(t)?;
             playlists::replace_tracks(t, "mix", &["c".into(), "a".into(), "b".into()], 1_000.0, false)?;
             playlists::replace_tracks(t, "other", &["b".into()], 1_000.0, false)?;
             playlists::replace_tracks(t, "smart", &["a".into()], 1_000.0, true)
@@ -33,9 +34,15 @@ fn library() -> (tempfile::TempDir, Library, PathBuf) {
 }
 
 fn songs_of(library: &Library, playlist: &str) -> Vec<String> {
+    songs_by(library, playlist, "id")
+}
+
+fn songs_by(library: &Library, playlist: &str, column: &str) -> Vec<String> {
     let connection = library.read().unwrap();
     let mut query = connection
-        .prepare("select media_file_id from playlist_tracks where playlist_id = ?1 order by id")
+        .prepare(&format!(
+            "select media_file_id from playlist_tracks where playlist_id = ?1 order by {column}"
+        ))
         .unwrap();
     let songs = query.query_map([playlist], |row| row.get(0)).unwrap();
     songs.collect::<Result<_, _>>().unwrap()
@@ -117,11 +124,22 @@ fn one_playlist_is_put_back_and_the_others_are_left() {
 #[test]
 fn a_deleted_playlist_comes_back_and_an_unknown_one_is_refused() {
     let (_dir, library, folder) = library();
+    library
+        .write(|t| {
+            playlists::replace_tracks(t, "mix", &["b".into()], 1_500.0, false)?;
+            playlists::replace_tracks(t, "mix", &["c".into(), "a".into(), "b".into()], 1_600.0, false)
+        })
+        .unwrap();
     let file = save_playlists(&library, &folder, PLAYLISTS, "20260101T080000Z").unwrap();
     library
         .write(|t| t.execute_batch("delete from playlist_tracks; delete from playlist"))
         .unwrap();
     assert_eq!(restore(&library, &folder, &file, "mix", 3_000.0).unwrap().songs, 3);
+    assert_eq!(
+        songs_by(&library, "mix", "added_at"),
+        ["b", "c", "a"],
+        "and when each was added"
+    );
     assert_eq!(songs_of(&library, "mix"), ["c", "a", "b"]);
     restore(&library, &folder, &file, "Smart", 3_000.0).unwrap();
     let rules: String = library

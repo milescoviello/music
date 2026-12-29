@@ -322,6 +322,10 @@ docker compose up -d
 row of every table it checks is the same in both; it fails otherwise, and Navidrome can be
 started again as it was.
 
+A playlist's answer (`getPlaylist`) also carries `addedOrder`, its songs' ids in the order they were
+added, which moving songs does not change. Songs from before the server kept this count as added in
+the order the playlist had then. A smart playlist has none.
+
 Every night at 03:00 (Eastern) serving makes a dated copy of the database in `library/backups`, and
 beside it `playlists-*.json`, the playlists alone; a night missed while it was off is made up when
 it starts. Fourteen of each are kept. To put one playlist back, by its name or id, and leave

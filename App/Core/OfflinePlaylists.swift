@@ -16,7 +16,8 @@ extension AppState {
 
     func playlistSongsToPlay(_ id: String) async -> [Song] {
         let (detail, isSaved) = await playlist(id)
-        guard let songs = detail?.songs else { return [] }
+        guard let detail else { return [] }
+        let songs = playlistArrangement.songOrder(of: id).songs(of: detail)
         return isSaved ? playableHere(songs) : songs
     }
 

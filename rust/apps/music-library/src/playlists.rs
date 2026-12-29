@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use rand::Rng;
 use rand::distr::Alphanumeric;
-use rusqlite::Transaction;
 use rusqlite::types::Value as Sql;
+use rusqlite::{Connection, Transaction};
 use serde_json::{Map, Value, json};
 
 use crate::browse::{Answer, one};
@@ -92,6 +94,50 @@ pub fn shape(context: &Context, row: &Record) -> Map<String, Value> {
     body
 }
 
+/// Rows from before the time was kept, and those an older server wrote, count their present order as the order they
+/// were added in.
+pub fn keep_when_added(connection: &Connection) -> rusqlite::Result<()> {
+    let columns: Vec<String> = connection
+        .prepare("select name from pragma_table_info('playlist_tracks')")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    if columns.is_empty() {
+        return Ok(());
+    }
+    if !columns.iter().any(|name| name == "added_at") {
+        connection.execute("alter table playlist_tracks add column added_at datetime", [])?;
+    }
+    connection.execute(
+        "update playlist_tracks set added_at = strftime('%Y-%m-%d %H:%M:%f', p.created, \
+         printf('+%.3f seconds', playlist_tracks.id / 1000.0)) || '000000+00:00' \
+         from (select id, coalesce(strftime('%Y-%m-%d %H:%M:%f', created_at), '2000-01-01') as created \
+               from playlist where coalesce(rules, '') = '') p \
+         where p.id = playlist_tracks.playlist_id and playlist_tracks.added_at is null",
+        [],
+    )?;
+    Ok(())
+}
+
+fn added_times_latest_first(t: &Transaction, playlist: &str) -> rusqlite::Result<HashMap<String, Vec<String>>> {
+    let mut times: HashMap<String, Vec<String>> = HashMap::new();
+    let mut statement = t.prepare(
+        "select media_file_id, added_at from playlist_tracks where playlist_id = ?1 and added_at is not null \
+         order by added_at desc, id desc",
+    )?;
+    let mut rows = statement.query([playlist])?;
+    while let Some(row) = rows.next()? {
+        times.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(times)
+}
+
+fn added_order(connection: &Connection, playlist: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement =
+        connection.prepare("select media_file_id from playlist_tracks where playlist_id = ?1 order by added_at, id")?;
+    let ids = statement.query_map([playlist], |row| row.get(0))?;
+    ids.collect()
+}
+
 pub fn replace_tracks(
     t: &Transaction,
     playlist: &str,
@@ -99,12 +145,30 @@ pub fn replace_tracks(
     now: f64,
     evaluated: bool,
 ) -> rusqlite::Result<()> {
+    const APART: f64 = 0.001;
+    let mut known = if evaluated {
+        HashMap::new()
+    } else {
+        added_times_latest_first(t, playlist)?
+    };
+    let latest = known
+        .values()
+        .filter_map(|times| times.first())
+        .filter_map(|added| times::seconds(added))
+        .fold(now - APART, f64::max);
+    let mut added = (1..).map(|nth| times::stored(latest + f64::from(nth) * APART, 9));
     t.execute("delete from playlist_tracks where playlist_id = ?1", [playlist])?;
     {
-        let mut insert =
-            t.prepare("insert into playlist_tracks (id, playlist_id, media_file_id) values (?1, ?2, ?3)")?;
+        let mut insert = t.prepare(
+            "insert into playlist_tracks (id, playlist_id, media_file_id, added_at) values (?1, ?2, ?3, ?4)",
+        )?;
         for (index, song) in songs.iter().enumerate() {
-            insert.execute(rusqlite::params![index as i64 + 1, playlist, song])?;
+            let when = match known.get_mut(song).and_then(Vec::pop) {
+                Some(kept) => Some(kept),
+                None if evaluated => None,
+                None => added.next(),
+            };
+            insert.execute(rusqlite::params![index as i64 + 1, playlist, song, when])?;
         }
     }
     let stamp = times::stored(now, 9);
@@ -121,7 +185,7 @@ pub fn replace_tracks(
     Ok(())
 }
 
-fn track_ids(connection: &rusqlite::Connection, playlist: &str) -> rusqlite::Result<Vec<String>> {
+fn track_ids(connection: &Connection, playlist: &str) -> rusqlite::Result<Vec<String>> {
     let mut statement =
         connection.prepare("select media_file_id from playlist_tracks where playlist_id = ?1 order by id")?;
     let ids = statement.query_map([playlist], |row| row.get(0))?;
@@ -179,10 +243,15 @@ pub fn playlists(context: &Context) -> Answer {
 
 pub fn playlist(context: &Context) -> Result<Option<SongsAnswer>, SubsonicError> {
     let row = refreshed(context, playlist_row(context, &context.query.required("id")?)?)?;
+    let id = row.text("id");
+    let mut about = shape(context, &row);
+    if row.opt_text("rules").is_none() {
+        about.insert("addedOrder".into(), json!(added_order(&context.connection, &id)?));
+    }
     Ok(Some(SongsAnswer {
         key: "playlist",
-        about: shape(context, &row),
-        ids: track_ids(&context.connection, &row.text("id"))?,
+        about,
+        ids: track_ids(&context.connection, &id)?,
     }))
 }
 
@@ -315,20 +384,86 @@ mod tests {
                 t.execute_batch(
                     "create table media_file (id text, duration real, size integer);
                      create table playlist (id text, song_count integer, duration real, size integer,
-                                            updated_at text, evaluated_at text);
+                                            created_at text, updated_at text, evaluated_at text, rules text);
                      create table playlist_tracks (id integer, playlist_id text, media_file_id text);
                      insert into media_file values ('song-a', 200, 1000), ('song-b', 180, 900);
-                     insert into playlist (id) values ('smart');",
-                )
+                     insert into media_file values ('song-c', 160, 800);
+                     insert into playlist (id, rules) values ('smart', '{}');
+                     insert into playlist (id, created_at, rules) values ('mine', '2026-01-02 03:04:05.5+00:00', '');
+                     insert into playlist_tracks values (1, 'mine', 'song-c'), (2, 'mine', 'song-a'),
+                                                        (3, 'mine', 'song-b'), (1, 'smart', 'song-a');",
+                )?;
+                keep_when_added(t)
             })
             .unwrap();
         (dir, library)
     }
 
-    fn stamps(library: &Library) -> (String, String) {
-        let row = records(&library.read().unwrap(), "select * from playlist", [])
+    fn added(library: &Library, playlist: &str) -> Vec<String> {
+        added_order(&library.read().unwrap(), playlist).unwrap()
+    }
+
+    fn rearrange(library: &Library, songs: &[&str], now: f64) {
+        let songs: Vec<String> = songs.iter().map(|song| song.to_string()).collect();
+        library
+            .write(|t| replace_tracks(t, "mine", &songs, now, false))
+            .unwrap();
+    }
+
+    #[test]
+    fn the_order_a_playlist_has_now_is_the_order_its_songs_were_added_in() {
+        let (_dir, library) = library();
+        let now = track_ids(&library.read().unwrap(), "mine").unwrap();
+        assert_eq!(added(&library, "mine"), now);
+        rearrange(&library, &["song-a", "song-b", "song-c"], 2e9);
+        assert_eq!(added(&library, "mine"), now, "moving songs changes nothing");
+        library.write(|t| keep_when_added(t)).unwrap();
+        assert_eq!(added(&library, "mine"), now, "nor does the server starting again");
+    }
+
+    #[test]
+    fn a_song_added_comes_last_wherever_it_is_put_and_one_put_back_is_new() {
+        let (_dir, library) = library();
+        rearrange(&library, &["song-c", "song-b"], 2e9);
+        rearrange(&library, &["song-a", "song-c", "song-b"], 2e9);
+        assert_eq!(added(&library, "mine"), ["song-c", "song-b", "song-a"]);
+        rearrange(&library, &["song-b", "song-a", "song-b", "song-c", "song-c"], 1e9);
+        assert_eq!(
+            added(&library, "mine"),
+            ["song-c", "song-b", "song-a", "song-b", "song-c"],
+            "after the others though the clock went back"
+        );
+    }
+
+    #[test]
+    fn a_smart_playlist_keeps_no_times() {
+        let (_dir, library) = library();
+        library
+            .write(|t| {
+                replace_tracks(t, "smart", &["song-b".into()], 2e9, true)?;
+                keep_when_added(t)
+            })
+            .unwrap();
+        let times: i64 = library
+            .read()
             .unwrap()
-            .remove(0);
+            .query_row(
+                "select count(added_at) from playlist_tracks where playlist_id = 'smart'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(times, 0);
+    }
+
+    fn stamps(library: &Library) -> (String, String) {
+        let row = records(
+            &library.read().unwrap(),
+            "select * from playlist where id = 'smart'",
+            [],
+        )
+        .unwrap()
+        .remove(0);
         (row.text("updated_at"), row.text("evaluated_at"))
     }
 
