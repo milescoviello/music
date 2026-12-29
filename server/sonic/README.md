@@ -322,8 +322,23 @@ docker compose up -d
 row of every table it checks is the same in both; it fails otherwise, and Navidrome can be
 started again as it was.
 
-The library server's other commands, run the same way: `backup` makes a dated copy of the
-database now (serving makes one a day), `scan [full]` brings the library up to date with its
+Every night at 03:00 (Eastern) serving makes a dated copy of the database in `library/backups`, and
+beside it `playlists-*.json`, the playlists alone; a night missed while it was off is made up when
+it starts. Fourteen of each are kept. To put one playlist back, by its name or id, and leave
+everything else as it is:
+
+```sh
+docker exec music-library music-library restore /library/backups/playlists-20260101T080000Z.json "Mix"
+```
+
+It first saves the playlists as they are to `before-restore-*.json`, so that can be undone the same way.
+
+The library server's settings: `LIBRARY_DATA` (its database, artwork, caches and backups), `LIBRARY_PORT`,
+`LIBRARY_PATH_MAP` (`/music/music=/mnt/media/music,...`: the libraries' paths as the database keeps
+them, to where the files are), `LIBRARY_WEB` (the built web player), `LIBRARY_SONIC_URL` (the sonic
+service) and `LIBRARY_NAVIDROME_DB` (the database `copy` reads).
+
+The library server's other commands, run the same way: `backup` makes both copies now, `scan [full]` brings the library up to date with its
 folders (serving does every 15 minutes, and when a client asks; `full` reads every file again),
 and `tags FILE` lists a file's tags as the scan reads them.
 

@@ -1,22 +1,14 @@
-//! What the server holds between requests: where things are, and what each player is playing.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// From the environment: `LIBRARY_DATA` (the library database, artwork and caches),
-/// `LIBRARY_NAVIDROME_DB` (the database a copy is made from), `LIBRARY_PORT`,
-/// `LIBRARY_PATH_MAP`: `/music/music=/mnt/media/music,...`, the libraries' paths as the
-/// database keeps them, mapped to where the files are here, and `LIBRARY_WEB`, the built web
-/// player served at `/app/`, and `LIBRARY_SONIC_URL`, the sonic service.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub data: PathBuf,
     pub navidrome_db: PathBuf,
     pub port: u16,
     pub path_map: Vec<(String, String)>,
-    /// The language artist biographies are asked for in.
     pub deezer_language: String,
     pub web: PathBuf,
     pub sonic_url: String,
@@ -40,7 +32,10 @@ impl Config {
         self.data.join("library.db")
     }
 
-    /// Where a file the database knows by `stored` is here; None when no mapping covers it.
+    pub fn backups(&self) -> PathBuf {
+        self.data.join("backups")
+    }
+
     pub fn local_path(&self, stored: &str) -> Option<PathBuf> {
         if self.path_map.is_empty() {
             return Some(PathBuf::from(stored));
@@ -52,7 +47,7 @@ impl Config {
     }
 }
 
-/// `a=b,c=d` as pairs, the longest source first, so a nested root wins over its parent.
+/// The longest source first, so a nested root wins over its parent.
 pub fn path_map(raw: &str) -> Vec<(String, String)> {
     let mut pairs: Vec<(String, String)> = raw
         .split(',')
