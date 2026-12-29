@@ -1,7 +1,6 @@
 import Foundation
 
-// Every list field stays optional with a `?? []` accessor: Navidrome omits the key
-// entirely rather than returning an empty array when there are no results.
+// Navidrome omits the key entirely rather than returning an empty array when there are no results.
 
 struct MusicFolders: Decodable, PayloadKeyed, Sendable {
     let musicFolder: [MusicFolder]?
@@ -121,8 +120,8 @@ struct ArtistDetail: Codable, PayloadKeyed, Identifiable, Sendable {
     var isFavorite: Bool { starred != nil }
 }
 
-/// Comes from the server's metadata agents (Last.fm, Spotify), empty on a server without them
-/// configured: a normal state, not an error.
+/// Comes from the server's metadata agents (Last.fm, Spotify), empty on a server without them configured: a
+/// normal state, not an error.
 struct ArtistInfo: Codable, PayloadKeyed, Sendable {
     var biography: String?
     var musicBrainzId: String?
@@ -148,8 +147,6 @@ struct AlbumInfo: Codable, PayloadKeyed, Sendable {
 }
 
 enum ServerText {
-    /// Last.fm text ends with a "Read more on Last.fm" anchor. The prose is worth showing;
-    /// the link and the tags are not. Nil for anything that is empty once they are gone.
     static func plain(_ html: String?) -> String? {
         guard var text = html?.trimmingCharacters(in: .whitespacesAndNewlines),
               !text.isEmpty
@@ -180,6 +177,7 @@ struct PlaylistDetail: Codable, PayloadKeyed, Identifiable, Sendable {
     var duration: Int?
     var coverArt: String?
     var entry: [Song]?
+    var addedOrder: [String]?
 
     static var payloadKey: String { "playlist" }
 
@@ -231,9 +229,8 @@ struct LyricsList: Decodable, PayloadKeyed, Sendable {
     static var payloadKey: String { "lyricsList" }
 }
 
-/// Decoded tolerantly on purpose: the songLyrics v2 extension may add word-level
-/// timing fields, and unknown keys must not break decoding. Encodable too, because
-/// lyrics are cached to disk alongside downloaded audio.
+/// Decoded tolerantly on purpose: the songLyrics v2 extension may add word-level timing fields, and unknown keys
+/// must not break decoding. Encodable too, because lyrics are cached to disk alongside downloaded audio.
 struct StructuredLyrics: Codable, Hashable, Sendable {
     var displayArtist: String?
     var displayTitle: String?
@@ -250,8 +247,8 @@ struct SavedQueue: Codable, PayloadKeyed, Sendable {
     var current: String?
     var position: Int?
     var changed: String?
-    /// The `c=` client name that saved it. Ours is skipped, so the app never adopts
-    /// its own save back over a queue the user has since changed locally.
+    /// Ours is skipped, so the app never adopts its own save back over a queue the user has since changed
+    /// locally.
     var changedBy: String?
 
     static var payloadKey: String { "playQueue" }
@@ -294,8 +291,8 @@ struct CreatedPlaylist: Decodable, PayloadKeyed, Sendable {
     let playlist: Playlist
     static var payloadKey: String { "playlist" }
 
-    /// The payload *is* the playlist, so the key is consumed by the envelope and this
-    /// wrapper decodes from the same object rather than from a nested one.
+    /// The payload *is* the playlist, so the key is consumed by the envelope and this wrapper decodes from the
+    /// same object rather than from a nested one.
     init(from decoder: Decoder) throws {
         playlist = try Playlist(from: decoder)
     }
@@ -315,9 +312,7 @@ struct FetchedSong: Decodable, PayloadKeyed, Sendable {
     }
 }
 
-/// **Not** `savePlayQueue`, which stores one position for the whole queue and is how this
-/// app and desktop Feishin share a session. A bookmark is per song, survives the queue
-/// being replaced, and is what a two-hour live set or a DJ mix needs. Don't merge them.
+/// A bookmark is per song, survives the queue being replaced, and is what a two-hour live set or a DJ mix needs.
 struct BookmarkList: Decodable, PayloadKeyed, Sendable {
     var bookmark: [Bookmark]?
     static var payloadKey: String { "bookmarks" }
@@ -325,7 +320,6 @@ struct BookmarkList: Decodable, PayloadKeyed, Sendable {
 
 struct Bookmark: Decodable, Sendable, Identifiable {
     let entry: Song
-    /// Milliseconds — the unit `savePlayQueue` uses, not the seconds `scrobble` wants.
     let position: Int
     var comment: String?
     var created: String?

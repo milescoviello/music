@@ -15,6 +15,9 @@ that state to itself.
 - **Browse and play the library**: artists, albums, playlists, genres, decades,
   favourites and folders, with a Home of recently played, recently added and
   forgotten favourites.
+- **Sort a playlist's songs** by date added, title, artist, album, year, plays or length, either
+  way round, remembered for each playlist. Its own order stays as it is; *Date Added* is the order
+  the songs came in, however they have been moved since.
 - **Search over the whole library, on the device**: a letter or two wrong, the start of a
   word, words run together, a name in another script typed as it sounds or by what it means
   in English (from Wiktionary's dictionaries, every common language alike); ranked by how

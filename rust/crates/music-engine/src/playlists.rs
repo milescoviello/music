@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use music_core::cache::CacheKey;
 use music_core::models::{Playlist, PlaylistDetail, Song};
+use music_core::song_order::SongOrder;
 use music_core::subsonic::SubsonicClient;
 
 use crate::app::{App, Event};
@@ -105,6 +106,7 @@ const PINNED: &str = "playlists.pinned";
 const CUSTOM: &str = "playlists.custom";
 const SORT: &str = "playlists.sort";
 const PICKER: &str = "playlists.picker";
+const SONG_ORDERS: &str = "playlists.songOrders";
 
 fn by_name(a: &Playlist, b: &Playlist) -> std::cmp::Ordering {
     music_core::genre::standard_compare(&a.name.to_lowercase(), &b.name.to_lowercase()).then_with(|| a.id.cmp(&b.id))
@@ -296,11 +298,34 @@ impl App {
         self.latest(&key, fetch).await
     }
 
+    pub fn song_order(&self, playlist: &str) -> SongOrder {
+        self.settings
+            .json::<HashMap<String, String>>(SONG_ORDERS)
+            .and_then(|orders| SongOrder::from_raw(orders.get(playlist)?))
+            .unwrap_or(SongOrder::OWN)
+    }
+
+    pub fn set_song_order(&self, playlist: &str, order: SongOrder) {
+        let mut orders: HashMap<String, String> = self.settings.json(SONG_ORDERS).unwrap_or_default();
+        if order == SongOrder::OWN {
+            orders.remove(playlist);
+        } else {
+            orders.insert(playlist.into(), order.raw());
+        }
+        self.settings.set_json(SONG_ORDERS, &orders);
+    }
+
     pub async fn playlist_songs_to_play(self: &Arc<Self>, id: &str) -> Vec<Song> {
         let (detail, saved) = self.playlist(id).await;
-        let Some(songs) = detail.and_then(|d| d.entry) else {
+        let Some(detail) = detail else {
             return Vec::new();
         };
+        let songs: Vec<Song> = self
+            .song_order(id)
+            .places(&detail)
+            .into_iter()
+            .map(|place| detail.songs()[place].clone())
+            .collect();
         if saved { self.playable_here(songs) } else { songs }
     }
 

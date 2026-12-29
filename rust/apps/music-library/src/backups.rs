@@ -39,6 +39,8 @@ struct SavedSong {
     artist: String,
     album: String,
     path: String,
+    #[serde(default)]
+    added_at: Option<String>,
 }
 
 pub struct Restored {
@@ -133,7 +135,7 @@ fn read(connection: &Connection) -> rusqlite::Result<Saved> {
         })?
         .collect::<Result<_, _>>()?;
     let mut songs = connection.prepare(
-        "select mf.id, mf.title, mf.artist, mf.album, mf.path from playlist_tracks pt \
+        "select mf.id, mf.title, mf.artist, mf.album, mf.path, pt.added_at from playlist_tracks pt \
          join media_file mf on mf.id = pt.media_file_id where pt.playlist_id = ?1 order by pt.id",
     )?;
     for playlist in playlists.iter_mut().filter(|playlist| playlist.rules.is_none()) {
@@ -145,6 +147,7 @@ fn read(connection: &Connection) -> rusqlite::Result<Saved> {
                     artist: row.get(2)?,
                     album: row.get(3)?,
                     path: row.get(4)?,
+                    added_at: row.get(5)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -203,7 +206,7 @@ fn put_back(t: &Transaction, playlist: &SavedPlaylist, now: f64) -> rusqlite::Re
     if playlist.rules.is_some() {
         return Ok((0, Vec::new()));
     }
-    let (mut found, mut gone) = (Vec::new(), Vec::new());
+    let (mut found, mut added, mut gone) = (Vec::new(), Vec::new(), Vec::new());
     for song in &playlist.songs {
         let id: Option<String> = t
             .query_row(
@@ -213,11 +216,20 @@ fn put_back(t: &Transaction, playlist: &SavedPlaylist, now: f64) -> rusqlite::Re
             )
             .optional()?;
         match id {
-            Some(id) => found.push(id),
+            Some(id) => {
+                found.push(id);
+                added.push(&song.added_at);
+            }
             None => gone.push(format!("{} - {}", song.artist, song.title)),
         }
     }
     playlists::replace_tracks(t, &playlist.id, &found, now, false)?;
+    for (index, when) in added.iter().enumerate().filter(|(_, when)| when.is_some()) {
+        t.execute(
+            "update playlist_tracks set added_at = ?1 where playlist_id = ?2 and id = ?3",
+            params![when, playlist.id, index as i64 + 1],
+        )?;
+    }
     Ok((found.len(), gone))
 }
 

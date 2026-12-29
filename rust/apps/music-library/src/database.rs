@@ -6,7 +6,7 @@ use std::time::Duration;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, Params, Row};
 
-use crate::backups;
+use crate::{backups, playlists};
 
 pub const COMPARED: &[&str] = &[
     "user",
@@ -52,6 +52,7 @@ impl Library {
     pub fn open(path: &Path) -> Result<Library> {
         let writer = Connection::open(path)?;
         prepare(&writer)?;
+        playlists::keep_when_added(&writer)?;
         Ok(Library {
             path: path.to_path_buf(),
             writer: Mutex::new(writer),

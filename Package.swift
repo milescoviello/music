@@ -47,6 +47,7 @@ func logicPackage() -> Package {
                     "SearchVocabulary.swift",
                     "SleepTimer.swift",
                     "PlaylistArrangement.swift",
+                    "SongOrder.swift",
                     "PlaylistMembership.swift",
                     "PlaylistHolding.swift",
                     "PlaylistSuggestions.swift",
