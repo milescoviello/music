@@ -6,6 +6,8 @@ use std::time::Duration;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, Params, Row};
 
+use crate::backups;
+
 pub const COMPARED: &[&str] = &[
     "user",
     "user_library",
@@ -32,8 +34,6 @@ pub const COMPARED: &[&str] = &[
     "transcoding",
     "property",
 ];
-pub const BACKUPS_KEPT: usize = 14;
-
 pub type Result<T> = std::result::Result<T, rusqlite::Error>;
 
 pub struct Library {
@@ -90,18 +90,7 @@ impl Library {
                 .map_err(std::io::Error::other)?;
         }
         std::fs::rename(&partial, &target)?;
-        let mut kept: Vec<PathBuf> = std::fs::read_dir(folder)?
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("library-") && name.ends_with(".db"))
-            })
-            .collect();
-        kept.sort();
-        for old in kept.iter().take(kept.len().saturating_sub(BACKUPS_KEPT)) {
-            std::fs::remove_file(old)?;
-        }
+        backups::keep_newest(folder, "library-", ".db")?;
         Ok(target)
     }
 }
@@ -351,25 +340,5 @@ mod tests {
             .query_row("select count(*) from annotation", [], |row| row.get(0))
             .unwrap();
         assert_eq!(count, 0);
-    }
-
-    #[test]
-    fn backups_are_dated_and_the_oldest_go() {
-        let dir = tempfile::tempdir().unwrap();
-        let library = Library::open(&dir.path().join("library.db")).unwrap();
-        library
-            .write(|t| t.execute_batch("create table t (x integer)"))
-            .unwrap();
-        let folder = dir.path().join("backups");
-        for day in 1..=(BACKUPS_KEPT + 2) {
-            library.backup(&folder, &format!("202601{day:02}T000000Z")).unwrap();
-        }
-        let mut names: Vec<String> = std::fs::read_dir(&folder)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        assert_eq!(names.len(), BACKUPS_KEPT);
-        assert_eq!(names[0], "library-20260103T000000Z.db");
     }
 }

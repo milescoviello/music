@@ -3,6 +3,7 @@
 mod annotations;
 mod artist_info;
 mod auth;
+mod backups;
 mod browse;
 mod catalogue;
 mod database;
@@ -32,13 +33,9 @@ use std::time::Duration;
 use crate::database::Library;
 use crate::state::{Config, State};
 
-const BACKUP_EVERY: Duration = Duration::from_secs(24 * 3600);
+const BACKUP_LOOKS_EVERY: Duration = Duration::from_secs(5 * 60);
 const SCAN_EVERY: Duration = Duration::from_secs(15 * 60);
 const LOOK_UP_EVERY: Duration = Duration::from_secs(30);
-
-fn stamp() -> String {
-    chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string()
-}
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<u64> {
     let mut copied = 0;
@@ -101,7 +98,31 @@ fn copy(config: &Config) -> ExitCode {
 }
 
 fn backup(library: &Library, config: &Config) -> std::io::Result<std::path::PathBuf> {
-    library.backup(&config.data.join("backups"), &stamp())
+    backups::make(library, &config.backups(), &backups::stamp(chrono::Utc::now()))
+}
+
+fn restore(config: &Config) -> ExitCode {
+    let (Some(file), Some(playlist)) = (std::env::args().nth(2), std::env::args().nth(3)) else {
+        eprintln!("usage: music-library restore FILE PLAYLIST");
+        return ExitCode::from(2);
+    };
+    let restored = Library::open(&config.database())
+        .map_err(std::io::Error::other)
+        .and_then(|library| backups::restore(&library, &config.backups(), Path::new(&file), &playlist, times::now()));
+    match restored {
+        Ok(restored) => {
+            println!("{}: {} songs put back", restored.name, restored.songs);
+            println!("the playlists as they were are in {}", restored.as_it_was.display());
+            for song in restored.gone {
+                eprintln!("music-library: no longer in the library: {song}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("music-library: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 async fn serve(config: Config) -> ExitCode {
@@ -121,14 +142,22 @@ async fn serve(config: Config) -> ExitCode {
     let _ = server.handle.set(Arc::downgrade(&server));
     let keeper = server.clone();
     tokio::spawn(async move {
+        let folder = keeper.state.config.backups();
         loop {
-            tokio::time::sleep(BACKUP_EVERY).await;
+            if !backups::is_due(&folder, chrono::Utc::now()) {
+                tokio::time::sleep(BACKUP_LOOKS_EVERY).await;
+                continue;
+            }
             let worker = keeper.clone();
             let done = tokio::task::spawn_blocking(move || backup(&worker.library, &worker.state.config)).await;
+            let is_made = matches!(done, Ok(Ok(_)));
             match done {
                 Ok(Ok(path)) => eprintln!("music-library: backed up to {}", path.display()),
-                Ok(Err(error)) => eprintln!("music-library: the daily backup failed: {error}"),
-                Err(error) => eprintln!("music-library: the daily backup failed: {error}"),
+                Ok(Err(error)) => eprintln!("music-library: the nightly backup failed: {error}"),
+                Err(error) => eprintln!("music-library: the nightly backup failed: {error}"),
+            }
+            if !is_made {
+                tokio::time::sleep(BACKUP_LOOKS_EVERY).await;
             }
         }
     });
@@ -225,6 +254,7 @@ async fn main() -> ExitCode {
                 }
             }
         }
+        Some("restore") => restore(&config),
         Some("backup") => match Library::open(&config.database())
             .map_err(std::io::Error::other)
             .and_then(|l| backup(&l, &config))
@@ -239,7 +269,7 @@ async fn main() -> ExitCode {
             }
         },
         _ => {
-            eprintln!("usage: music-library copy | serve | backup | scan [full] | tags FILE");
+            eprintln!("usage: music-library copy | serve | backup | restore FILE PLAYLIST | scan [full] | tags FILE");
             ExitCode::from(2)
         }
     }
