@@ -72,7 +72,9 @@ final class RustPlaybackController {
     private(set) var isMixing = false
     private(set) var lastSavedAt: Date?
 
-    private(set) var remote: (any RemotePlayerLink)?
+    private(set) var remote: (any RemotePlayerLink)? {
+        didSet { tellSessionWhatPlaysHere() }
+    }
 
     @ObservationIgnored private(set) var video: (any VideoStandIn)?
 
@@ -617,11 +619,16 @@ final class RustPlaybackController {
         videoFinishedEngine()
     }
 
-    /// The audio session resumes after an interruption only what it was told was playing.
     private func setPlaying(_ playing: Bool) {
         guard playing != isPlaying else { return }
         isPlaying = playing
-        session.noteIsPlaying(playing)
+        tellSessionWhatPlaysHere()
+    }
+
+    /// The audio session resumes after an interruption only what it was told was playing.
+    private func tellSessionWhatPlaysHere() {
+        let playsHere = isPlaying && remote == nil
+        if playsHere != session.toldPlaying { session.noteIsPlaying(playsHere) }
     }
 
     /// Assigned only when it differs: this runs four times a second, and a property assigned its own value

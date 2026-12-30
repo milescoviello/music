@@ -1,14 +1,6 @@
 import Foundation
 import MetricKit
 
-/// Why the app stopped, in the log: "music randomly stopped for no reason" (11-29) was the
-/// app relaunched a minute after it last played, and nothing said whether iOS had ended it
-/// for memory or it had crashed.
-///
-/// Two sources. At launch, whether the run before ended while music was playing (the app
-/// keeps a note of playing, cleared when it pauses). And iOS's own reports through MetricKit:
-/// crash, hang and CPU reports the launch after, and a day's count of the ways the app was
-/// ended in the background.
 final class ExitReports: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
     static let shared = ExitReports()
 
@@ -19,13 +11,12 @@ final class ExitReports: NSObject, MXMetricManagerSubscriber, @unchecked Sendabl
         let since = defaults.double(forKey: Self.playingKey)
         if since > 0 {
             let at = Date(timeIntervalSince1970: since).formatted(date: .abbreviated, time: .standard)
-            record("the last run ended while music was playing (since \(at)): iOS ended the app, it crashed, or it was swiped away")
+            record("the last run ended while music was playing here (since \(at)): iOS ended the app, it crashed, or it was swiped away")
             defaults.removeObject(forKey: Self.playingKey)
         }
         MXMetricManager.shared.add(self)
     }
 
-    /// Kept current by the player: the note that a run ending now ended mid-music.
     static func notePlaying(_ isPlaying: Bool) {
         let defaults = UserDefaults.standard
         if isPlaying {
