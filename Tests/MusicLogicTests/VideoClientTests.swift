@@ -2,8 +2,6 @@ import Foundation
 import Testing
 @testable import MusicLogic
 
-/// The music videos' side of the sonic service: links pasted into Change Video, the
-/// addresses a player opens, and the shapes the service answers in.
 struct VideoClientTests {
     private let client = VideoClient(configuration: .init(baseURL: URL(string: "http://sonic.local:8650")!))
 
@@ -43,12 +41,10 @@ struct VideoClientTests {
         let guarded = VideoClient(configuration: .init(baseURL: URL(string: "http://sonic.local:8650")!, token: "s3cret"))
         #expect(guarded.masterURL(videoID: "AbCdEfGhIj0")?.absoluteString
             == "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8?token=s3cret")
-        // The service names its paths with the token already on; it is not doubled.
         #expect(guarded.mediaURL("v1/video/AbCdEfGhIj0/251.webm?token=s3cret")?.absoluteString
             == "http://sonic.local:8650/v1/video/AbCdEfGhIj0/251.webm?token=s3cret")
     }
 
-    /// A chosen quality asks the service for that one height; Auto asks for every height.
     @Test func aChosenQualityRidesOnTheAddress() {
         #expect(client.masterURL(videoID: "AbCdEfGhIj0", quality: .p720)?.absoluteString
             == "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8?height=720")
@@ -58,6 +54,13 @@ struct VideoClientTests {
         #expect(guarded.masterURL(videoID: "AbCdEfGhIj0", quality: .p480)?.absoluteString
             == "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8?height=480&token=s3cret")
         #expect(VideoQuality.allCases.map(\.label) == ["Auto", "1080p", "720p", "480p", "360p"])
+    }
+
+    @Test func aPictureAloneIsAskedForWithoutSound() {
+        #expect(client.masterURL(videoID: "AbCdEfGhIj0", sound: false)?.absoluteString
+            == "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8?sound=0")
+        #expect(client.masterURL(videoID: "AbCdEfGhIj0", quality: .p720, sound: false)?.absoluteString
+            == "http://sonic.local:8650/v1/video/AbCdEfGhIj0/master.m3u8?height=720&sound=0")
     }
 
     @Test func searchQueriesKeepTheirPlus() {

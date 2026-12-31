@@ -20,6 +20,7 @@ func logicPackage() -> Package {
                     "SubsonicResponse.swift",
                     "TestCopy.swift",
                     "Paths.swift",
+                    "PictureSync.swift",
                     "PlaybackQueue.swift",
                     "PlayTracker.swift",
                     "DownloadCatalog.swift",

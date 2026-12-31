@@ -2,20 +2,8 @@ import AVFoundation
 import AVKit
 import UIKit
 
-/// Plays a music video: AVPlayer on the sonic service's own HLS (`VideoClient.masterURL`),
-/// adaptive up to 1080p, with no ads because none of YouTube's player is involved.
-///
-/// Reports what the player's controls need four times a second: the time, the length, and
-/// playing in the sense the rest of the app means it -- asked to play, even while waiting for
-/// the network -- with the waiting reported apart.
-///
-/// The video keeps playing with the screen locked or the app in the background, as its
-/// sound. iOS pauses a player whose picture is on screen when the app leaves it, so the
-/// surfaces let go of the player then and take it back on return (`attach`) -- unless the
-/// picture is floating on as Picture in Picture, which a search result being watched does
-/// when the app is left (`wantsPictureInPicture`).
-///
-/// The desktop's counterpart, with the same shape, is `Linux/.../Platform/VideoEngine.swift`.
+/// iOS pauses a player whose picture is on screen when the app leaves it, so the surfaces let go of the player then
+/// and the sound plays on, unless the picture floats on as Picture in Picture.
 @MainActor
 final class VideoEngine {
     struct Progress: Equatable, Sendable {
@@ -28,18 +16,19 @@ final class VideoEngine {
     var onProgress: ((Progress) -> Void)?
     var onEnd: (() -> Void)?
     var onFailure: ((String) -> Void)?
-    /// Back into the app from Picture in Picture.
     var onRestore: (() -> Void)?
+    var onShown: (() -> Void)?
 
-    /// The surface on screen floats as Picture in Picture when the app is left.
     var wantsPictureInPicture = false {
         didSet { updatePictureInPicture() }
     }
 
-    /// What the video surfaces show.
     let player = AVPlayer()
 
-    private var wantsPlaying = false
+    private(set) var wantsPlaying = false
+    private(set) var isSilent = false
+    private var seeksUnderway = 0
+    var sync = PictureSync()
     private var pendingSeek: Double?
     private var itemObservations: [NSKeyValueObservation] = []
     private var itemNotifications: [NSObjectProtocol] = []
@@ -65,8 +54,7 @@ final class VideoEngine {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.report() }
         }
-        // `@Sendable`, so it is never taken for main-actor code: KVO may call it from any
-        // thread.
+        // KVO may call it from any thread.
         statusObservation = player.observe(\.timeControlStatus) { @Sendable [weak self] _, _ in
             Task { @MainActor in self?.report() }
         }
@@ -80,19 +68,31 @@ final class VideoEngine {
     }
 
     var isOpen: Bool { player.currentItem != nil }
-    /// The Streaming settings' video quality: every height, or the one.
+    var isShown: Bool { !isInBackground && surfaces.contains { $0.layer != nil } }
+
+    var steadyPosition: Double? {
+        guard let item = player.currentItem, item.status == .readyToPlay, pendingSeek == nil, seeksUnderway == 0,
+              player.timeControlStatus != .waitingToPlayAtSpecifiedRate
+        else { return nil }
+        let seconds = player.currentTime().seconds
+        return seconds.isFinite ? seconds : nil
+    }
+
+    var length: Double? {
+        guard let seconds = player.currentItem?.duration.seconds, seconds.isFinite, seconds > 0 else { return nil }
+        return seconds
+    }
+
     var quality: VideoQuality = .auto
 
-    /// Opens the video `seconds` in, playing or not.
-    func open(videoID: String, client: VideoClient, at seconds: Double, playing: Bool) {
+    func open(videoID: String, client: VideoClient, at seconds: Double, playing: Bool, silent: Bool = false) {
         stop()
-        guard let url = client.masterURL(videoID: videoID, quality: quality) else {
+        isSilent = silent
+        player.isMuted = silent
+        guard let url = client.masterURL(videoID: videoID, quality: quality, sound: !silent) else {
             onFailure?("The video service's address is not valid.")
             return
         }
-        // Every height up to 1080p is in the playlist, and AVPlayer picks among them by
-        // the connection: the best it can keep up with, wherever the phone is. Unless a
-        // quality is chosen: then the playlist has that one height.
         let item = AVPlayerItem(url: url)
         let itemID = ObjectIdentifier(item)
         itemObservations.append(item.observe(\.status) { @Sendable [weak self] item, _ in
@@ -141,8 +141,23 @@ final class VideoEngine {
         }
         let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         let tolerance = CMTime(value: 1, timescale: 4)
-        player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance)
+        let id = ObjectIdentifier(item)
+        seeksUnderway += 1
+        player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { @Sendable [weak self] _ in
+            Task { @MainActor in self?.seekEnded(on: id) }
+        }
         report()
+    }
+
+    private func seekEnded(on id: ObjectIdentifier) {
+        guard let item = player.currentItem, ObjectIdentifier(item) == id else { return }
+        seeksUnderway -= 1
+    }
+
+    func setRate(_ rate: Float) {
+        guard abs(player.defaultRate - rate) > 0.001 else { return }
+        player.defaultRate = rate
+        if player.rate > 0 { player.rate = rate }
     }
 
     func stop() {
@@ -154,17 +169,17 @@ final class VideoEngine {
         player.replaceCurrentItem(with: nil)
         wantsPlaying = false
         pendingSeek = nil
+        seeksUnderway = 0
+        sync = PictureSync()
+        player.defaultRate = 1
     }
 
-    // MARK: - Surfaces
-
-    /// A layer showing the video. Held weakly; it lets go while the app is in the
-    /// background, so iOS goes on playing the sound.
     func attach(_ layer: AVPlayerLayer) {
         surfaces.removeAll { $0.layer == nil || $0.layer === layer }
         surfaces.append(WeakLayer(layer: layer))
         layer.player = isInBackground ? nil : player
         updatePictureInPicture()
+        if !isInBackground { onShown?() }
     }
 
     func detach(_ layer: AVPlayerLayer) {
@@ -173,8 +188,6 @@ final class VideoEngine {
         updatePictureInPicture()
     }
 
-    /// Picture in Picture from the surface shown last -- the full screen one, or the mini
-    /// player's -- started by iOS itself when the app is left while it plays.
     private func updatePictureInPicture() {
         guard pictureInPicture?.isPictureInPictureActive != true else { return }
         guard wantsPictureInPicture, AVPictureInPictureController.isPictureInPictureSupported(),
@@ -202,19 +215,17 @@ final class VideoEngine {
             pictureInPictureDelegate.note?("app left while watching: floating \(pictureInPictureDelegate.isFloating), "
                 + "possible \(pictureInPicture?.isPictureInPicturePossible == true), playing \(player.rate > 0)")
         }
-        // Floating on: the picture stays with the player. Locking the screen starts no
-        // Picture in Picture, and then the picture lets go so the sound plays on.
+        // Locking the screen starts no Picture in Picture, and then the picture lets go so the sound plays on.
         if background, pictureInPictureDelegate.isFloating { return }
         for surface in surfaces {
             surface.layer?.player = background ? nil : player
         }
-        // Letting go of the picture can pause it on the way out; the sound is wanted.
+        // Letting go of the picture can pause it on the way out, and the sound is wanted.
         if background, wantsPlaying, isOpen {
-            player.play()
+            isSilent ? pause() : player.play()
         }
+        if !background { onShown?() }
     }
-
-    // MARK: - State
 
     private func statusChanged(_ id: ObjectIdentifier, _ status: AVPlayerItem.Status, _ message: String?) {
         guard let item = player.currentItem, ObjectIdentifier(item) == id else { return }
@@ -259,12 +270,9 @@ final class VideoEngine {
     }
 }
 
-/// Picture in Picture's word on itself, kept for the engine: whether it is starting or on
-/// screen, and the way back into the app.
 @MainActor
 private final class PictureInPictureDelegate: NSObject, AVPictureInPictureControllerDelegate {
     var restore: (() -> Void)?
-    /// A line for the app's log.
     var note: ((String) -> Void)?
     private(set) var isFloating = false
 

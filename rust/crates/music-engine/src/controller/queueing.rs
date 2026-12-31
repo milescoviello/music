@@ -19,8 +19,7 @@ impl PlaybackController {
         if current != self.current_song {
             self.current_song = current;
         }
-        // Before the output is rebuilt for it, so the new track is never heard before its
-        // own video takes over.
+        // Before the output is rebuilt for it, so the new track is never heard before its video takes over.
         if song_changed && self.remote.is_none() && !self.is_following_move {
             self.follow_video();
         }
@@ -49,7 +48,7 @@ impl PlaybackController {
             if now.as_ref().map(|s| &s.id) != id.as_ref() {
                 return;
             }
-            c.app.video_follow(now, 0.0, c.is_playing, true);
+            c.app.video_follow(now, c.elapsed, c.is_playing, true);
         }));
     }
 

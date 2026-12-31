@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// YouTube Music's Song | Video switch, as a capsule. A long press is Change Video.
 struct SongVideoSwitch: View {
     @Environment(AppState.self) private var appState
     @Environment(VideoService.self) private var videos
 
     let segmentWidth: CGFloat
-    /// Video was chosen and is wanted.
     let onVideo: () -> Void
     let onChangeVideo: (Song) -> Void
 
@@ -21,7 +19,7 @@ struct SongVideoSwitch: View {
         .padding(3)
         .background(.white.opacity(0.12), in: Capsule())
         .contextMenu {
-            if let song = appState.player.currentSong, videos.isAvailable {
+            if let song = appState.player.currentSong, videos.isReachable {
                 Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
                     onChangeVideo(song)
                 }
@@ -43,7 +41,6 @@ struct SongVideoSwitch: View {
     }
 }
 
-/// Why Video is chosen but the artwork shows; nothing when it is not.
 struct VideoNote: View {
     @Environment(VideoService.self) private var videos
     var bottomPadding: CGFloat = 0
@@ -60,7 +57,7 @@ struct VideoNote: View {
 
     private var note: String? {
         guard videos.wantsVideo else { return nil }
-        if !videos.isAvailable { return "Videos aren't reachable right now" }
+        if !videos.isReachable { return "Videos aren't reachable right now" }
         switch videos.showing {
         case .noVideo: return "No video for this song"
         case .failed: return "The video wouldn't play · playing the song"
@@ -69,7 +66,6 @@ struct VideoNote: View {
     }
 }
 
-/// The song's video in place of its artwork, with the way to full screen.
 struct PlayerVideoPane: View {
     @Environment(VideoService.self) private var videos
     let namespace: Namespace.ID
@@ -85,8 +81,8 @@ struct PlayerVideoPane: View {
                 }
             }
             .overlay {
-                // Taps here rather than on the picture, which takes none: the player's
-                // pull-down has to work over the video as it does over the artwork.
+                // Taps here rather than on the picture, which takes none: the player's pull-down has to work
+                // over the video as it does over the artwork.
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { onFullScreen() }

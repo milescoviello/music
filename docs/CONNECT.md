@@ -94,3 +94,75 @@ exactly like one reached directly: one code path for both.
 - The car (Audi MMI): it reaches the phone directly over the phone's Wi-Fi, with its own
   pairing and routes.
 - Desktop Feishin: the session is still saved to Navidrome's play queue, so it keeps up.
+
+## The remote's protocol
+
+The desktop is the player: a phone drives it across the room. It runs a small HTTP server on the LAN and advertises it;
+the phone finds it, pairs once, and from then on sends it commands and follows what
+it plays. Nothing goes through Navidrome: both apps are signed in to the same server,
+so a song sent from the phone is one the desktop can already stream by its id.
+
+**Discovery.** DNS-SD over mDNS, type `_music-remote._tcp`, the computer's name as the
+instance name, and TXT `id=<uuid>` (one per installation, so a renamed or readdressed
+desktop is still the one that was paired) and `v=1`. Port 47823 when it is free, any
+port otherwise. A desktop can also be added by address, for networks mDNS does not
+cross. `GET /v1/info` answers anyone on the LAN with that same `RemoteInfo`.
+
+**LAN only.** The server answers peers on loopback, private (RFC 1918), link-local and
+Tailscale addresses, and closes anything else unanswered.
+
+**Pairing.** Everything but `/v1/info` and pairing itself needs
+`Authorization: Bearer <token>`, and a token comes only from pairing:
+
+1. `POST /v1/pair/request` `{"device": "iPhone"}` → 202. The desktop shows a six-digit
+   code, in its window and as a notification.
+2. `POST /v1/pair/confirm` `{"device": "iPhone", "code": "123456"}` → 200 `RemotePairing.Grant`,
+   or 403. A code lasts two minutes and five wrong tries, and a new request replaces it.
+
+The desktop keeps one token per paired device until it is forgotten on either side:
+in its settings, or by the phone with `DELETE /v1/pair`. A request with a token it
+does not know is 401, which is the phone's cue to pair again.
+
+**Commands.** `POST /v1/command` with one `RemoteCommand` → 204. Flat JSON, so a
+terminal can send one: `{"action": "seek", "seconds": 42}`. Queue indices are places in
+the desktop's play order, which `RemoteMirror` translates from the phone's window.
+
+**State.** `GET /v1/events` is a server-sent event stream. `hello` comes once, then the
+`queue` window and the `state`, and after that `queue` whenever the list or its window
+moves and `state` whenever something a player screen shows changes. Never on a timer:
+`elapsed` goes with the moment it was read and the phone extrapolates, as a lock screen
+does, so a `state` is sent for a seek, a stall or a drift past a second, not every
+second. A `: ping` comment every 15 seconds keeps the connection honest; after 40
+silent seconds the phone reconnects. Each event is exactly one `event:` line and one
+`data:` line of JSON, and is acted on at its `data:` line, because the phone's line
+reader drops the blank line that ends an event.
+
+**The car.** A car's head unit (an Audi MMI 3G+) follows the phone as a remote too, on
+the car's own Wi-Fi: the phone plays, its sound goes to the car over Bluetooth as ever,
+and the car's screen shows the player. Its screen has no way to the server, so the
+phone serves it what it would otherwise fetch (`RemoteCarProvider`), every route below
+under the same token, all additions a remote that doesn't ask for them never sees:
+
+- `GET /v1/clock`: `RemoteClock`, the phone's monotonic clock, for the car to measure
+  its own against.
+- `state` carries `mediaTime`, `atUptime`, `rate` and `outputLatency`: the song
+  position leaving the speakers at a moment of that clock. Bluetooth plays the audio
+  a fifth of a second after the phone has it; with these the car lights lyrics and
+  draws its spectrum for what is heard, not for what has been sent.
+- `GET /v1/spectrum`: an event stream of `spectrum` events, `<mediaTime> <128 hex>`:
+  64 bands, each tagged with where in the song its samples were.
+- `GET /v1/art/<coverArt>/<size>`: the cover as `size`×`size` raw RGB, with `X-Width`
+  and `X-Height`; the car has no JPEG decoder.
+- `GET /v1/palette/<coverArt>`: `RemoteCarPalette`, the colours the player takes from it.
+- `GET /v1/lyrics/<song>`: `RemoteCarLyrics`, the lines as the lyrics screen has them,
+  timed, with word timing, translation and romanization where there are.
+- `GET /v1/levels/<song>`: `RemoteCarLevels`, the loudness-shaped seekbar's bars.
+- `GET /v1/browse/<path>`: `RemoteCarBrowse`, the library a page at a time, and the
+  `playItem` command to play from it.
+- `POST /v1/trips/<id>`: a drive the car's GPS recorded, as CSV, kept on the phone.
+
+Parameters go in the path: the server reads no query string.
+
+HTTP and server-sent events rather than a socket protocol of its own: URLSession
+streams them on the phone, curl drives them from a terminal, and the desktop's server
+stays a page of code.

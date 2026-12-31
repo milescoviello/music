@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use regex::Regex;
 use serde_json::{Value, json};
 
-use super::{Done, Trouble, Videos, Wanted};
+use super::{Done, Trouble, Videos, Wanted, playlists};
 use crate::names::pattern;
 use crate::query::Query;
 use crate::reply::{Answer, Refused, Reply, ok};
@@ -110,7 +110,14 @@ fn raw_answer(videos: &Videos, path: &[&str], query: &Query, headers: &HeaderMap
                 suffix: &suffix,
                 height: height(query),
             };
-            Ok(text(PLAYLIST, videos.master(id, wanted)?))
+            let playlist = videos.master(id, wanted)?;
+            Ok(text(
+                PLAYLIST,
+                match query.text("sound") {
+                    "0" => playlists::picture_only(&playlist),
+                    _ => playlist,
+                },
+            ))
         }
         ["video", id, name] => {
             if let Some(itag) = number(&HLS_PLAYLIST, name) {
