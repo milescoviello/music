@@ -15,7 +15,6 @@ final class PhoneHooksBridge: PhoneHooks, @unchecked Sendable {
         guard let song = Self.song(songJson) else { return }
         Task { @MainActor [weak appState] in
             guard let appState else { return }
-            // As the Swift player did on a counted play: today's mixes grow, then the play.
             appState.mixes.topUpWhileListening(appState: appState, scope: appState.scope.mixScope)
             appState.history.record(song, at: Date(timeIntervalSince1970: atUnix))
         }
@@ -30,8 +29,6 @@ final class PhoneHooksBridge: PhoneHooks, @unchecked Sendable {
         Task { @MainActor [weak appState] in appState?.sleepTimer.trackModeDone() }
     }
 
-    /// The end of the queue, coming or come: Autoplay's songs, the ones Up Next shows, for
-    /// the engine to add. Asked on one of the engine's worker threads and waited for there.
     func autoplaySongs() -> String {
         // The songs are worked out on the main thread: waiting on it would never end.
         guard !Thread.isMainThread else { return "[]" }
@@ -72,7 +69,7 @@ final class VideoFollowerBridge: VideoFollower, @unchecked Sendable {
         Task { @MainActor [weak appState] in
             guard let video = appState?.video else { return }
             if changed {
-                video.followTrack(song, playing: playing)
+                video.followTrack(song, at: at, playing: playing)
             } else if let song {
                 video.takeOverPlay(song, at: at)
             }
@@ -133,9 +130,9 @@ final class RemoteLinkBridge: RemoteLink, @unchecked Sendable {
     }
 }
 
-/// A Codable `Data` -- how the Swift apps kept structs in defaults --
-/// crosses as its UTF-8 text inside a JSON string, so the engine's reads still see the
-/// bytes it expects; a value the engine cannot represent removes the key.
+/// A Codable `Data` -- how the Swift apps kept structs in defaults -- crosses as its UTF-8 text inside a JSON
+/// string, so the engine's reads still see the bytes it expects; a value the engine cannot represent removes the
+/// key.
 final class UserDefaultsSettingsBridge: SettingsBridge, @unchecked Sendable {
     private let defaults: UserDefaults
 

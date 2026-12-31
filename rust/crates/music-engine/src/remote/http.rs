@@ -510,6 +510,8 @@ impl ControlServer {
 
     pub(crate) fn now(&self) -> RemoteNow {
         let queue = self.player.queue();
+        let mut state = self.player.remote_state();
+        state.elapsed = self.player.live().elapsed_now;
         RemoteNow {
             id: self.id.clone(),
             name: self.name(),
@@ -519,7 +521,7 @@ impl ControlServer {
                 queue.list_id()
             },
             count: queue.order.len(),
-            state: self.player.remote_state(),
+            state,
             saved_at: self.player.last_saved_at(),
         }
     }

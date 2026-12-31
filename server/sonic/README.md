@@ -68,7 +68,7 @@ copies of a song share it; a pick made by hand replaces it for good.
 | `GET /v1/video/match?artist=&title=&duration=&warm=1` | `{video, manual, offset}`; `video` null when there is none. `warm` opens its streams ahead |
 | `PUT /v1/video/match` `{artist, title, video}` | the video this song gets from now on |
 | `DELETE /v1/video/match?artist=&title=` | back to the automatic pick |
-| `GET /v1/video/{id}/master.m3u8` | HLS for AVPlayer: every H.264 height up to 1080p, AAC audio |
+| `GET /v1/video/{id}/master.m3u8?height=&sound=` | HLS for AVPlayer: every H.264 height up to 1080p, AAC audio; `sound=0` is the picture alone, for a phone showing the video of what another device plays |
 | `GET /v1/video/{id}/{itag}.m3u8`, `/v1/video/{id}/{itag}.mp4` | the media playlists, and the relayed bytes (Range) |
 | `GET /v1/video/{id}/streams` | the desktop's: the tallest video and the best (Opus) audio, as relayed paths |
 | `GET /v1/video/{id}/thumb` | the thumbnail, cached |

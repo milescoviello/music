@@ -12,6 +12,7 @@ pub const TALLEST: u32 = 1080;
 const FIRST: u32 = 720;
 
 static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| pattern(r#"([A-Z0-9-]+)=("[^"]*"|[^,]*)"#));
+static AUDIO_CODEC: LazyLock<Regex> = LazyLock::new(|| pattern(r#",mp4a[^"]*""#));
 static ITAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"/itag/(\d+)(?:/|$)"));
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,7 +39,6 @@ impl Bytes<'_> {
 }
 
 impl Index {
-    /// From the file's first bytes; nothing when they end before its `sidx` box does.
     pub fn read(data: &[u8]) -> Option<Index> {
         let mut at = 0_usize;
         loop {
@@ -304,6 +304,17 @@ pub fn master(text: &str, suffix: &str, height: Option<u32>) -> Option<Master> {
     })
 }
 
+/// A player takes an audio codec with no track of its own for sound inside the video, so the codec goes too.
+pub fn picture_only(playlist: &str) -> String {
+    let mut text = String::with_capacity(playlist.len());
+    for line in playlist.lines().filter(|line| !line.starts_with("#EXT-X-MEDIA:")) {
+        let line = AUDIO_CODEC.replace(line, "\"");
+        text += &line.replace(",AUDIO=\"audio\"", "");
+        text.push('\n');
+    }
+    text
+}
+
 fn joined(base: &str, address: &str) -> String {
     if address.contains("://") {
         return address.to_string();
@@ -393,6 +404,15 @@ https://manifest.example/id/x/itag/616/file/index.m3u8
             ("270", 1920, 1080)
         );
         assert_eq!((master.audio.as_str(), master.media[1].0.as_str()), ("234", "232"));
+    }
+
+    #[test]
+    fn a_picture_alone_names_no_sound() {
+        let whole = master(HLS, "?token=t", None).unwrap().playlist;
+        let picture = picture_only(&whole);
+        assert_eq!(addresses(&picture), addresses(&whole));
+        assert!(!["AUDIO", "mp4a", "h234"].iter().any(|word| picture.contains(word)));
+        assert!(picture.contains("CODECS=\"avc1.4D401F\",RESOLUTION=1280x720"));
     }
 
     #[test]

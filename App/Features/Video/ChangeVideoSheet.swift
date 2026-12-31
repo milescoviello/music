@@ -1,11 +1,5 @@
 import SwiftUI
 
-/// Change Video: when the automatic pick is the wrong video, choose the right one. The
-/// choice is kept by the service, so it holds on every device and for both libraries'
-/// copies of the song.
-///
-/// Lists YouTube's results for the song; typing searches for something else, and a pasted
-/// YouTube link is that one video.
 struct ChangeVideoSheet: View {
     @Environment(VideoService.self) private var videos
     @Environment(\.dismiss) private var dismiss
@@ -90,7 +84,7 @@ struct ChangeVideoSheet: View {
                 let found = await videos.candidates(for: song, query: query)
                 guard !Task.isCancelled else { return }
                 results = found
-                failed = found.isEmpty && !videos.isAvailable
+                failed = found.isEmpty && !videos.isReachable
                 isLoading = false
             }
         }

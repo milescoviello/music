@@ -91,8 +91,10 @@ struct VideoClient: Sendable {
         return try JSONDecoder().decode(Streams.self, from: data)
     }
 
-    func masterURL(videoID: String, quality: VideoQuality = .auto) -> URL? {
-        mediaURL("v1/video/\(videoID)/master.m3u8", extra: quality.maxHeight.map { [URLQueryItem(name: "height", value: String($0))] } ?? [])
+    func masterURL(videoID: String, quality: VideoQuality = .auto, sound: Bool = true) -> URL? {
+        var extra = quality.maxHeight.map { [URLQueryItem(name: "height", value: String($0))] } ?? []
+        if !sound { extra.append(URLQueryItem(name: "sound", value: "0")) }
+        return mediaURL("v1/video/\(videoID)/master.m3u8", extra: extra)
     }
 
     func thumbnailURL(videoID: String) -> URL? {

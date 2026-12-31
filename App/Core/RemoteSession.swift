@@ -41,6 +41,8 @@ final class RemoteSession: RemotePlayerLink {
     @ObservationIgnored private var sendsVolume = false
     @ObservationIgnored private var hearing: Task<Void, Never>?
     @ObservationIgnored var direct: (base: URL, token: String)?
+    @ObservationIgnored private var asking: Task<Void, Never>?
+    @ObservationIgnored private var askedAt = Date.distantPast
 
     init(computer: RemotePlayers.Computer, base: URL, token: String, player: RustPlaybackController) {
         self.computer = computer
@@ -57,6 +59,7 @@ final class RemoteSession: RemotePlayerLink {
     }
 
     var volume: Double { mirror.state.volume }
+    var elapsedNow: Double { mirror.elapsed(at: .now) }
 
     func start() {
         stream?.cancel()
@@ -79,6 +82,7 @@ final class RemoteSession: RemotePlayerLink {
         stream?.cancel()
         ticker?.cancel()
         hearing?.cancel()
+        asking?.cancel()
         stream = nil
         ticker = nil
         connection.invalidateAndCancel()
@@ -157,6 +161,33 @@ final class RemoteSession: RemotePlayerLink {
         }
     }
 
+    /// The computer says where it is only once that is more than a second from what was worked out here: near
+    /// enough for a slider, too far for a picture.
+    func keepExact() {
+        guard asking == nil, Date.now.timeIntervalSince(askedAt) > 10 else { return }
+        askedAt = .now
+        asking = Task { [weak self] in
+            await self?.askWhereItIs()
+            self?.asking = nil
+        }
+    }
+
+    private func askWhereItIs() async {
+        let route = direct ?? (base, token)
+        var request = URLRequest(url: route.base.appendingPathComponent("v1/now"))
+        request.setValue("Bearer \(route.token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 3
+        let sent = Date.now
+        guard let (data, _) = try? await connection.data(for: request),
+              let there = (try? JSONDecoder().decode(RemoteNow.self, from: data))?.state
+        else { return }
+        let middle = sent.addingTimeInterval(Date.now.timeIntervalSince(sent) / 2)
+        // Anything heard or pressed since the question is newer than its answer.
+        guard mirror.stateReceivedAt < sent, there.isPlaying, there.position == mirror.state.position else { return }
+        mirror.correct(elapsed: there.elapsed, at: middle)
+        player?.mirror(mirror)
+    }
+
     private func receive(_ event: EventStream.Event) {
         let data = Data(event.data.utf8)
         let decoder = JSONDecoder()
@@ -205,7 +236,6 @@ final class RemoteSession: RemotePlayerLink {
         }
     }
 
-    /// What a command needs after a try: nothing more, another try, or doing it on this device.
     enum Next: Equatable { case done, retry, handBack }
 
     /// One that never left (refused, no network) is tried once more after a moment, a blip not being a computer
@@ -251,8 +281,6 @@ final class RemoteSession: RemotePlayerLink {
         await sending?.value
     }
 
-    /// How a command went: there, or never left for want of a way to the computer (its app closed, the network
-    /// gone), or not known (it timed out, perhaps after arriving).
     enum Delivery { case delivered, unreachable, unknown }
 
     @discardableResult

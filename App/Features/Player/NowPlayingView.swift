@@ -290,7 +290,7 @@ struct NowPlayingView: View {
     }
 
     private var showsVideoSwitch: Bool {
-        videos.isAvailable || videos.wantsVideo
+        videos.isReachable || videos.wantsVideo
     }
 
     private var pictureMode: PlayerMode {
@@ -446,7 +446,7 @@ struct NowPlayingView: View {
         Button("Rank Against the Queue", systemImage: "rectangle.on.rectangle") {
             appState.navigator.open(.rank(.queue))
         }
-        if videos.isAvailable {
+        if videos.isReachable {
             Button("Change Video…", systemImage: "play.rectangle.on.rectangle") {
                 changingVideo = song
             }
@@ -485,7 +485,7 @@ struct NowPlayingView: View {
                 Divider()
                 Button("Show Analysis", systemImage: "chart.bar.xaxis") { mode = .analysis }
                 Button("Show Visualizer", systemImage: "waveform") { show(visualizer: true) }
-                if videos.isAvailable {
+                if videos.isReachable {
                     Button("Show Video", systemImage: "play.rectangle") { videos.setWantsVideo(true) }
                 }
                 Button("Play On\u{2026}", systemImage: "desktopcomputer") { showsComputers = true }

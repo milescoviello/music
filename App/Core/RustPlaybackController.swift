@@ -259,6 +259,7 @@ final class RustPlaybackController {
         if currentSong?.id != wasSongID, currentSong != nil {
             appState?.mostPlayed.advance()
         }
+        appState?.video.followElsewhere()
     }
 
     /// The position only at these moments: the system extrapolates between them, and a publish on every

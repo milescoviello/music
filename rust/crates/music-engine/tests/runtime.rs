@@ -141,7 +141,6 @@ fn plays_skips_and_moves_on_by_itself() {
     wait_for(&handle, "a playing", |s| {
         s.is_playing && s.current.as_ref().is_some_and(|c| c.id == "a")
     });
-    // a is one second long: the player moves on to b by itself, gaplessly.
     wait_for(&handle, "b by itself", |s| {
         s.current.as_ref().is_some_and(|c| c.id == "b") && s.elapsed > 0.2
     });
@@ -159,7 +158,7 @@ fn plays_skips_and_moves_on_by_itself() {
 
 struct VideoFolder {
     dir: PathBuf,
-    follows: std::sync::Mutex<Vec<(Option<String>, bool, bool)>>,
+    follows: std::sync::Mutex<Vec<(Option<String>, f64, bool, bool)>>,
 }
 
 impl AppContext for VideoFolder {
@@ -172,11 +171,11 @@ impl AppContext for VideoFolder {
         true
     }
 
-    fn video_follow(&self, song: Option<Song>, _at: f64, playing: bool, changed: bool) {
+    fn video_follow(&self, song: Option<Song>, at: f64, playing: bool, changed: bool) {
         self.follows
             .lock()
             .unwrap()
-            .push((song.map(|s| s.id), playing, changed));
+            .push((song.map(|s| s.id), at, playing, changed));
     }
 }
 
@@ -226,15 +225,12 @@ fn with_video_chosen_a_new_song_waits_silent_for_the_video_side() {
         handle.snapshot().elapsed < 0.05,
         "the track is not heard while its video is found"
     );
-    // Told once the tap had started it: playing.
     assert_eq!(
         video.follows.lock().unwrap().first().cloned(),
-        Some((Some("v1".to_string()), true, true))
+        Some((Some("v1".to_string()), 0.0, true, true))
     );
-    // The video side found none: the track plays from the top.
     handle.send(|e| e.playback.end_video(Some(0.0), true));
     wait_for(&handle, "v1 heard", |s| s.is_playing && s.elapsed > 0.2);
-    // The next song waits for its video again, and the video side is told.
     handle.send(|e| e.playback.next());
     wait_for(&handle, "v2 held", |s| s.current.as_ref().is_some_and(|c| c.id == "v2"));
     std::thread::sleep(Duration::from_millis(400));
@@ -245,7 +241,19 @@ fn with_video_chosen_a_new_song_waits_silent_for_the_video_side() {
             .lock()
             .unwrap()
             .iter()
-            .any(|f| f.0.as_deref() == Some("v2") && f.2)
+            .any(|f| f.0.as_deref() == Some("v2") && f.1 < 0.05 && f.3)
+    );
+    handle.send(|e| {
+        e.playback
+            .play_songs(vec![song("v1", 30), song("v2", 30)], 0, "Test", false, 12.0, None)
+    });
+    wait_for(&handle, "v1 held again", |s| {
+        s.current.as_ref().is_some_and(|c| c.id == "v1")
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(
+        video.follows.lock().unwrap().last().cloned(),
+        Some((Some("v1".to_string()), 12.0, true, true))
     );
     handle.quit();
 }
